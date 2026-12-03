@@ -87,17 +87,17 @@ android {
 
     signingConfigs {
         debug {
-            storeFile file('../Your_Key.jks')
-            storePassword 'Your_Password'
-            keyAlias 'Your_Alias'
-            keyPassword 'Your_Password'
+            storeFile file('../TMessagesProj/config/release.keystore')
+            storePassword RELEASE_STORE_PASSWORD
+            keyAlias RELEASE_KEY_ALIAS
+            keyPassword RELEASE_KEY_PASSWORD
         }
 
         release {
-            storeFile file('../Your_Key.jks')
-            storePassword 'Your_Password'
-            keyAlias 'Your_Alias'
-            keyPassword 'Your_Password'
+            storeFile file('../TMessagesProj/config/release.keystore')
+            storePassword RELEASE_STORE_PASSWORD
+            keyAlias RELEASE_KEY_ALIAS
+            keyPassword RELEASE_KEY_PASSWORD
         }
     }
 
@@ -112,6 +112,7 @@ android {
             debuggable true
             jniDebuggable true
             signingConfig signingConfigs.release
+            applicationIdSuffix ".debug"
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true
@@ -223,7 +224,11 @@ android {
 
 static def loadEnv(filePath) {
     def env = [:]
-    Files.lines(Paths.get(filePath)).each { line ->
+    def p = Paths.get(filePath)
+    if (!Files.exists(p)) {
+        return env
+    }
+    Files.lines(p).each { line ->
         if (line && !line.startsWith("#")) {
             def (key, value) = line.split('=', 2)
             env[key.trim()] = value?.trim()
@@ -236,6 +241,16 @@ def env = loadEnv("${project.rootDir}/secrets_for_ci.env")
 env.each { key, value ->
     ext."$key" = value
 }
+if (!project.hasProperty("SYSTEM_USERNAME")) {
+    ext.SYSTEM_USERNAME = System.getProperty("user.name") ?: "ci"
+}
+if (!project.hasProperty("TG_APP_ID")) ext.TG_APP_ID = "33113944"
+if (!project.hasProperty("TG_APP_HASH")) ext.TG_APP_HASH = "bfe6df7c573eb7cfb9c1f5ecea0f8fc1"
+if (!project.hasProperty("TELEGRAM_BOT_TOKEN")) ext.TELEGRAM_BOT_TOKEN = ""
+if (!project.hasProperty("TELEGRAM_CHAT_ID")) ext.TELEGRAM_CHAT_ID = "0"
+if (!project.hasProperty("TG_PYTHON_BIN_WINDOWS")) ext.TG_PYTHON_BIN_WINDOWS = "python"
+if (!project.hasProperty("TG_PYTHON_BIN_MACOS")) ext.TG_PYTHON_BIN_MACOS = "python3"
+if (!project.hasProperty("TG_PYTHON_BIN_LINUX")) ext.TG_PYTHON_BIN_LINUX = "python3"
 
 /*task printSecrets {
     doLast {
@@ -420,15 +435,6 @@ tasks.configureEach { task ->
     if (task.name == 'extractProguardFiles') {
         task.doFirst {
             delete "${projectDir}/afat/release/"
-        }
-    }
-
-    if (task.name == 'assembleAfatRelease') {
-        if (isWindowsOrMacOS()) {
-            sendApk.mustRunAfter copyFiles
-            task.finalizedBy 'copyFiles', 'sendApk'
-        } else {
-            task.finalizedBy 'sendApk'
         }
     }
 }

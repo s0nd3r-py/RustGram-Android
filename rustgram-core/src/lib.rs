@@ -1,0 +1,508 @@
+mod error;
+mod file_loader;
+mod media;
+mod mtproto;
+mod runtime;
+mod storage;
+mod tl;
+mod updates;
+
+use crate::error::{RustGramError, RustResult};
+use crate::file_loader::{ChunkPlanItem, FileTransferProgress, ParallelFileLoader};
+use crate::media::{decode_stripped_thumb_jpeg, decompress_tgs_batch, decompress_tgs_bytes, decompress_tgs_file};
+use crate::mtproto::{DcEndpoint, MtprotoCrypto, MtprotoEngine};
+use crate::runtime::{
+    clear_event_callback, register_event_callback, set_ui_scrolling_state, RustCoreEventCallback,
+    TaskPriority,
+};
+use crate::storage::{AccountStorage, CachedDialog, CachedEntity, CachedMessage, FtsSearchHit, StorageStats};
+use crate::tl::{
+    build_get_difference, build_ping_delay_disconnect, lookup_constructor,
+    lookup_constructor_by_name, TELEGRAM_LAYER,
+};
+use crate::updates::{GapResolutionResult, SyncStateSnapshot, UpdateEnvelope, UpdateGapResolver};
+use dashmap::DashMap;
+use std::sync::{Arc, OnceLock};
+
+uniffi::setup_scaffolding!();
+
+static LOG_INIT: OnceLock<()> = OnceLock::new();
+static STORAGES: OnceLock<DashMap<i32, Arc<AccountStorage>>> = OnceLock::new();
+static MTPROTO_ENGINES: OnceLock<DashMap<i32, Arc<MtprotoEngine>>> = OnceLock::new();
+static UPDATE_RESOLVERS: OnceLock<DashMap<i32, Arc<UpdateGapResolver>>> = OnceLock::new();
+static FILE_LOADERS: OnceLock<DashMap<i32, Arc<ParallelFileLoader>>> = OnceLock::new();
+
+fn storages() -> &'static DashMap<i32, Arc<AccountStorage>> {
+    STORAGES.get_or_init(DashMap::new)
+}
+
+fn mtproto_engines() -> &'static DashMap<i32, Arc<MtprotoEngine>> {
+    MTPROTO_ENGINES.get_or_init(DashMap::new)
+}
+
+fn update_resolvers() -> &'static DashMap<i32, Arc<UpdateGapResolver>> {
+    UPDATE_RESOLVERS.get_or_init(DashMap::new)
+}
+
+fn file_loaders() -> &'static DashMap<i32, Arc<ParallelFileLoader>> {
+    FILE_LOADERS.get_or_init(DashMap::new)
+}
+
+fn get_storage(account: i32) -> RustResult<Arc<AccountStorage>> {
+    storages()
+        .get(&account)
+        .map(|s| Arc::clone(&s))
+        .ok_or_else(|| RustGramError::Storage {
+            reason: format!("Account {} storage not opened", account),
+        })
+}
+
+fn get_mtproto(account: i32) -> Arc<MtprotoEngine> {
+    mtproto_engines()
+        .entry(account)
+        .or_insert_with(|| Arc::new(MtprotoEngine::new(account)))
+        .clone()
+}
+
+fn get_resolver(account: i32) -> Arc<UpdateGapResolver> {
+    update_resolvers()
+        .entry(account)
+        .or_insert_with(|| Arc::new(UpdateGapResolver::new(account, 0, 0, 0, 0)))
+        .clone()
+}
+
+fn get_file_loader(account: i32) -> Arc<ParallelFileLoader> {
+    file_loaders()
+        .entry(account)
+        .or_insert_with(|| Arc::new(ParallelFileLoader::new(account)))
+        .clone()
+}
+
+#[uniffi::export]
+pub fn init_rust_core() -> RustResult<i32> {
+    LOG_INIT.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        android_logger::init_once(
+            android_logger::Config::default()
+                .with_max_level(log::LevelFilter::Info)
+                .with_tag("RustGramCore"),
+        );
+    });
+    let _ = crate::runtime::tokio_runtime()?;
+    let _ = crate::runtime::rayon_pool()?;
+    Ok(TELEGRAM_LAYER)
+}
+
+#[uniffi::export]
+pub fn get_telegram_layer() -> i32 {
+    TELEGRAM_LAYER
+}
+
+#[uniffi::export]
+pub fn tl_constructor_name(constructor_id: u32) -> Option<String> {
+    lookup_constructor(constructor_id).map(|m| m.name.to_string())
+}
+
+#[uniffi::export]
+pub fn tl_constructor_id(name: String) -> Option<u32> {
+    lookup_constructor_by_name(&name)
+}
+
+#[uniffi::export]
+pub fn register_rust_event_callback(callback: Box<dyn RustCoreEventCallback>) -> RustResult<()> {
+    register_event_callback(callback)
+}
+
+#[uniffi::export]
+pub fn unregister_rust_event_callback() {
+    clear_event_callback();
+}
+
+#[uniffi::export]
+pub fn set_ui_scrolling(is_scrolling: bool) {
+    set_ui_scrolling_state(is_scrolling);
+}
+
+#[uniffi::export]
+pub fn open_account_storage(account: i32, db_path: String) -> RustResult<()> {
+    let storage = Arc::new(AccountStorage::open(account, &db_path)?);
+    storages().insert(account, storage);
+    Ok(())
+}
+
+#[uniffi::export]
+pub fn close_account_storage(account: i32) {
+    if let Some((_, st)) = storages().remove(&account) {
+        let _ = st.flush();
+    }
+}
+
+#[uniffi::export]
+pub fn put_dialog_cache(account: i32, dialog: CachedDialog) -> RustResult<()> {
+    get_storage(account)?.put_dialog(dialog)
+}
+
+#[uniffi::export]
+pub fn get_dialogs_cache(account: i32, limit: u32, offset: u32) -> RustResult<Vec<CachedDialog>> {
+    get_storage(account)?.get_dialogs(limit, offset)
+}
+
+#[uniffi::export]
+pub fn put_messages_cache(account: i32, messages: Vec<CachedMessage>) -> RustResult<()> {
+    get_storage(account)?.put_messages(messages)
+}
+
+#[uniffi::export]
+pub fn get_messages_cache(account: i32, dialog_id: i64, limit: u32, max_id: i32) -> RustResult<Vec<CachedMessage>> {
+    get_storage(account)?.get_messages(dialog_id, limit, max_id)
+}
+
+#[uniffi::export]
+pub fn put_user_cache(account: i32, user: CachedEntity) -> RustResult<()> {
+    get_storage(account)?.put_user(user)
+}
+
+#[uniffi::export]
+pub fn get_user_cache(account: i32, user_id: i64) -> RustResult<Option<Vec<u8>>> {
+    get_storage(account)?.get_user(user_id)
+}
+
+#[uniffi::export]
+pub fn put_chat_cache(account: i32, chat: CachedEntity) -> RustResult<()> {
+    get_storage(account)?.put_chat(chat)
+}
+
+#[uniffi::export]
+pub fn get_chat_cache(account: i32, chat_id: i64) -> RustResult<Option<Vec<u8>>> {
+    get_storage(account)?.get_chat(chat_id)
+}
+
+#[uniffi::export]
+pub fn delete_message_cache(account: i32, dialog_id: i64, message_id: i32) -> RustResult<()> {
+    get_storage(account)?.delete_message(dialog_id, message_id)
+}
+
+#[uniffi::export]
+pub fn delete_dialog_cache(account: i32, dialog_id: i64) -> RustResult<()> {
+    get_storage(account)?.delete_dialog(dialog_id)
+}
+
+#[uniffi::export]
+pub fn index_message_fts(account: i32, dialog_id: i64, message_id: i32, date: i32, text: String) -> RustResult<()> {
+    get_storage(account)?.index_message_text(dialog_id, message_id, date, text)
+}
+
+#[uniffi::export]
+pub fn search_messages_fts(
+    account: i32,
+    dialog_id: Option<i64>,
+    query: String,
+    limit: u32,
+) -> RustResult<Vec<FtsSearchHit>> {
+    get_storage(account)?.search_messages_fts(dialog_id, &query, limit)
+}
+
+#[uniffi::export]
+pub fn get_storage_stats(account: i32) -> RustResult<StorageStats> {
+    Ok(get_storage(account)?.stats())
+}
+
+#[uniffi::export]
+pub fn set_dc_endpoint(account: i32, endpoint: DcEndpoint) {
+    get_mtproto(account).set_dc_endpoint(endpoint);
+}
+
+#[uniffi::export]
+pub fn set_dc_auth_key(account: i32, dc_id: i32, auth_key: Vec<u8>, salt: i64) -> RustResult<()> {
+    get_mtproto(account).set_dc_auth_key(dc_id, auth_key, salt)
+}
+
+#[uniffi::export]
+pub fn on_network_changed(account: i32, has_network: bool) -> RustResult<()> {
+    get_mtproto(account).on_network_changed(has_network)
+}
+
+#[uniffi::export]
+pub fn send_mtproto_request(
+    account: i32,
+    dc_id: i32,
+    priority: TaskPriority,
+    payload: Vec<u8>,
+) -> RustResult<Vec<u8>> {
+    get_mtproto(account).send_encrypted_request(dc_id, priority, payload)
+}
+
+#[uniffi::export]
+pub fn probe_dc_latency_ms(account: i32, dc_id: i32) -> RustResult<i64> {
+    get_mtproto(account).probe_dc_latency_ms(dc_id)
+}
+
+#[uniffi::export]
+pub fn mtproto_aes_ige(data: Vec<u8>, key: Vec<u8>, iv: Vec<u8>, encrypt: bool) -> RustResult<Vec<u8>> {
+    if encrypt {
+        MtprotoCrypto::aes_ige_encrypt(&data, &key, &iv)
+    } else {
+        MtprotoCrypto::aes_ige_decrypt(&data, &key, &iv)
+    }
+}
+
+#[uniffi::export]
+pub fn mtproto_encrypt_packet(
+    auth_key: Vec<u8>,
+    salt: i64,
+    session_id: i64,
+    msg_id: i64,
+    seq_no: i32,
+    payload: Vec<u8>,
+) -> RustResult<Vec<u8>> {
+    MtprotoCrypto::encrypt_packet(&auth_key, salt, session_id, msg_id, seq_no, &payload)
+}
+
+#[uniffi::export]
+pub fn mtproto_decrypt_packet(auth_key: Vec<u8>, packet: Vec<u8>) -> RustResult<Vec<u8>> {
+    let (_, _, _, _, inner) = MtprotoCrypto::decrypt_packet(&auth_key, &packet)?;
+    Ok(inner)
+}
+
+#[uniffi::export]
+pub fn set_update_state(account: i32, pts: i32, qts: i32, seq: i32, date: i32) {
+    get_resolver(account).set_state(pts, qts, seq, date);
+}
+
+#[uniffi::export]
+pub fn set_channel_pts(account: i32, channel_id: i64, pts: i32) {
+    get_resolver(account).set_channel_pts(channel_id, pts);
+}
+
+#[uniffi::export]
+pub fn process_update_envelope(account: i32, envelope: UpdateEnvelope) -> GapResolutionResult {
+    get_resolver(account).process_update(envelope)
+}
+
+#[uniffi::export]
+pub fn get_update_state_snapshot(account: i32) -> SyncStateSnapshot {
+    get_resolver(account).snapshot()
+}
+
+#[uniffi::export]
+pub fn plan_file_chunks(account: i32, total_bytes: u64, is_stream: bool) -> Vec<ChunkPlanItem> {
+    get_file_loader(account).plan_chunks(total_bytes, is_stream)
+}
+
+#[uniffi::export]
+pub fn write_file_chunk_resume(
+    account: i32,
+    file_id: i64,
+    part_path: String,
+    total_bytes: u64,
+    chunk_index: u32,
+    offset: u64,
+    data: Vec<u8>,
+) -> RustResult<FileTransferProgress> {
+    get_file_loader(account).write_chunk_with_resume(
+        file_id,
+        &part_path,
+        total_bytes,
+        chunk_index,
+        offset,
+        &data,
+    )
+}
+
+#[uniffi::export]
+pub fn is_file_chunk_downloaded(account: i32, part_path: String, chunk_index: u32) -> bool {
+    get_file_loader(account).is_chunk_downloaded(&part_path, chunk_index)
+}
+
+#[uniffi::export]
+pub fn finalize_file_download(account: i32, file_id: i64, final_path: String) -> RustResult<()> {
+    get_file_loader(account).finalize_download(file_id, &final_path)
+}
+
+#[uniffi::export]
+pub fn start_parallel_dc_download(
+    account: i32,
+    file_id: i64,
+    dc_id: i32,
+    location_tl: Vec<u8>,
+    part_path: String,
+    total_bytes: u64,
+    is_stream: bool,
+) -> RustResult<()> {
+    let engine = get_mtproto(account);
+    get_file_loader(account).start_parallel_dc_download(
+        engine,
+        file_id,
+        dc_id,
+        location_tl,
+        part_path,
+        total_bytes,
+        is_stream,
+    )
+}
+
+#[uniffi::export]
+pub fn cancel_file_transfer(account: i32, file_id: i64) {
+    get_file_loader(account).cancel_transfer(file_id);
+}
+
+#[uniffi::export]
+pub fn get_file_transfer_progress(account: i32, file_id: i64) -> Option<FileTransferProgress> {
+    get_file_loader(account).get_progress(file_id)
+}
+
+#[uniffi::export]
+pub fn decompress_tgs_sticker_bytes(compressed: Vec<u8>) -> RustResult<Vec<u8>> {
+    decompress_tgs_bytes(&compressed)
+}
+
+#[uniffi::export]
+pub fn decompress_tgs_sticker_file(path: String) -> RustResult<Vec<u8>> {
+    decompress_tgs_file(&path)
+}
+
+#[uniffi::export]
+pub fn decompress_tgs_sticker_batch(items: Vec<Vec<u8>>) -> RustResult<Vec<Vec<u8>>> {
+    decompress_tgs_batch(items)
+}
+
+#[uniffi::export]
+pub fn decode_stripped_thumb(stripped: Vec<u8>) -> RustResult<Vec<u8>> {
+    decode_stripped_thumb_jpeg(&stripped)
+}
+
+#[uniffi::export]
+pub fn mtproto_factorize_pq(pq: u64) -> Vec<u64> {
+    let (p, q) = MtprotoCrypto::factorize_pq(pq);
+    vec![p, q]
+}
+
+#[uniffi::export]
+pub fn mtproto_dh_shared_secret(g_a: Vec<u8>, b_secret: Vec<u8>, dh_prime: Vec<u8>) -> Vec<u8> {
+    MtprotoCrypto::dh_shared_secret(&g_a, &b_secret, &dh_prime)
+}
+
+#[uniffi::export]
+pub fn tl_build_ping(ping_id: i64, disconnect_delay: i32) -> Vec<u8> {
+    build_ping_delay_disconnect(ping_id, disconnect_delay)
+}
+
+#[uniffi::export]
+pub fn tl_build_get_difference(pts: i32, date: i32, qts: i32) -> Vec<u8> {
+    build_get_difference(pts, date, qts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::updates::GapResolutionStatus;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    #[test]
+    fn tl_schema_parsed_layer_and_constructors() {
+        assert_eq!(get_telegram_layer(), 233);
+        assert!(tl_constructor_id("updates.getDifference".to_string()).is_some());
+        assert_eq!(tl_constructor_name(0xbc799737).as_deref(), Some("boolFalse"));
+    }
+
+    #[test]
+    fn mtproto_packet_encrypt_decrypt_roundtrip() {
+        let auth_key = vec![0x42u8; 256];
+        let payload = b"rustgram-mtproto-payload".to_vec();
+        let packet = MtprotoCrypto::encrypt_packet(&auth_key, 111, 222, 334, 1, &payload);
+        assert!(packet.is_ok());
+        if let Ok(enc) = packet {
+            let dec = MtprotoCrypto::decrypt_packet(&auth_key, &enc);
+            assert!(dec.is_ok());
+            if let Ok((salt, sid, mid, seq, inner)) = dec {
+                assert_eq!(salt, 111);
+                assert_eq!(sid, 222);
+                assert_eq!(mid, 334);
+                assert_eq!(seq, 1);
+                assert_eq!(inner, payload);
+            }
+        }
+        let (p, q) = MtprotoCrypto::factorize_pq(17 * 19);
+        assert_eq!((p, q), (17, 19));
+    }
+
+    #[test]
+    fn storage_l1_l2_fts5_roundtrip() {
+        let temp_dir = std::env::temp_dir().join(format!("rg_test_{}", std::process::id()));
+        let db_path = temp_dir.join("cache.db");
+        let st = AccountStorage::open(0, &db_path.to_string_lossy());
+        assert!(st.is_ok());
+        if let Ok(storage) = st {
+            let _ = storage.put_dialog(CachedDialog {
+                dialog_id: 42,
+                date: 1700000000,
+                unread_count: 2,
+                top_message: 10,
+                raw_tl: vec![1, 2, 3],
+            });
+            let _ = storage.put_messages(vec![CachedMessage {
+                dialog_id: 42,
+                message_id: 10,
+                date: 1700000000,
+                flags: 0,
+                text: "Hello RustGram FTS5 search".to_string(),
+                raw_tl: vec![4, 5, 6],
+            }]);
+            let _ = storage.flush();
+            let dialogs = storage.get_dialogs(10, 0);
+            assert!(dialogs.is_ok());
+            if let Ok(d) = dialogs {
+                assert_eq!(d.len(), 1);
+            }
+            let hits = storage.search_messages_fts(Some(42), "RustGram", 10);
+            assert!(hits.is_ok());
+            if let Ok(h) = hits {
+                assert_eq!(h.len(), 1);
+            }
+        }
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn update_gap_resolver_buffers_and_orders() {
+        let resolver = UpdateGapResolver::new(0, 10, 0, 0, 100);
+        let ooo = resolver.process_update(UpdateEnvelope {
+            channel_id: 0,
+            pts: 12,
+            pts_count: 1,
+            qts: 0,
+            seq: 0,
+            date: 101,
+            raw_tl: vec![2],
+        });
+        assert_eq!(ooo.status, GapResolutionStatus::BufferedOutOfOrder);
+        let next = resolver.process_update(UpdateEnvelope {
+            channel_id: 0,
+            pts: 11,
+            pts_count: 1,
+            qts: 0,
+            seq: 0,
+            date: 102,
+            raw_tl: vec![1],
+        });
+        assert_eq!(next.status, GapResolutionStatus::ApplyImmediately);
+        assert_eq!(next.ready_updates.len(), 2);
+        assert_eq!(next.target_pts, 12);
+    }
+
+    #[test]
+    fn tgs_gzip_decompression_roundtrip() {
+        let json = br#"{"v":"5.7.4","fr":60,"ip":0,"op":60}"#;
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        let _ = encoder.write_all(json);
+        if let Ok(compressed) = encoder.finish() {
+            let decoded = decompress_tgs_bytes(&compressed);
+            assert!(decoded.is_ok());
+            if let Ok(bytes) = decoded {
+                assert_eq!(bytes.as_slice(), json);
+            }
+        }
+    }
+}

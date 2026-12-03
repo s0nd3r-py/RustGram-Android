@@ -16371,6 +16371,23 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private int isValidUpdate(TLRPC.Updates updates, int type) {
+        if (type == 1 && org.rustgram.core.RustEventDispatcher.isReady()) {
+            org.rustgram.core.GapResolutionStatus status = org.rustgram.core.RustEventDispatcher.checkUpdateGap(
+                    currentAccount,
+                    0L,
+                    updates.pts,
+                    updates.pts_count,
+                    getMessagesStorage().getLastQtsValue(),
+                    updates.seq,
+                    updates.date
+            );
+            if (status == org.rustgram.core.GapResolutionStatus.DUPLICATE_IGNORED) {
+                return 2;
+            }
+            if (status == org.rustgram.core.GapResolutionStatus.NEED_DIFFERENCE) {
+                return 1;
+            }
+        }
         if (type == 0) {
             int seq = getUpdateSeq(updates);
             if (getMessagesStorage().getLastSeqValue() + 1 == seq || getMessagesStorage().getLastSeqValue() == seq) {
@@ -16414,6 +16431,7 @@ public class MessagesController extends BaseController implements NotificationCe
         boolean anyProceed = false;
         if (state == 2) {
             channelsPts.put(channelId, updatesQueue.get(0).pts);
+            org.rustgram.core.RustEventDispatcher.syncChannelPts(currentAccount, channelId, updatesQueue.get(0).pts);
         }
         for (int a = 0; a < updatesQueue.size(); a++) {
             TLRPC.Updates updates = updatesQueue.get(a);
@@ -16649,6 +16667,14 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
         });
+    }
+
+    public void triggerRustGetDifference() {
+        getDifference();
+    }
+
+    public void triggerRustGetChannelDifference(long channelId) {
+        getChannelDifference(channelId);
     }
 
     private void getChannelDifference(long channelId) {

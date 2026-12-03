@@ -155,6 +155,7 @@ dependencies {
 //    implementation 'com.google.mlkit:translate:17.0.3'
 
     implementation 'com.google.android.recaptcha:recaptcha:18.7.1'
+    implementation 'net.java.dev.jna:jna:5.15.0@aar'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
@@ -224,7 +225,11 @@ android {
         def cherryVersion = project.getProperty("APP_VERSION_NAME_CHERRY")
         def sourceCodeVersion = project.getProperty("APP_VERSION_CODE_SOURCE")
         def currentCodeVersion = project.getProperty("APP_VERSION_CODE")
+        def tgAppId = (System.getenv("TELEGRAM_APP_ID") ?: (project.hasProperty("TELEGRAM_APP_ID") ? project.property("TELEGRAM_APP_ID") : "33113944")).toString().trim()
+        def tgAppHash = (System.getenv("TELEGRAM_APP_HASH") ?: (project.hasProperty("TELEGRAM_APP_HASH") ? project.property("TELEGRAM_APP_HASH") : "bfe6df7c573eb7cfb9c1f5ecea0f8fc1")).toString().trim()
 
+        buildConfigField "int", "TELEGRAM_APP_ID", "${tgAppId}"
+        buildConfigField "String", "TELEGRAM_APP_HASH", "\"${tgAppHash}\""
         buildConfigField "String", "BUILD_VERSION_STRING_CHERRY", "\"${cherryVersion}\""
         buildConfigField "String", "BUILD_SOURCE_CODE_VERSION", "\"${sourceCodeVersion}\""
         buildConfigField "String", "BUILD_CODE_VERSION", "\"${currentCodeVersion}\""
@@ -348,4 +353,54 @@ task checkVisibility {
     }
 }
 
+task buildRustCore {
+    inputs.files(fileTree(dir: "../rustgram-core/src", include: "**/*.rs"))
+    inputs.file("../rustgram-core/Cargo.toml")
+    inputs.file("../rustgram-core/build.rs")
+    inputs.file("../rustgram-core/uniffi.toml")
+    outputs.dir("src/main/jniLibs")
+    outputs.file("src/main/java/org/rustgram/core/rustgram_core.kt")
+
+    doLast {
+        def rustDir = file("../rustgram-core")
+        def jniLibsOut = file("src/main/jniLibs").absolutePath
+        def kotlinOutDir = file("src/main/java").absolutePath
+        def ndkDir = System.getenv("ANDROID_NDK_HOME") ?: android.ndkDirectory?.absolutePath
+        def cmakeBin = new File(android.sdkDirectory, "cmake/3.22.1/bin")
+        def currentPath = System.getenv("PATH") ?: ""
+        def updatedPath = cmakeBin.exists() ? (cmakeBin.absolutePath + File.pathSeparator + currentPath) : currentPath
+
+        exec {
+            workingDir rustDir
+            if (ndkDir != null) {
+                environment("ANDROID_NDK_HOME", ndkDir)
+                environment("ANDROID_NDK", ndkDir)
+                environment("ANDROID_NDK_ROOT", ndkDir)
+            }
+            environment("CMAKE_GENERATOR", "Ninja")
+            environment("PATH", updatedPath)
+            commandLine "cargo", "ndk",
+                    "-t", "arm64-v8a",
+                    "-t", "armeabi-v7a",
+                    "-t", "x86_64",
+                    "-o", jniLibsOut,
+                    "build", "--release"
+        }
+        def generatedLib = file("src/main/jniLibs/arm64-v8a/librustgram_core.so").absolutePath
+        exec {
+            workingDir rustDir
+            commandLine "cargo", "run",
+                    "--bin", "uniffi-bindgen",
+                    "--", "generate",
+                    "--library",
+                    "--config", "uniffi.toml",
+                    "--language", "kotlin",
+                    "--out-dir", kotlinOutDir,
+                    "--no-format",
+                    generatedLib
+        }
+    }
+}
+
 preBuild.dependsOn checkVisibility
+preBuild.dependsOn buildRustCore
