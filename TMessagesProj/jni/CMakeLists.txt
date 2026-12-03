@@ -105,7 +105,6 @@ add_subdirectory(
 
 #tgnet
 add_library(tgnet STATIC
-        security/secure_validator.cpp
         openssl/aes_ige.c
         tgnet/ApiScheme.cpp
         tgnet/BuffersStorage.cpp
@@ -211,13 +210,11 @@ target_include_directories(breakpad PUBLIC
 
 #voip
 include(${CMAKE_HOME_DIRECTORY}/voip/CMakeLists.txt)
-include(${CMAKE_HOME_DIRECTORY}/colorado/CMakeLists.txt)
 
 set(NATIVE_LIB "tmessages.49")
 
 #tmessages
 add_library(${NATIVE_LIB} SHARED
-        security/secure_validator.cpp
         jni.c
         audio.c
         webm_encoder.c
@@ -334,7 +331,6 @@ target_link_libraries(${NATIVE_LIB}
         EGL
         android
         OpenSLES
-        colorado
         cpufeatures
         breakpad)
 

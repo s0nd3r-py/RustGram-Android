@@ -119,6 +119,7 @@ public class NativeLoader {
             try {
                 System.loadLibrary(LIB_NAME);
                 nativeLoaded = true;
+                org.rustgram.core.RustEventDispatcher.ensureInitialized();
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d("loaded normal lib");
                 }
@@ -179,6 +180,7 @@ public class NativeLoader {
         try {
             System.loadLibrary(LIB_NAME);
             nativeLoaded = true;
+            org.rustgram.core.RustEventDispatcher.ensureInitialized();
         } catch (Error e) {
             FileLog.e(e);
             log.append("184: ").append(e).append("\n");

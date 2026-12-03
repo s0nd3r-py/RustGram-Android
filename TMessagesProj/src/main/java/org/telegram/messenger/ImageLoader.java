@@ -835,10 +835,14 @@ public class ImageLoader {
     }
 
     public static String decompressGzip(File file) {
-        final StringBuilder outStr = new StringBuilder();
         if (file == null) {
             return "";
         }
+        String rustDecoded = org.rustgram.core.RustEventDispatcher.decompressTgs(file.getAbsolutePath());
+        if (rustDecoded != null) {
+            return rustDecoded;
+        }
+        final StringBuilder outStr = new StringBuilder();
         try (GZIPInputStream gis = new GZIPInputStream(new FileInputStream(file)); BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(gis, "UTF-8"))) {
             String line;
             while ((line = bufferedReader.readLine()) != null) {
@@ -1811,19 +1815,28 @@ public class ImageLoader {
         }
 
         try {
-            int len = photoBytes.length - 3 + Bitmaps.header.length + Bitmaps.footer.length;
-            byte[] bytes = bytesLocal.get();
-            byte[] data = bytes != null && bytes.length >= len ? bytes : null;
-            if (data == null) {
-                bytes = data = new byte[len];
-                bytesLocal.set(bytes);
-            }
-            System.arraycopy(Bitmaps.header, 0, data, 0, Bitmaps.header.length);
-            System.arraycopy(photoBytes, 3, data, Bitmaps.header.length, photoBytes.length - 3);
-            System.arraycopy(Bitmaps.footer, 0, data, Bitmaps.header.length + photoBytes.length - 3, Bitmaps.footer.length);
+            byte[] rustJpeg = org.rustgram.core.RustEventDispatcher.decodeStrippedThumbBytes(photoBytes);
+            final byte[] data;
+            final int len;
+            if (rustJpeg != null) {
+                data = rustJpeg;
+                len = rustJpeg.length;
+            } else {
+                len = photoBytes.length - 3 + Bitmaps.header.length + Bitmaps.footer.length;
+                byte[] bytes = bytesLocal.get();
+                byte[] tmp = bytes != null && bytes.length >= len ? bytes : null;
+                if (tmp == null) {
+                    bytes = tmp = new byte[len];
+                    bytesLocal.set(bytes);
+                }
+                System.arraycopy(Bitmaps.header, 0, tmp, 0, Bitmaps.header.length);
+                System.arraycopy(photoBytes, 3, tmp, Bitmaps.header.length, photoBytes.length - 3);
+                System.arraycopy(Bitmaps.footer, 0, tmp, Bitmaps.header.length + photoBytes.length - 3, Bitmaps.footer.length);
 
-            data[164] = photoBytes[1];
-            data[166] = photoBytes[2];
+                tmp[164] = photoBytes[1];
+                tmp[166] = photoBytes[2];
+                data = tmp;
+            }
 
             BitmapFactory.Options options = new BitmapFactory.Options();
             final boolean isRound = !TextUtils.isEmpty(filter) && filter.contains("r");

@@ -386,6 +386,7 @@ public class FileLoader extends BaseController {
     }
 
     public void onNetworkChanged(final boolean slow) {
+        org.rustgram.core.RustEventDispatcher.notifyNetworkChanged(currentAccount, ApplicationLoader.isNetworkOnline());
         fileLoaderQueue.postRunnable(() -> {
             for (ConcurrentHashMap.Entry<String, FileUploadOperation> entry : uploadOperationPaths.entrySet()) {
                 entry.getValue().onNetworkChanged(slow);
@@ -394,6 +395,18 @@ public class FileLoader extends BaseController {
                 entry.getValue().onNetworkChanged(slow);
             }
         });
+    }
+
+    public java.util.List<org.rustgram.core.ChunkPlanItem> planRustParallelChunks(long totalBytes, boolean isStream) {
+        return org.rustgram.core.RustEventDispatcher.planChunks(currentAccount, totalBytes, isStream);
+    }
+
+    public org.rustgram.core.FileTransferProgress writeRustChunkResume(long fileId, String partPath, long totalBytes, int chunkIndex, long offset, byte[] data) {
+        return org.rustgram.core.RustEventDispatcher.writeChunkResume(currentAccount, fileId, partPath, totalBytes, chunkIndex, offset, data);
+    }
+
+    public void finalizeRustDownload(long fileId, String finalPath) {
+        org.rustgram.core.RustEventDispatcher.finalizeDownload(currentAccount, fileId, finalPath);
     }
 
     public void uploadFile(final String location, final boolean encrypted, final boolean small, final int type) {

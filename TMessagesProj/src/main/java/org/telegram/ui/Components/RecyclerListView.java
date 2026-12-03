@@ -1666,6 +1666,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private boolean stoppedAllHeavyOperations;
 
     private void checkStopHeavyOperations(int newState) {
+        org.rustgram.core.RustEventDispatcher.setScrolling(newState != SCROLL_STATE_IDLE);
         if (newState == SCROLL_STATE_IDLE) {
             if (stoppedAllHeavyOperations) {
                 stoppedAllHeavyOperations = false;

@@ -1,0 +1,43 @@
+[package]
+name = "rustgram-core"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[lib]
+name = "rustgram_core"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+
+[dependencies]
+uniffi = { version = "0.28", features = ["cli", "tokio"] }
+tokio = { version = "1", features = ["full"] }
+rayon = "1.10"
+rusqlite = { version = "0.32", features = ["bundled", "blob", "backup"] }
+dashmap = "6.0"
+moka = { version = "0.12", features = ["sync"] }
+bytes = "1.7"
+aes = "0.8"
+ige = "0.2"
+sha2 = "0.10"
+sha1 = "0.10"
+rsa = "0.9"
+num-bigint = "0.4"
+rand = "0.8"
+thiserror = "1.0"
+log = "0.4"
+android_logger = "0.14"
+
+[target.'cfg(not(target_os = "windows"))'.dependencies]
+flate2 = { version = "1.0", features = ["zlib-ng"], default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+flate2 = { version = "1.0", features = ["zlib-rs"], default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

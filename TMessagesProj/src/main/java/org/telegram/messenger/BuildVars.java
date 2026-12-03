@@ -32,8 +32,8 @@ public class BuildVars {
     public static boolean NO_SCOPED_STORAGE = Build.VERSION.SDK_INT <= 29;
     public static String BUILD_VERSION_STRING = BuildConfig.BUILD_VERSION_STRING;
 
-    public static int APP_ID = 4;
-    public static String APP_HASH = "014b35b6184100b085b0d0572f9b5103";
+    public static int APP_ID = BuildConfig.TELEGRAM_APP_ID;
+    public static String APP_HASH = BuildConfig.TELEGRAM_APP_HASH;
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
     public static String SAFETYNET_KEY = "";
@@ -53,8 +53,21 @@ public class BuildVars {
     public static boolean SUPPORTS_FPNV = true;
 
     static {
-        APP_ID = Extra.INSTANCE.getAppID();
-        APP_HASH = Extra.INSTANCE.getAppHash();
+        String envAppId = System.getenv("TELEGRAM_APP_ID");
+        if (envAppId != null && !envAppId.trim().isEmpty()) {
+            try {
+                APP_ID = Integer.parseInt(envAppId.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        } else {
+            APP_ID = BuildConfig.TELEGRAM_APP_ID > 0 ? BuildConfig.TELEGRAM_APP_ID : Extra.INSTANCE.getAppID();
+        }
+        String envAppHash = System.getenv("TELEGRAM_APP_HASH");
+        if (envAppHash != null && !envAppHash.trim().isEmpty()) {
+            APP_HASH = envAppHash.trim();
+        } else {
+            APP_HASH = (BuildConfig.TELEGRAM_APP_HASH != null && !BuildConfig.TELEGRAM_APP_HASH.isEmpty()) ? BuildConfig.TELEGRAM_APP_HASH : Extra.INSTANCE.getAppHash();
+        }
         PLAYSTORE_APP_URL = Constants.UPDATE_APP_URL;
         HUAWEI_STORE_URL = Constants.UPDATE_APP_URL;
 

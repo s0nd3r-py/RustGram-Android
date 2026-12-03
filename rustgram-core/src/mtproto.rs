@@ -1,0 +1,728 @@
+use crate::error::{RustGramError, RustResult};
+use crate::runtime::{emit_notification, tokio_runtime, TaskPriority};
+use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::Aes256;
+use dashmap::DashMap;
+use num_bigint::BigUint;
+use rand::RngCore;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::{oneshot, Notify};
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct DcEndpoint {
+    pub dc_id: i32,
+    pub host: String,
+    pub port: u16,
+    pub is_media_only: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ConnectionStatus {
+    Connecting = 1,
+    WaitingForNetwork = 2,
+    Connected = 3,
+}
+
+#[derive(Clone, Debug)]
+struct QueuedRequest {
+    request_id: i64,
+    dc_id: i32,
+    priority: TaskPriority,
+    payload: Vec<u8>,
+    reply_tx: Arc<Mutex<Option<oneshot::Sender<RustResult<Vec<u8>>>>>>,
+}
+
+struct ReplayGuard {
+    last_msg_id: u64,
+    seen_ids: VecDeque<u64>,
+}
+
+impl ReplayGuard {
+    fn new() -> Self {
+        Self {
+            last_msg_id: 0,
+            seen_ids: VecDeque::with_capacity(512),
+        }
+    }
+
+    fn verify_and_record(&mut self, msg_id: u64) -> RustResult<()> {
+        if msg_id == 0 || (msg_id & 1) == 0 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid incoming server msg_id parity".to_string(),
+            });
+        }
+        if self.seen_ids.contains(&msg_id) {
+            return Err(RustGramError::Crypto {
+                reason: "Replay msg_id detected".to_string(),
+            });
+        }
+        if self.seen_ids.len() >= 512 {
+            self.seen_ids.pop_front();
+        }
+        self.seen_ids.push_back(msg_id);
+        if msg_id > self.last_msg_id {
+            self.last_msg_id = msg_id;
+        }
+        Ok(())
+    }
+}
+
+pub struct MtprotoCrypto;
+
+impl MtprotoCrypto {
+    pub fn compute_auth_key_id(auth_key: &[u8]) -> RustResult<i64> {
+        if auth_key.len() != 256 {
+            return Err(RustGramError::Crypto {
+                reason: "auth_key must be 256 bytes".to_string(),
+            });
+        }
+        let hash = Sha1::digest(auth_key);
+        let tail = &hash[12..20];
+        Ok(i64::from_le_bytes([
+            tail[0], tail[1], tail[2], tail[3], tail[4], tail[5], tail[6], tail[7],
+        ]))
+    }
+
+    pub fn aes_ige_encrypt(data: &[u8], key: &[u8], iv: &[u8]) -> RustResult<Vec<u8>> {
+        if key.len() != 32 || iv.len() != 32 || data.len() % 16 != 0 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid AES-256-IGE input dimensions".to_string(),
+            });
+        }
+        let cipher = Aes256::new_from_slice(key).map_err(|_| RustGramError::Crypto {
+            reason: "Failed to initialize AES-256 cipher".to_string(),
+        })?;
+        let mut out = vec![0u8; data.len()];
+        let mut iv1 = [0u8; 16];
+        let mut iv2 = [0u8; 16];
+        iv1.copy_from_slice(&iv[0..16]);
+        iv2.copy_from_slice(&iv[16..32]);
+
+        for (in_chunk, out_chunk) in data.chunks_exact(16).zip(out.chunks_exact_mut(16)) {
+            let mut block_bytes = [0u8; 16];
+            for i in 0..16 {
+                block_bytes[i] = in_chunk[i] ^ iv1[i];
+            }
+            let block = GenericArray::from_mut_slice(&mut block_bytes);
+            cipher.encrypt_block(block);
+            for i in 0..16 {
+                out_chunk[i] = block_bytes[i] ^ iv2[i];
+                iv1[i] = out_chunk[i];
+                iv2[i] = in_chunk[i];
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn aes_ige_decrypt(data: &[u8], key: &[u8], iv: &[u8]) -> RustResult<Vec<u8>> {
+        if key.len() != 32 || iv.len() != 32 || data.len() % 16 != 0 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid AES-256-IGE input dimensions".to_string(),
+            });
+        }
+        let cipher = Aes256::new_from_slice(key).map_err(|_| RustGramError::Crypto {
+            reason: "Failed to initialize AES-256 cipher".to_string(),
+        })?;
+        let mut out = vec![0u8; data.len()];
+        let mut iv1 = [0u8; 16];
+        let mut iv2 = [0u8; 16];
+        iv1.copy_from_slice(&iv[0..16]);
+        iv2.copy_from_slice(&iv[16..32]);
+
+        for (in_chunk, out_chunk) in data.chunks_exact(16).zip(out.chunks_exact_mut(16)) {
+            let mut block_bytes = [0u8; 16];
+            for i in 0..16 {
+                block_bytes[i] = in_chunk[i] ^ iv2[i];
+            }
+            let block = GenericArray::from_mut_slice(&mut block_bytes);
+            cipher.decrypt_block(block);
+            for i in 0..16 {
+                out_chunk[i] = block_bytes[i] ^ iv1[i];
+                iv1[i] = in_chunk[i];
+                iv2[i] = out_chunk[i];
+            }
+        }
+        Ok(out)
+    }
+
+    fn kdf_v2(auth_key: &[u8], msg_key: &[u8], is_outgoing: bool) -> RustResult<([u8; 32], [u8; 32])> {
+        if auth_key.len() != 256 || msg_key.len() != 16 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid MTProto 2.0 KDF inputs".to_string(),
+            });
+        }
+        let x = if is_outgoing { 0usize } else { 8usize };
+        let mut sha_a = Sha256::new();
+        sha_a.update(msg_key);
+        sha_a.update(&auth_key[x..x + 36]);
+        let digest_a = sha_a.finalize();
+
+        let mut sha_b = Sha256::new();
+        sha_b.update(&auth_key[40 + x..76 + x]);
+        sha_b.update(msg_key);
+        let digest_b = sha_b.finalize();
+
+        let mut aes_key = [0u8; 32];
+        aes_key[0..8].copy_from_slice(&digest_a[0..8]);
+        aes_key[8..24].copy_from_slice(&digest_b[8..24]);
+        aes_key[24..32].copy_from_slice(&digest_a[24..32]);
+
+        let mut aes_iv = [0u8; 32];
+        aes_iv[0..8].copy_from_slice(&digest_b[0..8]);
+        aes_iv[8..24].copy_from_slice(&digest_a[8..24]);
+        aes_iv[24..32].copy_from_slice(&digest_b[24..32]);
+
+        Ok((aes_key, aes_iv))
+    }
+
+    pub fn encrypt_packet(
+        auth_key: &[u8],
+        salt: i64,
+        session_id: i64,
+        msg_id: i64,
+        seq_no: i32,
+        payload: &[u8],
+    ) -> RustResult<Vec<u8>> {
+        let key_id = Self::compute_auth_key_id(auth_key)?;
+        let header_and_body_len = 32 + payload.len();
+        let rem = header_and_body_len % 16;
+        let base_pad = if rem == 0 { 16 } else { 16 - rem };
+        let pad_len = if base_pad < 12 { base_pad + 16 } else { base_pad };
+
+        let mut plaintext = Vec::with_capacity(header_and_body_len + pad_len);
+        plaintext.extend_from_slice(&salt.to_le_bytes());
+        plaintext.extend_from_slice(&session_id.to_le_bytes());
+        plaintext.extend_from_slice(&msg_id.to_le_bytes());
+        plaintext.extend_from_slice(&seq_no.to_le_bytes());
+        plaintext.extend_from_slice(&(payload.len() as i32).to_le_bytes());
+        plaintext.extend_from_slice(payload);
+        let pad_start = plaintext.len();
+        plaintext.resize(pad_start + pad_len, 0);
+        rand::thread_rng().fill_bytes(&mut plaintext[pad_start..]);
+
+        let mut sha = Sha256::new();
+        sha.update(&auth_key[88..120]);
+        sha.update(&plaintext);
+        let full_hash = sha.finalize();
+        let msg_key = &full_hash[8..24];
+
+        let (aes_key, aes_iv) = Self::kdf_v2(auth_key, msg_key, true)?;
+        let encrypted = Self::aes_ige_encrypt(&plaintext, &aes_key, &aes_iv)?;
+
+        let mut packet = Vec::with_capacity(8 + 16 + encrypted.len());
+        packet.extend_from_slice(&key_id.to_le_bytes());
+        packet.extend_from_slice(msg_key);
+        packet.extend_from_slice(&encrypted);
+        Ok(packet)
+    }
+
+    pub fn decrypt_packet(
+        auth_key: &[u8],
+        packet: &[u8],
+    ) -> RustResult<(i64, i64, i64, i32, Vec<u8>)> {
+        if packet.len() < 24 + 32 || (packet.len() - 24) % 16 != 0 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid MTProto packet length".to_string(),
+            });
+        }
+        let expected_key_id = Self::compute_auth_key_id(auth_key)?;
+        let actual_key_id = i64::from_le_bytes([
+            packet[0], packet[1], packet[2], packet[3], packet[4], packet[5], packet[6], packet[7],
+        ]);
+        if actual_key_id != expected_key_id {
+            return Err(RustGramError::Crypto {
+                reason: "auth_key_id mismatch".to_string(),
+            });
+        }
+        let msg_key = &packet[8..24];
+        let (aes_key, aes_iv) = Self::kdf_v2(auth_key, msg_key, false)?;
+        let plaintext = Self::aes_ige_decrypt(&packet[24..], &aes_key, &aes_iv)?;
+
+        let mut sha = Sha256::new();
+        sha.update(&auth_key[96..128]);
+        sha.update(&plaintext);
+        let expected_hash = sha.finalize();
+        let expected_msg_key = &expected_hash[8..24];
+        let mut diff = 0u8;
+        for i in 0..16 {
+            diff |= msg_key[i] ^ expected_msg_key[i];
+        }
+        if diff != 0 {
+            return Err(RustGramError::Crypto {
+                reason: "MTProto 2.0 msg_key verification failed".to_string(),
+            });
+        }
+
+        let salt = i64::from_le_bytes([
+            plaintext[0], plaintext[1], plaintext[2], plaintext[3], plaintext[4], plaintext[5], plaintext[6], plaintext[7],
+        ]);
+        let session_id = i64::from_le_bytes([
+            plaintext[8], plaintext[9], plaintext[10], plaintext[11], plaintext[12], plaintext[13], plaintext[14], plaintext[15],
+        ]);
+        let msg_id = i64::from_le_bytes([
+            plaintext[16], plaintext[17], plaintext[18], plaintext[19], plaintext[20], plaintext[21], plaintext[22], plaintext[23],
+        ]);
+        let seq_no = i32::from_le_bytes([plaintext[24], plaintext[25], plaintext[26], plaintext[27]]);
+        let msg_len = i32::from_le_bytes([plaintext[28], plaintext[29], plaintext[30], plaintext[31]]);
+        if msg_len < 0 || 32 + (msg_len as usize) > plaintext.len() {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid inner message length".to_string(),
+            });
+        }
+        let pad_len = plaintext.len() - (32 + msg_len as usize);
+        if !(12..=1024).contains(&pad_len) {
+            return Err(RustGramError::Crypto {
+                reason: "MTProto 2.0 padding outside 12..=1024 range".to_string(),
+            });
+        }
+        Ok((salt, session_id, msg_id, seq_no, plaintext[32..32 + msg_len as usize].to_vec()))
+    }
+
+    pub fn factorize_pq(pq: u64) -> (u64, u64) {
+        if pq % 2 == 0 {
+            return (2, pq / 2);
+        }
+        let mut g = 1u64;
+        let mut x = 2u128;
+        let mut y = 2u128;
+        let n = u128::from(pq);
+        let mut c = 1u128;
+        while g == 1 {
+            x = (x * x + c) % n;
+            y = (y * y + c) % n;
+            y = (y * y + c) % n;
+            let diff = x.abs_diff(y);
+            g = gcd_u64(diff as u64, pq);
+            if g == pq {
+                c += 1;
+                x = 2;
+                y = 2;
+                g = 1;
+            }
+        }
+        let other = pq / g;
+        if g < other {
+            (g, other)
+        } else {
+            (other, g)
+        }
+    }
+
+    pub fn dh_shared_secret(g_a: &[u8], b_secret: &[u8], dh_prime: &[u8]) -> Vec<u8> {
+        let ga_big = BigUint::from_bytes_be(g_a);
+        let b_big = BigUint::from_bytes_be(b_secret);
+        let p_big = BigUint::from_bytes_be(dh_prime);
+        let shared = ga_big.modpow(&b_big, &p_big);
+        let mut out = shared.to_bytes_be();
+        if out.len() < 256 {
+            let mut padded = vec![0u8; 256 - out.len()];
+            padded.extend_from_slice(&out);
+            out = padded;
+        }
+        out
+    }
+}
+
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    a
+}
+
+pub struct MtprotoEngine {
+    account: i32,
+    endpoints: DashMap<i32, DcEndpoint>,
+    auth_keys: DashMap<i32, Vec<u8>>,
+    salts: DashMap<i32, i64>,
+    session_ids: DashMap<i32, i64>,
+    seq_nos: DashMap<i32, AtomicI32>,
+    replay_guards: DashMap<i32, Arc<Mutex<ReplayGuard>>>,
+    pending_queue: Arc<Mutex<Vec<QueuedRequest>>>,
+    generation: Arc<AtomicU64>,
+    reconnect_notify: Arc<Notify>,
+    connection_state: AtomicI32,
+    next_request_id: AtomicU64,
+    last_msg_id: AtomicU64,
+}
+
+impl MtprotoEngine {
+    pub fn new(account: i32) -> Self {
+        let endpoints = DashMap::new();
+        let defaults = [
+            (1, "149.154.175.53", 443),
+            (2, "149.154.167.51", 443),
+            (3, "149.154.175.100", 443),
+            (4, "149.154.167.91", 443),
+            (5, "91.108.56.130", 443),
+        ];
+        for (dc_id, host, port) in defaults {
+            endpoints.insert(
+                dc_id,
+                DcEndpoint {
+                    dc_id,
+                    host: host.to_string(),
+                    port,
+                    is_media_only: false,
+                },
+            );
+        }
+        Self {
+            account,
+            endpoints,
+            auth_keys: DashMap::new(),
+            salts: DashMap::new(),
+            session_ids: DashMap::new(),
+            seq_nos: DashMap::new(),
+            replay_guards: DashMap::new(),
+            pending_queue: Arc::new(Mutex::new(Vec::new())),
+            generation: Arc::new(AtomicU64::new(1)),
+            reconnect_notify: Arc::new(Notify::new()),
+            connection_state: AtomicI32::new(ConnectionStatus::Connecting as i32),
+            next_request_id: AtomicU64::new(1),
+            last_msg_id: AtomicU64::new(0),
+        }
+    }
+
+    pub fn set_dc_endpoint(&self, endpoint: DcEndpoint) {
+        self.endpoints.insert(endpoint.dc_id, endpoint);
+    }
+
+    pub fn set_dc_auth_key(&self, dc_id: i32, auth_key: Vec<u8>, salt: i64) -> RustResult<()> {
+        if auth_key.len() != 256 {
+            return Err(RustGramError::Crypto {
+                reason: "auth_key must be 256 bytes".to_string(),
+            });
+        }
+        self.auth_keys.insert(dc_id, auth_key);
+        self.salts.insert(dc_id, salt);
+        let mut rng_bytes = [0u8; 8];
+        rand::thread_rng().fill_bytes(&mut rng_bytes);
+        self.session_ids
+            .entry(dc_id)
+            .or_insert_with(|| i64::from_le_bytes(rng_bytes));
+        self.seq_nos.entry(dc_id).or_insert_with(|| AtomicI32::new(0));
+        self.replay_guards
+            .entry(dc_id)
+            .or_insert_with(|| Arc::new(Mutex::new(ReplayGuard::new())));
+        Ok(())
+    }
+
+    pub fn next_msg_id(&self) -> i64 {
+        let now_nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let secs = now_nanos / 1_000_000_000;
+        let frac = ((now_nanos % 1_000_000_000) << 32) / 1_000_000_000;
+        let candidate = (((secs << 32) | frac) & !3) as u64;
+        loop {
+            let prev = self.last_msg_id.load(Ordering::Relaxed);
+            let next = if candidate > prev { candidate } else { prev + 4 };
+            if self
+                .last_msg_id
+                .compare_exchange(prev, next, Ordering::SeqCst, Ordering::Relaxed)
+                .is_ok()
+            {
+                return next as i64;
+            }
+        }
+    }
+
+    pub fn on_network_changed(&self, has_network: bool) -> RustResult<()> {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.reconnect_notify.notify_waiters();
+        if !has_network {
+            self.connection_state
+                .store(ConnectionStatus::WaitingForNetwork as i32, Ordering::SeqCst);
+            emit_notification(self.account, 1002, ConnectionStatus::WaitingForNetwork as i64, 0, "net_down");
+            return Ok(());
+        }
+        self.connection_state
+            .store(ConnectionStatus::Connecting as i32, Ordering::SeqCst);
+        emit_notification(self.account, 1002, ConnectionStatus::Connecting as i64, 0, "net_reconnect");
+
+        let pending_to_replay: Vec<QueuedRequest> = {
+            let guard = self.pending_queue.lock().map_err(|_| RustGramError::Network {
+                reason: "Pending queue lock failed".to_string(),
+            })?;
+            guard
+                .iter()
+                .filter(|r| r.priority == TaskPriority::Critical || r.priority == TaskPriority::High)
+                .cloned()
+                .collect()
+        };
+
+        let rt = tokio_runtime()?;
+        for req in pending_to_replay {
+            if let Some(ep) = self.endpoints.get(&req.dc_id) {
+                let host = ep.host.clone();
+                let port = ep.port;
+                let auth_key = self.auth_keys.get(&req.dc_id).map(|k| k.clone());
+                let salt = self.salts.get(&req.dc_id).map(|s| *s).unwrap_or(0);
+                let session_id = self.session_ids.get(&req.dc_id).map(|s| *s).unwrap_or(1);
+                let msg_id = self.next_msg_id();
+                let seq_no = self
+                    .seq_nos
+                    .get(&req.dc_id)
+                    .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
+                    .unwrap_or(1);
+                let gen_ref = Arc::clone(&self.generation);
+                let my_gen = gen_ref.load(Ordering::Relaxed);
+                let notify_ref = Arc::clone(&self.reconnect_notify);
+                let pending_ref = Arc::clone(&self.pending_queue);
+                let account = self.account;
+                let replay_guard = self
+                    .replay_guards
+                    .get(&req.dc_id)
+                    .map(|g| Arc::clone(&g));
+
+                rt.spawn(async move {
+                    if let Some(key) = auth_key {
+                        let res = execute_mtproto_tcp(
+                            &host,
+                            port,
+                            &key,
+                            salt,
+                            session_id,
+                            msg_id,
+                            seq_no,
+                            &req.payload,
+                            gen_ref,
+                            my_gen,
+                            notify_ref,
+                            replay_guard,
+                        )
+                        .await;
+                        if let Ok(mut queue) = pending_ref.lock() {
+                            queue.retain(|item| item.request_id != req.request_id);
+                        }
+                        if res.is_ok() {
+                            emit_notification(account, 1002, ConnectionStatus::Connected as i64, 0, "net_connected");
+                        }
+                        if let Ok(mut tx_opt) = req.reply_tx.lock() {
+                            if let Some(tx) = tx_opt.take() {
+                                let _ = tx.send(res);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn send_encrypted_request(
+        &self,
+        dc_id: i32,
+        priority: TaskPriority,
+        payload: Vec<u8>,
+    ) -> RustResult<Vec<u8>> {
+        let ep = self.endpoints.get(&dc_id).ok_or_else(|| RustGramError::Network {
+            reason: format!("Unknown DC endpoint {}", dc_id),
+        })?;
+        let auth_key = self
+            .auth_keys
+            .get(&dc_id)
+            .ok_or_else(|| RustGramError::Crypto {
+                reason: format!("Missing auth_key for DC {}", dc_id),
+            })?
+            .clone();
+        let salt = self.salts.get(&dc_id).map(|s| *s).unwrap_or(0);
+        let session_id = self.session_ids.get(&dc_id).map(|s| *s).unwrap_or(1);
+        let msg_id = self.next_msg_id();
+        let seq_no = self
+            .seq_nos
+            .get(&dc_id)
+            .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
+            .unwrap_or(1);
+        let replay_guard = self
+            .replay_guards
+            .get(&dc_id)
+            .map(|g| Arc::clone(&g));
+
+        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed) as i64;
+        let (tx, rx) = oneshot::channel();
+        let reply_tx = Arc::new(Mutex::new(Some(tx)));
+
+        {
+            let mut queue = self.pending_queue.lock().map_err(|_| RustGramError::Network {
+                reason: "Pending queue lock failed".to_string(),
+            })?;
+            queue.push(QueuedRequest {
+                request_id,
+                dc_id,
+                priority,
+                payload: payload.clone(),
+                reply_tx: Arc::clone(&reply_tx),
+            });
+        }
+
+        let host = ep.host.clone();
+        let port = ep.port;
+        let gen_ref = Arc::clone(&self.generation);
+        let my_gen = gen_ref.load(Ordering::Relaxed);
+        let notify_ref = Arc::clone(&self.reconnect_notify);
+        let pending_ref = Arc::clone(&self.pending_queue);
+
+        let rt = tokio_runtime()?;
+        rt.spawn(async move {
+            let res = execute_mtproto_tcp(
+                &host,
+                port,
+                &auth_key,
+                salt,
+                session_id,
+                msg_id,
+                seq_no,
+                &payload,
+                gen_ref,
+                my_gen,
+                notify_ref,
+                replay_guard,
+            )
+            .await;
+            if res.is_ok() {
+                if let Ok(mut queue) = pending_ref.lock() {
+                    queue.retain(|item| item.request_id != request_id);
+                }
+                if let Ok(mut tx_opt) = reply_tx.lock() {
+                    if let Some(sender) = tx_opt.take() {
+                        let _ = sender.send(res);
+                    }
+                }
+            } else if priority == TaskPriority::Background {
+                if let Ok(mut queue) = pending_ref.lock() {
+                    queue.retain(|item| item.request_id != request_id);
+                }
+                if let Ok(mut tx_opt) = reply_tx.lock() {
+                    if let Some(sender) = tx_opt.take() {
+                        let _ = sender.send(res);
+                    }
+                }
+            }
+        });
+
+        rt.block_on(async {
+            match tokio::time::timeout(Duration::from_secs(15), rx).await {
+                Ok(Ok(inner)) => inner,
+                Ok(Err(_)) => Err(RustGramError::Network {
+                    reason: "Request channel closed".to_string(),
+                }),
+                Err(_) => Err(RustGramError::Network {
+                    reason: "MTProto request timed out".to_string(),
+                }),
+            }
+        })
+    }
+
+    pub fn probe_dc_latency_ms(&self, dc_id: i32) -> RustResult<i64> {
+        let ep = self.endpoints.get(&dc_id).ok_or_else(|| RustGramError::Network {
+            reason: format!("Unknown DC {}", dc_id),
+        })?;
+        let addr = format!("{}:{}", ep.host, ep.port);
+        let rt = tokio_runtime()?;
+        rt.block_on(async move {
+            let start = tokio::time::Instant::now();
+            let stream = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(&addr))
+                .await
+                .map_err(|_| RustGramError::Network {
+                    reason: "DC probe timed out".to_string(),
+                })??;
+            let _ = stream.set_nodelay(true);
+            Ok(start.elapsed().as_millis() as i64)
+        })
+    }
+}
+
+async fn execute_mtproto_tcp(
+    host: &str,
+    port: u16,
+    auth_key: &[u8],
+    salt: i64,
+    session_id: i64,
+    msg_id: i64,
+    seq_no: i32,
+    payload: &[u8],
+    generation: Arc<AtomicU64>,
+    expected_gen: u64,
+    reconnect_notify: Arc<Notify>,
+    replay_guard: Option<Arc<Mutex<ReplayGuard>>>,
+) -> RustResult<Vec<u8>> {
+    let encrypted = MtprotoCrypto::encrypt_packet(auth_key, salt, session_id, msg_id, seq_no, payload)?;
+    let addr = format!("{}:{}", host, port);
+    let mut stream = tokio::select! {
+        res = TcpStream::connect(&addr) => res?,
+        _ = reconnect_notify.notified() => {
+            return Err(RustGramError::Network {
+                reason: "Aborted connect due to network switch".to_string(),
+            });
+        }
+    };
+    let _ = stream.set_nodelay(true);
+
+    let mut framed = Vec::with_capacity(4 + encrypted.len());
+    framed.push(0xEF);
+    let words = encrypted.len() / 4;
+    if words < 0x7F {
+        framed.push(words as u8);
+    } else {
+        framed.push(0x7F);
+        framed.push((words & 0xFF) as u8);
+        framed.push(((words >> 8) & 0xFF) as u8);
+        framed.push(((words >> 16) & 0xFF) as u8);
+    }
+    framed.extend_from_slice(&encrypted);
+
+    stream.write_all(&framed).await?;
+    stream.flush().await?;
+
+    let mut hdr = [0u8; 1];
+    tokio::select! {
+        res = stream.read_exact(&mut hdr) => {
+            res?;
+        }
+        _ = reconnect_notify.notified() => {
+            return Err(RustGramError::Network {
+                reason: "Socket dropped for aggressive reconnect".to_string(),
+            });
+        }
+    }
+    if generation.load(Ordering::Relaxed) != expected_gen {
+        return Err(RustGramError::Network {
+            reason: "Stale socket generation".to_string(),
+        });
+    }
+    let resp_words = if hdr[0] < 0x7F {
+        usize::from(hdr[0])
+    } else {
+        let mut ext = [0u8; 3];
+        stream.read_exact(&mut ext).await?;
+        usize::from(ext[0]) | (usize::from(ext[1]) << 8) | (usize::from(ext[2]) << 16)
+    };
+    let byte_len = resp_words.saturating_mul(4);
+    if byte_len == 0 || byte_len > 16 * 1024 * 1024 {
+        return Err(RustGramError::Protocol {
+            reason: "Invalid MTProto abridged frame length".to_string(),
+        });
+    }
+    let mut resp_buf = vec![0u8; byte_len];
+    stream.read_exact(&mut resp_buf).await?;
+
+    let (_, _, resp_msg_id, _, inner) = MtprotoCrypto::decrypt_packet(auth_key, &resp_buf)?;
+    if let Some(guard) = replay_guard {
+        if let Ok(mut g) = guard.lock() {
+            g.verify_and_record(resp_msg_id as u64)?;
+        }
+    }
+    Ok(inner)
+}

@@ -150,6 +150,13 @@ public class Utilities {
     }
 
     public static void aesIgeEncryptionByteArray(byte[] buffer, byte[] key, byte[] iv, boolean encrypt, boolean changeIv, int offset, int length) {
+        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 32 && length % 16 == 0 && org.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] res = org.rustgram.core.RustEventDispatcher.aesIge(buffer, key, changeIv ? iv : iv.clone(), encrypt);
+            if (res != null && res.length == buffer.length) {
+                System.arraycopy(res, 0, buffer, 0, res.length);
+                return;
+            }
+        }
         aesIgeEncryptionByteArray(buffer, key, changeIv ? iv : iv.clone(), encrypt, offset, length);
     }
 
