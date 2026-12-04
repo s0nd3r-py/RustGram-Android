@@ -11,19 +11,18 @@ permissions:
   contents: write
 
 jobs:
-  build-android:
+  warm-rust:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          submodules: recursive
+          submodules: false
 
       - name: Free disk space on runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/share/powershell /usr/local/julia* || true
-          df -h
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -37,7 +36,6 @@ jobs:
           yes | "${SDK_MANAGER}" --licenses > /dev/null || true
           "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
           echo "${ANDROID_HOME}/cmake/3.22.1/bin" >> "${GITHUB_PATH}"
-          echo "${ANDROID_HOME}/platform-tools" >> "${GITHUB_PATH}"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
@@ -55,24 +53,195 @@ jobs:
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: Set up ccache
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: cmake-afat-${{ runner.os }}
-          max-size: 2G
-
-      - name: Cache Cargo and Gradle
+      - name: Cache Cargo registry
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-reg-${{ hashFiles('rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-reg-
+
+      - name: Build Rust Core and UniFFI Kotlin bindings
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: "true"
+        run: |
+          mkdir -p TMessagesProj/src/main/jniLibs
+          (cd rustgram-core && \
+            cargo ndk -t arm64-v8a -t armeabi-v7a -o ../TMessagesProj/src/main/jniLibs build --release && \
+            cargo run --release --bin uniffi-bindgen -- generate --library --config uniffi.toml --language kotlin --out-dir ../TMessagesProj/src/main/java --no-format ../TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so)
+          sccache --show-stats || true
+
+      - name: Upload Rust jniLibs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-jnilibs
+          path: TMessagesProj/src/main/jniLibs
+          retention-days: 1
+
+      - name: Upload Rust Kotlin bindings artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-kotlin
+          path: TMessagesProj/src/main/java/org/rustgram/core/rustgram_core.kt
+          retention-days: 1
+
+  warm-ndk:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/share/powershell /usr/local/julia* || true
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          df -h
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK, CMake and ccache
+        run: |
+          sudo apt-get update && sudo apt-get install -y ccache
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDK_MANAGER}" --licenses > /dev/null || true
+          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          echo "${ANDROID_HOME}/cmake/3.22.1/bin" >> "${GITHUB_PATH}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+          mkdir -p /tmp/ccache
+
+      - name: Restore ccache and Gradle caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/ccache
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-rustgram-v2-${{ hashFiles('rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock', '**/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-ndk-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', '**/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-rustgram-v2-
+            ${{ runner.os }}-ndk-${{ matrix.abi }}-
+
+      - name: Compile native C/C++ for ABI
+        env:
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
+          USE_CCACHE: "1"
+          CCACHE_DIR: /tmp/ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_MAXSIZE: "2G"
+          CCACHE_COMPRESS: "1"
+        run: |
+          chmod +x gradlew
+          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore --no-daemon --build-cache --stacktrace
+          ccache -s || true
+
+      - name: Upload ccache shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccache-${{ matrix.abi }}
+          path: /tmp/ccache
+          retention-days: 1
+
+  build-android:
+    needs: [warm-rust, warm-ndk]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: recursive
+
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/share/powershell /usr/local/julia* || true
+          sudo fallocate -l 4G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          df -h
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK, CMake and ccache
+        run: |
+          sudo apt-get update && sudo apt-get install -y ccache
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDK_MANAGER}" --licenses > /dev/null || true
+          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          echo "${ANDROID_HOME}/cmake/3.22.1/bin" >> "${GITHUB_PATH}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+
+      - name: Download prebuilt Rust jniLibs
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-jnilibs
+          path: TMessagesProj/src/main/jniLibs
+
+      - name: Download prebuilt Rust Kotlin bindings
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-kotlin
+          path: TMessagesProj/src/main/java/org/rustgram/core
+
+      - name: Download ccache arm64-v8a
+        uses: actions/download-artifact@v4
+        with:
+          name: ccache-arm64-v8a
+          path: /tmp/ccache-dl/arm64
+
+      - name: Download ccache armeabi-v7a
+        uses: actions/download-artifact@v4
+        with:
+          name: ccache-armeabi-v7a
+          path: /tmp/ccache-dl/armv7
+
+      - name: Merge ccache shards
+        env:
+          CCACHE_DIR: /tmp/ccache
+        run: |
+          mkdir -p /tmp/ccache
+          cp -rn /tmp/ccache-dl/arm64/* /tmp/ccache/ || true
+          cp -rn /tmp/ccache-dl/armv7/* /tmp/ccache/ || true
+          rm -rf /tmp/ccache-dl
+          ls -la TMessagesProj/src/main/jniLibs TMessagesProj/src/main/java/org/rustgram/core/rustgram_core.kt
+          ccache -s || true
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
       - name: Prepare release keystore
         run: |
@@ -93,16 +262,19 @@ jobs:
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
-          RUSTC_WRAPPER: sccache
-          SCCACHE_GHA_ENABLED: "true"
           USE_CCACHE: "1"
+          CCACHE_DIR: /tmp/ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: "true"
+          CCACHE_MAXSIZE: "4G"
+          CCACHE_COMPRESS: "1"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease --no-daemon --build-cache --stacktrace \
-            -PRUST_ABIS=arm64-v8a,armeabi-v7a \
+          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore --no-daemon --build-cache --max-workers=2 --stacktrace \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
             -PRELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
             -PRELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}"
+          ccache -s || true
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
