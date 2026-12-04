@@ -568,6 +568,7 @@
     <string name="RG_RustCryptoAccel">Rust Native Crypto Acceleration</string>
     <string name="RG_RustCryptoAccel_Desc">Route SHA-256/512, PBKDF2, AES-CBC/CTR and stack blur through rustgram-core.</string>
     <string name="RG_RustFlushCache">Flush &amp; Optimize Rust L1/L2 Cache</string>
+    <string name="RG_RustCacheStats">Rust L1/L2 Cache</string>
     <string name="RG_RustCacheFlushed">Rust cache flushed and optimized</string>
     <string name="RG_ConfirmSendStickers">Confirm sending stickers &amp; GIFs</string>
     <string name="RG_HideDateOnScroll">Hide floating date on scroll</string>
@@ -617,16 +618,90 @@
     <string name="DP_Donate_Method_Int">International payment systems</string>
     <string name="DP_Donate_Method_Rus">For residents of the Russian Federation</string>
     <string name="DP_Donate_Method_Uzb">For residents of Uzbekistan</string>
-    <string name="DP_Donate_Method_Surname">Please contact **@arsLan** if the payment system requires the recipient\'s personal information.</string>
+    <string name="DP_Donate_Method_Surname">Please contact **@s0nd3r** if the payment system requires the recipient\'s personal information.</string>
 
     <string name="DP_Donate_Exclusive">Exclusive for supporters</string>
     <string name="DP_Donate_ExclusiveDesc">Support the project and unlock all features.</string>
-    <!--Donations-->
 
-    <!--Alternative Support-->
     <string name="AS_Header">Alternative Support</string>
     <string name="AS_ZeroCost">Zero-Cost Support</string>
     <string name="AS_UsefulServices">Useful services</string>
     <string name="AS_DigitalGoods">Digital Goods</string>
-    <!--Alternative Support-->
+
+    <string name="RG_CustomFont">App Font</string>
+    <string name="RG_Font_Console">Console</string>
+    <string name="RG_Font_Handwriting">Handwriting</string>
+    <string name="RG_EmojiPack">Emoji Pack</string>
+    <string name="RG_EmojiPackApplied">Emoji pack activated</string>
+    <string name="RG_EmojiPackDownloadError">Failed to download emoji pack</string>
+    <string name="RG_AvatarShape">Avatar Shape</string>
+    <string name="RG_AvatarShape_Circle">Circle</string>
+    <string name="RG_AvatarShape_RoundedSquare">Rounded Square</string>
+    <string name="RG_AvatarShape_Squircle">Squircle</string>
+    <string name="RG_AvatarShape_Cookie">Material You: Cookie</string>
+    <string name="RG_AvatarShape_Clover">Material You: Clover</string>
+    <string name="RG_AvatarShape_Flower">Material You: Flower</string>
+    <string name="RG_AvatarShape_Burst">Material You: Burst</string>
+    <string name="RG_AvatarShape_Wave">Material You: Wave</string>
+    <string name="RG_AvatarShape_Diamond">Diamond</string>
+    <string name="RG_AvatarShape_Hexagon">Hexagon</string>
+    <string name="RG_AvatarShape_Heart">Heart</string>
+    <string name="RG_AvatarShape_Arch">Arch</string>
+    <string name="RG_MotionBlur">Scroll Motion Blur</string>
+    <string name="RG_MotionBlur_Directional">Directional (Scroll)</string>
+    <string name="RG_MotionBlur_Gaussian">Soft (Gaussian)</string>
+    <string name="RG_MotionBlur_Zoom">Dynamic (Zoom)</string>
+
+    <string name="RG_TabsOrganizer_Order">Tab Order &amp; Visibility</string>
+    <string name="RG_TabEnabled">Visible</string>
+    <string name="RG_TabHidden">Hidden</string>
+    <string name="RG_TabHideAction">Hide tab</string>
+    <string name="RG_TabShowAction">Show tab</string>
+    <string name="RG_TabMoveLeft">Move left</string>
+    <string name="RG_TabMoveRight">Move right</string>
+    <string name="RG_TabsOrganizer_Hint">Tap any tab above or in the list to toggle visibility or reorder.</string>
+
+    <string name="RG_GhostAndVault_Header">Ghost Mode &amp; Local Vault</string>
+    <string name="RG_GhostDontRead">Do not mark messages as read</string>
+    <string name="RG_GhostDontRead_Desc">Prevents sending read receipts when opening chats</string>
+    <string name="RG_GhostDontTyping">Hide typing indicator</string>
+    <string name="RG_GhostDontTyping_Desc">Blocks outgoing typing and recording statuses</string>
+    <string name="RG_SaveDeletedMsgs">Save deleted messages</string>
+    <string name="RG_SaveDeletedMsgs_Desc">Preserves deleted messages in local Rust SQLite vault</string>
+    <string name="RG_SaveEditHistory">Save edit history</string>
+    <string name="RG_SaveEditHistory_Desc">Logs message text revisions into local Rust vault</string>
+    <string name="RG_StripTrackers">Strip URL tracking parameters</string>
+    <string name="RG_StripTrackers_Desc">Removes utm_*, fbclid, yclid, igsh and similar trackers via Rust</string>
+    <string name="RG_Vault_Title">Deleted &amp; Edit Vault</string>
+    <string name="RG_Vault_Empty">Vault is empty</string>
+
+    <string name="RG_Plugins_Title">Plugins (ExteraGram)</string>
+    <string name="RG_Plugins_CategoryDesc">Import &amp; run .plugin scripts on native Rust VM</string>
+    <string name="RG_Plugins_Actions">Install Plugin</string>
+    <string name="RG_Plugins_ImportFile">Import .plugin file</string>
+    <string name="RG_Plugins_PasteCode">Paste .plugin Python source</string>
+    <string name="RG_Plugins_CompatDesc">Supports ExteraGram .plugin metadata, create_settings() UI, and outgoing message hooks.</string>
+    <string name="RG_Plugins_Installed">Installed Plugins</string>
+    <string name="RG_Plugins_Empty">No plugins installed</string>
+    <string name="RG_Plugins_Configure">Plugin Settings</string>
+    <string name="RG_Plugins_InstallError">Failed to parse or install plugin</string>
+
+    <string name="RG_Engine_Title">Rust Engine, Network &amp; Vault</string>
+    <string name="RG_Engine_CategoryDesc">Tokio DC latency prober, 120/144Hz unlock, DSP &amp; vault</string>
+    <string name="RG_Engine_Telemetry">Live Engine Telemetry</string>
+    <string name="RG_Engine_DisplayRate">Display Refresh Rate</string>
+    <string name="RG_Engine_PingDC">Tokio DC Latency Race</string>
+    <string name="RG_Engine_TelemetryDesc">Powered by Rust Tokio multi-thread I/O, Rayon workers and bundled SQLite WAL.</string>
+    <string name="RG_Engine_Exclusive">Exclusive Optimizations &amp; Tools</string>
+    <string name="RG_HighRefreshUnlock">Unlock 120/144Hz Refresh Rate</string>
+    <string name="RG_HighRefreshUnlock_Desc">Forces preferred high-FPS display mode and interpolators</string>
+    <string name="RG_VoiceStudio">Rust Voice Studio DSP</string>
+    <string name="RG_VoiceStudio_Studio">Studio Voice</string>
+    <string name="RG_VoiceStudio_Gate">Noise Gate</string>
+    <string name="RG_VoiceStudio_Podcast">Warm Podcast</string>
+    <string name="RG_UrlShield_Title">Rust URL Phishing &amp; Tracker Shield</string>
+    <string name="RG_UrlShield_Desc">Detects Punycode/IDN spoofing and strips link trackers in Rust</string>
+    <string name="RG_UrlShield_Warn">Suspicious link detected (Punycode or unencrypted host). Open anyway?</string>
+    <string name="RG_BlurBehindMessage">iOS Blur on Message Hold</string>
+    <string name="RG_BlurBehindMessage_Desc">Highlights and pops out the selected message while smoothly blurring the chat background like Telegram on iPhone</string>
 </resources>

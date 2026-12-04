@@ -119,6 +119,14 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
             );
             items.add(UItem.asShadow(getString(R.string.CP_MainTabs_Layout_Desc)));
 
+            items.add(UItem.asHeader(getString(R.string.RG_TabsOrganizer_Order)));
+            for (int i = 0; i < tabs.size(); i++) {
+                MainTabsManager.Tab tab = tabs.get(i);
+                String statusText = tab.enabled ? getString(R.string.RG_TabEnabled) : getString(R.string.RG_TabHidden);
+                items.add(UItem.asButton(100 + i, getTabTitle(tab.getType()), statusText));
+            }
+            items.add(UItem.asShadow(getString(R.string.RG_TabsOrganizer_Hint)));
+
             items.add(UItem.asHeader(getString(R.string.ActionsChartTitle)));
             items.add(SettingsHelper.asSwitchCG(forceOpenChats, getString(R.string.CP_MainTabs_ForceOpenChats), getString(R.string.CP_MainTabs_ForceOpenChats_Desc))
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats())
@@ -193,7 +201,61 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == forceOpenChats) {
             CherrygramAppearanceConfig.INSTANCE.setMainTabsForceOpenChats(!CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats());
+        } else if (item.id >= 100 && item.id < 100 + tabs.size()) {
+            int idx = item.id - 100;
+            showTabActionsDialog(idx);
         }
+    }
+
+    private String getTabTitle(MainTabsManager.TabType type) {
+        switch (type) {
+            case CHATS: return getString(R.string.MainTabsChats);
+            case CONTACTS: return getString(R.string.MainTabsContacts);
+            case CALLS: return getString(R.string.Calls);
+            case SETTINGS: return getString(R.string.Settings);
+            case PROFILE: return getString(R.string.MainTabsProfile);
+            case SEARCH: return getString(R.string.Search);
+            default: return type.name();
+        }
+    }
+
+    private void showTabActionsDialog(int index) {
+        if (getParentActivity() == null || index < 0 || index >= tabs.size()) return;
+        MainTabsManager.Tab tab = tabs.get(index);
+        ArrayList<String> options = new ArrayList<>();
+        ArrayList<Runnable> actions = new ArrayList<>();
+        if (tab.getType() != MainTabsManager.TabType.CHATS) {
+            options.add(tab.enabled ? getString(R.string.RG_TabHideAction) : getString(R.string.RG_TabShowAction));
+            actions.add(() -> {
+                tab.enabled = !tab.enabled;
+                onTabsChanged();
+                updateRows(true);
+            });
+        }
+        if (index > 0) {
+            options.add(getString(R.string.RG_TabMoveLeft));
+            actions.add(() -> {
+                MainTabsManager.Tab swapped = tabs.remove(index);
+                tabs.add(index - 1, swapped);
+                onTabsChanged();
+                updateRows(true);
+            });
+        }
+        if (index + 1 < tabs.size()) {
+            options.add(getString(R.string.RG_TabMoveRight));
+            actions.add(() -> {
+                MainTabsManager.Tab swapped = tabs.remove(index);
+                tabs.add(index + 1, swapped);
+                onTabsChanged();
+                updateRows(true);
+            });
+        }
+        if (options.isEmpty()) return;
+        uz.unnarsx.cherrygram.helpers.ui.PopupHelper.show(options, getTabTitle(tab.getType()), -1, getContext(), which -> {
+            if (which >= 0 && which < actions.size()) {
+                actions.get(which).run();
+            }
+        });
     }
 
     private void resetMainTabsOrder() {
@@ -205,7 +267,9 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void onTabsChanged() {
+        MainTabsManager.INSTANCE.saveTabs(tabs);
         tabsChanged = true;
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.cgTabsUpdated);
         if (getParentLayout() != null) {
             getParentLayout().rebuildAllFragmentViews(false, false);
         }

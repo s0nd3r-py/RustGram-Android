@@ -58,6 +58,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int proxyRow = 9;
 
     private final int alternativeSupportRow = 10;
+    private final int rustEngineRow = 11;
+    private final int pluginsRow = 12;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -191,8 +193,28 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
+                        rustEngineRow,
+                        0xFFEA580C, 0xFF9A3412,
+                        R.drawable.settings_filled_solar,
+                        applyNewSpan(getString(R.string.RG_Engine_Title)),
+                        getString(R.string.RG_Engine_CategoryDesc),
+                        true
+                )
+        );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
+                        pluginsRow,
+                        IconBackgroundColors.BLUE_ALT.top, IconBackgroundColors.BLUE_ALT.bottom,
+                        R.drawable.settings_customize_filled_solar,
+                        applyNewSpan(getString(R.string.RG_Plugins_Title)),
+                        getString(R.string.RG_Plugins_CategoryDesc),
+                        true
+                )
+        );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
                         aboutRow,
-                        0xFFE54C7F, 0xFFA33156,
+                        0xFFEA580C, 0xFF7C2D12,
                         R.drawable.settings_info_filled_solar,
                         getString(R.string.CGP_Header_About),
                         getString(R.string.CGP_Header_About_Desc),
@@ -253,6 +275,10 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createPrivacy(this);
         } else if (item.id == aboutRow) {
             CherrygramPreferencesNavigator.INSTANCE.createAbout(this);
+        } else if (item.id == rustEngineRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
+        } else if (item.id == pluginsRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createPlugins(this);
         } else if (item.id == supportRow) {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
         } else if (item.id == proxyRow) {

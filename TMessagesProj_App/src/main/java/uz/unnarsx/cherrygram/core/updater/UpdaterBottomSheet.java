@@ -295,45 +295,14 @@ public class UpdaterBottomSheet extends BottomSheet {
         return imageView;
     }
 
-    private StickerImageView createRandomStickerView() {
-        int randomIndex = new Random().nextInt(RANDOM_UPDATE_STICKERS.length);
-        StickerImageView imageView = createStaticStickerView(RANDOM_UPDATE_STICKERS[randomIndex]);
-
-        Runnable changeStickerAction = () -> {
-            int newIndex = new Random().nextInt(RANDOM_UPDATE_STICKERS.length);
-            imageView.setStickerNum(RANDOM_UPDATE_STICKERS[newIndex]);
-            if (imageView.getImageReceiver() != null) {
-                imageView.getImageReceiver().setAutoRepeat(1);
-            }
-        };
-
-        imageView.setOnClickListener(v -> {
-            changeStickerAction.run();
-            if (stickerUpdateRunnable != null) {
-                AndroidUtilities.cancelRunOnUIThread(stickerUpdateRunnable);
-                AndroidUtilities.runOnUIThread(stickerUpdateRunnable, 5000);
-            }
-        });
-
-        stickerUpdateRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (imageView.isAttachedToWindow()) {
-                    changeStickerAction.run();
-                    AndroidUtilities.runOnUIThread(this, 5000);
-                }
-            }
-        };
-        AndroidUtilities.runOnUIThread(stickerUpdateRunnable, 5000);
-
-        return imageView;
+    private View createRandomStickerView() {
+        return createStaticStickerView(NO_UPDATE_STICKER_NUM);
     }
 
-    private StickerImageView createStaticStickerView(int stickerNum) {
-        StickerImageView imageView = new StickerImageView(getContext(), currentAccount);
-        imageView.setStickerPackName(STICKER_PACK_NAME);
-        imageView.setStickerNum(stickerNum);
-        imageView.getImageReceiver().setAutoRepeat(1);
+    private View createStaticStickerView(int stickerNum) {
+        android.widget.ImageView imageView = new android.widget.ImageView(getContext());
+        imageView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        imageView.setImageDrawable(ContextCompat.getDrawable(getContext(), R.drawable.cg_logo_notch));
         return imageView;
     }
 

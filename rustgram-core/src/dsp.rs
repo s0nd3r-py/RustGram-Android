@@ -118,3 +118,36 @@ pub fn analyze_pcm_beat(pcm: &[u8], is_float: bool, prev_ema: f32) -> PcmBeatRes
     let beat = (delta * 3.5).min(1.0);
     PcmBeatResult { beat, next_ema }
 }
+
+pub fn enhance_voice_pcm(pcm: &[u8], profile: u8) -> Vec<u8> {
+    if profile == 0 || pcm.len() < 2 {
+        return pcm.to_vec();
+    }
+    let samples = pcm.len() / 2;
+    let mut out = Vec::with_capacity(samples * 2);
+    let (gate_thresh, drive, presence) = match profile {
+        1 => (0.012f32, 1.35f32, 0.28f32),
+        2 => (0.028f32, 1.15f32, 0.10f32),
+        3 => (0.015f32, 1.55f32, 0.22f32),
+        _ => (0.010f32, 1.20f32, 0.15f32),
+    };
+    let mut prev = 0.0f32;
+    let mut env = 0.0f32;
+    for chunk in pcm.chunks_exact(2) {
+        let s = f32::from(i16::from_le_bytes([chunk[0], chunk[1]])) / 32768.0;
+        let abs_s = s.abs();
+        env = env * 0.96 + abs_s * 0.04;
+        let gate_gain = if env < gate_thresh {
+            (env / gate_thresh).powi(2)
+        } else {
+            1.0
+        };
+        let high = s - prev;
+        prev = s;
+        let shaped = (s + high * presence) * gate_gain * drive;
+        let limited = shaped.tanh();
+        let quant = (limited * 32767.0).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+        out.extend_from_slice(&quant.to_le_bytes());
+    }
+    out
+}

@@ -105,6 +105,15 @@ public class Emoji {
         placeholderPaint.setColor(0x00000000);
     }
 
+    public static void clearEmojiBitmapCache() {
+        for (int a = 0; a < emojiBmp.length; a++) {
+            for (int b = 0; b < emojiBmp[a].length; b++) {
+                emojiBmp[a][b] = null;
+                loadingEmoji[a][b] = false;
+            }
+        }
+    }
+
     public static void preloadEmoji(CharSequence code) {
         final DrawableInfo info = getDrawableInfo(code);
         if (info != null) {
@@ -323,14 +332,6 @@ public class Emoji {
 
         @Override
         public void draw(Canvas canvas) {
-            if (!isLoaded()) {
-                loadEmoji(info.page, info.page2);
-                placeholderPaint.setColor(placeholderColor);
-                Rect bounds = getBounds();
-                canvas.drawCircle(bounds.centerX(), bounds.centerY(), bounds.width() * .4f, placeholderPaint);
-                return;
-            }
-
             Rect b;
             if (fullSize) {
                 b = getDrawRect();
@@ -338,11 +339,21 @@ public class Emoji {
                 b = getBounds();
             }
 
-            if (CherrygramCoreConfig.INSTANCE.getSystemEmoji()) {
+            boolean useCustomPack = me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack();
+            if (useCustomPack || CherrygramCoreConfig.INSTANCE.getSystemEmoji()) {
                 String emoji = fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
-                textPaint.setTypeface(FontHelper.getSystemEmojiTypeface());
+                android.graphics.Typeface customTf = useCustomPack ? me.s0nd3r.rustgram.core.RustEmojiManager.getActiveEmojiTypeface() : null;
+                textPaint.setTypeface(customTf != null ? customTf : FontHelper.getSystemEmojiTypeface());
                 textPaint.setTextSize(b.height() * 0.8f);
                 canvas.drawText(emoji, 0, emoji.length(), b.left, b.bottom - b.height() * 0.225f, textPaint);
+                return;
+            }
+
+            if (!isLoaded()) {
+                loadEmoji(info.page, info.page2);
+                placeholderPaint.setColor(placeholderColor);
+                Rect bounds = getBounds();
+                canvas.drawCircle(bounds.centerX(), bounds.centerY(), bounds.width() * .4f, placeholderPaint);
                 return;
             }
 
@@ -375,7 +386,9 @@ public class Emoji {
 
         @Override
         public boolean isLoaded() {
-            return emojiBmp[info.page][info.page2] != null;
+            return me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()
+                    || CherrygramCoreConfig.INSTANCE.getSystemEmoji()
+                    || emojiBmp[info.page][info.page2] != null;
         }
 
         @Override

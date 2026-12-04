@@ -1542,6 +1542,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             @Override
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
                 checkStopHeavyOperations(newState);
+                me.s0nd3r.rustgram.core.RustMotionBlurController.onRecyclerScrollStateChanged(recyclerView, newState);
                 if (newState != SCROLL_STATE_IDLE && currentChildView != null) {
                     if (selectChildRunnable != null) {
                         AndroidUtilities.cancelRunOnUIThread(selectChildRunnable);
@@ -1572,6 +1573,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
 
             @Override
             public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                me.s0nd3r.rustgram.core.RustMotionBlurController.onRecyclerScrolled(recyclerView, dx, dy);
                 if (onScrollListener != null) {
                     onScrollListener.onScrolled(recyclerView, dx, dy);
                 }

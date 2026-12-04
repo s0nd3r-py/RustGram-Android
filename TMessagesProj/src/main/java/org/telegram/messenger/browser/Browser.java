@@ -374,6 +374,27 @@ public class Browser {
         if (!keepWebAuthTokens) {
             uri = withoutWebAuthTokens(uri);
         }
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers()
+                || uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard()) {
+            me.s0nd3r.rustgram.core.RustEventDispatcher.UrlAuditResult urlAudit = me.s0nd3r.rustgram.core.RustEventDispatcher.inspectUrlSafe(uri.toString());
+            if (urlAudit != null) {
+                if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers()
+                        && urlAudit.strippedParams > 0) {
+                    uri = Uri.parse(urlAudit.cleanUrl);
+                }
+                if (urlAudit.suspicious
+                        && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard()) {
+                    final Uri finalCheckedUri = uri;
+                    new org.telegram.ui.ActionBar.AlertDialog.Builder(context)
+                            .setTitle(LocaleController.getString(R.string.RG_UrlShield_Title))
+                            .setMessage(LocaleController.getString(R.string.RG_UrlShield_Warn) + "\n\n" + finalCheckedUri.toString())
+                            .setPositiveButton(LocaleController.getString(R.string.Open), (d, w) -> openUrl(context, finalCheckedUri, _allowCustom, false, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, true))
+                            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                            .show();
+                    return;
+                }
+            }
+        }
         final int currentAccount = UserConfig.selectedAccount;
         boolean[] forceBrowser = new boolean[]{false};
         boolean internalUri = isInternalUri(uri, forceBrowser);

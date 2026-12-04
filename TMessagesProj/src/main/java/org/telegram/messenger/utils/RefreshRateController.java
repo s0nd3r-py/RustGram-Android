@@ -263,27 +263,20 @@ public final class RefreshRateController {
         if (mode == null) return;
 
         final Window window = activity.getWindow();
-        //final WindowManager wm = window.getWindowManager();
-        //if (wm == null) return;
+        if (window == null) return;
 
         AndroidUtilities.setPreferredMaxRefreshRate(window, mode.getRefreshRate());
 
-        //final WindowManager.LayoutParams lp = window.getAttributes();
-
-        // Do nothing if the mode is already set
-        //if (lp.preferredDisplayModeId == mode.getModeId()) {
-        //    currentPreferredModeId = mode.getModeId();
-        //    return;
-        //}
-
-        //lp.preferredRefreshRate = mode.getRefreshRate();
-        //lp.preferredDisplayModeId = mode.getModeId();
-        //try {
-        //    window.setAttributes(lp);
-        //    wm.updateViewLayout(window.getDecorView(), lp);
-        //} catch (Exception e) {
-        //    FileLog.e(e);
-        //}
+        final WindowManager.LayoutParams lp = window.getAttributes();
+        if (lp != null && (lp.preferredDisplayModeId != mode.getModeId() || Math.abs(lp.preferredRefreshRate - mode.getRefreshRate()) > 0.5f)) {
+            lp.preferredRefreshRate = mode.getRefreshRate();
+            lp.preferredDisplayModeId = mode.getModeId();
+            try {
+                window.setAttributes(lp);
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
         currentPreferredModeId = mode.getModeId();
     }
 

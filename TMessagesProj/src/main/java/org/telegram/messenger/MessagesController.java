@@ -11454,6 +11454,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping()) {
+            return false;
+        }
         if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
             return false;
         }
@@ -14871,6 +14874,10 @@ public class MessagesController extends BaseController implements NotificationCe
             monoForumPeerId = threadId;
         } else {
             monoForumPeerId = 0;
+        }
+
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages() && !readNow) {
+            createReadTask = false;
         }
 
         if (createReadTask) {
@@ -19638,6 +19645,32 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
 
                 MessageObject.getDialogId(message);
+                if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory()) {
+                    String newText = message.message != null ? message.message : "";
+                    MessageObject cachedObj = null;
+                    ArrayList<MessageObject> arr = dialogMessage.get(message.dialog_id);
+                    if (arr != null) {
+                        for (int idx = 0; idx < arr.size(); idx++) {
+                            MessageObject mo = arr.get(idx);
+                            if (mo != null && mo.getId() == message.id) {
+                                cachedObj = mo;
+                                break;
+                            }
+                        }
+                    }
+                    String oldText = cachedObj != null && cachedObj.messageOwner != null && cachedObj.messageOwner.message != null
+                            ? cachedObj.messageOwner.message
+                            : "";
+                    if (!oldText.equals(newText) && (!oldText.isEmpty() || !newText.isEmpty())) {
+                        me.s0nd3r.rustgram.core.RustEventDispatcher.recordMessageEdit(
+                                currentAccount,
+                                message.dialog_id,
+                                message.id,
+                                oldText,
+                                newText
+                        );
+                    }
+                }
 
                 ConcurrentHashMap<Long, Integer> read_max = message.out ? dialogs_read_outbox_max : dialogs_read_inbox_max;
                 Integer value = read_max.get(message.dialog_id);

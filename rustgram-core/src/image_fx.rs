@@ -224,3 +224,54 @@ pub fn downscale_rgba_bilinear(
 
     Ok(out)
 }
+
+pub fn directional_motion_blur_rgba(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    vx: f32,
+    vy: f32,
+    intensity: f32,
+) -> RustResult<Vec<u8>> {
+    use rayon::prelude::*;
+    let (w, h) = validate_rgba(rgba.len(), width, height)?;
+    let strength = intensity.clamp(0.0, 1.0);
+    if strength <= 0.01 || (vx.abs() < 0.05 && vy.abs() < 0.05) {
+        return Ok(rgba.to_vec());
+    }
+    let mag = (vx * vx + vy * vy).sqrt().max(0.001);
+    let dx = (vx / mag) * strength * 14.0;
+    let dy = (vy / mag) * strength * 14.0;
+    let taps: usize = ((strength * 8.0).round() as usize).clamp(3, 9);
+    let stride = w * 4;
+    let mut out = vec![0u8; rgba.len()];
+
+    out.par_chunks_mut(stride).enumerate().for_each(|(y, row_out)| {
+        for x in 0..w {
+            let mut acc_r = 0.0f32;
+            let mut acc_g = 0.0f32;
+            let mut acc_b = 0.0f32;
+            let mut acc_a = 0.0f32;
+            let mut weight_sum = 0.0f32;
+            for t in 0..taps {
+                let frac = (t as f32 / (taps - 1).max(1) as f32) - 0.5;
+                let sx = (x as f32 + dx * frac).round().clamp(0.0, (w - 1) as f32) as usize;
+                let sy = (y as f32 + dy * frac).round().clamp(0.0, (h - 1) as f32) as usize;
+                let weight = 1.0 - (frac.abs() * 0.6);
+                let idx = sy * stride + sx * 4;
+                acc_r += f32::from(rgba[idx]) * weight;
+                acc_g += f32::from(rgba[idx + 1]) * weight;
+                acc_b += f32::from(rgba[idx + 2]) * weight;
+                acc_a += f32::from(rgba[idx + 3]) * weight;
+                weight_sum += weight;
+            }
+            let out_idx = x * 4;
+            row_out[out_idx] = (acc_r / weight_sum).clamp(0.0, 255.0) as u8;
+            row_out[out_idx + 1] = (acc_g / weight_sum).clamp(0.0, 255.0) as u8;
+            row_out[out_idx + 2] = (acc_b / weight_sum).clamp(0.0, 255.0) as u8;
+            row_out[out_idx + 3] = (acc_a / weight_sum).clamp(0.0, 255.0) as u8;
+        }
+    });
+
+    Ok(out)
+}

@@ -1,0 +1,151 @@
+package uz.unnarsx.cherrygram.preferences
+
+import android.view.View
+import me.s0nd3r.rustgram.core.RustEventDispatcher
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.LocaleController.getString
+import org.telegram.messenger.R
+import org.telegram.messenger.UserConfig
+import org.telegram.messenger.Utilities
+import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.Components.BulletinFactory
+import org.telegram.ui.Components.UItem
+import org.telegram.ui.Components.UniversalAdapter
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
+import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
+import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
+import kotlin.math.roundToInt
+
+class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
+
+    private val highRefreshRow = 1
+    private val voiceStudioRow = 2
+    private val urlShieldRow = 3
+    private val pingDcRow = 4
+    private val deletedVaultRow = 5
+
+    private var dcPingSummary = "..."
+
+    override fun getTitle(): CharSequence = getString(R.string.RG_Engine_Title)
+
+    override fun getKey(): String = "rg_engine"
+
+    override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
+        val fpsText = "${AndroidUtilities.screenRefreshRate.roundToInt()} Hz (Max ${AndroidUtilities.screenMaxRefreshRate.roundToInt()} Hz)"
+        val storage = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount)
+        val cacheText = if (storage != null) "${storage.cachedDialogs}d / L1:${storage.l1Hits} / L2:${storage.l2Hits}" else "Active"
+        val vault = RustEventDispatcher.getVaultStats(UserConfig.selectedAccount)
+        val vaultText = if (vault != null) "${vault.deletedCount} del · ${vault.editsCount} edits" else "0"
+
+        items.add(UItem.asHeader(getString(R.string.RG_Engine_Telemetry)))
+        items.add(UItem.asButton(100, R.drawable.msg_speed, getString(R.string.RG_Engine_DisplayRate), fpsText))
+        items.add(UItem.asButton(101, R.drawable.msg_filled_storageusage, getString(R.string.RG_RustCacheStats), cacheText))
+        items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary))
+        items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText))
+        items.add(UItem.asShadow(getString(R.string.RG_Engine_TelemetryDesc)))
+
+        items.add(UItem.asHeader(getString(R.string.RG_Engine_Exclusive)))
+        items.add(
+            SettingsHelper.asSwitchCG(highRefreshRow, getString(R.string.RG_HighRefreshUnlock), getString(R.string.RG_HighRefreshUnlock_Desc))
+                .setChecked(CherrygramCoreConfig.highRefreshRateUnlock)
+        )
+        items.add(
+            UItem.asButton(voiceStudioRow, getString(R.string.RG_VoiceStudio), getVoiceProfileName())
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(urlShieldRow, getString(R.string.RG_UrlShield_Title), getString(R.string.RG_UrlShield_Desc))
+                .setChecked(CherrygramCoreConfig.urlSafetyGuard)
+        )
+        items.add(UItem.asShadow(null))
+    }
+
+    override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
+        when (item.id) {
+            highRefreshRow -> {
+                CherrygramCoreConfig.highRefreshRateUnlock = !CherrygramCoreConfig.highRefreshRateUnlock
+                SettingsHelper.updateCheckState(view, CherrygramCoreConfig.highRefreshRateUnlock)
+                val ctx = context
+                if (ctx != null) {
+                    AndroidUtilities.checkDisplaySize(ctx, ctx.resources.configuration)
+                }
+                showRestartBulletin()
+            }
+            voiceStudioRow -> {
+                val ctx = context ?: return
+                val opts = arrayListOf(
+                    getString(R.string.AutoDownloadOff),
+                    getString(R.string.RG_VoiceStudio_Studio),
+                    getString(R.string.RG_VoiceStudio_Gate),
+                    getString(R.string.RG_VoiceStudio_Podcast)
+                )
+                PopupHelper.show(opts, getString(R.string.RG_VoiceStudio), CherrygramCoreConfig.voiceEnhanceProfile, ctx) { idx ->
+                    CherrygramCoreConfig.voiceEnhanceProfile = idx
+                    SettingsHelper.updateButtonValue(view, getVoiceProfileName())
+                }
+            }
+            urlShieldRow -> {
+                CherrygramCoreConfig.urlSafetyGuard = !CherrygramCoreConfig.urlSafetyGuard
+                SettingsHelper.updateCheckState(view, CherrygramCoreConfig.urlSafetyGuard)
+            }
+            pingDcRow -> runDcLatencyProbe(view)
+            deletedVaultRow -> showVaultViewer()
+        }
+    }
+
+    private fun runDcLatencyProbe(view: View) {
+        SettingsHelper.updateButtonValue(view, "Probing...")
+        Utilities.globalQueue.postRunnable {
+            val dcs = listOf(
+                "149.154.175.53:443",
+                "149.154.167.51:443",
+                "149.154.175.100:443",
+                "149.154.167.91:443",
+                "91.108.56.130:443"
+            )
+            val res = RustEventDispatcher.probeDcLatencies(dcs, 2500)
+            val lines = res.mapIndexed { idx, r ->
+                val dcNum = idx + 1
+                if (r.reachable) "DC$dcNum: ${r.latencyMs} ms" else "DC$dcNum: timeout"
+            }
+            val best = res.filter { it.reachable }.minByOrNull { it.latencyMs }
+            val summary = if (best != null) "${best.latencyMs} ms" else "offline"
+            AndroidUtilities.runOnUIThread {
+                dcPingSummary = summary
+                SettingsHelper.updateButtonValue(view, summary)
+                val act = parentActivity ?: return@runOnUIThread
+                AlertDialog.Builder(act)
+                    .setTitle(getString(R.string.RG_Engine_PingDC))
+                    .setMessage(lines.joinToString("\n"))
+                    .setPositiveButton(getString(R.string.OK), null)
+                    .show()
+            }
+        }
+    }
+
+    private fun showVaultViewer() {
+        val act = parentActivity ?: return
+        val deleted = RustEventDispatcher.getDeletedMessages(UserConfig.selectedAccount, 0L, 40)
+        val body = if (deleted.isEmpty()) {
+            getString(R.string.RG_Vault_Empty)
+        } else {
+            deleted.joinToString("\n\n") { m ->
+                val txt = if (m.text.isNotEmpty()) m.text else "[${m.mediaKind}]"
+                "#${m.msgId} (chat ${m.dialogId}): $txt"
+            }
+        }
+        AlertDialog.Builder(act)
+            .setTitle(getString(R.string.RG_Vault_Title))
+            .setMessage(body)
+            .setPositiveButton(getString(R.string.OK), null)
+            .show()
+    }
+
+    private fun getVoiceProfileName(): String {
+        return when (CherrygramCoreConfig.voiceEnhanceProfile) {
+            1 -> getString(R.string.RG_VoiceStudio_Studio)
+            2 -> getString(R.string.RG_VoiceStudio_Gate)
+            3 -> getString(R.string.RG_VoiceStudio_Podcast)
+            else -> getString(R.string.AutoDownloadOff)
+        }
+    }
+}

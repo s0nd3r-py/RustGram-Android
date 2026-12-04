@@ -41,10 +41,11 @@ object CherrygramMessagesConfig {
 
     /** Appearance start */
     /** Message menu start */
+    var blurBehindMessage by sharedPreferences.boolean("RG_BlurBehindMessage", true)
     var blurMessageMenuBackground by sharedPreferences.boolean("CP_BlurMessageMenuBackground", false)
     var msgMenuShowWholeAlbum by sharedPreferences.boolean("CP_MsgMenuShowWholeAlbum", false)
     var msgMenuNativeBlur by sharedPreferences.boolean("CP_MsgMenuNativeBlur1", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-    var msgMenuOpenByLongPress by sharedPreferences.boolean("CP_MsgMenuOpenByLongPress", false)
+    var msgMenuOpenByLongPress by sharedPreferences.boolean("CP_MsgMenuOpenByLongPress_v2", true)
     var rememberKeyboardState by sharedPreferences.boolean("CP_RememberKeyboardState", true)
     var fixMsgMenuAnimation by sharedPreferences.boolean("CP_FixMsgMenuAnim", Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
     /** Message menu items start */
