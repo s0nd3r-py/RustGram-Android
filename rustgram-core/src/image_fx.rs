@@ -1,0 +1,226 @@
+use crate::error::{RustGramError, RustResult};
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct RustImagePalette {
+    pub dominant_argb: u32,
+    pub accent_argb: u32,
+    pub is_dark: bool,
+}
+
+fn validate_rgba(len: usize, width: u32, height: u32) -> RustResult<(usize, usize)> {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 {
+        return Err(RustGramError::InvalidArgument {
+            reason: "Image width and height must be non-zero".to_string(),
+        });
+    }
+    let expected = w.checked_mul(h).and_then(|px| px.checked_mul(4)).ok_or_else(|| {
+        RustGramError::InvalidArgument {
+            reason: "Image dimension overflow".to_string(),
+        }
+    })?;
+    if len != expected {
+        return Err(RustGramError::InvalidArgument {
+            reason: format!("Expected {} RGBA bytes, got {}", expected, len),
+        });
+    }
+    Ok((w, h))
+}
+
+pub fn stack_blur_rgba(
+    mut rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    radius: u32,
+) -> RustResult<Vec<u8>> {
+    let (w, h) = validate_rgba(rgba.len(), width, height)?;
+    let r = (radius as usize).clamp(1, 64);
+    if w < 2 || h < 2 {
+        return Ok(rgba);
+    }
+    let div = r * 2 + 1;
+    let mut temp = vec![0u8; rgba.len()];
+
+    for y in 0..h {
+        let row_offset = y * w * 4;
+        let mut sum_r = 0u32;
+        let mut sum_g = 0u32;
+        let mut sum_b = 0u32;
+        let mut sum_a = 0u32;
+        for i in -(r as isize)..=(r as isize) {
+            let sx = i.clamp(0, (w - 1) as isize) as usize;
+            let idx = row_offset + sx * 4;
+            sum_r += u32::from(rgba[idx]);
+            sum_g += u32::from(rgba[idx + 1]);
+            sum_b += u32::from(rgba[idx + 2]);
+            sum_a += u32::from(rgba[idx + 3]);
+        }
+        for x in 0..w {
+            let out_idx = row_offset + x * 4;
+            temp[out_idx] = (sum_r / div as u32) as u8;
+            temp[out_idx + 1] = (sum_g / div as u32) as u8;
+            temp[out_idx + 2] = (sum_b / div as u32) as u8;
+            temp[out_idx + 3] = (sum_a / div as u32) as u8;
+
+            let remove_x = (x as isize - r as isize).max(0) as usize;
+            let add_x = (x + r + 1).min(w - 1);
+            let rem_idx = row_offset + remove_x * 4;
+            let add_idx = row_offset + add_x * 4;
+            sum_r = sum_r + u32::from(rgba[add_idx]) - u32::from(rgba[rem_idx]);
+            sum_g = sum_g + u32::from(rgba[add_idx + 1]) - u32::from(rgba[rem_idx + 1]);
+            sum_b = sum_b + u32::from(rgba[add_idx + 2]) - u32::from(rgba[rem_idx + 2]);
+            sum_a = sum_a + u32::from(rgba[add_idx + 3]) - u32::from(rgba[rem_idx + 3]);
+        }
+    }
+
+    let stride = w * 4;
+    for x in 0..w {
+        let mut sum_r = 0u32;
+        let mut sum_g = 0u32;
+        let mut sum_b = 0u32;
+        let mut sum_a = 0u32;
+        for i in -(r as isize)..=(r as isize) {
+            let sy = i.clamp(0, (h - 1) as isize) as usize;
+            let idx = sy * stride + x * 4;
+            sum_r += u32::from(temp[idx]);
+            sum_g += u32::from(temp[idx + 1]);
+            sum_b += u32::from(temp[idx + 2]);
+            sum_a += u32::from(temp[idx + 3]);
+        }
+        for y in 0..h {
+            let out_idx = y * stride + x * 4;
+            rgba[out_idx] = (sum_r / div as u32) as u8;
+            rgba[out_idx + 1] = (sum_g / div as u32) as u8;
+            rgba[out_idx + 2] = (sum_b / div as u32) as u8;
+            rgba[out_idx + 3] = (sum_a / div as u32) as u8;
+
+            let remove_y = (y as isize - r as isize).max(0) as usize;
+            let add_y = (y + r + 1).min(h - 1);
+            let rem_idx = remove_y * stride + x * 4;
+            let add_idx = add_y * stride + x * 4;
+            sum_r = sum_r + u32::from(temp[add_idx]) - u32::from(temp[rem_idx]);
+            sum_g = sum_g + u32::from(temp[add_idx + 1]) - u32::from(temp[rem_idx + 1]);
+            sum_b = sum_b + u32::from(temp[add_idx + 2]) - u32::from(temp[rem_idx + 2]);
+            sum_a = sum_a + u32::from(temp[add_idx + 3]) - u32::from(temp[rem_idx + 3]);
+        }
+    }
+
+    Ok(rgba)
+}
+
+pub fn extract_palette_accent(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> RustResult<RustImagePalette> {
+    let (w, h) = validate_rgba(rgba.len(), width, height)?;
+    let total_px = w * h;
+    let step = (total_px / 1024).max(1);
+    let mut sum_r = 0u64;
+    let mut sum_g = 0u64;
+    let mut sum_b = 0u64;
+    let mut count = 0u64;
+    let mut best_sat_score = -1.0f32;
+    let mut accent_argb = 0xFF0A_84FFu32;
+
+    let mut i = 0usize;
+    while i < total_px {
+        let idx = i * 4;
+        let r = rgba[idx];
+        let g = rgba[idx + 1];
+        let b = rgba[idx + 2];
+        let a = rgba[idx + 3];
+        if a >= 32 {
+            sum_r += u64::from(r);
+            sum_g += u64::from(g);
+            sum_b += u64::from(b);
+            count += 1;
+
+            let max_c = r.max(g).max(b) as f32;
+            let min_c = r.min(g).min(b) as f32;
+            let sat = if max_c > 0.0 { (max_c - min_c) / max_c } else { 0.0 };
+            let val = max_c / 255.0;
+            let score = sat * val;
+            if score > best_sat_score {
+                best_sat_score = score;
+                accent_argb = 0xFF00_0000
+                    | (u32::from(r) << 16)
+                    | (u32::from(g) << 8)
+                    | u32::from(b);
+            }
+        }
+        i += step;
+    }
+
+    if count == 0 {
+        return Ok(RustImagePalette {
+            dominant_argb: 0xFF18_1825,
+            accent_argb,
+            is_dark: true,
+        });
+    }
+
+    let avg_r = (sum_r / count) as u32;
+    let avg_g = (sum_g / count) as u32;
+    let avg_b = (sum_b / count) as u32;
+    let dominant_argb = 0xFF00_0000 | (avg_r << 16) | (avg_g << 8) | avg_b;
+    let lum = (0.2126 * avg_r as f32 + 0.7152 * avg_g as f32 + 0.0722 * avg_b as f32) / 255.0;
+    Ok(RustImagePalette {
+        dominant_argb,
+        accent_argb,
+        is_dark: lum < 0.5,
+    })
+}
+
+pub fn downscale_rgba_bilinear(
+    rgba: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> RustResult<Vec<u8>> {
+    let (sw, sh) = validate_rgba(rgba.len(), src_w, src_h)?;
+    let dw = dst_w as usize;
+    let dh = dst_h as usize;
+    if dw == 0 || dh == 0 {
+        return Err(RustGramError::InvalidArgument {
+            reason: "Target dimensions must be non-zero".to_string(),
+        });
+    }
+    let out_len = dw.checked_mul(dh).and_then(|px| px.checked_mul(4)).ok_or_else(|| {
+        RustGramError::InvalidArgument {
+            reason: "Output image dimension overflow".to_string(),
+        }
+    })?;
+    let mut out = vec![0u8; out_len];
+
+    for dy in 0..dh {
+        let sy_f = ((dy as f32 + 0.5) * sh as f32 / dh as f32 - 0.5).clamp(0.0, (sh - 1) as f32);
+        let y0 = sy_f.floor() as usize;
+        let y1 = (y0 + 1).min(sh - 1);
+        let wy = sy_f - y0 as f32;
+
+        for dx in 0..dw {
+            let sx_f = ((dx as f32 + 0.5) * sw as f32 / dw as f32 - 0.5).clamp(0.0, (sw - 1) as f32);
+            let x0 = sx_f.floor() as usize;
+            let x1 = (x0 + 1).min(sw - 1);
+            let wx = sx_f - x0 as f32;
+
+            let idx00 = (y0 * sw + x0) * 4;
+            let idx10 = (y0 * sw + x1) * 4;
+            let idx01 = (y1 * sw + x0) * 4;
+            let idx11 = (y1 * sw + x1) * 4;
+            let dst_idx = (dy * dw + dx) * 4;
+
+            for c in 0..4 {
+                let top = rgba[idx00 + c] as f32 * (1.0 - wx) + rgba[idx10 + c] as f32 * wx;
+                let bot = rgba[idx01 + c] as f32 * (1.0 - wx) + rgba[idx11 + c] as f32 * wx;
+                let val = (top * (1.0 - wy) + bot * wy).round().clamp(0.0, 255.0) as u8;
+                out[dst_idx + c] = val;
+            }
+        }
+    }
+
+    Ok(out)
+}

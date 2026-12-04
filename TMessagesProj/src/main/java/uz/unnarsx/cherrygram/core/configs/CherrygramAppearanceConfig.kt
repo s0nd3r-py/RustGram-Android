@@ -56,6 +56,12 @@ object CherrygramAppearanceConfig {
     const val GLARE_EFFECTS_DEFAULT = 1
     const val GLARE_EFFECTS_STROKE = 2
     var glareEffectsType by sharedPreferences.int("AP_GlareEffect", GLARE_EFFECTS_DEFAULT)
+
+    const val UI_STYLE_DEFAULT = 0
+    const val UI_STYLE_MUIUX = 1
+    const val UI_STYLE_AIOS = 2
+    var uiStyle by sharedPreferences.int("RG_UiStyle", UI_STYLE_DEFAULT)
+    var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId", "")
     /** Appearance finish */
 
     /** Folders start */

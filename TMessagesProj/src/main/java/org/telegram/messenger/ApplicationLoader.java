@@ -184,7 +184,7 @@ public class ApplicationLoader extends Application {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        return new File("/data/data/org.rustgram.client/files");
+        return new File("/data/data/me.s0nd3r.rustgram/files");
     }
 
     public static File getFilesDirFixed(String child) {

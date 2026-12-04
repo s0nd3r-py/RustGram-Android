@@ -3,7 +3,7 @@
 
 @file:Suppress("NAME_SHADOWING")
 
-package org.rustgram.core
+package me.s0nd3r.rustgram.core
 
 // Common helper code.
 //
@@ -844,6 +844,26 @@ internal open class UniffiVTableCallbackInterfaceRustCoreEventCallback(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -870,6 +890,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_crypto_aes_ctr(`data`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`iv`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_crypto_crc32(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    fun uniffi_rustgram_core_fn_func_crypto_modpow(`base`: RustBuffer.ByValue,`exp`: RustBuffer.ByValue,`modulus`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_crypto_pbkdf2_sha512(`password`: RustBuffer.ByValue,`salt`: RustBuffer.ByValue,`iterations`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_crypto_sha256(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -894,6 +918,12 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_finalize_file_download(`account`: Int,`fileId`: Long,`finalPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_rustgram_core_fn_func_fx_downscale_rgba(`rgba`: RustBuffer.ByValue,`srcW`: Int,`srcH`: Int,`dstW`: Int,`dstH`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_fx_extract_palette(`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_fx_stack_blur_rgba(`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,`radius`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_get_chat_cache(`account`: Int,`chatId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_get_dialogs_cache(`account`: Int,`limit`: Int,`offset`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -962,6 +992,16 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_start_parallel_dc_download(`account`: Int,`fileId`: Long,`dcId`: Int,`locationTl`: RustBuffer.ByValue,`partPath`: RustBuffer.ByValue,`totalBytes`: Long,`isStream`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_rustgram_core_fn_func_text_normalize_query(`query`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_text_scan_entities(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_theme_compile_style_sheet(`styleId`: Byte,`dark`: Byte,`presetId`: RustBuffer.ByValue,`customAccentArgb`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_theme_get_preset(`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_theme_list_presets(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_tl_build_get_difference(`pts`: Int,`date`: Int,`qts`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_tl_build_ping(`pingId`: Long,`disconnectDelay`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1094,6 +1134,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_crypto_aes_ctr(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_crc32(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_modpow(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_crypto_pbkdf2_sha512(
     ): Short
     fun uniffi_rustgram_core_checksum_func_crypto_sha256(
@@ -1117,6 +1161,12 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono(
     ): Short
     fun uniffi_rustgram_core_checksum_func_finalize_file_download(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_fx_downscale_rgba(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_fx_extract_palette(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_fx_stack_blur_rgba(
     ): Short
     fun uniffi_rustgram_core_checksum_func_get_chat_cache(
     ): Short
@@ -1186,6 +1236,16 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_start_parallel_dc_download(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_text_normalize_query(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_text_scan_entities(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_theme_compile_style_sheet(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_theme_get_preset(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_theme_list_presets(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_tl_build_get_difference(
     ): Short
     fun uniffi_rustgram_core_checksum_func_tl_build_ping(
@@ -1229,6 +1289,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_crypto_aes_ctr() != 29112.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_crc32() != 5650.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_modpow() != 47949.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_rustgram_core_checksum_func_crypto_pbkdf2_sha512() != 17912.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1263,6 +1329,15 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_finalize_file_download() != 13141.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_fx_downscale_rgba() != 39875.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_fx_extract_palette() != 44918.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_fx_stack_blur_rgba() != 47310.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_get_chat_cache() != 54203.toShort()) {
@@ -1367,6 +1442,21 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_start_parallel_dc_download() != 8594.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_rustgram_core_checksum_func_text_normalize_query() != 37611.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_text_scan_entities() != 50130.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_theme_compile_style_sheet() != 43087.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_theme_get_preset() != 17943.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_theme_list_presets() != 53607.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_rustgram_core_checksum_func_tl_build_get_difference() != 31700.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1434,6 +1524,29 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
  * @suppress
  * */
 object NoPointer
+
+/**
+ * @suppress
+ */
+public object FfiConverterUByte: FfiConverter<UByte, Byte> {
+    override fun lift(value: Byte): UByte {
+        return value.toUByte()
+    }
+
+    override fun read(buf: ByteBuffer): UByte {
+        return lift(buf.get())
+    }
+
+    override fun lower(value: UByte): Byte {
+        return value.toByte()
+    }
+
+    override fun allocationSize(value: UByte) = 1UL
+
+    override fun write(value: UByte, buf: ByteBuffer) {
+        buf.put(value.toByte())
+    }
+}
 
 /**
  * @suppress
@@ -2085,6 +2198,266 @@ public object FfiConverterTypeRustCoreEvent: FfiConverterRustBuffer<RustCoreEven
             FfiConverterLong.write(value.`arg1`, buf)
             FfiConverterByteArray.write(value.`payload`, buf)
             FfiConverterString.write(value.`tag`, buf)
+    }
+}
+
+
+
+data class RustImagePalette (
+    var `dominantArgb`: kotlin.UInt, 
+    var `accentArgb`: kotlin.UInt, 
+    var `isDark`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustImagePalette: FfiConverterRustBuffer<RustImagePalette> {
+    override fun read(buf: ByteBuffer): RustImagePalette {
+        return RustImagePalette(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustImagePalette) = (
+            FfiConverterUInt.allocationSize(value.`dominantArgb`) +
+            FfiConverterUInt.allocationSize(value.`accentArgb`) +
+            FfiConverterBoolean.allocationSize(value.`isDark`)
+    )
+
+    override fun write(value: RustImagePalette, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`dominantArgb`, buf)
+            FfiConverterUInt.write(value.`accentArgb`, buf)
+            FfiConverterBoolean.write(value.`isDark`, buf)
+    }
+}
+
+
+
+data class RustTextEntity (
+    var `kind`: kotlin.UByte, 
+    var `offsetUtf16`: kotlin.UInt, 
+    var `lengthUtf16`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustTextEntity: FfiConverterRustBuffer<RustTextEntity> {
+    override fun read(buf: ByteBuffer): RustTextEntity {
+        return RustTextEntity(
+            FfiConverterUByte.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustTextEntity) = (
+            FfiConverterUByte.allocationSize(value.`kind`) +
+            FfiConverterUInt.allocationSize(value.`offsetUtf16`) +
+            FfiConverterUInt.allocationSize(value.`lengthUtf16`)
+    )
+
+    override fun write(value: RustTextEntity, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`kind`, buf)
+            FfiConverterUInt.write(value.`offsetUtf16`, buf)
+            FfiConverterUInt.write(value.`lengthUtf16`, buf)
+    }
+}
+
+
+
+data class RustThemePreset (
+    var `id`: kotlin.String, 
+    var `name`: kotlin.String, 
+    var `dark`: kotlin.Boolean, 
+    var `canvasArgb`: kotlin.UInt, 
+    var `surfaceArgb`: kotlin.UInt, 
+    var `cardArgb`: kotlin.UInt, 
+    var `textPrimaryArgb`: kotlin.UInt, 
+    var `textSecondaryArgb`: kotlin.UInt, 
+    var `accentArgb`: kotlin.UInt, 
+    var `bubbleOutArgb`: kotlin.UInt, 
+    var `bubbleInArgb`: kotlin.UInt, 
+    var `actionBarArgb`: kotlin.UInt, 
+    var `dividerArgb`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustThemePreset: FfiConverterRustBuffer<RustThemePreset> {
+    override fun read(buf: ByteBuffer): RustThemePreset {
+        return RustThemePreset(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustThemePreset) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`dark`) +
+            FfiConverterUInt.allocationSize(value.`canvasArgb`) +
+            FfiConverterUInt.allocationSize(value.`surfaceArgb`) +
+            FfiConverterUInt.allocationSize(value.`cardArgb`) +
+            FfiConverterUInt.allocationSize(value.`textPrimaryArgb`) +
+            FfiConverterUInt.allocationSize(value.`textSecondaryArgb`) +
+            FfiConverterUInt.allocationSize(value.`accentArgb`) +
+            FfiConverterUInt.allocationSize(value.`bubbleOutArgb`) +
+            FfiConverterUInt.allocationSize(value.`bubbleInArgb`) +
+            FfiConverterUInt.allocationSize(value.`actionBarArgb`) +
+            FfiConverterUInt.allocationSize(value.`dividerArgb`)
+    )
+
+    override fun write(value: RustThemePreset, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`dark`, buf)
+            FfiConverterUInt.write(value.`canvasArgb`, buf)
+            FfiConverterUInt.write(value.`surfaceArgb`, buf)
+            FfiConverterUInt.write(value.`cardArgb`, buf)
+            FfiConverterUInt.write(value.`textPrimaryArgb`, buf)
+            FfiConverterUInt.write(value.`textSecondaryArgb`, buf)
+            FfiConverterUInt.write(value.`accentArgb`, buf)
+            FfiConverterUInt.write(value.`bubbleOutArgb`, buf)
+            FfiConverterUInt.write(value.`bubbleInArgb`, buf)
+            FfiConverterUInt.write(value.`actionBarArgb`, buf)
+            FfiConverterUInt.write(value.`dividerArgb`, buf)
+    }
+}
+
+
+
+data class RustThemeStyleSheet (
+    var `styleId`: kotlin.UByte, 
+    var `dark`: kotlin.Boolean, 
+    var `cardRadiusDp`: kotlin.Float, 
+    var `bubbleRadiusDp`: kotlin.Float, 
+    var `dividerDp`: kotlin.Float, 
+    var `barBlurEnabled`: kotlin.Boolean, 
+    var `centerTitle`: kotlin.Boolean, 
+    var `iosInputField`: kotlin.Boolean, 
+    var `oneUiSwitches`: kotlin.Boolean, 
+    var `disableDividers`: kotlin.Boolean, 
+    var `glareEffectsType`: kotlin.Int, 
+    var `canvasArgb`: kotlin.UInt, 
+    var `surfaceArgb`: kotlin.UInt, 
+    var `cardArgb`: kotlin.UInt, 
+    var `textPrimaryArgb`: kotlin.UInt, 
+    var `textSecondaryArgb`: kotlin.UInt, 
+    var `accentArgb`: kotlin.UInt, 
+    var `bubbleOutArgb`: kotlin.UInt, 
+    var `bubbleInArgb`: kotlin.UInt, 
+    var `actionBarArgb`: kotlin.UInt, 
+    var `dividerArgb`: kotlin.UInt, 
+    var `badgeTextArgb`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustThemeStyleSheet: FfiConverterRustBuffer<RustThemeStyleSheet> {
+    override fun read(buf: ByteBuffer): RustThemeStyleSheet {
+        return RustThemeStyleSheet(
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustThemeStyleSheet) = (
+            FfiConverterUByte.allocationSize(value.`styleId`) +
+            FfiConverterBoolean.allocationSize(value.`dark`) +
+            FfiConverterFloat.allocationSize(value.`cardRadiusDp`) +
+            FfiConverterFloat.allocationSize(value.`bubbleRadiusDp`) +
+            FfiConverterFloat.allocationSize(value.`dividerDp`) +
+            FfiConverterBoolean.allocationSize(value.`barBlurEnabled`) +
+            FfiConverterBoolean.allocationSize(value.`centerTitle`) +
+            FfiConverterBoolean.allocationSize(value.`iosInputField`) +
+            FfiConverterBoolean.allocationSize(value.`oneUiSwitches`) +
+            FfiConverterBoolean.allocationSize(value.`disableDividers`) +
+            FfiConverterInt.allocationSize(value.`glareEffectsType`) +
+            FfiConverterUInt.allocationSize(value.`canvasArgb`) +
+            FfiConverterUInt.allocationSize(value.`surfaceArgb`) +
+            FfiConverterUInt.allocationSize(value.`cardArgb`) +
+            FfiConverterUInt.allocationSize(value.`textPrimaryArgb`) +
+            FfiConverterUInt.allocationSize(value.`textSecondaryArgb`) +
+            FfiConverterUInt.allocationSize(value.`accentArgb`) +
+            FfiConverterUInt.allocationSize(value.`bubbleOutArgb`) +
+            FfiConverterUInt.allocationSize(value.`bubbleInArgb`) +
+            FfiConverterUInt.allocationSize(value.`actionBarArgb`) +
+            FfiConverterUInt.allocationSize(value.`dividerArgb`) +
+            FfiConverterUInt.allocationSize(value.`badgeTextArgb`)
+    )
+
+    override fun write(value: RustThemeStyleSheet, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`styleId`, buf)
+            FfiConverterBoolean.write(value.`dark`, buf)
+            FfiConverterFloat.write(value.`cardRadiusDp`, buf)
+            FfiConverterFloat.write(value.`bubbleRadiusDp`, buf)
+            FfiConverterFloat.write(value.`dividerDp`, buf)
+            FfiConverterBoolean.write(value.`barBlurEnabled`, buf)
+            FfiConverterBoolean.write(value.`centerTitle`, buf)
+            FfiConverterBoolean.write(value.`iosInputField`, buf)
+            FfiConverterBoolean.write(value.`oneUiSwitches`, buf)
+            FfiConverterBoolean.write(value.`disableDividers`, buf)
+            FfiConverterInt.write(value.`glareEffectsType`, buf)
+            FfiConverterUInt.write(value.`canvasArgb`, buf)
+            FfiConverterUInt.write(value.`surfaceArgb`, buf)
+            FfiConverterUInt.write(value.`cardArgb`, buf)
+            FfiConverterUInt.write(value.`textPrimaryArgb`, buf)
+            FfiConverterUInt.write(value.`textSecondaryArgb`, buf)
+            FfiConverterUInt.write(value.`accentArgb`, buf)
+            FfiConverterUInt.write(value.`bubbleOutArgb`, buf)
+            FfiConverterUInt.write(value.`bubbleInArgb`, buf)
+            FfiConverterUInt.write(value.`actionBarArgb`, buf)
+            FfiConverterUInt.write(value.`dividerArgb`, buf)
+            FfiConverterUInt.write(value.`badgeTextArgb`, buf)
     }
 }
 
@@ -2810,6 +3183,38 @@ public object FfiConverterOptionalTypeFileTransferProgress: FfiConverterRustBuff
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeRustThemePreset: FfiConverterRustBuffer<RustThemePreset?> {
+    override fun read(buf: ByteBuffer): RustThemePreset? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeRustThemePreset.read(buf)
+    }
+
+    override fun allocationSize(value: RustThemePreset?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeRustThemePreset.allocationSize(value)
+        }
+    }
+
+    override fun write(value: RustThemePreset?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeRustThemePreset.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceULong: FfiConverterRustBuffer<List<kotlin.ULong>> {
     override fun read(buf: ByteBuffer): List<kotlin.ULong> {
         val len = buf.getInt()
@@ -3006,6 +3411,62 @@ public object FfiConverterSequenceTypeRustCoreEvent: FfiConverterRustBuffer<List
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeRustTextEntity: FfiConverterRustBuffer<List<RustTextEntity>> {
+    override fun read(buf: ByteBuffer): List<RustTextEntity> {
+        val len = buf.getInt()
+        return List<RustTextEntity>(len) {
+            FfiConverterTypeRustTextEntity.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustTextEntity>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustTextEntity.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustTextEntity>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustTextEntity.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRustThemePreset: FfiConverterRustBuffer<List<RustThemePreset>> {
+    override fun read(buf: ByteBuffer): List<RustThemePreset> {
+        val len = buf.getInt()
+        return List<RustThemePreset>(len) {
+            FfiConverterTypeRustThemePreset.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustThemePreset>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustThemePreset.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustThemePreset>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustThemePreset.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<List<UpdateEnvelope>> {
     override fun read(buf: ByteBuffer): List<UpdateEnvelope> {
         val len = buf.getInt()
@@ -3058,6 +3519,25 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     uniffiRustCallWithError(RustGramException) { _status ->
     UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_aes_ctr(
         FfiConverterByteArray.lower(`data`),FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`iv`),_status)
+}
+    )
+    }
+    
+ fun `cryptoCrc32`(`data`: kotlin.ByteArray): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_crc32(
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `cryptoModpow`(`base`: kotlin.ByteArray, `exp`: kotlin.ByteArray, `modulus`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_modpow(
+        FfiConverterByteArray.lower(`base`),FfiConverterByteArray.lower(`exp`),FfiConverterByteArray.lower(`modulus`),_status)
 }
     )
     }
@@ -3173,6 +3653,36 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
         FfiConverterInt.lower(`account`),FfiConverterLong.lower(`fileId`),FfiConverterString.lower(`finalPath`),_status)
 }
     
+    
+
+    @Throws(RustGramException::class) fun `fxDownscaleRgba`(`rgba`: kotlin.ByteArray, `srcW`: kotlin.UInt, `srcH`: kotlin.UInt, `dstW`: kotlin.UInt, `dstH`: kotlin.UInt): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_fx_downscale_rgba(
+        FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`srcW`),FfiConverterUInt.lower(`srcH`),FfiConverterUInt.lower(`dstW`),FfiConverterUInt.lower(`dstH`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `fxExtractPalette`(`rgba`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt): RustImagePalette {
+            return FfiConverterTypeRustImagePalette.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_fx_extract_palette(
+        FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `fxStackBlurRgba`(`rgba`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt, `radius`: kotlin.UInt): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_fx_stack_blur_rgba(
+        FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterUInt.lower(`radius`),_status)
+}
+    )
+    }
     
 
     @Throws(RustGramException::class) fun `getChatCache`(`account`: kotlin.Int, `chatId`: kotlin.Long): kotlin.ByteArray? {
@@ -3487,6 +3997,51 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
         FfiConverterInt.lower(`account`),FfiConverterLong.lower(`fileId`),FfiConverterInt.lower(`dcId`),FfiConverterByteArray.lower(`locationTl`),FfiConverterString.lower(`partPath`),FfiConverterULong.lower(`totalBytes`),FfiConverterBoolean.lower(`isStream`),_status)
 }
     
+    
+ fun `textNormalizeQuery`(`query`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_text_normalize_query(
+        FfiConverterString.lower(`query`),_status)
+}
+    )
+    }
+    
+ fun `textScanEntities`(`text`: kotlin.String): List<RustTextEntity> {
+            return FfiConverterSequenceTypeRustTextEntity.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_text_scan_entities(
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+ fun `themeCompileStyleSheet`(`styleId`: kotlin.UByte, `dark`: kotlin.Boolean, `presetId`: kotlin.String, `customAccentArgb`: kotlin.UInt): RustThemeStyleSheet {
+            return FfiConverterTypeRustThemeStyleSheet.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_theme_compile_style_sheet(
+        FfiConverterUByte.lower(`styleId`),FfiConverterBoolean.lower(`dark`),FfiConverterString.lower(`presetId`),FfiConverterUInt.lower(`customAccentArgb`),_status)
+}
+    )
+    }
+    
+ fun `themeGetPreset`(`id`: kotlin.String): RustThemePreset? {
+            return FfiConverterOptionalTypeRustThemePreset.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_theme_get_preset(
+        FfiConverterString.lower(`id`),_status)
+}
+    )
+    }
+    
+ fun `themeListPresets`(): List<RustThemePreset> {
+            return FfiConverterSequenceTypeRustThemePreset.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_theme_list_presets(
+        _status)
+}
+    )
+    }
     
  fun `tlBuildGetDifference`(`pts`: kotlin.Int, `date`: kotlin.Int, `qts`: kotlin.Int): kotlin.ByteArray {
             return FfiConverterByteArray.lift(

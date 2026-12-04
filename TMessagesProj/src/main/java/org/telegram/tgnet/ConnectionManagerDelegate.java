@@ -126,7 +126,7 @@ public class ConnectionManagerDelegate extends ContextWrapper {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        return new File("/data/data/org.rustgram.client/" + name);
+        return new File("/data/data/me.s0nd3r.rustgram/" + name);
     }
 
 }

@@ -496,7 +496,7 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="vnd.android.cursor.item/vnd.org.rustgram.client.android.profile" />
+                <data android:mimeType="vnd.android.cursor.item/vnd.me.s0nd3r.rustgram.android.profile" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -555,8 +555,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
-                <data android:mimeType="vnd.android.cursor.item/vnd.org.rustgram.client.android.call"/>
-                <data android:mimeType="vnd.android.cursor.item/vnd.org.rustgram.client.android.call.video"/>
+                <data android:mimeType="vnd.android.cursor.item/vnd.me.s0nd3r.rustgram.android.call"/>
+                <data android:mimeType="vnd.android.cursor.item/vnd.me.s0nd3r.rustgram.android.call.video"/>
             </intent-filter>
         </activity-alias>
         <activity

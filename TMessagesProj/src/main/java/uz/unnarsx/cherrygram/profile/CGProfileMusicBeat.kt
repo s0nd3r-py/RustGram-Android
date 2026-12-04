@@ -1,7 +1,7 @@
 package uz.unnarsx.cherrygram.profile
 
 import android.media.AudioFormat
-import org.rustgram.core.RustEventDispatcher
+import me.s0nd3r.rustgram.core.RustEventDispatcher
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArraySet

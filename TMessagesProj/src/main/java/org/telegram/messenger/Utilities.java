@@ -111,7 +111,10 @@ public class Utilities {
         }
         canvas.drawBitmap(bitmap, 0, 0, null);
         canvas.restore();
-        Utilities.stackBlurBitmap(scaledBitmap, Math.max(10, Math.max(w, h) / 150));
+        int blurR = Math.max(10, Math.max(w, h) / 150);
+        if (!me.s0nd3r.rustgram.core.RustEventDispatcher.stackBlurBitmap(scaledBitmap, blurR)) {
+            Utilities.stackBlurBitmap(scaledBitmap, blurR);
+        }
         return scaledBitmap;
     }
 
@@ -124,7 +127,10 @@ public class Utilities {
         canvas.scale((float) scaledBitmap.getWidth() / bitmap.getWidth(), (float) scaledBitmap.getHeight() / bitmap.getHeight());
         canvas.drawBitmap(bitmap, 0, 0, null);
         canvas.restore();
-        Utilities.stackBlurBitmap(scaledBitmap, Math.max(10, Math.max(w, h) / 150));
+        int blurR = Math.max(10, Math.max(w, h) / 150);
+        if (!me.s0nd3r.rustgram.core.RustEventDispatcher.stackBlurBitmap(scaledBitmap, blurR)) {
+            Utilities.stackBlurBitmap(scaledBitmap, blurR);
+        }
         return scaledBitmap;
     }
 
@@ -150,8 +156,8 @@ public class Utilities {
     }
 
     public static void aesIgeEncryptionByteArray(byte[] buffer, byte[] key, byte[] iv, boolean encrypt, boolean changeIv, int offset, int length) {
-        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 32 && length % 16 == 0 && org.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] res = org.rustgram.core.RustEventDispatcher.aesIge(buffer, key, changeIv ? iv : iv.clone(), encrypt);
+        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 32 && length % 16 == 0 && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] res = me.s0nd3r.rustgram.core.RustEventDispatcher.aesIge(buffer, key, changeIv ? iv : iv.clone(), encrypt);
             if (res != null && res.length == buffer.length) {
                 System.arraycopy(res, 0, buffer, 0, res.length);
                 return;
@@ -161,8 +167,8 @@ public class Utilities {
     }
 
     public static void aesCbcEncryptionByteArraySafe(byte[] buffer, byte[] key, byte[] iv, int offset, int length, int n, int encrypt) {
-        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 16 && length % 16 == 0 && org.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] res = org.rustgram.core.RustEventDispatcher.aesCbc(buffer, key, iv.clone(), encrypt != 0);
+        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 16 && length % 16 == 0 && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] res = me.s0nd3r.rustgram.core.RustEventDispatcher.aesCbc(buffer, key, iv.clone(), encrypt != 0);
             if (res != null && res.length == buffer.length) {
                 System.arraycopy(res, 0, buffer, 0, res.length);
                 return;
@@ -329,8 +335,8 @@ public class Utilities {
     }
 
     public static byte[] computeSHA256(byte[] convertme, int offset, long len) {
-        if (offset == 0 && convertme != null && len == convertme.length && convertme.length >= 256 && org.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] rustHash = org.rustgram.core.RustEventDispatcher.sha256(convertme);
+        if (offset == 0 && convertme != null && len == convertme.length && convertme.length >= 256 && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] rustHash = me.s0nd3r.rustgram.core.RustEventDispatcher.sha256(convertme);
             if (rustHash != null && rustHash.length == 32) {
                 return rustHash;
             }
@@ -382,8 +388,8 @@ public class Utilities {
     }
 
     public static byte[] computePBKDF2(byte[] password, byte[] salt) {
-        if (password != null && salt != null && org.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] rustKey = org.rustgram.core.RustEventDispatcher.pbkdf2Sha512(password, salt, 100000);
+        if (password != null && salt != null && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] rustKey = me.s0nd3r.rustgram.core.RustEventDispatcher.pbkdf2Sha512(password, salt, 100000);
             if (rustKey != null && rustKey.length == 64) {
                 return rustKey;
             }

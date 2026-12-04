@@ -1,3 +1,3 @@
 [bindings.kotlin]
-package_name = "org.rustgram.core"
+package_name = "me.s0nd3r.rustgram.core"
 cdylib_name = "rustgram_core"

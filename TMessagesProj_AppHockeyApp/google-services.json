@@ -97,7 +97,7 @@
                        "client_info":  {
                                            "mobilesdk_app_id":  "1:760348033671:android:f6afd7b67eae3860",
                                            "android_client_info":  {
-                                                                       "package_name":  "org.rustgram.client"
+                                                                       "package_name":  "me.s0nd3r.rustgram"
                                                                    }
                                        },
                        "oauth_client":  [
@@ -126,7 +126,7 @@
                        "client_info":  {
                                            "mobilesdk_app_id":  "1:760348033671:android:f6afd7b67eae3860",
                                            "android_client_info":  {
-                                                                       "package_name":  "org.rustgram.client.debug"
+                                                                       "package_name":  "me.s0nd3r.rustgram.debug"
                                                                    }
                                        },
                        "oauth_client":  [
@@ -155,7 +155,7 @@
                        "client_info":  {
                                            "mobilesdk_app_id":  "1:760348033671:android:f6afd7b67eae3860",
                                            "android_client_info":  {
-                                                                       "package_name":  "org.rustgram.client.beta"
+                                                                       "package_name":  "me.s0nd3r.rustgram.beta"
                                                                    }
                                        },
                        "oauth_client":  [

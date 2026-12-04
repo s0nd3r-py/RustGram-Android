@@ -1,6 +1,6 @@
 [package]
 name = "rustgram-core"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 build = "build.rs"
 
@@ -21,10 +21,8 @@ dashmap = "6.0"
 moka = { version = "0.12", features = ["sync"] }
 bytes = "1.7"
 aes = "0.8"
-ige = "0.2"
 sha2 = "0.10"
 sha1 = "0.10"
-rsa = "0.9"
 num-bigint = "0.4"
 rand = "0.8"
 thiserror = "2.0"
@@ -38,6 +36,7 @@ flate2 = { version = "1.0", features = ["zlib-ng"], default-features = false }
 flate2 = { version = "1.0", features = ["zlib-rs"], default-features = false }
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "z"
+lto = "fat"
 codegen-units = 1
+panic = "abort"

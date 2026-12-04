@@ -838,7 +838,7 @@ public class ImageLoader {
         if (file == null) {
             return "";
         }
-        String rustDecoded = org.rustgram.core.RustEventDispatcher.decompressTgs(file.getAbsolutePath());
+        String rustDecoded = me.s0nd3r.rustgram.core.RustEventDispatcher.decompressTgs(file.getAbsolutePath());
         if (rustDecoded != null) {
             return rustDecoded;
         }
@@ -1815,7 +1815,7 @@ public class ImageLoader {
         }
 
         try {
-            byte[] rustJpeg = org.rustgram.core.RustEventDispatcher.decodeStrippedThumbBytes(photoBytes);
+            byte[] rustJpeg = me.s0nd3r.rustgram.core.RustEventDispatcher.decodeStrippedThumbBytes(photoBytes);
             final byte[] data;
             final int len;
             if (rustJpeg != null) {

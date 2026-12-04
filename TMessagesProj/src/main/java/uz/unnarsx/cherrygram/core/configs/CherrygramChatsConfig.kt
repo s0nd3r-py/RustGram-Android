@@ -128,6 +128,9 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
 
     var unarchiveOnSwipe by sharedPreferences.boolean("CG_UnarchiveOnSwipe", false)
     var sortByUnread by sharedPreferences.boolean("CG_SortByUnread", false)
+    var confirmSendStickers by sharedPreferences.boolean("RG_ConfirmSendStickers", false)
+    var hideDateOnScroll by sharedPreferences.boolean("RG_HideDateOnScroll", false)
+    var copyMessageIdShortcut by sharedPreferences.boolean("RG_CopyMsgIdShortcut", true)
     /** Misc finish */
 
     fun init() {

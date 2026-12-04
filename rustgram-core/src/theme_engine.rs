@@ -1,0 +1,382 @@
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct RustThemePreset {
+    pub id: String,
+    pub name: String,
+    pub dark: bool,
+    pub canvas_argb: u32,
+    pub surface_argb: u32,
+    pub card_argb: u32,
+    pub text_primary_argb: u32,
+    pub text_secondary_argb: u32,
+    pub accent_argb: u32,
+    pub bubble_out_argb: u32,
+    pub bubble_in_argb: u32,
+    pub action_bar_argb: u32,
+    pub divider_argb: u32,
+}
+
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct RustThemeStyleSheet {
+    pub style_id: u8,
+    pub dark: bool,
+    pub card_radius_dp: f32,
+    pub bubble_radius_dp: f32,
+    pub divider_dp: f32,
+    pub bar_blur_enabled: bool,
+    pub center_title: bool,
+    pub ios_input_field: bool,
+    pub one_ui_switches: bool,
+    pub disable_dividers: bool,
+    pub glare_effects_type: i32,
+    pub canvas_argb: u32,
+    pub surface_argb: u32,
+    pub card_argb: u32,
+    pub text_primary_argb: u32,
+    pub text_secondary_argb: u32,
+    pub accent_argb: u32,
+    pub bubble_out_argb: u32,
+    pub bubble_in_argb: u32,
+    pub action_bar_argb: u32,
+    pub divider_argb: u32,
+    pub badge_text_argb: u32,
+}
+
+pub fn relative_luminance(argb: u32) -> f32 {
+    let r = ((argb >> 16) & 0xFF) as f32 / 255.0;
+    let g = ((argb >> 8) & 0xFF) as f32 / 255.0;
+    let b = (argb & 0xFF) as f32 / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {
+    let t = t.clamp(0.0, 1.0);
+    let mix = |shift: u32| -> u32 {
+        let va = ((a >> shift) & 0xFF) as f32;
+        let vb = ((b >> shift) & 0xFF) as f32;
+        ((va + (vb - va) * t).round() as u32) & 0xFF
+    };
+    (mix(24) << 24) | (mix(16) << 16) | (mix(8) << 8) | mix(0)
+}
+
+pub fn all_theme_presets() -> Vec<RustThemePreset> {
+    vec![
+        RustThemePreset {
+            id: "oled_black".to_string(),
+            name: "OLED Black".to_string(),
+            dark: true,
+            canvas_argb: 0xFF00_0000,
+            surface_argb: 0xFF0B_0B0E,
+            card_argb: 0xFF17_171B,
+            text_primary_argb: 0xFFFF_FFFF,
+            text_secondary_argb: 0xFF8E_8E93,
+            accent_argb: 0xFF0A_84FF,
+            bubble_out_argb: 0xFF0A_5CD6,
+            bubble_in_argb: 0xFF1C_1C20,
+            action_bar_argb: 0xFF00_0000,
+            divider_argb: 0xFF22_2226,
+        },
+        RustThemePreset {
+            id: "tokyo_night".to_string(),
+            name: "Tokyo Night".to_string(),
+            dark: true,
+            canvas_argb: 0xFF16_161E,
+            surface_argb: 0xFF1A_1B26,
+            card_argb: 0xFF24_283B,
+            text_primary_argb: 0xFFC0_CAF5,
+            text_secondary_argb: 0xFF78_7C99,
+            accent_argb: 0xFF7A_A2F7,
+            bubble_out_argb: 0xFF3D_59A1,
+            bubble_in_argb: 0xFF29_2E42,
+            action_bar_argb: 0xFF1A_1B26,
+            divider_argb: 0xFF2A_2F45,
+        },
+        RustThemePreset {
+            id: "catppuccin_mocha".to_string(),
+            name: "Catppuccin Mocha".to_string(),
+            dark: true,
+            canvas_argb: 0xFF11_111B,
+            surface_argb: 0xFF18_1825,
+            card_argb: 0xFF1E_1E2E,
+            text_primary_argb: 0xFFCD_D6F4,
+            text_secondary_argb: 0xFFA6_ADC8,
+            accent_argb: 0xFFCB_A6F7,
+            bubble_out_argb: 0xFF6B_4E99,
+            bubble_in_argb: 0xFF31_3244,
+            action_bar_argb: 0xFF18_1825,
+            divider_argb: 0xFF31_3244,
+        },
+        RustThemePreset {
+            id: "dracula".to_string(),
+            name: "Dracula".to_string(),
+            dark: true,
+            canvas_argb: 0xFF21_222C,
+            surface_argb: 0xFF28_2A36,
+            card_argb: 0xFF34_3746,
+            text_primary_argb: 0xFFF8_F8F2,
+            text_secondary_argb: 0xFF94_A3D1,
+            accent_argb: 0xFFBD_93F9,
+            bubble_out_argb: 0xFF6C_4F9E,
+            bubble_in_argb: 0xFF44_475A,
+            action_bar_argb: 0xFF28_2A36,
+            divider_argb: 0xFF44_475A,
+        },
+        RustThemePreset {
+            id: "nord".to_string(),
+            name: "Nord".to_string(),
+            dark: true,
+            canvas_argb: 0xFF27_2C36,
+            surface_argb: 0xFF2E_3440,
+            card_argb: 0xFF3B_4252,
+            text_primary_argb: 0xFFEC_EFF4,
+            text_secondary_argb: 0xFFD8_DEE9,
+            accent_argb: 0xFF88_C0D0,
+            bubble_out_argb: 0xFF5E_81AC,
+            bubble_in_argb: 0xFF43_4C5E,
+            action_bar_argb: 0xFF2E_3440,
+            divider_argb: 0xFF4C_566A,
+        },
+        RustThemePreset {
+            id: "gruvbox_dark".to_string(),
+            name: "Gruvbox Dark".to_string(),
+            dark: true,
+            canvas_argb: 0xFF1D_2021,
+            surface_argb: 0xFF28_2828,
+            card_argb: 0xFF3C_3836,
+            text_primary_argb: 0xFFEB_DBB2,
+            text_secondary_argb: 0xFFA8_9984,
+            accent_argb: 0xFFFE_8019,
+            bubble_out_argb: 0xFFD6_5D0E,
+            bubble_in_argb: 0xFF3C_3836,
+            action_bar_argb: 0xFF28_2828,
+            divider_argb: 0xFF50_4945,
+        },
+        RustThemePreset {
+            id: "kanagawa_wave".to_string(),
+            name: "Kanagawa Wave".to_string(),
+            dark: true,
+            canvas_argb: 0xFF16_161D,
+            surface_argb: 0xFF1F_1F28,
+            card_argb: 0xFF2A_2A37,
+            text_primary_argb: 0xFFDC_D7BA,
+            text_secondary_argb: 0xFF9E_9B8E,
+            accent_argb: 0xFF7E_9CD8,
+            bubble_out_argb: 0xFF2D_4F67,
+            bubble_in_argb: 0xFF36_3646,
+            action_bar_argb: 0xFF1F_1F28,
+            divider_argb: 0xFF36_3646,
+        },
+        RustThemePreset {
+            id: "rose_pine".to_string(),
+            name: "Rosé Pine".to_string(),
+            dark: true,
+            canvas_argb: 0xFF19_1724,
+            surface_argb: 0xFF1F_1D2E,
+            card_argb: 0xFF26_233A,
+            text_primary_argb: 0xFFE0_DEF4,
+            text_secondary_argb: 0xFF90_8CAA,
+            accent_argb: 0xFFEB_BCBA,
+            bubble_out_argb: 0xFF8B_6275,
+            bubble_in_argb: 0xFF26_233A,
+            action_bar_argb: 0xFF1F_1D2E,
+            divider_argb: 0xFF40_3D52,
+        },
+        RustThemePreset {
+            id: "monochrome_minimal".to_string(),
+            name: "Monochrome Minimal".to_string(),
+            dark: true,
+            canvas_argb: 0xFF00_0000,
+            surface_argb: 0xFF0C_0C0C,
+            card_argb: 0xFF16_1616,
+            text_primary_argb: 0xFFFF_FFFF,
+            text_secondary_argb: 0xFF90_9090,
+            accent_argb: 0xFFFF_3B30,
+            bubble_out_argb: 0xFF28_2828,
+            bubble_in_argb: 0xFF18_1818,
+            action_bar_argb: 0xFF0C_0C0C,
+            divider_argb: 0xFF26_2626,
+        },
+        RustThemePreset {
+            id: "paper_white".to_string(),
+            name: "Paper White (Light)".to_string(),
+            dark: false,
+            canvas_argb: 0xFFF2_F2F7,
+            surface_argb: 0xFFFF_FFFF,
+            card_argb: 0xFFFF_FFFF,
+            text_primary_argb: 0xFF1C_1C1E,
+            text_secondary_argb: 0xFF6E_6E73,
+            accent_argb: 0xFF00_7AFF,
+            bubble_out_argb: 0xFFDC_EEFF,
+            bubble_in_argb: 0xFFFF_FFFF,
+            action_bar_argb: 0xFFF9_F9FB,
+            divider_argb: 0xFFE5_E5EA,
+        },
+        RustThemePreset {
+            id: "catppuccin_latte".to_string(),
+            name: "Catppuccin Latte (Light)".to_string(),
+            dark: false,
+            canvas_argb: 0xFFE6_E9EF,
+            surface_argb: 0xFFEF_F1F5,
+            card_argb: 0xFFF8_F9FC,
+            text_primary_argb: 0xFF4C_4F69,
+            text_secondary_argb: 0xFF7C_7F93,
+            accent_argb: 0xFF88_39EF,
+            bubble_out_argb: 0xFFE7_D9FC,
+            bubble_in_argb: 0xFFFF_FFFF,
+            action_bar_argb: 0xFFE6_E9EF,
+            divider_argb: 0xFFCC_D0DA,
+        },
+        RustThemePreset {
+            id: "solarized_light".to_string(),
+            name: "Solarized Light".to_string(),
+            dark: false,
+            canvas_argb: 0xFFFD_F6E3,
+            surface_argb: 0xFFF7_F0DC,
+            card_argb: 0xFFFF_FBEF,
+            text_primary_argb: 0xFF58_6E75,
+            text_secondary_argb: 0xFF83_9496,
+            accent_argb: 0xFF26_8BD2,
+            bubble_out_argb: 0xFFD9_ECFA,
+            bubble_in_argb: 0xFFFF_FBEF,
+            action_bar_argb: 0xFFEE_E8D5,
+            divider_argb: 0xFFE4_DEC9,
+        },
+        RustThemePreset {
+            id: "github_light".to_string(),
+            name: "GitHub Light".to_string(),
+            dark: false,
+            canvas_argb: 0xFFF6_F8FA,
+            surface_argb: 0xFFFF_FFFF,
+            card_argb: 0xFFFF_FFFF,
+            text_primary_argb: 0xFF1F_2328,
+            text_secondary_argb: 0xFF65_6D76,
+            accent_argb: 0xFF09_69DA,
+            bubble_out_argb: 0xFFDD_EEFF,
+            bubble_in_argb: 0xFFFF_FFFF,
+            action_bar_argb: 0xFFF6_F8FA,
+            divider_argb: 0xFFD0_D7DE,
+        },
+        RustThemePreset {
+            id: "nord_snow".to_string(),
+            name: "Nord Snow (Light)".to_string(),
+            dark: false,
+            canvas_argb: 0xFFEC_EFF4,
+            surface_argb: 0xFFF5_F7FA,
+            card_argb: 0xFFFF_FFFF,
+            text_primary_argb: 0xFF2E_3440,
+            text_secondary_argb: 0xFF4C_566A,
+            accent_argb: 0xFF5E_81AC,
+            bubble_out_argb: 0xFFD8_E6F3,
+            bubble_in_argb: 0xFFFF_FFFF,
+            action_bar_argb: 0xFFE5_E9F0,
+            divider_argb: 0xFFD8_DEE9,
+        },
+    ]
+}
+
+pub fn find_theme_preset(id: &str) -> Option<RustThemePreset> {
+    all_theme_presets().into_iter().find(|p| p.id == id)
+}
+
+pub fn compile_style_sheet(
+    style_id: u8,
+    dark: bool,
+    preset_id: &str,
+    custom_accent_argb: u32,
+) -> RustThemeStyleSheet {
+    let base_preset = find_theme_preset(preset_id).unwrap_or_else(|| {
+        if dark {
+            RustThemePreset {
+                id: "default_dark".to_string(),
+                name: "Default Dark".to_string(),
+                dark: true,
+                canvas_argb: 0xFF11_161E,
+                surface_argb: 0xFF1D_2733,
+                card_argb: 0xFF21_2D3B,
+                text_primary_argb: 0xFFFF_FFFF,
+                text_secondary_argb: 0xFF8C_9BAE,
+                accent_argb: 0xFF5E_A8E8,
+                bubble_out_argb: 0xFF2E_5B8E,
+                bubble_in_argb: 0xFF21_2D3B,
+                action_bar_argb: 0xFF1D_2733,
+                divider_argb: 0xFF15_1E27,
+            }
+        } else {
+            RustThemePreset {
+                id: "default_light".to_string(),
+                name: "Default Light".to_string(),
+                dark: false,
+                canvas_argb: 0xFFF0_F2F5,
+                surface_argb: 0xFFFF_FFFF,
+                card_argb: 0xFFFF_FFFF,
+                text_primary_argb: 0xFF22_2222,
+                text_secondary_argb: 0xFF8A_8A8E,
+                accent_argb: 0xFF24_81CC,
+                bubble_out_argb: 0xFFEE_FFDE,
+                bubble_in_argb: 0xFFFF_FFFF,
+                action_bar_argb: 0xFF51_7DA2,
+                divider_argb: 0xFFE5_E5E5,
+            }
+        }
+    });
+
+    let accent = if custom_accent_argb != 0 {
+        custom_accent_argb
+    } else {
+        base_preset.accent_argb
+    };
+
+    let (
+        card_radius_dp,
+        bubble_radius_dp,
+        divider_dp,
+        bar_blur_enabled,
+        center_title,
+        ios_input_field,
+        one_ui_switches,
+        disable_dividers,
+        glare_effects_type,
+    ) = match style_id {
+        1 => (18.0, 18.0, 0.0, false, false, false, true, true, 0),
+        2 => (16.0, 19.0, 0.5, true, true, true, false, false, 1),
+        _ => (12.0, 17.0, 0.5, false, true, true, true, true, 1),
+    };
+
+    let badge_text_argb = if relative_luminance(accent) > 0.56 {
+        0xFF11_1111
+    } else {
+        0xFFFF_FFFF
+    };
+
+    RustThemeStyleSheet {
+        style_id,
+        dark: base_preset.dark,
+        card_radius_dp,
+        bubble_radius_dp,
+        divider_dp,
+        bar_blur_enabled,
+        center_title,
+        ios_input_field,
+        one_ui_switches,
+        disable_dividers,
+        glare_effects_type,
+        canvas_argb: base_preset.canvas_argb,
+        surface_argb: base_preset.surface_argb,
+        card_argb: base_preset.card_argb,
+        text_primary_argb: base_preset.text_primary_argb,
+        text_secondary_argb: base_preset.text_secondary_argb,
+        accent_argb: accent,
+        bubble_out_argb: if custom_accent_argb != 0 {
+            if base_preset.dark {
+                lerp_argb(accent, 0xFF00_0000, 0.25)
+            } else {
+                lerp_argb(accent, 0xFFFF_FFFF, 0.80)
+            }
+        } else {
+            base_preset.bubble_out_argb
+        },
+        bubble_in_argb: base_preset.bubble_in_argb,
+        action_bar_argb: base_preset.action_bar_argb,
+        divider_argb: base_preset.divider_argb,
+        badge_text_argb,
+    }
+}
