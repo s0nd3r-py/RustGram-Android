@@ -363,6 +363,8 @@ public class Browser {
         return builder.build();
     }
 
+    private static volatile String bypassedShieldUrl;
+
     public static void openUrl(final Context context, Uri uri, boolean _allowCustom, boolean tryTelegraph, boolean forceNotInternalForApps, Progress inCaseLoading, String browser, boolean allowIntent, boolean allowInAppBrowser, boolean forceRequest) {
         openUrl(context, uri, _allowCustom, tryTelegraph, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, false);
     }
@@ -383,16 +385,23 @@ public class Browser {
                     uri = Uri.parse(urlAudit.cleanUrl);
                 }
                 if (urlAudit.suspicious
-                        && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard()) {
+                        && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getUrlSafetyGuard()
+                        && !uri.toString().equals(bypassedShieldUrl)) {
                     final Uri finalCheckedUri = uri;
+                    final boolean finalAllowCustom = _allowCustom;
+                    final boolean finalTryTelegraph = tryTelegraph;
                     new org.telegram.ui.ActionBar.AlertDialog.Builder(context)
                             .setTitle(LocaleController.getString(R.string.RG_UrlShield_Title))
                             .setMessage(LocaleController.getString(R.string.RG_UrlShield_Warn) + "\n\n" + finalCheckedUri.toString())
-                            .setPositiveButton(LocaleController.getString(R.string.Open), (d, w) -> openUrl(context, finalCheckedUri, _allowCustom, false, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, true))
+                            .setPositiveButton(LocaleController.getString(R.string.Open), (d, w) -> {
+                                bypassedShieldUrl = finalCheckedUri.toString();
+                                openUrl(context, finalCheckedUri, finalAllowCustom, finalTryTelegraph, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, true);
+                            })
                             .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
                             .show();
                     return;
                 }
+                bypassedShieldUrl = null;
             }
         }
         final int currentAccount = UserConfig.selectedAccount;
