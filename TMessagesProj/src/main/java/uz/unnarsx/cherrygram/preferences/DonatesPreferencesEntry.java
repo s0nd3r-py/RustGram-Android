@@ -164,7 +164,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         CharSequence moreInfoText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_DonatesMoreInfo),
                 Theme.key_windowBackgroundWhiteLinkText,
                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/CherrygramSupport")
+                () -> Browser.openUrl(getContext(), Constants.CG_CHAT_URL)
         );
         stickerInfoTable.addFullRow(
                 didDonate && !isTestBackend ? getString(R.string.DP_DonatesThanks) : moreInfoText,

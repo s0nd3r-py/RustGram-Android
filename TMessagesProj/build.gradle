@@ -104,7 +104,6 @@ dependencies {
     implementation 'com.android.billingclient:billing:8.3.0'
     implementation 'com.google.code.gson:gson:2.15.0'
 
-    // Cherrygram
     implementation 'com.squareup.okhttp3:okhttp:5.4.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'

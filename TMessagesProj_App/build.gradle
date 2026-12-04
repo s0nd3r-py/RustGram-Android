@@ -279,9 +279,9 @@ static def isWindowsOrMacOS() {
 
 def desktopPath
 if (isWindows()) {
-    desktopPath = "C:/Users/${SYSTEM_USERNAME}/Desktop/Cherry/Stable"
+    desktopPath = "C:/Users/${SYSTEM_USERNAME}/Desktop/RustGram/Stable"
 } else if (isMacOS()) {
-    desktopPath = "/Users/${SYSTEM_USERNAME}/Desktop/Cherry/Stable"
+    desktopPath = "/Users/${SYSTEM_USERNAME}/Desktop/RustGram/Stable"
 }
 
 tasks.register('copyFiles', Copy) {
