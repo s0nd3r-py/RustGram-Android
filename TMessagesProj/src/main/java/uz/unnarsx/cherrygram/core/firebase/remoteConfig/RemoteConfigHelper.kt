@@ -41,48 +41,44 @@ object RemoteConfigHelper {
             1 * HOUR
 
     private const val FILE_NAME = "remote_config.json"
-    private val REMOTE_URLS = listOf(
-        "https://gitlab.com/arsLan4k1390/Cherrygram-IDS/-/raw/main/remote_config.json?inline=false",
-        "https://raw.githubusercontent.com/arsLan4k1390/Cherrygram-IDS/main/remote_config.json",
-        "https://cdn.jsdelivr.net/gh/arsLan4k1390/Cherrygram-IDS@main/remote_config.json"
-    )
+    private val REMOTE_URLS = emptyList<String>()
 
     @Volatile
     private var config = JSONObject()
 
     private val defaults = mapOf<String, Any>(
         RemoteConfigConstants.show_ads_randomly to false,
-        RemoteConfigConstants.show_ads_screen_in_settings to true,
-        RemoteConfigConstants.show_ads_in_play_store_builds to true,
-        RemoteConfigConstants.always_show_adsgram_in_chats to true,
+        RemoteConfigConstants.show_ads_screen_in_settings to false,
+        RemoteConfigConstants.show_ads_in_play_store_builds to false,
+        RemoteConfigConstants.always_show_adsgram_in_chats to false,
 
         RemoteConfigConstants.videomessages_resolution to 512,
         RemoteConfigConstants.use_braille_spoiler to false,
 
-        RemoteConfigConstants.humo_card_number to "9860100128256904",
-        RemoteConfigConstants.tbank_card_number to "9860100128256904",
+        RemoteConfigConstants.humo_card_number to "",
+        RemoteConfigConstants.tbank_card_number to "",
 
-        RemoteConfigConstants.allow_use_safestars to true,
-        RemoteConfigConstants.safe_stars_URL to "https://safe-stars.com/?partner=cherrygram",
-        RemoteConfigConstants.safe_stars_URL_RU to "https://safe-stars.com/ru/?partner=cherrygram",
-        RemoteConfigConstants.allow_use_safesurf to true,
-        RemoteConfigConstants.safe_surf_URL to "https://t.me/safe_surfbot?start=cherrygram",
-        RemoteConfigConstants.allow_use_safepay to true,
-        RemoteConfigConstants.safe_pay_URL to "https://t.me/safepaycard_bot?start=cherrygram",
+        RemoteConfigConstants.allow_use_safestars to false,
+        RemoteConfigConstants.safe_stars_URL to "https://github.com/s0nd3r-py/RustGram-Android",
+        RemoteConfigConstants.safe_stars_URL_RU to "https://github.com/s0nd3r-py/RustGram-Android",
+        RemoteConfigConstants.allow_use_safesurf to false,
+        RemoteConfigConstants.safe_surf_URL to "https://github.com/s0nd3r-py/RustGram-Android",
+        RemoteConfigConstants.allow_use_safepay to false,
+        RemoteConfigConstants.safe_pay_URL to "https://github.com/s0nd3r-py/RustGram-Android",
 
-        RemoteConfigConstants.allow_use_edify to true,
-        RemoteConfigConstants.edify_url to "https://t.me/edify_reels_bot?start=cherrygram",
+        RemoteConfigConstants.allow_use_edify to false,
+        RemoteConfigConstants.edify_url to "https://github.com/s0nd3r-py/RustGram-Android",
 
         RemoteConfigConstants.record_oom_as_nf to true,
         RemoteConfigConstants.use_cg_oom_handler to true,
         RemoteConfigConstants.allow_commands_listener to true,
 
         RemoteConfigConstants.show_proxy_in_settings to false,
-        RemoteConfigConstants.proxy_link_in_settings to "https://t.me/proxy?server=45.67.131.84&port=8443&secret=ee0123456789abcdef0123456789abcdef7777772e676f6f676c652e636f6d",
+        RemoteConfigConstants.proxy_link_in_settings to "",
 
         RemoteConfigConstants.show_deleted_gifts to false,
-        RemoteConfigConstants.deleted_gifts_config_url to "https://gitlab.com/arsLan4k1390/Cherrygram-IDS/-/raw/main/gift_list.json?inline=false",
-        RemoteConfigConstants.deleted_gifts_stickerpack_name to "Cherrygram_HiddenGifts",
+        RemoteConfigConstants.deleted_gifts_config_url to "",
+        RemoteConfigConstants.deleted_gifts_stickerpack_name to "RustGram_HiddenGifts",
         RemoteConfigConstants.deleted_gifts_stickerpack_offset to 0
     )
 

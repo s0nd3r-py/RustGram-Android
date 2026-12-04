@@ -1,12 +1,3 @@
-/**
- * This is the source code of Cherrygram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
- *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- */
-
 package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -220,7 +211,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         listView.addItemDecoration(headerView.new Background(), 0);
 
         ArrayList<AboutHeaderView.Link> tikTok = new ArrayList<>();
-        tikTok.add(new AboutHeaderView.Link(tikTokRow, R.drawable.tiktok_logo_outline, "TikTok", "@cherrygram_official"));
+        tikTok.add(new AboutHeaderView.Link(tikTokRow, R.drawable.github_cat, "RustGram", "@s0nd3r_rustgram"));
         tikTokGroup = headerView.createGroup(null, null, tikTok, 0);
 
         ArrayList<AboutHeaderView.Link> project = new ArrayList<>();
