@@ -197,15 +197,17 @@ android {
 
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
 
-        externalNativeBuild {
-            cmake {
-                version '3.22.1'
-                def cmakeArgs = ['-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24']
-                if (System.getenv("USE_CCACHE") == "1") {
-                    cmakeArgs.addAll(['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'])
+        if (!project.hasProperty("SKIP_CMAKE_BUILD")) {
+            externalNativeBuild {
+                cmake {
+                    version '3.22.1'
+                    def cmakeArgs = ['-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24']
+                    if (System.getenv("USE_CCACHE") == "1") {
+                        cmakeArgs.addAll(['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'])
+                    }
+                    arguments(*cmakeArgs)
+                    targets 'tmessages.49', 'twidget'
                 }
-                arguments(*cmakeArgs)
-                targets 'tmessages.49', 'twidget'
             }
         }
     }
