@@ -830,6 +830,20 @@ internal open class UniffiVTableCallbackInterfaceRustCoreEventCallback(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -852,6 +866,16 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_close_account_storage(`account`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_rustgram_core_fn_func_crypto_aes_cbc(`data`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`iv`: RustBuffer.ByValue,`encrypt`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_crypto_aes_ctr(`data`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`iv`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_crypto_pbkdf2_sha512(`password`: RustBuffer.ByValue,`salt`: RustBuffer.ByValue,`iterations`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_crypto_sha256(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_crypto_sha512(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_decode_stripped_thumb(`stripped`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_decompress_tgs_sticker_batch(`items`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -864,6 +888,10 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_delete_message_cache(`account`: Int,`dialogId`: Long,`messageId`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_rustgram_core_fn_func_dsp_analyze_pcm_beat(`pcm`: RustBuffer.ByValue,`isFloat`: Byte,`prevEma`: Float,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_dsp_mix_stereo_to_mono(`stereoPcm`: RustBuffer.ByValue,`sampleRate`: Float,`gainA`: Float,`gainB`: Float,`energyA`: Float,`energyB`: Float,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_finalize_file_download(`account`: Int,`fileId`: Long,`finalPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_get_chat_cache(`account`: Int,`chatId`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1062,6 +1090,16 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_close_account_storage(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_aes_cbc(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_aes_ctr(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_pbkdf2_sha512(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_sha256(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_crypto_sha512(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_decode_stripped_thumb(
     ): Short
     fun uniffi_rustgram_core_checksum_func_decompress_tgs_sticker_batch(
@@ -1073,6 +1111,10 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_checksum_func_delete_dialog_cache(
     ): Short
     fun uniffi_rustgram_core_checksum_func_delete_message_cache(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_dsp_analyze_pcm_beat(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono(
     ): Short
     fun uniffi_rustgram_core_checksum_func_finalize_file_download(
     ): Short
@@ -1181,6 +1223,21 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_close_account_storage() != 42352.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_aes_cbc() != 11883.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_aes_ctr() != 29112.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_pbkdf2_sha512() != 17912.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_sha256() != 18057.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_crypto_sha512() != 65252.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_rustgram_core_checksum_func_decode_stripped_thumb() != 62472.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1197,6 +1254,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_delete_message_cache() != 12703.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_dsp_analyze_pcm_beat() != 28738.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono() != 8575.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_finalize_file_download() != 13141.toShort()) {
@@ -1484,6 +1547,29 @@ public object FfiConverterLong: FfiConverter<Long, Long> {
 
     override fun write(value: Long, buf: ByteBuffer) {
         buf.putLong(value)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterFloat: FfiConverter<Float, Float> {
+    override fun lift(value: Float): Float {
+        return value
+    }
+
+    override fun read(buf: ByteBuffer): Float {
+        return buf.getFloat()
+    }
+
+    override fun lower(value: Float): Float {
+        return value
+    }
+
+    override fun allocationSize(value: Float) = 4UL
+
+    override fun write(value: Float, buf: ByteBuffer) {
+        buf.putFloat(value)
     }
 }
 
@@ -1924,6 +2010,38 @@ public object FfiConverterTypeGapResolutionResult: FfiConverterRustBuffer<GapRes
 
 
 
+data class PcmBeatResult (
+    var `beat`: kotlin.Float, 
+    var `nextEma`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePcmBeatResult: FfiConverterRustBuffer<PcmBeatResult> {
+    override fun read(buf: ByteBuffer): PcmBeatResult {
+        return PcmBeatResult(
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PcmBeatResult) = (
+            FfiConverterFloat.allocationSize(value.`beat`) +
+            FfiConverterFloat.allocationSize(value.`nextEma`)
+    )
+
+    override fun write(value: PcmBeatResult, buf: ByteBuffer) {
+            FfiConverterFloat.write(value.`beat`, buf)
+            FfiConverterFloat.write(value.`nextEma`, buf)
+    }
+}
+
+
+
 data class RustCoreEvent (
     var `account`: kotlin.Int, 
     var `notificationId`: kotlin.Int, 
@@ -1967,6 +2085,50 @@ public object FfiConverterTypeRustCoreEvent: FfiConverterRustBuffer<RustCoreEven
             FfiConverterLong.write(value.`arg1`, buf)
             FfiConverterByteArray.write(value.`payload`, buf)
             FfiConverterString.write(value.`tag`, buf)
+    }
+}
+
+
+
+data class StereoMixResult (
+    var `monoPcm`: kotlin.ByteArray, 
+    var `gainA`: kotlin.Float, 
+    var `gainB`: kotlin.Float, 
+    var `energyA`: kotlin.Float, 
+    var `energyB`: kotlin.Float
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeStereoMixResult: FfiConverterRustBuffer<StereoMixResult> {
+    override fun read(buf: ByteBuffer): StereoMixResult {
+        return StereoMixResult(
+            FfiConverterByteArray.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: StereoMixResult) = (
+            FfiConverterByteArray.allocationSize(value.`monoPcm`) +
+            FfiConverterFloat.allocationSize(value.`gainA`) +
+            FfiConverterFloat.allocationSize(value.`gainB`) +
+            FfiConverterFloat.allocationSize(value.`energyA`) +
+            FfiConverterFloat.allocationSize(value.`energyB`)
+    )
+
+    override fun write(value: StereoMixResult, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`monoPcm`, buf)
+            FfiConverterFloat.write(value.`gainA`, buf)
+            FfiConverterFloat.write(value.`gainB`, buf)
+            FfiConverterFloat.write(value.`energyA`, buf)
+            FfiConverterFloat.write(value.`energyB`, buf)
     }
 }
 
@@ -2881,6 +3043,53 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     
     
 
+    @Throws(RustGramException::class) fun `cryptoAesCbc`(`data`: kotlin.ByteArray, `key`: kotlin.ByteArray, `iv`: kotlin.ByteArray, `encrypt`: kotlin.Boolean): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_aes_cbc(
+        FfiConverterByteArray.lower(`data`),FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`iv`),FfiConverterBoolean.lower(`encrypt`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `cryptoAesCtr`(`data`: kotlin.ByteArray, `key`: kotlin.ByteArray, `iv`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_aes_ctr(
+        FfiConverterByteArray.lower(`data`),FfiConverterByteArray.lower(`key`),FfiConverterByteArray.lower(`iv`),_status)
+}
+    )
+    }
+    
+ fun `cryptoPbkdf2Sha512`(`password`: kotlin.ByteArray, `salt`: kotlin.ByteArray, `iterations`: kotlin.UInt): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_pbkdf2_sha512(
+        FfiConverterByteArray.lower(`password`),FfiConverterByteArray.lower(`salt`),FfiConverterUInt.lower(`iterations`),_status)
+}
+    )
+    }
+    
+ fun `cryptoSha256`(`data`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_sha256(
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+ fun `cryptoSha512`(`data`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_crypto_sha512(
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
     @Throws(RustGramException::class) fun `decodeStrippedThumb`(`stripped`: kotlin.ByteArray): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCallWithError(RustGramException) { _status ->
@@ -2937,6 +3146,24 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
         FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`messageId`),_status)
 }
     
+    
+ fun `dspAnalyzePcmBeat`(`pcm`: kotlin.ByteArray, `isFloat`: kotlin.Boolean, `prevEma`: kotlin.Float): PcmBeatResult {
+            return FfiConverterTypePcmBeatResult.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_dsp_analyze_pcm_beat(
+        FfiConverterByteArray.lower(`pcm`),FfiConverterBoolean.lower(`isFloat`),FfiConverterFloat.lower(`prevEma`),_status)
+}
+    )
+    }
+    
+ fun `dspMixStereoToMono`(`stereoPcm`: kotlin.ByteArray, `sampleRate`: kotlin.Float, `gainA`: kotlin.Float, `gainB`: kotlin.Float, `energyA`: kotlin.Float, `energyB`: kotlin.Float): StereoMixResult {
+            return FfiConverterTypeStereoMixResult.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_dsp_mix_stereo_to_mono(
+        FfiConverterByteArray.lower(`stereoPcm`),FfiConverterFloat.lower(`sampleRate`),FfiConverterFloat.lower(`gainA`),FfiConverterFloat.lower(`gainB`),FfiConverterFloat.lower(`energyA`),FfiConverterFloat.lower(`energyB`),_status)
+}
+    )
+    }
     
 
     @Throws(RustGramException::class) fun `finalizeFileDownload`(`account`: kotlin.Int, `fileId`: kotlin.Long, `finalPath`: kotlin.String)

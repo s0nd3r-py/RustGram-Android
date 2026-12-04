@@ -161,6 +161,13 @@ public class Utilities {
     }
 
     public static void aesCbcEncryptionByteArraySafe(byte[] buffer, byte[] key, byte[] iv, int offset, int length, int n, int encrypt) {
+        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 16 && length % 16 == 0 && org.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] res = org.rustgram.core.RustEventDispatcher.aesCbc(buffer, key, iv.clone(), encrypt != 0);
+            if (res != null && res.length == buffer.length) {
+                System.arraycopy(res, 0, buffer, 0, res.length);
+                return;
+            }
+        }
         aesCbcEncryptionByteArray(buffer, key, iv.clone(), offset, length, n, encrypt);
     }
 
@@ -322,6 +329,12 @@ public class Utilities {
     }
 
     public static byte[] computeSHA256(byte[] convertme, int offset, long len) {
+        if (offset == 0 && convertme != null && len == convertme.length && convertme.length >= 256 && org.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] rustHash = org.rustgram.core.RustEventDispatcher.sha256(convertme);
+            if (rustHash != null && rustHash.length == 32) {
+                return rustHash;
+            }
+        }
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             md.update(convertme, offset, (int) len);
@@ -369,6 +382,12 @@ public class Utilities {
     }
 
     public static byte[] computePBKDF2(byte[] password, byte[] salt) {
+        if (password != null && salt != null && org.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] rustKey = org.rustgram.core.RustEventDispatcher.pbkdf2Sha512(password, salt, 100000);
+            if (rustKey != null && rustKey.length == 64) {
+                return rustKey;
+            }
+        }
         byte[] dst = new byte[64];
         Utilities.pbkdf2(password, salt, dst, 100000);
         return dst;

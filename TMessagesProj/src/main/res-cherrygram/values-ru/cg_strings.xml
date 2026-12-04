@@ -545,6 +545,8 @@
     <string name="UP_BTBeta">Бета</string>
     <string name="UP_InstallBetas">Устанавливать бета-версии</string>
     <string name="UP_Auto_OTA">Проверять при запуске</string>
+    <string name="RG_AutoUpdateComponents">Автообновление компонентов приложения</string>
+    <string name="RG_AutoUpdateComponents_Desc">Автоматически проверять и обновлять компоненты, списки и модули приложения в фоне.</string>
     <string name="UP_CheckForUpdates">Проверить обновления</string>
     <string name="UP_UpdateAvailable">Доступно обновление!</string>
     <string name="UP_Version">Версия</string>

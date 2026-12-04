@@ -1,3 +1,4 @@
+mod dsp;
 mod error;
 mod file_loader;
 mod media;
@@ -6,6 +7,8 @@ mod runtime;
 mod storage;
 mod tl;
 mod updates;
+
+use crate::dsp::{analyze_pcm_beat, mix_stereo_pcm16_to_mono, PcmBeatResult, StereoMixResult};
 
 use crate::error::{RustGramError, RustResult};
 use crate::file_loader::{ChunkPlanItem, FileTransferProgress, ParallelFileLoader};
@@ -392,6 +395,50 @@ pub fn tl_build_get_difference(pts: i32, date: i32, qts: i32) -> Vec<u8> {
     build_get_difference(pts, date, qts)
 }
 
+#[uniffi::export]
+pub fn crypto_sha256(data: Vec<u8>) -> Vec<u8> {
+    MtprotoCrypto::compute_sha256(&data)
+}
+
+#[uniffi::export]
+pub fn crypto_sha512(data: Vec<u8>) -> Vec<u8> {
+    MtprotoCrypto::compute_sha512(&data)
+}
+
+#[uniffi::export]
+pub fn crypto_pbkdf2_sha512(password: Vec<u8>, salt: Vec<u8>, iterations: u32) -> Vec<u8> {
+    MtprotoCrypto::pbkdf2_hmac_sha512(&password, &salt, iterations)
+}
+
+#[uniffi::export]
+pub fn crypto_aes_cbc(data: Vec<u8>, key: Vec<u8>, iv: Vec<u8>, encrypt: bool) -> RustResult<Vec<u8>> {
+    let (out, _) = MtprotoCrypto::aes_cbc_crypt(&data, &key, &iv, encrypt)?;
+    Ok(out)
+}
+
+#[uniffi::export]
+pub fn crypto_aes_ctr(data: Vec<u8>, key: Vec<u8>, iv: Vec<u8>) -> RustResult<Vec<u8>> {
+    let (out, _) = MtprotoCrypto::aes_ctr_crypt(&data, &key, &iv)?;
+    Ok(out)
+}
+
+#[uniffi::export]
+pub fn dsp_mix_stereo_to_mono(
+    stereo_pcm: Vec<u8>,
+    sample_rate: f32,
+    gain_a: f32,
+    gain_b: f32,
+    energy_a: f32,
+    energy_b: f32,
+) -> StereoMixResult {
+    mix_stereo_pcm16_to_mono(&stereo_pcm, sample_rate, gain_a, gain_b, energy_a, energy_b)
+}
+
+#[uniffi::export]
+pub fn dsp_analyze_pcm_beat(pcm: Vec<u8>, is_float: bool, prev_ema: f32) -> PcmBeatResult {
+    analyze_pcm_beat(&pcm, is_float, prev_ema)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,5 +551,43 @@ mod tests {
                 assert_eq!(bytes.as_slice(), json);
             }
         }
+    }
+
+    #[test]
+    fn crypto_cbc_ctr_and_pbkdf2_roundtrip() {
+        let key = vec![0x11u8; 32];
+        let iv = vec![0x22u8; 16];
+        let plain = vec![0x33u8; 32];
+        let cbc_enc = crypto_aes_cbc(plain.clone(), key.clone(), iv.clone(), true);
+        assert!(cbc_enc.is_ok());
+        if let Ok(ct) = cbc_enc {
+            let cbc_dec = crypto_aes_cbc(ct, key.clone(), iv.clone(), false);
+            assert_eq!(cbc_dec.ok(), Some(plain.clone()));
+        }
+        let ctr_enc = crypto_aes_ctr(b"rustgram-ctr-test".to_vec(), key.clone(), iv.clone());
+        assert!(ctr_enc.is_ok());
+        if let Ok(ct) = ctr_enc {
+            let ctr_dec = crypto_aes_ctr(ct, key, iv);
+            assert_eq!(ctr_dec.ok(), Some(b"rustgram-ctr-test".to_vec()));
+        }
+        let dk = crypto_pbkdf2_sha512(b"pass".to_vec(), b"salt".to_vec(), 4);
+        assert_eq!(dk.len(), 64);
+        assert_eq!(crypto_sha256(b"abc".to_vec()).len(), 32);
+        assert_eq!(crypto_sha512(b"abc".to_vec()).len(), 64);
+    }
+
+    #[test]
+    fn dsp_mix_and_beat_analysis() {
+        let mut stereo = Vec::new();
+        for i in 0..32i16 {
+            let l = (i.wrapping_mul(300)).to_le_bytes();
+            let r = (i.wrapping_mul(50)).to_le_bytes();
+            stereo.extend_from_slice(&l);
+            stereo.extend_from_slice(&r);
+        }
+        let mixed = dsp_mix_stereo_to_mono(stereo.clone(), 48000.0, 0.5, 0.5, 0.0, 0.0);
+        assert_eq!(mixed.mono_pcm.len(), 64);
+        let beat = dsp_analyze_pcm_beat(mixed.mono_pcm, false, 0.0);
+        assert!(beat.beat >= 0.0 && beat.beat <= 1.0);
     }
 }

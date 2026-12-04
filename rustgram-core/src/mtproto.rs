@@ -6,7 +6,7 @@ use dashmap::DashMap;
 use num_bigint::BigUint;
 use rand::RngCore;
 use sha1::Sha1;
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -150,6 +150,131 @@ impl MtprotoCrypto {
             }
         }
         Ok(out)
+    }
+
+    pub fn aes_cbc_crypt(
+        data: &[u8],
+        key: &[u8],
+        iv: &[u8],
+        encrypt: bool,
+    ) -> RustResult<(Vec<u8>, Vec<u8>)> {
+        if key.len() != 32 || iv.len() != 16 || data.len() % 16 != 0 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid AES-256-CBC input dimensions".to_string(),
+            });
+        }
+        let cipher = Aes256::new_from_slice(key).map_err(|_| RustGramError::Crypto {
+            reason: "Failed to initialize AES-256 cipher".to_string(),
+        })?;
+        let mut out = vec![0u8; data.len()];
+        let mut state_iv = [0u8; 16];
+        state_iv.copy_from_slice(iv);
+
+        for (in_chunk, out_chunk) in data.chunks_exact(16).zip(out.chunks_exact_mut(16)) {
+            if encrypt {
+                let mut block_bytes = [0u8; 16];
+                for i in 0..16 {
+                    block_bytes[i] = in_chunk[i] ^ state_iv[i];
+                }
+                let block = GenericArray::from_mut_slice(&mut block_bytes);
+                cipher.encrypt_block(block);
+                out_chunk.copy_from_slice(&block_bytes);
+                state_iv.copy_from_slice(&block_bytes);
+            } else {
+                let mut block_bytes = [0u8; 16];
+                block_bytes.copy_from_slice(in_chunk);
+                let block = GenericArray::from_mut_slice(&mut block_bytes);
+                cipher.decrypt_block(block);
+                for i in 0..16 {
+                    out_chunk[i] = block_bytes[i] ^ state_iv[i];
+                }
+                state_iv.copy_from_slice(in_chunk);
+            }
+        }
+        Ok((out, state_iv.to_vec()))
+    }
+
+    pub fn aes_ctr_crypt(data: &[u8], key: &[u8], iv: &[u8]) -> RustResult<(Vec<u8>, Vec<u8>)> {
+        if key.len() != 32 || iv.len() != 16 {
+            return Err(RustGramError::Crypto {
+                reason: "Invalid AES-256-CTR input dimensions".to_string(),
+            });
+        }
+        let cipher = Aes256::new_from_slice(key).map_err(|_| RustGramError::Crypto {
+            reason: "Failed to initialize AES-256 cipher".to_string(),
+        })?;
+        let mut counter = [0u8; 16];
+        counter.copy_from_slice(iv);
+        let mut out = Vec::with_capacity(data.len());
+
+        for chunk in data.chunks(16) {
+            let mut keystream = counter;
+            let block = GenericArray::from_mut_slice(&mut keystream);
+            cipher.encrypt_block(block);
+            for (idx, b) in chunk.iter().enumerate() {
+                out.push(b ^ keystream[idx]);
+            }
+            for byte in counter.iter_mut().rev() {
+                let (next, carry) = byte.overflowing_add(1);
+                *byte = next;
+                if !carry {
+                    break;
+                }
+            }
+        }
+        Ok((out, counter.to_vec()))
+    }
+
+    pub fn compute_sha256(data: &[u8]) -> Vec<u8> {
+        Sha256::digest(data).to_vec()
+    }
+
+    pub fn compute_sha512(data: &[u8]) -> Vec<u8> {
+        Sha512::digest(data).to_vec()
+    }
+
+    fn hmac_sha512(key: &[u8], data: &[u8]) -> [u8; 64] {
+        let mut k_block = [0u8; 128];
+        if key.len() > 128 {
+            let hashed = Sha512::digest(key);
+            k_block[..64].copy_from_slice(&hashed);
+        } else {
+            k_block[..key.len()].copy_from_slice(key);
+        }
+        let mut ipad = [0x36u8; 128];
+        let mut opad = [0x5cu8; 128];
+        for i in 0..128 {
+            ipad[i] ^= k_block[i];
+            opad[i] ^= k_block[i];
+        }
+        let mut inner = Sha512::new();
+        inner.update(&ipad);
+        inner.update(data);
+        let inner_hash = inner.finalize();
+
+        let mut outer = Sha512::new();
+        outer.update(&opad);
+        outer.update(&inner_hash);
+        let outer_hash = outer.finalize();
+        let mut out = [0u8; 64];
+        out.copy_from_slice(&outer_hash);
+        out
+    }
+
+    pub fn pbkdf2_hmac_sha512(password: &[u8], salt: &[u8], iterations: u32) -> Vec<u8> {
+        let iters = iterations.max(1);
+        let mut salt_block = Vec::with_capacity(salt.len() + 4);
+        salt_block.extend_from_slice(salt);
+        salt_block.extend_from_slice(&1u32.to_be_bytes());
+        let mut u = Self::hmac_sha512(password, &salt_block);
+        let mut t = u;
+        for _ in 1..iters {
+            u = Self::hmac_sha512(password, &u);
+            for i in 0..64 {
+                t[i] ^= u[i];
+            }
+        }
+        t.to_vec()
     }
 
     fn kdf_v2(auth_key: &[u8], msg_key: &[u8], is_outgoing: bool) -> RustResult<([u8; 32], [u8; 32])> {

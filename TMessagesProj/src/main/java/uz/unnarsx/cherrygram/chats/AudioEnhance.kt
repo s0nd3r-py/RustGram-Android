@@ -305,6 +305,33 @@ object AudioEnhance {
             if (r <= 0) return r
             val frames = r / 4
             if (frames == 0) return 0
+
+            if (org.rustgram.core.RustEventDispatcher.isReady()) {
+                val pcmBytes = ByteArray(frames * 4)
+                val dupIn = t.duplicate()
+                dupIn.position(0)
+                dupIn.limit(frames * 4)
+                dupIn.get(pcmBytes)
+                val res = org.rustgram.core.RustEventDispatcher.mixStereoPcm16ToMono(
+                    pcmBytes,
+                    recorder.sampleRate.toFloat(),
+                    gainA,
+                    gainB,
+                    energyA,
+                    energyB
+                )
+                if (res != null && res.monoPcm.size == frames * 2) {
+                    gainA = res.gainA
+                    gainB = res.gainB
+                    energyA = res.energyA
+                    energyB = res.energyB
+                    val o = out.duplicate()
+                    o.clear()
+                    o.put(res.monoPcm)
+                    return frames * 2
+                }
+            }
+
             t.position(0)
             t.limit(r)
             val inp = t.asShortBuffer()
