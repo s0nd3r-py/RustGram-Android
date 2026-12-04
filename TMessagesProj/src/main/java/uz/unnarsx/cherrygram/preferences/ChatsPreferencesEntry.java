@@ -40,8 +40,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import me.s0nd3r.rustgram.core.RustThemeController;
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.VibrateUtil;
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
@@ -72,6 +74,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int videoSeekSliderRow = 27;
 
     private final int notificationSoundRow = 28, vibrateInChatsRow = 29;
+    private final int chatColorSchemeRow = 30, chatUiStyleRow = 31, confirmSendStickersRow = 32, hideDateOnScrollRow = 33, copyMsgIdShortcutRow = 34;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -146,6 +149,12 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
                 .slug("chatMenuShortcuts")
+        );
+        items.add(UItem.asButton(chatColorSchemeRow, R.drawable.msg_colors, applyNewSpan(getString(R.string.RG_ColorScheme)), RustThemeController.getActiveSchemeName())
+                .slug("chatColorScheme")
+        );
+        items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
+                .slug("chatUiStyle")
         );
         items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers), getString(R.string.CP_CustomWallpapers_Desc))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomWallpapers())
@@ -232,6 +241,18 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(openLinksInIVRow, getString(R.string.CP_OpenLinksInIV))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getOpenLinksInIV())
                 .slug("linksInIV")
+        );
+        items.add(SettingsHelper.asSwitchCG(confirmSendStickersRow, getString(R.string.RG_ConfirmSendStickers))
+                .setChecked(CherrygramChatsConfig.INSTANCE.getConfirmSendStickers())
+                .slug("confirmSendStickers")
+        );
+        items.add(SettingsHelper.asSwitchCG(hideDateOnScrollRow, getString(R.string.RG_HideDateOnScroll))
+                .setChecked(CherrygramChatsConfig.INSTANCE.getHideDateOnScroll())
+                .slug("hideDateOnScroll")
+        );
+        items.add(SettingsHelper.asSwitchCG(copyMsgIdShortcutRow, getString(R.string.RG_CopyMsgIdShortcut))
+                .setChecked(CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut())
+                .slug("copyMsgIdShortcut")
         );
         items.add(UItem.asShadow(null));
 
@@ -334,6 +355,19 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         } else if (item.id == chatMenuShortcutsRow) {
             showChatMenuItemsConfigurator(this);
+        } else if (item.id == chatColorSchemeRow) {
+            RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
+        } else if (item.id == chatUiStyleRow) {
+            RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
+        } else if (item.id == confirmSendStickersRow) {
+            CherrygramChatsConfig.INSTANCE.setConfirmSendStickers(!CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
+            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getConfirmSendStickers());
+        } else if (item.id == hideDateOnScrollRow) {
+            CherrygramChatsConfig.INSTANCE.setHideDateOnScroll(!CherrygramChatsConfig.INSTANCE.getHideDateOnScroll());
+            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getHideDateOnScroll());
+        } else if (item.id == copyMsgIdShortcutRow) {
+            CherrygramChatsConfig.INSTANCE.setCopyMessageIdShortcut(!CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
+            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
         } else if (item.id == customBackgroundInChatsRow) {
             CherrygramChatsConfig.INSTANCE.setCustomWallpapers(!CherrygramChatsConfig.INSTANCE.getCustomWallpapers());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCustomWallpapers());

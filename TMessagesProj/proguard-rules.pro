@@ -186,7 +186,7 @@
 -renamesourcefileattribute SourceFile
 -dontoptimize
 
--keep class org.rustgram.core.** { *; }
+-keep class me.s0nd3r.rustgram.core.** { *; }
 -keep class com.sun.jna.** { *; }
 -keep class * extends com.sun.jna.** { *; }
 -dontwarn com.sun.jna.**

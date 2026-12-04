@@ -179,7 +179,7 @@ public class MessagesStorage extends BaseController {
     public void setLastPtsValue(int value) {
         ensureOpened();
         lastPtsValue = value;
-        org.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
+        me.s0nd3r.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
     }
 
     public int getLastQtsValue() {
@@ -190,7 +190,7 @@ public class MessagesStorage extends BaseController {
     public void setLastQtsValue(int value) {
         ensureOpened();
         lastQtsValue = value;
-        org.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
+        me.s0nd3r.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
     }
 
     public int getLastSeqValue() {
@@ -201,7 +201,7 @@ public class MessagesStorage extends BaseController {
     public void setLastSeqValue(int value) {
         ensureOpened();
         lastSeqValue = value;
-        org.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
+        me.s0nd3r.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
     }
 
     public int getLastSecretVersion() {
@@ -320,7 +320,7 @@ public class MessagesStorage extends BaseController {
         cacheFile = new File(filesDir, "cache4.db");
         walCacheFile = new File(filesDir, "cache4.db-wal");
         shmCacheFile = new File(filesDir, "cache4.db-shm");
-        org.rustgram.core.RustEventDispatcher.openStorage(currentAccount, new File(filesDir, "rust_cache.db").getAbsolutePath());
+        me.s0nd3r.rustgram.core.RustEventDispatcher.openStorage(currentAccount, new File(filesDir, "rust_cache.db").getAbsolutePath());
 
         boolean createTable = false;
 
@@ -397,7 +397,7 @@ public class MessagesStorage extends BaseController {
                 }
             }
             databaseCreated = true;
-            org.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
+            me.s0nd3r.rustgram.core.RustEventDispatcher.syncUpdateState(currentAccount, lastPtsValue, lastQtsValue, lastSeqValue, lastDateValue);
         } catch (Exception e) {
             FileLog.e(e);
             if (openTries < 3 && e.getMessage() != null && e.getMessage().contains("malformed")) {
@@ -10244,8 +10244,8 @@ public class MessagesStorage extends BaseController {
         }
     }
 
-    public java.util.List<org.rustgram.core.FtsSearchHit> searchMessagesFts(long dialogId, String query, int limit) {
-        return org.rustgram.core.RustEventDispatcher.searchFts(currentAccount, dialogId == 0 ? null : dialogId, query, limit);
+    public java.util.List<me.s0nd3r.rustgram.core.FtsSearchHit> searchMessagesFts(long dialogId, String query, int limit) {
+        return me.s0nd3r.rustgram.core.RustEventDispatcher.searchFts(currentAccount, dialogId == 0 ? null : dialogId, query, limit);
     }
 
     public void getMessages(long dialogId, long mergeDialogId, boolean loadInfo, int count, int max_id, int offset_date, int minDate, int classGuid, int load_type, int mode, long replyMessageId, int loadIndex, boolean processMessages, boolean isTopic, Timer loaderLogger) {
@@ -11390,7 +11390,7 @@ public class MessagesStorage extends BaseController {
             }
             putUsersInternal(users);
             putChatsInternal(chats);
-            if (org.rustgram.core.RustEventDispatcher.isReady()) {
+            if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
                 if (users != null) {
                     for (int a = 0, n = users.size(); a < n; a++) {
                         TLRPC.User u = users.get(a);
@@ -11401,7 +11401,7 @@ public class MessagesStorage extends BaseController {
                             buf.rewind();
                             buf.readBytes(raw, false);
                             buf.reuse();
-                            org.rustgram.core.RustEventDispatcher.cacheUser(currentAccount, u.id, raw);
+                            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheUser(currentAccount, u.id, raw);
                         }
                     }
                 }
@@ -11415,7 +11415,7 @@ public class MessagesStorage extends BaseController {
                             buf.rewind();
                             buf.readBytes(raw, false);
                             buf.reuse();
-                            org.rustgram.core.RustEventDispatcher.cacheChat(currentAccount, c.id, raw);
+                            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheChat(currentAccount, c.id, raw);
                         }
                     }
                 }
@@ -12470,8 +12470,11 @@ public class MessagesStorage extends BaseController {
 
                     int messageId = message.id;
                     MessageObject.getDialogId(message);
-                    if (org.rustgram.core.RustEventDispatcher.isReady() && message.message != null && !message.message.isEmpty()) {
-                        org.rustgram.core.RustEventDispatcher.indexMessageFts(currentAccount, message.dialog_id, messageId, message.date, message.message);
+                    if (uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getFtsSearchIndexing()
+                            && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()
+                            && message.message != null
+                            && !message.message.isEmpty()) {
+                        me.s0nd3r.rustgram.core.RustEventDispatcher.indexMessageFts(currentAccount, message.dialog_id, messageId, message.date, message.message);
                     }
                     long topicId = MessageObject.getTopicId(currentAccount, message, getForumTypeFlags(message.dialog_id));
 

@@ -277,6 +277,18 @@ impl MtprotoCrypto {
         t.to_vec()
     }
 
+    pub fn modpow_big_endian(base: &[u8], exp: &[u8], modulus: &[u8]) -> RustResult<Vec<u8>> {
+        if modulus.is_empty() || modulus.iter().all(|&b| b == 0) {
+            return Err(RustGramError::Crypto {
+                reason: "Modulus must be non-zero".to_string(),
+            });
+        }
+        let b = BigUint::from_bytes_be(base);
+        let e = BigUint::from_bytes_be(exp);
+        let m = BigUint::from_bytes_be(modulus);
+        Ok(b.modpow(&e, &m).to_bytes_be())
+    }
+
     fn kdf_v2(auth_key: &[u8], msg_key: &[u8], is_outgoing: bool) -> RustResult<([u8; 32], [u8; 32])> {
         if auth_key.len() != 256 || msg_key.len() != 16 {
             return Err(RustGramError::Crypto {

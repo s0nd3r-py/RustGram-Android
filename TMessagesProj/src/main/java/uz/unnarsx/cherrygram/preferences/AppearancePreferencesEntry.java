@@ -21,6 +21,7 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Set;
 
 import kotlin.Pair;
+import me.s0nd3r.rustgram.core.RustThemeController;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
@@ -63,6 +65,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int glareEffectsSectionRow = 11;
     private final int glareEffectsStyleRow = 12;
     private final int appIconRow = 13;
+    private final int uiStyleRow = 14;
+    private final int colorSchemeRow = 15;
     private boolean expandedGlareEffectsSectionRow = false;
 
     private static final Set<String> GLARE_EFFECTS_SECTION_SLUG = Set.of(
@@ -98,6 +102,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        items.add(UItem.asButton(uiStyleRow, applyNewSpan(getString(R.string.RG_UiStyle)), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
+                .slug("uiStyle")
+        );
+        items.add(UItem.asButton(colorSchemeRow, applyNewSpan(getString(R.string.RG_ColorScheme)), RustThemeController.getActiveSchemeName())
+                .slug("colorScheme")
+        );
         items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
@@ -109,6 +119,16 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
                 .slug("dividers")
         );
+        items.add(UItem.asShadow(getString(R.string.RG_ColorScheme_Desc)));
+        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
+        items.add(UItem.asIntSlideView(
+                1,
+                4,
+                SharedConfig.bubbleRadius,
+                24,
+                val -> val + "dp",
+                val -> RustThemeController.applyBubbleRadius(val, true)
+        ).slug("bubbleRadius"));
         items.add(UItem.asShadow(null));
 
         LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
@@ -292,6 +312,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createTabs(this);
         } else if (item.id == messagesAndProfilesRow) {
             CherrygramPreferencesNavigator.INSTANCE.createMessagesAndProfiles(this);
+        } else if (item.id == uiStyleRow) {
+            RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
+        } else if (item.id == colorSchemeRow) {
+            RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
         }
     }
 

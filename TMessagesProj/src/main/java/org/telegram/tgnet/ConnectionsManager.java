@@ -664,7 +664,7 @@ public class ConnectionsManager extends BaseController {
             FileLog.d("selected ip strategy " + selectedStrategy);
         }
         boolean online = ApplicationLoader.isNetworkOnline();
-        org.rustgram.core.RustEventDispatcher.notifyNetworkChanged(currentAccount, online);
+        me.s0nd3r.rustgram.core.RustEventDispatcher.notifyNetworkChanged(currentAccount, online);
         native_setIpStrategy(currentAccount, selectedStrategy);
         native_setNetworkAvailable(currentAccount, online, ApplicationLoader.getCurrentNetworkType(), CherrygramCoreConfig.INSTANCE.getSlowNetworkMode());
     }

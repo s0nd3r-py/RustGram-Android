@@ -16371,8 +16371,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private int isValidUpdate(TLRPC.Updates updates, int type) {
-        if (type == 1 && org.rustgram.core.RustEventDispatcher.isReady()) {
-            org.rustgram.core.GapResolutionStatus status = org.rustgram.core.RustEventDispatcher.checkUpdateGap(
+        if (type == 1 && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            me.s0nd3r.rustgram.core.GapResolutionStatus status = me.s0nd3r.rustgram.core.RustEventDispatcher.checkUpdateGap(
                     currentAccount,
                     0L,
                     updates.pts,
@@ -16381,10 +16381,10 @@ public class MessagesController extends BaseController implements NotificationCe
                     updates.seq,
                     updates.date
             );
-            if (status == org.rustgram.core.GapResolutionStatus.DUPLICATE_IGNORED) {
+            if (status == me.s0nd3r.rustgram.core.GapResolutionStatus.DUPLICATE_IGNORED) {
                 return 2;
             }
-            if (status == org.rustgram.core.GapResolutionStatus.NEED_DIFFERENCE) {
+            if (status == me.s0nd3r.rustgram.core.GapResolutionStatus.NEED_DIFFERENCE) {
                 return 1;
             }
         }
@@ -16431,7 +16431,7 @@ public class MessagesController extends BaseController implements NotificationCe
         boolean anyProceed = false;
         if (state == 2) {
             channelsPts.put(channelId, updatesQueue.get(0).pts);
-            org.rustgram.core.RustEventDispatcher.syncChannelPts(currentAccount, channelId, updatesQueue.get(0).pts);
+            me.s0nd3r.rustgram.core.RustEventDispatcher.syncChannelPts(currentAccount, channelId, updatesQueue.get(0).pts);
         }
         for (int a = 0; a < updatesQueue.size(); a++) {
             TLRPC.Updates updates = updatesQueue.get(a);

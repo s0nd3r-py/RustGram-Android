@@ -1,16 +1,18 @@
-package org.rustgram.core
+package me.s0nd3r.rustgram.core
 
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.tgnet.ConnectionsManager
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 object RustEventDispatcher : RustCoreEventCallback {
 
     private val initialized = AtomicBoolean(false)
     private val nativeLoaded = AtomicBoolean(false)
+    private val storagePaths = ConcurrentHashMap<Int, String>()
 
     @JvmStatic
     fun ensureInitialized(): Boolean {
@@ -100,6 +102,7 @@ object RustEventDispatcher : RustCoreEventCallback {
 
     @JvmStatic
     fun openStorage(account: Int, dbPath: String) {
+        storagePaths[account] = dbPath
         if (!ensureInitialized()) {
             return
         }
@@ -235,7 +238,7 @@ object RustEventDispatcher : RustCoreEventCallback {
             return
         }
         try {
-            org.rustgram.core.indexMessageFts(account, dialogId, messageId, date, text)
+            me.s0nd3r.rustgram.core.indexMessageFts(account, dialogId, messageId, date, text)
         } catch (t: Throwable) {
             FileLog.e(t)
         }
@@ -503,6 +506,199 @@ object RustEventDispatcher : RustCoreEventCallback {
             dspAnalyzePcmBeat(pcm, isFloat, prevEma)
         } catch (t: Throwable) {
             FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun themePresets(): List<RustThemePreset> {
+        if (!ensureInitialized()) {
+            return emptyList()
+        }
+        return try {
+            themeListPresets()
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            emptyList()
+        }
+    }
+
+    @JvmStatic
+    fun themePreset(id: String): RustThemePreset? {
+        if (!ensureInitialized()) {
+            return null
+        }
+        return try {
+            themeGetPreset(id)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun compileStyleSheet(
+        styleId: Int,
+        dark: Boolean,
+        presetId: String,
+        customAccentArgb: Int = 0
+    ): RustThemeStyleSheet? {
+        if (!ensureInitialized()) {
+            return null
+        }
+        return try {
+            themeCompileStyleSheet(styleId.toUByte(), dark, presetId, customAccentArgb.toUInt())
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun stackBlurBitmap(bitmap: android.graphics.Bitmap?, radius: Int): Boolean {
+        if (bitmap == null || !initialized.get() || bitmap.config != android.graphics.Bitmap.Config.ARGB_8888) {
+            return false
+        }
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0 || w * h > 512 * 512) {
+            return false
+        }
+        return try {
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+            val rgba = ByteArray(pixels.size * 4)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val o = i * 4
+                rgba[o] = ((p ushr 16) and 0xFF).toByte()
+                rgba[o + 1] = ((p ushr 8) and 0xFF).toByte()
+                rgba[o + 2] = (p and 0xFF).toByte()
+                rgba[o + 3] = ((p ushr 24) and 0xFF).toByte()
+            }
+            val blurred = fxStackBlurRgba(rgba, w.toUInt(), h.toUInt(), radius.coerceAtLeast(1).toUInt())
+            for (i in pixels.indices) {
+                val o = i * 4
+                val r = blurred[o].toInt() and 0xFF
+                val g = blurred[o + 1].toInt() and 0xFF
+                val b = blurred[o + 2].toInt() and 0xFF
+                val a = blurred[o + 3].toInt() and 0xFF
+                pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+            true
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            false
+        }
+    }
+
+    @JvmStatic
+    fun extractBitmapPalette(bitmap: android.graphics.Bitmap?): RustImagePalette? {
+        if (bitmap == null || !initialized.get()) {
+            return null
+        }
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) {
+            return null
+        }
+        return try {
+            val scaled = if (w > 64 || h > 64) android.graphics.Bitmap.createScaledBitmap(bitmap, 48, 48, true) else bitmap
+            val sw = scaled.width
+            val sh = scaled.height
+            val pixels = IntArray(sw * sh)
+            scaled.getPixels(pixels, 0, sw, 0, 0, sw, sh)
+            val rgba = ByteArray(pixels.size * 4)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val o = i * 4
+                rgba[o] = ((p ushr 16) and 0xFF).toByte()
+                rgba[o + 1] = ((p ushr 8) and 0xFF).toByte()
+                rgba[o + 2] = (p and 0xFF).toByte()
+                rgba[o + 3] = ((p ushr 24) and 0xFF).toByte()
+            }
+            fxExtractPalette(rgba, sw.toUInt(), sh.toUInt())
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun scanEntities(text: String): List<RustTextEntity> {
+        if (!initialized.get() || text.isEmpty()) {
+            return emptyList()
+        }
+        return try {
+            textScanEntities(text)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            emptyList()
+        }
+    }
+
+    @JvmStatic
+    fun normalizeQuery(query: String): String {
+        if (!initialized.get()) {
+            return query.trim().lowercase()
+        }
+        return try {
+            textNormalizeQuery(query)
+        } catch (t: Throwable) {
+            query.trim().lowercase()
+        }
+    }
+
+    @JvmStatic
+    fun crc32(data: ByteArray): Long {
+        if (!initialized.get()) {
+            return 0L
+        }
+        return try {
+            cryptoCrc32(data).toLong()
+        } catch (t: Throwable) {
+            0L
+        }
+    }
+
+    @JvmStatic
+    fun modpow(base: ByteArray, exp: ByteArray, modulus: ByteArray): ByteArray? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            cryptoModpow(base, exp, modulus)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun flushStorage(account: Int) {
+        if (!initialized.get()) {
+            return
+        }
+        try {
+            closeAccountStorage(account)
+            val path = storagePaths[account]
+            if (path != null) {
+                openAccountStorage(account, path)
+            }
+        } catch (t: Throwable) {
+            FileLog.e(t)
+        }
+    }
+
+    @JvmStatic
+    fun getCachedStats(account: Int): StorageStats? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            getStorageStats(account)
+        } catch (t: Throwable) {
             null
         }
     }

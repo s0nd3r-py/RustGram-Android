@@ -10,9 +10,12 @@ import org.telegram.messenger.DialogObject
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.NotificationsService
 import org.telegram.messenger.R
+import org.telegram.messenger.UserConfig
+import org.telegram.ui.Components.BulletinFactory
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import org.telegram.ui.UsersSelectActivity
+import me.s0nd3r.rustgram.core.RustEventDispatcher
 import uz.unnarsx.cherrygram.core.CherrygramLogger
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper
@@ -50,6 +53,12 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private val uploadSpeedBoostRow = 18
     private val slowNetworkMode = 19
     private val autoUpdateComponentsRow = 20
+
+    private val rustPerfBoostRow = 21
+    private val scrollThrottleBgRow = 22
+    private val ftsIndexingRow = 23
+    private val rustCryptoAccelRow = 24
+    private val rustFlushCacheRow = 25
 
     private var expandedArchiveStoriesSection = false
 
@@ -222,6 +231,53 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 .slug("autoUpdateComponents")
         )
         items.add(UItem.asShadow(null))
+
+        items.add(UItem.asHeader(getString(R.string.RG_RustCategory)))
+        items.add(
+            SettingsHelper.asSwitchCG(
+                rustPerfBoostRow,
+                getString(R.string.RG_RustPerfBoost),
+                getString(R.string.RG_RustPerfBoost_Desc)
+            )
+                .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
+                .slug("rustPerfBoost")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(
+                scrollThrottleBgRow,
+                getString(R.string.RG_ScrollThrottleBg),
+                getString(R.string.RG_ScrollThrottleBg_Desc)
+            )
+                .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
+                .slug("scrollThrottleBg")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(
+                ftsIndexingRow,
+                getString(R.string.RG_FtsIndexing),
+                getString(R.string.RG_FtsIndexing_Desc)
+            )
+                .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
+                .slug("ftsIndexing")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(
+                rustCryptoAccelRow,
+                getString(R.string.RG_RustCryptoAccel),
+                getString(R.string.RG_RustCryptoAccel_Desc)
+            )
+                .setChecked(CherrygramCoreConfig.rustCryptoAccel)
+                .slug("rustCryptoAccel")
+        )
+        items.add(
+            UItem.asButton(
+                rustFlushCacheRow,
+                R.drawable.msg2_data,
+                getString(R.string.RG_RustFlushCache),
+                getRustStatsSummary()
+            ).slug("rustFlushCache")
+        )
+        items.add(UItem.asShadow(null))
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
@@ -389,7 +445,40 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                     }
                 }
             }
+            rustPerfBoostRow -> {
+                val next = !CherrygramCoreConfig.rustPerformanceBoost
+                CherrygramCoreConfig.rustPerformanceBoost = next
+                SettingsHelper.updateCheckState(view, next)
+            }
+            scrollThrottleBgRow -> {
+                val next = !CherrygramCoreConfig.scrollThrottleBackground
+                CherrygramCoreConfig.scrollThrottleBackground = next
+                SettingsHelper.updateCheckState(view, next)
+                if (!next) {
+                    RustEventDispatcher.setScrolling(false)
+                }
+            }
+            ftsIndexingRow -> {
+                val next = !CherrygramCoreConfig.ftsSearchIndexing
+                CherrygramCoreConfig.ftsSearchIndexing = next
+                SettingsHelper.updateCheckState(view, next)
+            }
+            rustCryptoAccelRow -> {
+                val next = !CherrygramCoreConfig.rustCryptoAccel
+                CherrygramCoreConfig.rustCryptoAccel = next
+                SettingsHelper.updateCheckState(view, next)
+            }
+            rustFlushCacheRow -> {
+                RustEventDispatcher.flushStorage(UserConfig.selectedAccount)
+                SettingsHelper.updateButtonValue(view, getRustStatsSummary())
+                BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_RustCacheFlushed)).show()
+            }
         }
+    }
+
+    private fun getRustStatsSummary(): String {
+        val stats = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount) ?: return "OK"
+        return "${stats.cachedDialogs}d / L1:${stats.l1Hits}"
     }
 
     override fun scrollToRow(slug: String, unknown: Runnable?) {

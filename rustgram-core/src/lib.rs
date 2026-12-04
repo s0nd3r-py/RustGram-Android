@@ -1,17 +1,20 @@
 mod dsp;
 mod error;
 mod file_loader;
+mod image_fx;
 mod media;
 mod mtproto;
 mod runtime;
 mod storage;
+mod text_engine;
+mod theme_engine;
 mod tl;
 mod updates;
 
 use crate::dsp::{analyze_pcm_beat, mix_stereo_pcm16_to_mono, PcmBeatResult, StereoMixResult};
-
 use crate::error::{RustGramError, RustResult};
 use crate::file_loader::{ChunkPlanItem, FileTransferProgress, ParallelFileLoader};
+use crate::image_fx::{downscale_rgba_bilinear, extract_palette_accent, stack_blur_rgba, RustImagePalette};
 use crate::media::{decode_stripped_thumb_jpeg, decompress_tgs_batch, decompress_tgs_bytes, decompress_tgs_file};
 use crate::mtproto::{DcEndpoint, MtprotoCrypto, MtprotoEngine};
 use crate::runtime::{
@@ -19,6 +22,10 @@ use crate::runtime::{
     TaskPriority,
 };
 use crate::storage::{AccountStorage, CachedDialog, CachedEntity, CachedMessage, FtsSearchHit, StorageStats};
+use crate::text_engine::{crc32_bytes, normalize_search_query, scan_text_entities, RustTextEntity};
+use crate::theme_engine::{
+    all_theme_presets, compile_style_sheet, find_theme_preset, RustThemePreset, RustThemeStyleSheet,
+};
 use crate::tl::{
     build_get_difference, build_ping_delay_disconnect, lookup_constructor,
     lookup_constructor_by_name, TELEGRAM_LAYER,
@@ -439,6 +446,76 @@ pub fn dsp_analyze_pcm_beat(pcm: Vec<u8>, is_float: bool, prev_ema: f32) -> PcmB
     analyze_pcm_beat(&pcm, is_float, prev_ema)
 }
 
+#[uniffi::export]
+pub fn crypto_crc32(data: Vec<u8>) -> u32 {
+    crc32_bytes(&data)
+}
+
+#[uniffi::export]
+pub fn crypto_modpow(base: Vec<u8>, exp: Vec<u8>, modulus: Vec<u8>) -> RustResult<Vec<u8>> {
+    MtprotoCrypto::modpow_big_endian(&base, &exp, &modulus)
+}
+
+#[uniffi::export]
+pub fn theme_list_presets() -> Vec<RustThemePreset> {
+    all_theme_presets()
+}
+
+#[uniffi::export]
+pub fn theme_get_preset(id: String) -> Option<RustThemePreset> {
+    find_theme_preset(&id)
+}
+
+#[uniffi::export]
+pub fn theme_compile_style_sheet(
+    style_id: u8,
+    dark: bool,
+    preset_id: String,
+    custom_accent_argb: u32,
+) -> RustThemeStyleSheet {
+    compile_style_sheet(style_id, dark, &preset_id, custom_accent_argb)
+}
+
+#[uniffi::export]
+pub fn fx_stack_blur_rgba(
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    radius: u32,
+) -> RustResult<Vec<u8>> {
+    stack_blur_rgba(rgba, width, height, radius)
+}
+
+#[uniffi::export]
+pub fn fx_extract_palette(
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> RustResult<RustImagePalette> {
+    extract_palette_accent(&rgba, width, height)
+}
+
+#[uniffi::export]
+pub fn fx_downscale_rgba(
+    rgba: Vec<u8>,
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> RustResult<Vec<u8>> {
+    downscale_rgba_bilinear(&rgba, src_w, src_h, dst_w, dst_h)
+}
+
+#[uniffi::export]
+pub fn text_scan_entities(text: String) -> Vec<RustTextEntity> {
+    scan_text_entities(&text)
+}
+
+#[uniffi::export]
+pub fn text_normalize_query(query: String) -> String {
+    normalize_search_query(&query)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -589,5 +666,33 @@ mod tests {
         assert_eq!(mixed.mono_pcm.len(), 64);
         let beat = dsp_analyze_pcm_beat(mixed.mono_pcm, false, 0.0);
         assert!(beat.beat >= 0.0 && beat.beat <= 1.0);
+    }
+
+    #[test]
+    fn theme_image_fx_and_text_engine_work() {
+        let presets = theme_list_presets();
+        assert!(presets.len() >= 14);
+        let sheet = theme_compile_style_sheet(1, true, "tokyo_night".to_string(), 0);
+        assert_eq!(sheet.style_id, 1);
+        assert!(sheet.disable_dividers);
+        let sheet_aios = theme_compile_style_sheet(2, true, "oled_black".to_string(), 0);
+        assert!(sheet_aios.bar_blur_enabled);
+        assert!(sheet_aios.ios_input_field);
+
+        let img = vec![255u8; 4 * 4 * 4];
+        let blurred = fx_stack_blur_rgba(img.clone(), 4, 4, 2);
+        assert!(blurred.is_ok());
+        let pal = fx_extract_palette(img, 4, 4);
+        assert!(pal.is_ok());
+        if let Ok(p) = pal {
+            assert!(!p.is_dark);
+        }
+
+        let ents = text_scan_entities("Visit https://rustgram.dev @rustgram #fast `code`".to_string());
+        assert_eq!(ents.len(), 4);
+        assert_eq!(text_normalize_query("  HeLLo   RustGram  ".to_string()), "hello rustgram");
+        assert_eq!(crypto_crc32(b"123456789".to_vec()), 0xcbf43926);
+        let mp = crypto_modpow(vec![2], vec![10], vec![0x03, 0xE8]);
+        assert_eq!(mp.ok(), Some(vec![24]));
     }
 }

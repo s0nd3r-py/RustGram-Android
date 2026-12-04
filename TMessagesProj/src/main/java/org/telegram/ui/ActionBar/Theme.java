@@ -6281,6 +6281,7 @@ public class Theme {
         applyCalculatedTableColors(currentColorsNoAccent, colors, currentTheme.isDark());
         applyCalculatedArticleCodeColors(currentColorsNoAccent, colors, currentTheme.isDark());
         shouldDrawGradientIcons = gradientIcons;
+        me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(colors);
         currentColors = colors;
         if (!messages) {
             boolean async = !(LaunchActivity.getLastFragment() instanceof ChatActivity);
@@ -6834,6 +6835,17 @@ public class Theme {
         }
         if (force) {
             lastThemeSwitchTime = 0;
+        }
+    }
+
+    public static void applyRustPresetPolarity(boolean dark) {
+        if (isCurrentThemeDark() != dark) {
+            ThemeInfo target = dark ? currentNightTheme : currentDayTheme;
+            if (target != null) {
+                applyTheme(target, true, false, dark);
+            } else {
+                applyDayNightThemeMaybe(dark);
+            }
         }
     }
 

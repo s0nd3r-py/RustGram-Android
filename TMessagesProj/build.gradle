@@ -373,7 +373,7 @@ task buildRustCore {
     inputs.file("../rustgram-core/build.rs")
     inputs.file("../rustgram-core/uniffi.toml")
     outputs.dir("src/main/jniLibs")
-    outputs.file("src/main/java/org/rustgram/core/rustgram_core.kt")
+    outputs.file("src/main/java/me/s0nd3r/rustgram/core/rustgram_core.kt")
 
     doLast {
         def rustDir = file("../rustgram-core")
