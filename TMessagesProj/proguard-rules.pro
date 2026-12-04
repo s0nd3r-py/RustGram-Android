@@ -185,9 +185,11 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 -dontoptimize
--classobfuscationdictionary ../TMessagesProj_AppStandalone/build/tmp/dictionary/class_obfuscation_dictionary.txt
--obfuscationdictionary ../TMessagesProj_AppStandalone/build/tmp/dictionary/field_obfuscation_dictionary.txt
--packageobfuscationdictionary ../TMessagesProj_AppStandalone/build/tmp/dictionary/package_obfuscation_dictionary.txt
+
+-keep class org.rustgram.core.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * extends com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**
 
 -dontwarn com.google.j2objc.annotations.ReflectionSupport
 -dontwarn com.google.j2objc.annotations.RetainedWith

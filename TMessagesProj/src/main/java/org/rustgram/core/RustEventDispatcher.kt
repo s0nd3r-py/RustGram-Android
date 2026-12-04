@@ -408,4 +408,102 @@ object RustEventDispatcher : RustCoreEventCallback {
             null
         }
     }
+
+    @JvmStatic
+    fun sha256(data: ByteArray): ByteArray? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            cryptoSha256(data)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun sha512(data: ByteArray): ByteArray? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            cryptoSha512(data)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun pbkdf2Sha512(password: ByteArray, salt: ByteArray, iterations: Int): ByteArray? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            cryptoPbkdf2Sha512(password, salt, iterations.toUInt())
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun aesCbc(data: ByteArray, key: ByteArray, iv: ByteArray, encrypt: Boolean): ByteArray? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            cryptoAesCbc(data, key, iv, encrypt)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun aesCtr(data: ByteArray, key: ByteArray, iv: ByteArray): ByteArray? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            cryptoAesCtr(data, key, iv)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun mixStereoPcm16ToMono(
+        stereoPcm: ByteArray,
+        sampleRate: Float,
+        gainA: Float,
+        gainB: Float,
+        energyA: Float,
+        energyB: Float
+    ): StereoMixResult? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            dspMixStereoToMono(stereoPcm, sampleRate, gainA, gainB, energyA, energyB)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    @JvmStatic
+    fun analyzePcmBeat(pcm: ByteArray, isFloat: Boolean, prevEma: Float): PcmBeatResult? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            dspAnalyzePcmBeat(pcm, isFloat, prevEma)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
 }

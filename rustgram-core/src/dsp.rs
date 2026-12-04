@@ -1,0 +1,120 @@
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct StereoMixResult {
+    pub mono_pcm: Vec<u8>,
+    pub gain_a: f32,
+    pub gain_b: f32,
+    pub energy_a: f32,
+    pub energy_b: f32,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct PcmBeatResult {
+    pub beat: f32,
+    pub next_ema: f32,
+}
+
+const BEAM_RATIO: f32 = 0.1;
+const BEAM_SILENCE: f32 = 2000.0;
+
+pub fn mix_stereo_pcm16_to_mono(
+    stereo_pcm: &[u8],
+    sample_rate: f32,
+    mut gain_a: f32,
+    mut gain_b: f32,
+    mut energy_a: f32,
+    mut energy_b: f32,
+) -> StereoMixResult {
+    let frames = stereo_pcm.len() / 4;
+    if frames == 0 {
+        return StereoMixResult {
+            mono_pcm: Vec::new(),
+            gain_a,
+            gain_b,
+            energy_a,
+            energy_b,
+        };
+    }
+
+    let safe_rate = if sample_rate > 1.0 { sample_rate } else { 48000.0 };
+    let mut diff_a: i64 = 0;
+    let mut diff_b: i64 = 0;
+    let mut prev_a = i16::from_le_bytes([stereo_pcm[0], stereo_pcm[1]]) as i32;
+    let mut prev_b = i16::from_le_bytes([stereo_pcm[2], stereo_pcm[3]]) as i32;
+
+    for chunk in stereo_pcm[..frames * 4].chunks_exact(4) {
+        let a = i16::from_le_bytes([chunk[0], chunk[1]]) as i32;
+        let b = i16::from_le_bytes([chunk[2], chunk[3]]) as i32;
+        let da = (a - prev_a) as i64;
+        let db = (b - prev_b) as i64;
+        diff_a += da * da;
+        diff_b += db * db;
+        prev_a = a;
+        prev_b = b;
+    }
+
+    let e = 1.0 - (-(frames as f32 / safe_rate) / 0.2).exp();
+    let g = 1.0 - (-1.0 / (safe_rate * 0.01)).exp();
+    energy_a += (diff_a as f32 / frames as f32 - energy_a) * e;
+    energy_b += (diff_b as f32 / frames as f32 - energy_b) * e;
+
+    let (target_a, target_b) = if energy_a + energy_b > BEAM_SILENCE {
+        if energy_a < energy_b * BEAM_RATIO {
+            (0.0, 1.0)
+        } else if energy_b < energy_a * BEAM_RATIO {
+            (1.0, 0.0)
+        } else {
+            (0.5, 0.5)
+        }
+    } else {
+        (0.5, 0.5)
+    };
+
+    let mut mono_pcm = Vec::with_capacity(frames * 2);
+    for chunk in stereo_pcm[..frames * 4].chunks_exact(4) {
+        gain_a += (target_a - gain_a) * g;
+        gain_b += (target_b - gain_b) * g;
+        let a = i16::from_le_bytes([chunk[0], chunk[1]]) as f32;
+        let b = i16::from_le_bytes([chunk[2], chunk[3]]) as f32;
+        let mixed = (a * gain_a + b * gain_b)
+            .round()
+            .clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+        mono_pcm.extend_from_slice(&mixed.to_le_bytes());
+    }
+
+    StereoMixResult {
+        mono_pcm,
+        gain_a,
+        gain_b,
+        energy_a,
+        energy_b,
+    }
+}
+
+pub fn analyze_pcm_beat(pcm: &[u8], is_float: bool, prev_ema: f32) -> PcmBeatResult {
+    let mut samples: usize = 0;
+    let mut sum_sq: f64 = 0.0;
+    if is_float {
+        for chunk in pcm.chunks_exact(4).take(1024) {
+            let s = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as f64;
+            sum_sq += s * s;
+            samples += 1;
+        }
+    } else {
+        for chunk in pcm.chunks_exact(2).take(1024) {
+            let s = (i16::from_le_bytes([chunk[0], chunk[1]]) as f64) / 32768.0;
+            sum_sq += s * s;
+            samples += 1;
+        }
+    }
+    if samples == 0 {
+        return PcmBeatResult {
+            beat: 0.0,
+            next_ema: prev_ema,
+        };
+    }
+    let rms = (sum_sq / samples as f64).sqrt() as f32;
+    let next_ema = prev_ema * 0.85 + rms * 0.15;
+    let delta = (rms - next_ema * 0.8).max(0.0);
+    let beat = (delta * 3.5).min(1.0);
+    PcmBeatResult { beat, next_ema }
+}

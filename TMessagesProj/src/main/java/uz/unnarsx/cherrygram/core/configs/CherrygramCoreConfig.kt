@@ -111,6 +111,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     /** OTA start */
     var installBetas by sharedPreferences.boolean("CG_Install_Beta_Ver", isStandaloneBetaBuild())
     var autoOTA by sharedPreferences.boolean("CG_Check_Auto_OTA", true)
+    var autoUpdateComponents by sharedPreferences.boolean("RG_AutoUpdateComponents", true)
     var forceFound by sharedPreferences.boolean("CG_ForceFound", false)
     var minCherryVersion by sharedPreferences.string("CG_Min_Cherry_Version", "0")
     var minCherryVersionGP by sharedPreferences.string("CG_Min_Cherry_Version_GP", "0")
@@ -235,7 +236,11 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     }
 
     private suspend fun initAsync() {
-        DonatesManager.startAutoRefresh(ApplicationLoader.applicationContext, force = false, fromIntegrityChecker = false)
+        if (autoUpdateComponents) {
+            DonatesManager.startAutoRefresh(ApplicationLoader.applicationContext, force = false, fromIntegrityChecker = false)
+        } else {
+            DonatesManager.loadLocalTonUsdtRateSync(ApplicationLoader.applicationContext)
+        }
 
         if (
             KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(getString(R.string.CG_FollowChannelInfo)) ||
@@ -253,7 +258,9 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
 
         migratePreferences()
 
-        loadMessages()
+        if (autoUpdateComponents) {
+            loadMessages()
+        }
     }
 
     private fun loadMessages() {

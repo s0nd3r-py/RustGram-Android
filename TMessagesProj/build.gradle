@@ -77,11 +77,11 @@ dependencies {
     implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0' // Do not update - breaks animation
     implementation "androidx.sharetarget:sharetarget:1.2.0"
     implementation 'androidx.interpolator:interpolator:1.0.0'
-    implementation 'androidx.biometric:biometric:1.1.0'
+    implementation 'androidx.biometric:biometric:1.4.0'
     implementation 'androidx.webkit:webkit:1.17.0'
 
     implementation 'com.google.android.gms:play-services-cast-framework:22.3.1'
-    implementation "androidx.mediarouter:mediarouter:1.7.0"
+    implementation "androidx.mediarouter:mediarouter:1.8.1"
     implementation 'com.google.zxing:core:3.5.4'
     implementation 'com.neovisionaries:nv-websocket-client:2.14'
 
@@ -154,8 +154,8 @@ dependencies {
 
 //    implementation 'com.google.mlkit:translate:17.0.3'
 
-    implementation 'com.google.android.recaptcha:recaptcha:18.7.1'
-    implementation 'net.java.dev.jna:jna:5.15.0@aar'
+    implementation 'com.google.android.recaptcha:recaptcha:18.9.4'
+    implementation 'net.java.dev.jna:jna:5.19.1@aar'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
@@ -217,7 +217,11 @@ android {
         externalNativeBuild {
             cmake {
                 version '3.22.1'
-                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                def cmakeArgs = ['-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24']
+                if (System.getenv("USE_CCACHE") == "1") {
+                    cmakeArgs.addAll(['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'])
+                }
+                arguments(*cmakeArgs)
                 targets 'tmessages.49', 'twidget'
             }
         }
@@ -369,6 +373,14 @@ task buildRustCore {
         def cmakeBin = new File(android.sdkDirectory, "cmake/3.22.1/bin")
         def currentPath = System.getenv("PATH") ?: ""
         def updatedPath = cmakeBin.exists() ? (cmakeBin.absolutePath + File.pathSeparator + currentPath) : currentPath
+        def abisRaw = project.findProperty("RUST_ABIS")?.toString() ?: "arm64-v8a,armeabi-v7a,x86_64"
+        def abis = abisRaw.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+        def ndkArgs = ["cargo", "ndk"]
+        abis.each { abi ->
+            ndkArgs.add("-t")
+            ndkArgs.add(abi)
+        }
+        ndkArgs.addAll(["-o", jniLibsOut, "build", "--release"])
 
         exec {
             workingDir rustDir
@@ -379,17 +391,14 @@ task buildRustCore {
             }
             environment("CMAKE_GENERATOR", "Ninja")
             environment("PATH", updatedPath)
-            commandLine "cargo", "ndk",
-                    "-t", "arm64-v8a",
-                    "-t", "armeabi-v7a",
-                    "-t", "x86_64",
-                    "-o", jniLibsOut,
-                    "build", "--release"
+            commandLine(*ndkArgs)
         }
-        def generatedLib = file("src/main/jniLibs/arm64-v8a/librustgram_core.so").absolutePath
+        def bindgenAbi = abis.contains("arm64-v8a") ? "arm64-v8a" : abis[0]
+        def generatedLib = file("src/main/jniLibs/${bindgenAbi}/librustgram_core.so").absolutePath
         exec {
             workingDir rustDir
             commandLine "cargo", "run",
+                    "--release",
                     "--bin", "uniffi-bindgen",
                     "--", "generate",
                     "--library",
