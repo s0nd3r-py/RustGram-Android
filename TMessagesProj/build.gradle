@@ -172,9 +172,11 @@ android {
     ndkVersion "27.2.12479018"
 
 
-    externalNativeBuild {
-        cmake {
-            path 'jni/CMakeLists.txt'
+    if (!project.hasProperty("SKIP_CMAKE_BUILD")) {
+        externalNativeBuild {
+            cmake {
+                path 'jni/CMakeLists.txt'
+            }
         }
     }
 
@@ -214,15 +216,23 @@ android {
 
         multiDexEnabled true
 
-        externalNativeBuild {
-            cmake {
-                version '3.22.1'
-                def cmakeArgs = ['-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24']
-                if (System.getenv("USE_CCACHE") == "1") {
-                    cmakeArgs.addAll(['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'])
+        if (project.hasProperty("ABI_FILTERS")) {
+            ndk {
+                abiFilters(*project.property("ABI_FILTERS").toString().split(','))
+            }
+        }
+
+        if (!project.hasProperty("SKIP_CMAKE_BUILD")) {
+            externalNativeBuild {
+                cmake {
+                    version '3.22.1'
+                    def cmakeArgs = ['-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24']
+                    if (System.getenv("USE_CCACHE") == "1") {
+                        cmakeArgs.addAll(['-DCMAKE_C_COMPILER_LAUNCHER=ccache', '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'])
+                    }
+                    arguments(*cmakeArgs)
+                    targets 'tmessages.49', 'twidget'
                 }
-                arguments(*cmakeArgs)
-                targets 'tmessages.49', 'twidget'
             }
         }
 

@@ -109,7 +109,6 @@ jobs:
           sudo chmod 600 /swapfile2
           sudo mkswap /swapfile2
           sudo swapon /swapfile2
-          df -h
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -152,14 +151,18 @@ jobs:
           CCACHE_COMPRESS: "1"
         run: |
           chmod +x gradlew
-          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore --no-daemon --build-cache --stacktrace
+          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --stacktrace
           ccache -s || true
+          mkdir -p "prebuilt-ndk/${{ matrix.abi }}"
+          find TMessagesProj/build/intermediates/cxx -path "*/obj/${{ matrix.abi }}/*.so" -exec cp -v {} "prebuilt-ndk/${{ matrix.abi }}/" \;
+          test -f "prebuilt-ndk/${{ matrix.abi }}/libtmessages.49.so"
+          test -f "prebuilt-ndk/${{ matrix.abi }}/libtwidget.so"
 
-      - name: Upload ccache shard
+      - name: Upload NDK libraries artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ccache-${{ matrix.abi }}
-          path: /tmp/ccache
+          name: ndk-${{ matrix.abi }}
+          path: prebuilt-ndk/${{ matrix.abi }}
           retention-days: 1
 
   build-android:
@@ -179,7 +182,6 @@ jobs:
           sudo chmod 600 /swapfile2
           sudo mkswap /swapfile2
           sudo swapon /swapfile2
-          df -h
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -187,16 +189,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android NDK, CMake and ccache
+      - name: Install Android SDK Build-Tools
         run: |
-          sudo apt-get update && sudo apt-get install -y ccache
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${SDK_MANAGER}" --licenses > /dev/null || true
-          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
-          echo "${ANDROID_HOME}/cmake/3.22.1/bin" >> "${GITHUB_PATH}"
-          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
-          echo "ANDROID_NDK=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
-          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
+          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Download prebuilt Rust jniLibs
         uses: actions/download-artifact@v4
@@ -210,28 +207,22 @@ jobs:
           name: rust-kotlin
           path: TMessagesProj/src/main/java/org/rustgram/core
 
-      - name: Download ccache arm64-v8a
+      - name: Download prebuilt NDK arm64-v8a
         uses: actions/download-artifact@v4
         with:
-          name: ccache-arm64-v8a
-          path: /tmp/ccache-dl/arm64
+          name: ndk-arm64-v8a
+          path: TMessagesProj/src/main/jniLibs/arm64-v8a
 
-      - name: Download ccache armeabi-v7a
+      - name: Download prebuilt NDK armeabi-v7a
         uses: actions/download-artifact@v4
         with:
-          name: ccache-armeabi-v7a
-          path: /tmp/ccache-dl/armv7
+          name: ndk-armeabi-v7a
+          path: TMessagesProj/src/main/jniLibs/armeabi-v7a
 
-      - name: Merge ccache shards
-        env:
-          CCACHE_DIR: /tmp/ccache
+      - name: Verify prebuilt native libraries
         run: |
-          mkdir -p /tmp/ccache
-          cp -rn /tmp/ccache-dl/arm64/* /tmp/ccache/ || true
-          cp -rn /tmp/ccache-dl/armv7/* /tmp/ccache/ || true
-          rm -rf /tmp/ccache-dl
-          ls -la TMessagesProj/src/main/jniLibs TMessagesProj/src/main/java/org/rustgram/core/rustgram_core.kt
-          ccache -s || true
+          find TMessagesProj/src/main/jniLibs -name "*.so" -exec ls -lh {} +
+          ls -lh TMessagesProj/src/main/java/org/rustgram/core/rustgram_core.kt
 
       - name: Restore Gradle cache
         uses: actions/cache@v4
@@ -246,35 +237,28 @@ jobs:
       - name: Prepare release keystore
         run: |
           mkdir -p TMessagesProj/config
-          if [ ! -f TMessagesProj/config/release.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore TMessagesProj/config/release.keystore \
-              -alias "${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
-              -keypass "${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}" \
-              -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
-          fi
+          rm -f TMessagesProj/config/release.keystore
+          keytool -genkeypair -v \
+            -storetype JKS \
+            -keystore TMessagesProj/config/release.keystore \
+            -alias "${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass "${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
+            -keypass "${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}" \
+            -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
 
       - name: Build RustGram Release APK
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
-          USE_CCACHE: "1"
-          CCACHE_DIR: /tmp/ccache
-          CCACHE_BASEDIR: ${{ github.workspace }}
-          CCACHE_NOHASHDIR: "true"
-          CCACHE_MAXSIZE: "4G"
-          CCACHE_COMPRESS: "1"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore --no-daemon --build-cache --max-workers=2 --stacktrace \
+          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --max-workers=2 --stacktrace \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
             -PRELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
             -PRELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}"
-          ccache -s || true
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
