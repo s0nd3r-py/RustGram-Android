@@ -139,7 +139,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
                 }
             };
             stickerImageView = new StickerImageView(getContext(), getCurrentAccount());
-            stickerImageView.setStickerPackName(isTestBackend ? AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME : "HotCherry");
+            stickerImageView.setStickerPackName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME);
             stickerImageView.getImageReceiver().setAutoRepeat(1);
             stickerFrame.addView(stickerImageView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
         }

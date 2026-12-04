@@ -2508,9 +2508,21 @@ public class AndroidUtilities {
         return result;
     }
 
+    public static void clearTypefaceCache() {
+        synchronized (typefaceCache) {
+            typefaceCache.clear();
+        }
+        mediumTypeface = null;
+    }
+
     public static Typeface getTypeface(String assetPath) {
         synchronized (typefaceCache) {
             if (!typefaceCache.containsKey(assetPath)) {
+                Typeface custom = me.s0nd3r.rustgram.core.RustFontController.resolveCustomTypeface(assetPath);
+                if (custom != null) {
+                    typefaceCache.put(assetPath, custom);
+                    return custom;
+                }
                 try {
                     Typeface t;
                     switch (assetPath) {
@@ -2927,6 +2939,9 @@ public class AndroidUtilities {
                                 screenMaxRefreshRate = rates[i];
                             }
                         }
+                    }
+                    if (uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getHighRefreshRateUnlock() && screenMaxRefreshRate > screenRefreshRate) {
+                        screenRefreshRate = screenMaxRefreshRate;
                     }
                     screenRefreshTime = 1000 / screenRefreshRate;
                 }

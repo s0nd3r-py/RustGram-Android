@@ -6839,8 +6839,12 @@ public class Theme {
     }
 
     public static void applyRustPresetPolarity(boolean dark) {
+        if (!dark) {
+            selectedAutoNightType = AUTO_NIGHT_TYPE_NONE;
+            saveAutoNightThemeConfig();
+        }
         if (isCurrentThemeDark() != dark) {
-            ThemeInfo target = dark ? currentNightTheme : currentDayTheme;
+            ThemeInfo target = dark ? currentNightTheme : (defaultTheme != null ? defaultTheme : currentDayTheme);
             if (target != null) {
                 applyTheme(target, true, false, dark);
             } else {

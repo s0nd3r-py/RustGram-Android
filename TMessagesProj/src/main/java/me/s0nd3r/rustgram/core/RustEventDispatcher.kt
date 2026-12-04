@@ -1,5 +1,6 @@
 package me.s0nd3r.rustgram.core
 
+import android.graphics.Bitmap
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
@@ -108,6 +109,9 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
         try {
             openAccountStorage(account, dbPath)
+            val vaultPath = dbPath.removeSuffix(".db") + "_vault.db"
+            vaultOpen(account, vaultPath)
+            RustPluginController.ensureInitialized()
         } catch (t: Throwable) {
             FileLog.e(t)
         }
@@ -554,9 +558,41 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
+    private fun bitmapToRgba(bitmap: Bitmap): ByteArray {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        val rgba = ByteArray(pixels.size * 4)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val o = i * 4
+            rgba[o] = ((p ushr 16) and 0xFF).toByte()
+            rgba[o + 1] = ((p ushr 8) and 0xFF).toByte()
+            rgba[o + 2] = (p and 0xFF).toByte()
+            rgba[o + 3] = ((p ushr 24) and 0xFF).toByte()
+        }
+        return rgba
+    }
+
+    private fun rgbaToBitmap(rgba: ByteArray, w: Int, h: Int, config: Bitmap.Config): Bitmap {
+        val pixels = IntArray(w * h)
+        for (i in pixels.indices) {
+            val o = i * 4
+            val r = rgba[o].toInt() and 0xFF
+            val g = rgba[o + 1].toInt() and 0xFF
+            val b = rgba[o + 2].toInt() and 0xFF
+            val a = rgba[o + 3].toInt() and 0xFF
+            pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val out = Bitmap.createBitmap(w, h, config)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
     @JvmStatic
-    fun stackBlurBitmap(bitmap: android.graphics.Bitmap?, radius: Int): Boolean {
-        if (bitmap == null || !initialized.get() || bitmap.config != android.graphics.Bitmap.Config.ARGB_8888) {
+    fun stackBlurBitmap(bitmap: Bitmap?, radius: Int): Boolean {
+        if (bitmap == null || !initialized.get() || bitmap.config != Bitmap.Config.ARGB_8888) {
             return false
         }
         val w = bitmap.width
@@ -565,18 +601,9 @@ object RustEventDispatcher : RustCoreEventCallback {
             return false
         }
         return try {
-            val pixels = IntArray(w * h)
-            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val rgba = ByteArray(pixels.size * 4)
-            for (i in pixels.indices) {
-                val p = pixels[i]
-                val o = i * 4
-                rgba[o] = ((p ushr 16) and 0xFF).toByte()
-                rgba[o + 1] = ((p ushr 8) and 0xFF).toByte()
-                rgba[o + 2] = (p and 0xFF).toByte()
-                rgba[o + 3] = ((p ushr 24) and 0xFF).toByte()
-            }
+            val rgba = bitmapToRgba(bitmap)
             val blurred = fxStackBlurRgba(rgba, w.toUInt(), h.toUInt(), radius.coerceAtLeast(1).toUInt())
+            val pixels = IntArray(w * h)
             for (i in pixels.indices) {
                 val o = i * 4
                 val r = blurred[o].toInt() and 0xFF
@@ -594,7 +621,7 @@ object RustEventDispatcher : RustCoreEventCallback {
     }
 
     @JvmStatic
-    fun extractBitmapPalette(bitmap: android.graphics.Bitmap?): RustImagePalette? {
+    fun extractBitmapPalette(bitmap: Bitmap?): RustImagePalette? {
         if (bitmap == null || !initialized.get()) {
             return null
         }
@@ -604,20 +631,10 @@ object RustEventDispatcher : RustCoreEventCallback {
             return null
         }
         return try {
-            val scaled = if (w > 64 || h > 64) android.graphics.Bitmap.createScaledBitmap(bitmap, 48, 48, true) else bitmap
+            val scaled = if (w > 64 || h > 64) Bitmap.createScaledBitmap(bitmap, 48, 48, true) else bitmap
             val sw = scaled.width
             val sh = scaled.height
-            val pixels = IntArray(sw * sh)
-            scaled.getPixels(pixels, 0, sw, 0, 0, sw, sh)
-            val rgba = ByteArray(pixels.size * 4)
-            for (i in pixels.indices) {
-                val p = pixels[i]
-                val o = i * 4
-                rgba[o] = ((p ushr 16) and 0xFF).toByte()
-                rgba[o + 1] = ((p ushr 8) and 0xFF).toByte()
-                rgba[o + 2] = (p and 0xFF).toByte()
-                rgba[o + 3] = ((p ushr 24) and 0xFF).toByte()
-            }
+            val rgba = bitmapToRgba(scaled)
             fxExtractPalette(rgba, sw.toUInt(), sh.toUInt())
         } catch (t: Throwable) {
             FileLog.e(t)
@@ -700,6 +717,161 @@ object RustEventDispatcher : RustCoreEventCallback {
             getStorageStats(account)
         } catch (t: Throwable) {
             null
+        }
+    }
+
+    @JvmStatic
+    fun probeDcLatencies(endpoints: List<String>, timeoutMs: Long): List<RustDcLatency> {
+        if (!ensureInitialized()) {
+            return emptyList()
+        }
+        return try {
+            netProbeDcLatencies(endpoints, timeoutMs.toULong())
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            emptyList()
+        }
+    }
+
+    @JvmStatic
+    fun downloadFileVerified(url: String, destPath: String, expectedSha256Hex: String): Boolean {
+        if (!ensureInitialized()) {
+            return false
+        }
+        return try {
+            val res = netDownloadFileVerified(url, destPath, expectedSha256Hex)
+            res.bytesWritten > 0uL
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            false
+        }
+    }
+
+    data class UrlAuditResult(
+        @JvmField val cleanUrl: String,
+        @JvmField val strippedParams: Int,
+        @JvmField val suspicious: Boolean,
+        @JvmField val reason: String
+    )
+
+    @JvmStatic
+    fun inspectUrlSafe(url: String): UrlAuditResult? {
+        val audit = inspectUrl(url) ?: return null
+        return UrlAuditResult(
+            cleanUrl = audit.cleanUrl,
+            strippedParams = audit.strippedParams.toInt(),
+            suspicious = audit.suspicious,
+            reason = audit.reason
+        )
+    }
+
+    @JvmStatic
+    fun inspectUrl(url: String): RustUrlAudit? {
+        if (!ensureInitialized()) {
+            return null
+        }
+        return try {
+            netSanitizeAndInspectUrl(url)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun recordDeletedMessage(
+        account: Int,
+        dialogId: Long,
+        msgId: Int,
+        senderId: Long,
+        msgDate: Int,
+        text: String,
+        mediaKind: String
+    ) {
+        if (!ensureInitialized()) {
+            return
+        }
+        try {
+            val path = storagePaths[account]
+            if (path != null) {
+                vaultRecordDeleted(account, dialogId, msgId, senderId, msgDate.toLong(), text, mediaKind)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun recordMessageEdit(account: Int, dialogId: Long, msgId: Int, oldText: String, newText: String) {
+        if (!ensureInitialized()) {
+            return
+        }
+        try {
+            vaultRecordEdit(account, dialogId, msgId, oldText, newText)
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun getDeletedMessages(account: Int, dialogId: Long, limit: Int): List<RustDeletedMessage> {
+        if (!ensureInitialized()) {
+            return emptyList()
+        }
+        return try {
+            vaultGetDeleted(account, dialogId, limit.toUInt())
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @JvmStatic
+    fun getMessageEdits(account: Int, dialogId: Long, msgId: Int): List<RustMessageEdit> {
+        if (!ensureInitialized()) {
+            return emptyList()
+        }
+        return try {
+            vaultGetEdits(account, dialogId, msgId)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @JvmStatic
+    fun getVaultStats(account: Int): RustVaultStats? {
+        if (!ensureInitialized()) {
+            return null
+        }
+        return try {
+            vaultStats(account)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
+    fun enhanceVoicePcm(pcm: ByteArray, profile: Int): ByteArray {
+        if (!initialized.get() || profile <= 0 || pcm.isEmpty()) {
+            return pcm
+        }
+        return try {
+            dspEnhanceVoice(pcm, profile.toUByte())
+        } catch (_: Throwable) {
+            pcm
+        }
+    }
+
+    @JvmStatic
+    fun motionBlurBitmap(source: Bitmap, vx: Float, vy: Float, intensity: Float): Bitmap {
+        if (!initialized.get() || intensity <= 0.01f) {
+            return source
+        }
+        return try {
+            val w = source.width
+            val h = source.height
+            if (w <= 0 || h <= 0) return source
+            val rgba = bitmapToRgba(source)
+            val blurred = fxMotionBlurRgba(rgba, w.toUInt(), h.toUInt(), vx, vy, intensity)
+            rgbaToBitmap(blurred, w, h, source.config ?: Bitmap.Config.ARGB_8888)
+        } catch (_: Throwable) {
+            source
         }
     }
 }

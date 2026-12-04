@@ -61,6 +61,12 @@ object CherrygramPreferencesNavigator {
     fun createPrivacy(fragment: BaseFragment): BaseFragment =
         PrivacyPreferencesEntry().also(fragment::presentFragment)
 
+    fun createPlugins(fragment: BaseFragment): BaseFragment =
+        PluginsPreferencesEntry().also(fragment::presentFragment)
+
+    fun createRustEngine(fragment: BaseFragment): BaseFragment =
+        RustEnginePreferencesEntry().also(fragment::presentFragment)
+
     @JvmOverloads
     fun createDonate(fragment: BaseFragment, force: Boolean = false): BaseFragment =
         DonatesPreferencesEntry().forceShowDonates(force).also(fragment::presentFragment)

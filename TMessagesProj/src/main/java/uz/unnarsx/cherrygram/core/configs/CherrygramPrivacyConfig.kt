@@ -35,6 +35,12 @@ object CherrygramPrivacyConfig: CoroutineScope by CoroutineScope(
     /** Privacy start */
     var hideProxySponsor by sharedPreferences.boolean("SP_NoProxySponsor", true)
     var googleAnalytics by sharedPreferences.boolean("SP_GoogleAnalytics1", true)
+    var ghostDontReadMessages by sharedPreferences.boolean("RG_GhostDontReadMessages", false)
+    var ghostDontSendTyping by sharedPreferences.boolean("RG_GhostDontSendTyping", false)
+    var ghostDontSendOnline by sharedPreferences.boolean("RG_GhostDontSendOnline", false)
+    var saveDeletedMessages by sharedPreferences.boolean("RG_SaveDeletedMessages", true)
+    var saveEditHistory by sharedPreferences.boolean("RG_SaveEditHistory", true)
+    var stripUrlTrackers by sharedPreferences.boolean("RG_StripUrlTrackers", true)
     /** Privacy finish */
 
     /** Passcode lock start */

@@ -1,6 +1,6 @@
 [package]
 name = "rustgram-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 build = "build.rs"
 
@@ -25,15 +25,11 @@ sha2 = "0.10"
 sha1 = "0.10"
 num-bigint = "0.4"
 rand = "0.8"
+ureq = { version = "2.10", features = ["tls", "gzip"] }
+flate2 = { version = "1.0", features = ["zlib-rs"], default-features = false }
 thiserror = "2.0"
 log = "0.4"
 android_logger = "0.15"
-
-[target.'cfg(not(target_os = "windows"))'.dependencies]
-flate2 = { version = "1.0", features = ["zlib-ng"], default-features = false }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-flate2 = { version = "1.0", features = ["zlib-rs"], default-features = false }
 
 [profile.release]
 opt-level = "z"

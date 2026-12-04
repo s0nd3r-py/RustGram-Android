@@ -4,19 +4,36 @@ mod file_loader;
 mod image_fx;
 mod media;
 mod mtproto;
+mod net_engine;
+mod plugin_vm;
 mod runtime;
 mod storage;
 mod text_engine;
 mod theme_engine;
 mod tl;
 mod updates;
+mod vault;
 
-use crate::dsp::{analyze_pcm_beat, mix_stereo_pcm16_to_mono, PcmBeatResult, StereoMixResult};
+use crate::dsp::{
+    analyze_pcm_beat, enhance_voice_pcm, mix_stereo_pcm16_to_mono, PcmBeatResult, StereoMixResult,
+};
 use crate::error::{RustGramError, RustResult};
 use crate::file_loader::{ChunkPlanItem, FileTransferProgress, ParallelFileLoader};
-use crate::image_fx::{downscale_rgba_bilinear, extract_palette_accent, stack_blur_rgba, RustImagePalette};
+use crate::image_fx::{
+    directional_motion_blur_rgba, downscale_rgba_bilinear, extract_palette_accent, stack_blur_rgba,
+    RustImagePalette,
+};
 use crate::media::{decode_stripped_thumb_jpeg, decompress_tgs_batch, decompress_tgs_bytes, decompress_tgs_file};
 use crate::mtproto::{DcEndpoint, MtprotoCrypto, MtprotoEngine};
+use crate::net_engine::{
+    download_file_verified, probe_dc_latencies, sanitize_and_inspect_url, RustDcLatency,
+    RustDownloadResult, RustUrlAudit,
+};
+use crate::plugin_vm::{
+    get_plugin_settings, init_plugin_engine, install_extera_plugin, list_plugins, remove_plugin,
+    run_send_message_hooks, set_plugin_enabled, set_plugin_setting, RustPluginHookOutcome,
+    RustPluginInfo, RustPluginSettingItem,
+};
 use crate::runtime::{
     clear_event_callback, register_event_callback, set_ui_scrolling_state, RustCoreEventCallback,
     TaskPriority,
@@ -31,6 +48,10 @@ use crate::tl::{
     lookup_constructor_by_name, TELEGRAM_LAYER,
 };
 use crate::updates::{GapResolutionResult, SyncStateSnapshot, UpdateEnvelope, UpdateGapResolver};
+use crate::vault::{
+    get_deleted_messages, get_message_edits, get_vault_stats, open_vault, record_deleted_message,
+    record_message_edit, RustDeletedMessage, RustMessageEdit, RustVaultStats,
+};
 use dashmap::DashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -516,6 +537,134 @@ pub fn text_normalize_query(query: String) -> String {
     normalize_search_query(&query)
 }
 
+#[uniffi::export]
+pub fn fx_motion_blur_rgba(
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    vx: f32,
+    vy: f32,
+    intensity: f32,
+) -> RustResult<Vec<u8>> {
+    directional_motion_blur_rgba(&rgba, width, height, vx, vy, intensity)
+}
+
+#[uniffi::export]
+pub fn dsp_enhance_voice(pcm: Vec<u8>, profile: u8) -> Vec<u8> {
+    enhance_voice_pcm(&pcm, profile)
+}
+
+#[uniffi::export]
+pub fn net_probe_dc_latencies(endpoints: Vec<String>, timeout_ms: u64) -> Vec<RustDcLatency> {
+    probe_dc_latencies(endpoints, timeout_ms)
+}
+
+#[uniffi::export]
+pub fn net_download_file_verified(
+    url: String,
+    dest_path: String,
+    expected_sha256_hex: String,
+) -> RustResult<RustDownloadResult> {
+    download_file_verified(&url, &dest_path, &expected_sha256_hex)
+}
+
+#[uniffi::export]
+pub fn net_sanitize_and_inspect_url(url: String) -> RustUrlAudit {
+    sanitize_and_inspect_url(&url)
+}
+
+#[uniffi::export]
+pub fn vault_open(account: i32, db_path: String) -> RustResult<()> {
+    open_vault(account, &db_path)
+}
+
+#[uniffi::export]
+pub fn vault_record_deleted(
+    account: i32,
+    dialog_id: i64,
+    msg_id: i32,
+    sender_id: i64,
+    msg_date: i64,
+    text: String,
+    media_kind: String,
+) -> RustResult<()> {
+    record_deleted_message(account, dialog_id, msg_id, sender_id, msg_date, &text, &media_kind)
+}
+
+#[uniffi::export]
+pub fn vault_record_edit(
+    account: i32,
+    dialog_id: i64,
+    msg_id: i32,
+    old_text: String,
+    new_text: String,
+) -> RustResult<()> {
+    record_message_edit(account, dialog_id, msg_id, &old_text, &new_text)
+}
+
+#[uniffi::export]
+pub fn vault_get_deleted(
+    account: i32,
+    dialog_id: i64,
+    limit: u32,
+) -> RustResult<Vec<RustDeletedMessage>> {
+    get_deleted_messages(account, dialog_id, limit)
+}
+
+#[uniffi::export]
+pub fn vault_get_edits(
+    account: i32,
+    dialog_id: i64,
+    msg_id: i32,
+) -> RustResult<Vec<RustMessageEdit>> {
+    get_message_edits(account, dialog_id, msg_id)
+}
+
+#[uniffi::export]
+pub fn vault_stats(account: i32) -> RustResult<RustVaultStats> {
+    get_vault_stats(account)
+}
+
+#[uniffi::export]
+pub fn plugin_engine_init(db_path: String) -> RustResult<()> {
+    init_plugin_engine(&db_path)
+}
+
+#[uniffi::export]
+pub fn plugin_install_extera(source_name: String, code: String) -> RustResult<RustPluginInfo> {
+    install_extera_plugin(&source_name, &code)
+}
+
+#[uniffi::export]
+pub fn plugin_set_enabled(plugin_id: String, enabled: bool) -> RustResult<()> {
+    set_plugin_enabled(&plugin_id, enabled)
+}
+
+#[uniffi::export]
+pub fn plugin_remove(plugin_id: String) -> RustResult<()> {
+    remove_plugin(&plugin_id)
+}
+
+#[uniffi::export]
+pub fn plugin_list() -> RustResult<Vec<RustPluginInfo>> {
+    list_plugins()
+}
+
+#[uniffi::export]
+pub fn plugin_get_settings(plugin_id: String) -> RustResult<Vec<RustPluginSettingItem>> {
+    get_plugin_settings(&plugin_id)
+}
+
+#[uniffi::export]
+pub fn plugin_set_setting(plugin_id: String, key: String, value: String) -> RustResult<()> {
+    set_plugin_setting(&plugin_id, &key, &value)
+}
+
+#[uniffi::export]
+pub fn plugin_run_send_hooks(message: String) -> RustResult<RustPluginHookOutcome> {
+    run_send_message_hooks(&message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -694,5 +843,60 @@ mod tests {
         assert_eq!(crypto_crc32(b"123456789".to_vec()), 0xcbf43926);
         let mp = crypto_modpow(vec![2], vec![10], vec![0x03, 0xE8]);
         assert_eq!(mp.ok(), Some(vec![24]));
+    }
+
+    #[test]
+    fn net_vault_plugin_motion_and_dsp_work() {
+        let audit = net_sanitize_and_inspect_url("https://example.com/watch?v=1&utm_source=x&fbclid=2#top".to_string());
+        assert_eq!(audit.clean_url, "https://example.com/watch?v=1#top");
+        assert_eq!(audit.stripped_params, 2);
+        assert!(!audit.suspicious);
+
+        let phish = net_sanitize_and_inspect_url("https://xn--pple-43d.com/login".to_string());
+        assert!(phish.suspicious);
+
+        let blurred = fx_motion_blur_rgba(vec![128u8; 8 * 8 * 4], 8, 8, 0.0, 20.0, 0.8);
+        assert!(blurred.is_ok());
+
+        let voice = dsp_enhance_voice(vec![0x00, 0x20, 0x00, 0x40], 1);
+        assert_eq!(voice.len(), 4);
+
+        let temp_dir = std::env::temp_dir().join(format!("rg_v3_{}", std::process::id()));
+        let vault_db = temp_dir.join("vault.db");
+        let plugin_db = temp_dir.join("plugins.db");
+        assert!(vault_open(0, vault_db.to_string_lossy().to_string()).is_ok());
+        assert!(vault_record_deleted(0, 100, 55, 77, 1700000000, "secret msg".to_string(), "text".to_string()).is_ok());
+        assert!(vault_record_edit(0, 100, 55, "old".to_string(), "new".to_string()).is_ok());
+        assert_eq!(vault_stats(0).map(|s| s.deleted_count).unwrap_or(0), 1);
+
+        assert!(plugin_engine_init(plugin_db.to_string_lossy().to_string()).is_ok());
+        let src = r#"
+__id__ = "shrug_helper"
+__name__ = "Shrug Replacer"
+__description__ = "Replaces .shrug with ¯\_(ツ)_/¯"
+__author__ = "RustGram"
+__version__ = "1.0.0"
+__min_version__ = "11.0.0"
+
+class ShrugPlugin(BasePlugin):
+    def create_settings(self):
+        return [
+            Header(text="General"),
+            Switch(key="enabled", text="Enable replacement", default=True, subtext="Replaces .shrug"),
+        ]
+    def on_send_message_hook(self, account, params):
+        if self.get_setting("enabled", True):
+            params.message = params.message.replace(".shrug", "¯\\_(ツ)_/¯")
+            return HookResult(strategy=Strategy.MODIFY, params=params)
+"#;
+        let info = plugin_install_extera("shrug_helper.plugin".to_string(), src.to_string());
+        assert!(info.is_ok());
+        let hook = plugin_run_send_hooks("hello .shrug".to_string());
+        assert!(hook.is_ok());
+        if let Ok(res) = hook {
+            assert!(res.modified);
+            assert_eq!(res.text, "hello ¯\\_(ツ)_/¯");
+        }
+        let _ = std::fs::remove_dir_all(temp_dir);
     }
 }

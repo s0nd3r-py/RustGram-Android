@@ -1234,7 +1234,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         } else if (id == NotificationCenter.contactsPermissionBadgeCheck) {
             checkContactsTabBadge();
         } else if (id == NotificationCenter.cgTabsUpdated) {
-            if (fragmentView != null && getParentLayout() != null && !MainTabsManager.INSTANCE.getEnabledTabTypes().equals(appliedTabTypes)) {
+            if (fragmentView != null && getParentLayout() != null) {
                 getParentLayout().rebuildAllFragmentViews(true, true);
             }
         }

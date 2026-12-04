@@ -325,9 +325,15 @@ object AudioEnhance {
                     gainB = res.gainB
                     energyA = res.energyA
                     energyB = res.energyB
+                    val profile = uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.voiceEnhanceProfile
+                    val finalPcm = if (profile > 0) {
+                        me.s0nd3r.rustgram.core.RustEventDispatcher.enhanceVoicePcm(res.monoPcm, profile)
+                    } else {
+                        res.monoPcm
+                    }
                     val o = out.duplicate()
                     o.clear()
-                    o.put(res.monoPcm)
+                    o.put(finalPcm)
                     return frames * 2
                 }
             }

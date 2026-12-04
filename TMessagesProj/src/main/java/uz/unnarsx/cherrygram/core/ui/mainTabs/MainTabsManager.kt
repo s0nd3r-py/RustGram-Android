@@ -183,6 +183,7 @@ object MainTabsManager {
             "$prefix${tab.type.name}"
         }
         CherrygramAppearanceConfig.mainTabsOrder = order.joinToString(",")
+        CherrygramAppearanceConfig.showSearchInTabs = tabs.firstOrNull { it.type == TabType.SEARCH }?.enabled ?: true
     }
 
 }

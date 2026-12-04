@@ -62,6 +62,11 @@ object CherrygramAppearanceConfig {
     const val UI_STYLE_AIOS = 2
     var uiStyle by sharedPreferences.int("RG_UiStyle", UI_STYLE_DEFAULT)
     var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId", "")
+    var customFont by sharedPreferences.int("RG_CustomFont", 0)
+    var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
+    var avatarShape by sharedPreferences.int("RG_AvatarShape", 0)
+    var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
+    var motionBlurIntensity by sharedPreferences.int("RG_MotionBlurIntensity", 45)
     /** Appearance finish */
 
     /** Folders start */

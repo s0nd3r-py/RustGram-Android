@@ -35,6 +35,10 @@ import java.util.ArrayList;
 import java.util.Set;
 
 import kotlin.Pair;
+import me.s0nd3r.rustgram.core.RustAvatarShapeHelper;
+import me.s0nd3r.rustgram.core.RustEmojiManager;
+import me.s0nd3r.rustgram.core.RustFontController;
+import me.s0nd3r.rustgram.core.RustMotionBlurController;
 import me.s0nd3r.rustgram.core.RustThemeController;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
@@ -67,6 +71,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int appIconRow = 13;
     private final int uiStyleRow = 14;
     private final int colorSchemeRow = 15;
+    private final int customFontRow = 16;
+    private final int emojiPackRow = 17;
+    private final int avatarShapeRow = 18;
+    private final int motionBlurTypeRow = 19;
     private boolean expandedGlareEffectsSectionRow = false;
 
     private static final Set<String> GLARE_EFFECTS_SECTION_SLUG = Set.of(
@@ -108,6 +116,28 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(colorSchemeRow, applyNewSpan(getString(R.string.RG_ColorScheme)), RustThemeController.getActiveSchemeName())
                 .slug("colorScheme")
         );
+        items.add(UItem.asButton(customFontRow, applyNewSpan(getString(R.string.RG_CustomFont)), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+                .slug("customFont")
+        );
+        items.add(UItem.asButton(emojiPackRow, applyNewSpan(getString(R.string.RG_EmojiPack)), RustEmojiManager.getActivePackTitle())
+                .slug("emojiPack")
+        );
+        items.add(UItem.asButton(avatarShapeRow, applyNewSpan(getString(R.string.RG_AvatarShape)), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+                .slug("avatarShape")
+        );
+        items.add(UItem.asButton(motionBlurTypeRow, applyNewSpan(getString(R.string.RG_MotionBlur)), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
+                .slug("motionBlur")
+        );
+        if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
+            items.add(UItem.asIntSlideView(
+                    2,
+                    0,
+                    CherrygramAppearanceConfig.INSTANCE.getMotionBlurIntensity(),
+                    100,
+                    val -> val + "%",
+                    val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
+            ));
+        }
         items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
@@ -316,7 +346,54 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
         } else if (item.id == colorSchemeRow) {
             RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
+        } else if (item.id == customFontRow) {
+            showCustomFontDialog(view);
+        } else if (item.id == emojiPackRow) {
+            RustEmojiManager.selectOrInstallPack(this, view, () -> updateRows(true));
+        } else if (item.id == avatarShapeRow) {
+            showAvatarShapeDialog(view);
+        } else if (item.id == motionBlurTypeRow) {
+            showMotionBlurDialog(view);
         }
+    }
+
+    private void showCustomFontDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        for (int i = 0; i <= 7; i++) {
+            titles.add(RustFontController.getFontTitle(i));
+        }
+        PopupHelper.show(titles, getString(R.string.RG_CustomFont), CherrygramAppearanceConfig.INSTANCE.getCustomFont(), getContext(), idx -> {
+            RustFontController.applyCustomFont(idx);
+            SettingsHelper.updateButtonValue(view, RustFontController.getFontTitle(idx));
+            Theme.applyCommonTheme();
+            getParentLayout().rebuildAllFragmentViews(false, false);
+            updateRows(true);
+        });
+    }
+
+    private void showAvatarShapeDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        for (int i = 0; i <= 11; i++) {
+            titles.add(RustAvatarShapeHelper.getShapeTitle(i));
+        }
+        PopupHelper.show(titles, getString(R.string.RG_AvatarShape), CherrygramAppearanceConfig.INSTANCE.getAvatarShape(), getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setAvatarShape(idx);
+            SettingsHelper.updateButtonValue(view, RustAvatarShapeHelper.getShapeTitle(idx));
+            getParentLayout().rebuildAllFragmentViews(false, false);
+            updateRows(true);
+        });
+    }
+
+    private void showMotionBlurDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        for (int i = 0; i <= 3; i++) {
+            titles.add(RustMotionBlurController.getTypeTitle(i));
+        }
+        PopupHelper.show(titles, getString(R.string.RG_MotionBlur), CherrygramAppearanceConfig.INSTANCE.getMotionBlurType(), getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setMotionBlurType(idx);
+            SettingsHelper.updateButtonValue(view, RustMotionBlurController.getTypeTitle(idx));
+            updateRows(true);
+        });
     }
 
     @Override

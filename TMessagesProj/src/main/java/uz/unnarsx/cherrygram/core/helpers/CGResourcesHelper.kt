@@ -37,18 +37,14 @@ object CGResourcesHelper {
 
     @JvmStatic
     fun getBuildType(): String {
-        if (CherrygramCoreConfig.isStandaloneStableBuild()) {
-            return getString(R.string.UP_BTRelease)
-        } else if (CherrygramCoreConfig.isPlayStoreBuild()) {
-            return "Play Store"
-        } else if (CherrygramCoreConfig.isStandaloneBetaBuild()) {
+        if (CherrygramCoreConfig.isStandaloneBetaBuild()) {
             return getString(R.string.UP_BTBeta)
         } else if (CherrygramCoreConfig.isStandalonePremiumBuild()) {
             return "Premium"
         } else if (CherrygramCoreConfig.isDevBuild()) {
             return "Dev"
         }
-        return "Unknown"
+        return getString(R.string.UP_BTRelease)
     }
 
     @JvmStatic

@@ -864,6 +864,44 @@ internal open class UniffiVTableCallbackInterfaceRustCoreEventCallback(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -914,6 +952,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_dsp_analyze_pcm_beat(`pcm`: RustBuffer.ByValue,`isFloat`: Byte,`prevEma`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_dsp_enhance_voice(`pcm`: RustBuffer.ByValue,`profile`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_dsp_mix_stereo_to_mono(`stereoPcm`: RustBuffer.ByValue,`sampleRate`: Float,`gainA`: Float,`gainB`: Float,`energyA`: Float,`energyB`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_finalize_file_download(`account`: Int,`fileId`: Long,`finalPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -921,6 +961,8 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_fn_func_fx_downscale_rgba(`rgba`: RustBuffer.ByValue,`srcW`: Int,`srcH`: Int,`dstW`: Int,`dstH`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_fx_extract_palette(`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_fx_motion_blur_rgba(`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,`vx`: Float,`vy`: Float,`intensity`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_fx_stack_blur_rgba(`rgba`: RustBuffer.ByValue,`width`: Int,`height`: Int,`radius`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -956,12 +998,34 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_mtproto_factorize_pq(`pq`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_net_download_file_verified(`url`: RustBuffer.ByValue,`destPath`: RustBuffer.ByValue,`expectedSha256Hex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_net_probe_dc_latencies(`endpoints`: RustBuffer.ByValue,`timeoutMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_net_sanitize_and_inspect_url(`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_on_network_changed(`account`: Int,`hasNetwork`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_open_account_storage(`account`: Int,`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_plan_file_chunks(`account`: Int,`totalBytes`: Long,`isStream`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_plugin_engine_init(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_plugin_get_settings(`pluginId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_plugin_install_extera(`sourceName`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_plugin_list(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_plugin_remove(`pluginId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_plugin_run_send_hooks(`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_plugin_set_enabled(`pluginId`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_plugin_set_setting(`pluginId`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_rustgram_core_fn_func_probe_dc_latency_ms(`account`: Int,`dcId`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun uniffi_rustgram_core_fn_func_process_update_envelope(`account`: Int,`envelope`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1012,6 +1076,18 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_unregister_rust_event_callback(uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_rustgram_core_fn_func_vault_get_deleted(`account`: Int,`dialogId`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_vault_get_edits(`account`: Int,`dialogId`: Long,`msgId`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_vault_open(`account`: Int,`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_vault_record_deleted(`account`: Int,`dialogId`: Long,`msgId`: Int,`senderId`: Long,`msgDate`: Long,`text`: RustBuffer.ByValue,`mediaKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_vault_record_edit(`account`: Int,`dialogId`: Long,`msgId`: Int,`oldText`: RustBuffer.ByValue,`newText`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_vault_stats(`account`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_write_file_chunk_resume(`account`: Int,`fileId`: Long,`partPath`: RustBuffer.ByValue,`totalBytes`: Long,`chunkIndex`: Int,`offset`: Long,`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_rustgram_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1158,6 +1234,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_dsp_analyze_pcm_beat(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_dsp_enhance_voice(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono(
     ): Short
     fun uniffi_rustgram_core_checksum_func_finalize_file_download(
@@ -1165,6 +1243,8 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_checksum_func_fx_downscale_rgba(
     ): Short
     fun uniffi_rustgram_core_checksum_func_fx_extract_palette(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_fx_motion_blur_rgba(
     ): Short
     fun uniffi_rustgram_core_checksum_func_fx_stack_blur_rgba(
     ): Short
@@ -1200,11 +1280,33 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_mtproto_factorize_pq(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_net_download_file_verified(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_net_probe_dc_latencies(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_net_sanitize_and_inspect_url(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_on_network_changed(
     ): Short
     fun uniffi_rustgram_core_checksum_func_open_account_storage(
     ): Short
     fun uniffi_rustgram_core_checksum_func_plan_file_chunks(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_engine_init(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_get_settings(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_install_extera(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_list(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_remove(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_run_send_hooks(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_set_enabled(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_plugin_set_setting(
     ): Short
     fun uniffi_rustgram_core_checksum_func_probe_dc_latency_ms(
     ): Short
@@ -1255,6 +1357,18 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_checksum_func_tl_constructor_name(
     ): Short
     fun uniffi_rustgram_core_checksum_func_unregister_rust_event_callback(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_get_deleted(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_get_edits(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_open(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_record_deleted(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_record_edit(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_stats(
     ): Short
     fun uniffi_rustgram_core_checksum_func_write_file_chunk_resume(
     ): Short
@@ -1325,6 +1439,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_dsp_analyze_pcm_beat() != 28738.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_rustgram_core_checksum_func_dsp_enhance_voice() != 48696.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono() != 8575.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1335,6 +1452,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_fx_extract_palette() != 44918.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_fx_motion_blur_rgba() != 29243.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_fx_stack_blur_rgba() != 47310.toShort()) {
@@ -1388,6 +1508,15 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_mtproto_factorize_pq() != 30343.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_rustgram_core_checksum_func_net_download_file_verified() != 45744.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_net_probe_dc_latencies() != 31402.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_net_sanitize_and_inspect_url() != 48925.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_rustgram_core_checksum_func_on_network_changed() != 41467.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1395,6 +1524,30 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_plan_file_chunks() != 2979.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_engine_init() != 21129.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_get_settings() != 39015.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_install_extera() != 14628.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_list() != 55612.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_remove() != 50206.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_run_send_hooks() != 61250.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_set_enabled() != 56732.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_set_setting() != 45531.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_probe_dc_latency_ms() != 27350.toShort()) {
@@ -1470,6 +1623,24 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_unregister_rust_event_callback() != 9319.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_get_deleted() != 1006.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_get_edits() != 54305.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_open() != 51084.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_record_deleted() != 12851.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_record_edit() != 14452.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_stats() != 8675.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_write_file_chunk_resume() != 42002.toShort()) {
@@ -2203,6 +2374,134 @@ public object FfiConverterTypeRustCoreEvent: FfiConverterRustBuffer<RustCoreEven
 
 
 
+data class RustDcLatency (
+    var `endpoint`: kotlin.String, 
+    var `latencyMs`: kotlin.Int, 
+    var `reachable`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustDcLatency: FfiConverterRustBuffer<RustDcLatency> {
+    override fun read(buf: ByteBuffer): RustDcLatency {
+        return RustDcLatency(
+            FfiConverterString.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustDcLatency) = (
+            FfiConverterString.allocationSize(value.`endpoint`) +
+            FfiConverterInt.allocationSize(value.`latencyMs`) +
+            FfiConverterBoolean.allocationSize(value.`reachable`)
+    )
+
+    override fun write(value: RustDcLatency, buf: ByteBuffer) {
+            FfiConverterString.write(value.`endpoint`, buf)
+            FfiConverterInt.write(value.`latencyMs`, buf)
+            FfiConverterBoolean.write(value.`reachable`, buf)
+    }
+}
+
+
+
+data class RustDeletedMessage (
+    var `dialogId`: kotlin.Long, 
+    var `msgId`: kotlin.Int, 
+    var `senderId`: kotlin.Long, 
+    var `msgDate`: kotlin.Long, 
+    var `deletedAt`: kotlin.Long, 
+    var `text`: kotlin.String, 
+    var `mediaKind`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustDeletedMessage: FfiConverterRustBuffer<RustDeletedMessage> {
+    override fun read(buf: ByteBuffer): RustDeletedMessage {
+        return RustDeletedMessage(
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustDeletedMessage) = (
+            FfiConverterLong.allocationSize(value.`dialogId`) +
+            FfiConverterInt.allocationSize(value.`msgId`) +
+            FfiConverterLong.allocationSize(value.`senderId`) +
+            FfiConverterLong.allocationSize(value.`msgDate`) +
+            FfiConverterLong.allocationSize(value.`deletedAt`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterString.allocationSize(value.`mediaKind`)
+    )
+
+    override fun write(value: RustDeletedMessage, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`dialogId`, buf)
+            FfiConverterInt.write(value.`msgId`, buf)
+            FfiConverterLong.write(value.`senderId`, buf)
+            FfiConverterLong.write(value.`msgDate`, buf)
+            FfiConverterLong.write(value.`deletedAt`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterString.write(value.`mediaKind`, buf)
+    }
+}
+
+
+
+data class RustDownloadResult (
+    var `destPath`: kotlin.String, 
+    var `bytesWritten`: kotlin.ULong, 
+    var `sha256Hex`: kotlin.String, 
+    var `elapsedMs`: kotlin.ULong
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustDownloadResult: FfiConverterRustBuffer<RustDownloadResult> {
+    override fun read(buf: ByteBuffer): RustDownloadResult {
+        return RustDownloadResult(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustDownloadResult) = (
+            FfiConverterString.allocationSize(value.`destPath`) +
+            FfiConverterULong.allocationSize(value.`bytesWritten`) +
+            FfiConverterString.allocationSize(value.`sha256Hex`) +
+            FfiConverterULong.allocationSize(value.`elapsedMs`)
+    )
+
+    override fun write(value: RustDownloadResult, buf: ByteBuffer) {
+            FfiConverterString.write(value.`destPath`, buf)
+            FfiConverterULong.write(value.`bytesWritten`, buf)
+            FfiConverterString.write(value.`sha256Hex`, buf)
+            FfiConverterULong.write(value.`elapsedMs`, buf)
+    }
+}
+
+
+
 data class RustImagePalette (
     var `dominantArgb`: kotlin.UInt, 
     var `accentArgb`: kotlin.UInt, 
@@ -2234,6 +2533,198 @@ public object FfiConverterTypeRustImagePalette: FfiConverterRustBuffer<RustImage
             FfiConverterUInt.write(value.`dominantArgb`, buf)
             FfiConverterUInt.write(value.`accentArgb`, buf)
             FfiConverterBoolean.write(value.`isDark`, buf)
+    }
+}
+
+
+
+data class RustMessageEdit (
+    var `dialogId`: kotlin.Long, 
+    var `msgId`: kotlin.Int, 
+    var `editedAt`: kotlin.Long, 
+    var `oldText`: kotlin.String, 
+    var `newText`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustMessageEdit: FfiConverterRustBuffer<RustMessageEdit> {
+    override fun read(buf: ByteBuffer): RustMessageEdit {
+        return RustMessageEdit(
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustMessageEdit) = (
+            FfiConverterLong.allocationSize(value.`dialogId`) +
+            FfiConverterInt.allocationSize(value.`msgId`) +
+            FfiConverterLong.allocationSize(value.`editedAt`) +
+            FfiConverterString.allocationSize(value.`oldText`) +
+            FfiConverterString.allocationSize(value.`newText`)
+    )
+
+    override fun write(value: RustMessageEdit, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`dialogId`, buf)
+            FfiConverterInt.write(value.`msgId`, buf)
+            FfiConverterLong.write(value.`editedAt`, buf)
+            FfiConverterString.write(value.`oldText`, buf)
+            FfiConverterString.write(value.`newText`, buf)
+    }
+}
+
+
+
+data class RustPluginHookOutcome (
+    var `cancelled`: kotlin.Boolean, 
+    var `modified`: kotlin.Boolean, 
+    var `text`: kotlin.String, 
+    var `triggeredPlugins`: List<kotlin.String>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustPluginHookOutcome: FfiConverterRustBuffer<RustPluginHookOutcome> {
+    override fun read(buf: ByteBuffer): RustPluginHookOutcome {
+        return RustPluginHookOutcome(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustPluginHookOutcome) = (
+            FfiConverterBoolean.allocationSize(value.`cancelled`) +
+            FfiConverterBoolean.allocationSize(value.`modified`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterSequenceString.allocationSize(value.`triggeredPlugins`)
+    )
+
+    override fun write(value: RustPluginHookOutcome, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`cancelled`, buf)
+            FfiConverterBoolean.write(value.`modified`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterSequenceString.write(value.`triggeredPlugins`, buf)
+    }
+}
+
+
+
+data class RustPluginInfo (
+    var `id`: kotlin.String, 
+    var `name`: kotlin.String, 
+    var `description`: kotlin.String, 
+    var `author`: kotlin.String, 
+    var `version`: kotlin.String, 
+    var `minVersion`: kotlin.String, 
+    var `enabled`: kotlin.Boolean, 
+    var `hookCount`: kotlin.UInt
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustPluginInfo: FfiConverterRustBuffer<RustPluginInfo> {
+    override fun read(buf: ByteBuffer): RustPluginInfo {
+        return RustPluginInfo(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustPluginInfo) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterString.allocationSize(value.`author`) +
+            FfiConverterString.allocationSize(value.`version`) +
+            FfiConverterString.allocationSize(value.`minVersion`) +
+            FfiConverterBoolean.allocationSize(value.`enabled`) +
+            FfiConverterUInt.allocationSize(value.`hookCount`)
+    )
+
+    override fun write(value: RustPluginInfo, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterString.write(value.`author`, buf)
+            FfiConverterString.write(value.`version`, buf)
+            FfiConverterString.write(value.`minVersion`, buf)
+            FfiConverterBoolean.write(value.`enabled`, buf)
+            FfiConverterUInt.write(value.`hookCount`, buf)
+    }
+}
+
+
+
+data class RustPluginSettingItem (
+    var `kind`: kotlin.String, 
+    var `key`: kotlin.String, 
+    var `title`: kotlin.String, 
+    var `subtext`: kotlin.String, 
+    var `defaultValue`: kotlin.String, 
+    var `currentValue`: kotlin.String, 
+    var `optionsCsv`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustPluginSettingItem: FfiConverterRustBuffer<RustPluginSettingItem> {
+    override fun read(buf: ByteBuffer): RustPluginSettingItem {
+        return RustPluginSettingItem(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustPluginSettingItem) = (
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`key`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`subtext`) +
+            FfiConverterString.allocationSize(value.`defaultValue`) +
+            FfiConverterString.allocationSize(value.`currentValue`) +
+            FfiConverterString.allocationSize(value.`optionsCsv`)
+    )
+
+    override fun write(value: RustPluginSettingItem, buf: ByteBuffer) {
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterString.write(value.`key`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`subtext`, buf)
+            FfiConverterString.write(value.`defaultValue`, buf)
+            FfiConverterString.write(value.`currentValue`, buf)
+            FfiConverterString.write(value.`optionsCsv`, buf)
     }
 }
 
@@ -2373,7 +2864,13 @@ data class RustThemeStyleSheet (
     var `bubbleInArgb`: kotlin.UInt, 
     var `actionBarArgb`: kotlin.UInt, 
     var `dividerArgb`: kotlin.UInt, 
-    var `badgeTextArgb`: kotlin.UInt
+    var `badgeTextArgb`: kotlin.UInt, 
+    var `wallpaperTopArgb`: kotlin.UInt, 
+    var `wallpaperBottomArgb`: kotlin.UInt, 
+    var `inputBgArgb`: kotlin.UInt, 
+    var `selectorArgb`: kotlin.UInt, 
+    var `tabActiveArgb`: kotlin.UInt, 
+    var `tabInactiveArgb`: kotlin.UInt
 ) {
     
     companion object
@@ -2396,6 +2893,12 @@ public object FfiConverterTypeRustThemeStyleSheet: FfiConverterRustBuffer<RustTh
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
@@ -2432,7 +2935,13 @@ public object FfiConverterTypeRustThemeStyleSheet: FfiConverterRustBuffer<RustTh
             FfiConverterUInt.allocationSize(value.`bubbleInArgb`) +
             FfiConverterUInt.allocationSize(value.`actionBarArgb`) +
             FfiConverterUInt.allocationSize(value.`dividerArgb`) +
-            FfiConverterUInt.allocationSize(value.`badgeTextArgb`)
+            FfiConverterUInt.allocationSize(value.`badgeTextArgb`) +
+            FfiConverterUInt.allocationSize(value.`wallpaperTopArgb`) +
+            FfiConverterUInt.allocationSize(value.`wallpaperBottomArgb`) +
+            FfiConverterUInt.allocationSize(value.`inputBgArgb`) +
+            FfiConverterUInt.allocationSize(value.`selectorArgb`) +
+            FfiConverterUInt.allocationSize(value.`tabActiveArgb`) +
+            FfiConverterUInt.allocationSize(value.`tabInactiveArgb`)
     )
 
     override fun write(value: RustThemeStyleSheet, buf: ByteBuffer) {
@@ -2458,6 +2967,88 @@ public object FfiConverterTypeRustThemeStyleSheet: FfiConverterRustBuffer<RustTh
             FfiConverterUInt.write(value.`actionBarArgb`, buf)
             FfiConverterUInt.write(value.`dividerArgb`, buf)
             FfiConverterUInt.write(value.`badgeTextArgb`, buf)
+            FfiConverterUInt.write(value.`wallpaperTopArgb`, buf)
+            FfiConverterUInt.write(value.`wallpaperBottomArgb`, buf)
+            FfiConverterUInt.write(value.`inputBgArgb`, buf)
+            FfiConverterUInt.write(value.`selectorArgb`, buf)
+            FfiConverterUInt.write(value.`tabActiveArgb`, buf)
+            FfiConverterUInt.write(value.`tabInactiveArgb`, buf)
+    }
+}
+
+
+
+data class RustUrlAudit (
+    var `originalUrl`: kotlin.String, 
+    var `cleanUrl`: kotlin.String, 
+    var `strippedParams`: kotlin.UInt, 
+    var `suspicious`: kotlin.Boolean, 
+    var `reason`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustUrlAudit: FfiConverterRustBuffer<RustUrlAudit> {
+    override fun read(buf: ByteBuffer): RustUrlAudit {
+        return RustUrlAudit(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustUrlAudit) = (
+            FfiConverterString.allocationSize(value.`originalUrl`) +
+            FfiConverterString.allocationSize(value.`cleanUrl`) +
+            FfiConverterUInt.allocationSize(value.`strippedParams`) +
+            FfiConverterBoolean.allocationSize(value.`suspicious`) +
+            FfiConverterString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: RustUrlAudit, buf: ByteBuffer) {
+            FfiConverterString.write(value.`originalUrl`, buf)
+            FfiConverterString.write(value.`cleanUrl`, buf)
+            FfiConverterUInt.write(value.`strippedParams`, buf)
+            FfiConverterBoolean.write(value.`suspicious`, buf)
+            FfiConverterString.write(value.`reason`, buf)
+    }
+}
+
+
+
+data class RustVaultStats (
+    var `deletedCount`: kotlin.ULong, 
+    var `editsCount`: kotlin.ULong
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustVaultStats: FfiConverterRustBuffer<RustVaultStats> {
+    override fun read(buf: ByteBuffer): RustVaultStats {
+        return RustVaultStats(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustVaultStats) = (
+            FfiConverterULong.allocationSize(value.`deletedCount`) +
+            FfiConverterULong.allocationSize(value.`editsCount`)
+    )
+
+    override fun write(value: RustVaultStats, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`deletedCount`, buf)
+            FfiConverterULong.write(value.`editsCount`, buf)
     }
 }
 
@@ -3243,6 +3834,34 @@ public object FfiConverterSequenceULong: FfiConverterRustBuffer<List<kotlin.ULon
 /**
  * @suppress
  */
+public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
+    override fun read(buf: ByteBuffer): List<kotlin.String> {
+        val len = buf.getInt()
+        return List<kotlin.String>(len) {
+            FfiConverterString.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.String>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterString.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.String>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterString.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceByteArray: FfiConverterRustBuffer<List<kotlin.ByteArray>> {
     override fun read(buf: ByteBuffer): List<kotlin.ByteArray> {
         val len = buf.getInt()
@@ -3401,6 +4020,146 @@ public object FfiConverterSequenceTypeRustCoreEvent: FfiConverterRustBuffer<List
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeRustCoreEvent.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRustDcLatency: FfiConverterRustBuffer<List<RustDcLatency>> {
+    override fun read(buf: ByteBuffer): List<RustDcLatency> {
+        val len = buf.getInt()
+        return List<RustDcLatency>(len) {
+            FfiConverterTypeRustDcLatency.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustDcLatency>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustDcLatency.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustDcLatency>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustDcLatency.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRustDeletedMessage: FfiConverterRustBuffer<List<RustDeletedMessage>> {
+    override fun read(buf: ByteBuffer): List<RustDeletedMessage> {
+        val len = buf.getInt()
+        return List<RustDeletedMessage>(len) {
+            FfiConverterTypeRustDeletedMessage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustDeletedMessage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustDeletedMessage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustDeletedMessage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustDeletedMessage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRustMessageEdit: FfiConverterRustBuffer<List<RustMessageEdit>> {
+    override fun read(buf: ByteBuffer): List<RustMessageEdit> {
+        val len = buf.getInt()
+        return List<RustMessageEdit>(len) {
+            FfiConverterTypeRustMessageEdit.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustMessageEdit>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustMessageEdit.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustMessageEdit>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustMessageEdit.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRustPluginInfo: FfiConverterRustBuffer<List<RustPluginInfo>> {
+    override fun read(buf: ByteBuffer): List<RustPluginInfo> {
+        val len = buf.getInt()
+        return List<RustPluginInfo>(len) {
+            FfiConverterTypeRustPluginInfo.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustPluginInfo>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustPluginInfo.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustPluginInfo>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustPluginInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeRustPluginSettingItem: FfiConverterRustBuffer<List<RustPluginSettingItem>> {
+    override fun read(buf: ByteBuffer): List<RustPluginSettingItem> {
+        val len = buf.getInt()
+        return List<RustPluginSettingItem>(len) {
+            FfiConverterTypeRustPluginSettingItem.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<RustPluginSettingItem>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeRustPluginSettingItem.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<RustPluginSettingItem>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeRustPluginSettingItem.write(it, buf)
         }
     }
 }
@@ -3636,6 +4395,15 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `dspEnhanceVoice`(`pcm`: kotlin.ByteArray, `profile`: kotlin.UByte): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_dsp_enhance_voice(
+        FfiConverterByteArray.lower(`pcm`),FfiConverterUByte.lower(`profile`),_status)
+}
+    )
+    }
+    
  fun `dspMixStereoToMono`(`stereoPcm`: kotlin.ByteArray, `sampleRate`: kotlin.Float, `gainA`: kotlin.Float, `gainB`: kotlin.Float, `energyA`: kotlin.Float, `energyB`: kotlin.Float): StereoMixResult {
             return FfiConverterTypeStereoMixResult.lift(
     uniffiRustCall() { _status ->
@@ -3670,6 +4438,16 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     uniffiRustCallWithError(RustGramException) { _status ->
     UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_fx_extract_palette(
         FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `fxMotionBlurRgba`(`rgba`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt, `vx`: kotlin.Float, `vy`: kotlin.Float, `intensity`: kotlin.Float): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_fx_motion_blur_rgba(
+        FfiConverterByteArray.lower(`rgba`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterFloat.lower(`vx`),FfiConverterFloat.lower(`vy`),FfiConverterFloat.lower(`intensity`),_status)
 }
     )
     }
@@ -3838,6 +4616,34 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     }
     
 
+    @Throws(RustGramException::class) fun `netDownloadFileVerified`(`url`: kotlin.String, `destPath`: kotlin.String, `expectedSha256Hex`: kotlin.String): RustDownloadResult {
+            return FfiConverterTypeRustDownloadResult.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_net_download_file_verified(
+        FfiConverterString.lower(`url`),FfiConverterString.lower(`destPath`),FfiConverterString.lower(`expectedSha256Hex`),_status)
+}
+    )
+    }
+    
+ fun `netProbeDcLatencies`(`endpoints`: List<kotlin.String>, `timeoutMs`: kotlin.ULong): List<RustDcLatency> {
+            return FfiConverterSequenceTypeRustDcLatency.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_net_probe_dc_latencies(
+        FfiConverterSequenceString.lower(`endpoints`),FfiConverterULong.lower(`timeoutMs`),_status)
+}
+    )
+    }
+    
+ fun `netSanitizeAndInspectUrl`(`url`: kotlin.String): RustUrlAudit {
+            return FfiConverterTypeRustUrlAudit.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_net_sanitize_and_inspect_url(
+        FfiConverterString.lower(`url`),_status)
+}
+    )
+    }
+    
+
     @Throws(RustGramException::class) fun `onNetworkChanged`(`account`: kotlin.Int, `hasNetwork`: kotlin.Boolean)
         = 
     uniffiRustCallWithError(RustGramException) { _status ->
@@ -3863,6 +4669,82 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
 }
     )
     }
+    
+
+    @Throws(RustGramException::class) fun `pluginEngineInit`(`dbPath`: kotlin.String)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_engine_init(
+        FfiConverterString.lower(`dbPath`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `pluginGetSettings`(`pluginId`: kotlin.String): List<RustPluginSettingItem> {
+            return FfiConverterSequenceTypeRustPluginSettingItem.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_get_settings(
+        FfiConverterString.lower(`pluginId`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `pluginInstallExtera`(`sourceName`: kotlin.String, `code`: kotlin.String): RustPluginInfo {
+            return FfiConverterTypeRustPluginInfo.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_install_extera(
+        FfiConverterString.lower(`sourceName`),FfiConverterString.lower(`code`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `pluginList`(): List<RustPluginInfo> {
+            return FfiConverterSequenceTypeRustPluginInfo.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_list(
+        _status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `pluginRemove`(`pluginId`: kotlin.String)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_remove(
+        FfiConverterString.lower(`pluginId`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `pluginRunSendHooks`(`message`: kotlin.String): RustPluginHookOutcome {
+            return FfiConverterTypeRustPluginHookOutcome.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_run_send_hooks(
+        FfiConverterString.lower(`message`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `pluginSetEnabled`(`pluginId`: kotlin.String, `enabled`: kotlin.Boolean)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_set_enabled(
+        FfiConverterString.lower(`pluginId`),FfiConverterBoolean.lower(`enabled`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `pluginSetSetting`(`pluginId`: kotlin.String, `key`: kotlin.String, `value`: kotlin.String)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_set_setting(
+        FfiConverterString.lower(`pluginId`),FfiConverterString.lower(`key`),FfiConverterString.lower(`value`),_status)
+}
+    
     
 
     @Throws(RustGramException::class) fun `probeDcLatencyMs`(`account`: kotlin.Int, `dcId`: kotlin.Int): kotlin.Long {
@@ -4086,6 +4968,63 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
         _status)
 }
     
+    
+
+    @Throws(RustGramException::class) fun `vaultGetDeleted`(`account`: kotlin.Int, `dialogId`: kotlin.Long, `limit`: kotlin.UInt): List<RustDeletedMessage> {
+            return FfiConverterSequenceTypeRustDeletedMessage.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_get_deleted(
+        FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterUInt.lower(`limit`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `vaultGetEdits`(`account`: kotlin.Int, `dialogId`: kotlin.Long, `msgId`: kotlin.Int): List<RustMessageEdit> {
+            return FfiConverterSequenceTypeRustMessageEdit.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_get_edits(
+        FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`msgId`),_status)
+}
+    )
+    }
+    
+
+    @Throws(RustGramException::class) fun `vaultOpen`(`account`: kotlin.Int, `dbPath`: kotlin.String)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_open(
+        FfiConverterInt.lower(`account`),FfiConverterString.lower(`dbPath`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `vaultRecordDeleted`(`account`: kotlin.Int, `dialogId`: kotlin.Long, `msgId`: kotlin.Int, `senderId`: kotlin.Long, `msgDate`: kotlin.Long, `text`: kotlin.String, `mediaKind`: kotlin.String)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_record_deleted(
+        FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`msgId`),FfiConverterLong.lower(`senderId`),FfiConverterLong.lower(`msgDate`),FfiConverterString.lower(`text`),FfiConverterString.lower(`mediaKind`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `vaultRecordEdit`(`account`: kotlin.Int, `dialogId`: kotlin.Long, `msgId`: kotlin.Int, `oldText`: kotlin.String, `newText`: kotlin.String)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_record_edit(
+        FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`msgId`),FfiConverterString.lower(`oldText`),FfiConverterString.lower(`newText`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `vaultStats`(`account`: kotlin.Int): RustVaultStats {
+            return FfiConverterTypeRustVaultStats.lift(
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_stats(
+        FfiConverterInt.lower(`account`),_status)
+}
+    )
+    }
     
 
     @Throws(RustGramException::class) fun `writeFileChunkResume`(`account`: kotlin.Int, `fileId`: kotlin.Long, `partPath`: kotlin.String, `totalBytes`: kotlin.ULong, `chunkIndex`: kotlin.UInt, `offset`: kotlin.ULong, `data`: kotlin.ByteArray): FileTransferProgress {

@@ -14921,6 +14921,25 @@ public class MessagesStorage extends BaseController {
                                 }
                             }
                         }
+                        if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages()) {
+                            NativeByteBuffer snapData = cursor.byteBufferValue(1);
+                            if (snapData != null) {
+                                try {
+                                    TLRPC.Message snapMsg = TLRPC.Message.TLdeserialize(snapData, snapData.readInt32(false), false);
+                                    if (snapMsg != null) {
+                                        long senderId = DialogObject.getPeerDialogId(snapMsg.from_id);
+                                        String mText = snapMsg.message != null ? snapMsg.message : "";
+                                        String mediaKind = snapMsg.media != null ? snapMsg.media.getClass().getSimpleName() : "text";
+                                        me.s0nd3r.rustgram.core.RustEventDispatcher.recordDeletedMessage(
+                                                currentAccount, did, mid, senderId, snapMsg.date, mText, mediaKind
+                                        );
+                                    }
+                                } catch (Throwable ignored) {
+                                } finally {
+                                    snapData.reuse();
+                                }
+                            }
+                        }
                         if (!DialogObject.isEncryptedDialog(did) && !deleteFiles && did != currentUser) {
                             continue;
                         }

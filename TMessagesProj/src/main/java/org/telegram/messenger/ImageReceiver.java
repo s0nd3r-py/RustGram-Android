@@ -1408,7 +1408,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                     if (roundRadius[0] == 0) {
                                         canvas.drawRect(roundRect, roundPaint);
                                     } else {
-                                        canvas.drawRoundRect(roundRect, roundRadius[0], roundRadius[0], roundPaint);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint);
                                     }
                                 }
                             } catch (Exception e) {
@@ -1524,7 +1524,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                             canvas.drawRect(roundRect, roundPaint);
                                         }
                                     } else {
-                                        canvas.drawRoundRect(roundRect, roundRadius[0], roundRadius[0], roundPaint);
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint);
                                     }
                                 }
                             } catch (Exception e) {

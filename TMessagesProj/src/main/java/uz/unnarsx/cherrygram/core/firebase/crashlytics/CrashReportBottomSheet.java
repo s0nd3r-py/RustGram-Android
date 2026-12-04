@@ -42,11 +42,10 @@ public class CrashReportBottomSheet extends OnceBottomSheetHelper {
         linearLayout.setOrientation(LinearLayout.VERTICAL);
         frameLayout.addView(linearLayout);
 
-        StickerImageView imageView = new StickerImageView(activity, currentAccount);
-        imageView.setStickerPackName("HotCherry");
-        imageView.setStickerNum(30);
-        imageView.getImageReceiver().setAutoRepeat(1);
-        linearLayout.addView(imageView, LayoutHelper.createLinear(200, 200, Gravity.CENTER_HORIZONTAL, 0, 16, 0, 0));
+        android.widget.ImageView imageView = new android.widget.ImageView(activity);
+        imageView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        imageView.setImageDrawable(androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.cg_logo_notch));
+        linearLayout.addView(imageView, LayoutHelper.createLinear(96, 96, Gravity.CENTER_HORIZONTAL, 0, 20, 0, 0));
 
         TextView title = new TextView(activity);
         title.setGravity(Gravity.CENTER_HORIZONTAL);

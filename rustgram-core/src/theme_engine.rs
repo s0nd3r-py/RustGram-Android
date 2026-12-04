@@ -39,6 +39,12 @@ pub struct RustThemeStyleSheet {
     pub action_bar_argb: u32,
     pub divider_argb: u32,
     pub badge_text_argb: u32,
+    pub wallpaper_top_argb: u32,
+    pub wallpaper_bottom_argb: u32,
+    pub input_bg_argb: u32,
+    pub selector_argb: u32,
+    pub tab_active_argb: u32,
+    pub tab_inactive_argb: u32,
 }
 
 pub fn relative_luminance(argb: u32) -> f32 {
@@ -347,6 +353,91 @@ pub fn compile_style_sheet(
         0xFFFF_FFFF
     };
 
+    let (
+        styled_canvas,
+        styled_surface,
+        styled_card,
+        styled_action_bar,
+        styled_divider,
+        input_bg_argb,
+        selector_argb,
+        wallpaper_top_argb,
+        wallpaper_bottom_argb,
+    ) = match style_id {
+        1 => {
+            let canvas = if base_preset.dark {
+                lerp_argb(base_preset.canvas_argb, 0xFF00_0000, 0.25)
+            } else {
+                lerp_argb(base_preset.canvas_argb, 0xFFE9_EEF5, 0.55)
+            };
+            let surface = base_preset.surface_argb;
+            let card = if base_preset.dark {
+                lerp_argb(base_preset.card_argb, 0xFFFF_FFFF, 0.04)
+            } else {
+                0xFFFF_FFFF
+            };
+            let action_bar = surface;
+            let divider = if base_preset.dark {
+                0x14FF_FFFF
+            } else {
+                0x1200_0000
+            };
+            let input_bg = if base_preset.dark {
+                lerp_argb(surface, 0xFFFF_FFFF, 0.08)
+            } else {
+                lerp_argb(canvas, 0xFF00_0000, 0.04)
+            };
+            let selector = (accent & 0x00FF_FFFF) | 0x1A00_0000;
+            let wp_top = lerp_argb(canvas, accent, 0.08);
+            let wp_bot = lerp_argb(surface, accent, 0.14);
+            (canvas, surface, card, action_bar, divider, input_bg, selector, wp_top, wp_bot)
+        }
+        2 => {
+            let canvas = base_preset.canvas_argb;
+            let surface = if base_preset.dark {
+                lerp_argb(base_preset.surface_argb, 0xFF12_1622, 0.25)
+            } else {
+                0xFFFC_FDFF
+            };
+            let card = base_preset.card_argb;
+            let action_bar = if base_preset.dark {
+                (lerp_argb(surface, accent, 0.06) & 0x00FF_FFFF) | 0xF000_0000
+            } else {
+                (lerp_argb(surface, accent, 0.05) & 0x00FF_FFFF) | 0xF400_0000
+            };
+            let divider = if base_preset.dark {
+                0x22FF_FFFF
+            } else {
+                0x1C00_0000
+            };
+            let input_bg = if base_preset.dark {
+                0x24FF_FFFF
+            } else {
+                0x1200_0000
+            };
+            let selector = (accent & 0x00FF_FFFF) | 0x2000_0000;
+            let wp_top = lerp_argb(canvas, accent, 0.16);
+            let wp_bot = lerp_argb(surface, accent, 0.24);
+            (canvas, surface, card, action_bar, divider, input_bg, selector, wp_top, wp_bot)
+        }
+        _ => {
+            let canvas = base_preset.canvas_argb;
+            let surface = base_preset.surface_argb;
+            let card = base_preset.card_argb;
+            let action_bar = base_preset.action_bar_argb;
+            let divider = base_preset.divider_argb;
+            let input_bg = if base_preset.dark {
+                lerp_argb(surface, 0xFFFF_FFFF, 0.07)
+            } else {
+                lerp_argb(canvas, 0xFF00_0000, 0.03)
+            };
+            let selector = (accent & 0x00FF_FFFF) | 0x1800_0000;
+            let wp_top = lerp_argb(canvas, accent, 0.12);
+            let wp_bot = lerp_argb(surface, accent, 0.18);
+            (canvas, surface, card, action_bar, divider, input_bg, selector, wp_top, wp_bot)
+        }
+    };
+
     RustThemeStyleSheet {
         style_id,
         dark: base_preset.dark,
@@ -359,9 +450,9 @@ pub fn compile_style_sheet(
         one_ui_switches,
         disable_dividers,
         glare_effects_type,
-        canvas_argb: base_preset.canvas_argb,
-        surface_argb: base_preset.surface_argb,
-        card_argb: base_preset.card_argb,
+        canvas_argb: styled_canvas,
+        surface_argb: styled_surface,
+        card_argb: styled_card,
         text_primary_argb: base_preset.text_primary_argb,
         text_secondary_argb: base_preset.text_secondary_argb,
         accent_argb: accent,
@@ -375,8 +466,14 @@ pub fn compile_style_sheet(
             base_preset.bubble_out_argb
         },
         bubble_in_argb: base_preset.bubble_in_argb,
-        action_bar_argb: base_preset.action_bar_argb,
-        divider_argb: base_preset.divider_argb,
+        action_bar_argb: styled_action_bar,
+        divider_argb: styled_divider,
         badge_text_argb,
+        wallpaper_top_argb,
+        wallpaper_bottom_argb,
+        input_bg_argb,
+        selector_argb,
+        tab_active_argb: accent,
+        tab_inactive_argb: base_preset.text_secondary_argb,
     }
 }

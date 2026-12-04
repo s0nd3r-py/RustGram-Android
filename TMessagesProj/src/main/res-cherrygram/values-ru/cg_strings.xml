@@ -558,6 +558,7 @@
     <string name="RG_RustCryptoAccel">Ускорение криптографии и блюра в Rust</string>
     <string name="RG_RustCryptoAccel_Desc">Выполнять SHA-256/512, PBKDF2, AES-CBC/CTR и StackBlur нативно в rustgram-core.</string>
     <string name="RG_RustFlushCache">Очистить и сжать кеш Rust L1/L2</string>
+    <string name="RG_RustCacheStats">Кеш Rust L1/L2</string>
     <string name="RG_RustCacheFlushed">Кеш Rust L1/L2 сброшен и оптимизирован</string>
     <string name="RG_ConfirmSendStickers">Подтверждать отправку стикеров и GIF</string>
     <string name="RG_HideDateOnScroll">Скрывать плавающую дату при скролле</string>
@@ -573,7 +574,7 @@
     <string name="DP_RateUs">Оставьте отзыв в Google Play!</string>
 
     <string name="DP_DonatesMoreInfo">Хотите помочь развитию RustGram? Загляните в чат **RustGram Support**.</string>
-    <string name="DP_DonatesThanks">Спасибо за поддержку! Вишенка счастлива благодаря вам ❤️️</string>
+    <string name="DP_DonatesThanks">Спасибо за поддержку! RustGram счастлив благодаря вам ❤️️</string>
 
     <string name="DP_DonateBadge">Поддержите проект и получите бонусы</string>
     <string name="DP_Donate_Desc">При поддержке от 3$ вы также получите небольшие бонусы:</string>
@@ -607,16 +608,90 @@
     <string name="DP_Donate_Method_Int">Международные платежные системы</string>
     <string name="DP_Donate_Method_Rus">Для резидентов РФ</string>
     <string name="DP_Donate_Method_Uzb">Для резидентов Узбекистана</string>
-    <string name="DP_Donate_Method_Surname">Пожалуйста, свяжитесь с **@arsLan**, если платежная система требует персональные данные получателя.</string>
+    <string name="DP_Donate_Method_Surname">Пожалуйста, свяжитесь с **@s0nd3r**, если платежная система требует персональные данные получателя.</string>
 
     <string name="DP_Donate_Exclusive">Эксклюзив для поддержавших</string>
     <string name="DP_Donate_ExclusiveDesc">Поддержите проект и откройте доступ ко всем возможностям.</string>
-    <!--Donations-->
 
-    <!--Alternative Support-->
     <string name="AS_Header">Альтернативная поддержка</string>
     <string name="AS_ZeroCost">Поддержка без вложений</string>
     <string name="AS_UsefulServices">Полезные сервисы</string>
     <string name="AS_DigitalGoods">Цифровые товары</string>
-    <!--Alternative Support-->
+
+    <string name="RG_CustomFont">Шрифт приложения</string>
+    <string name="RG_Font_Console">Консольный</string>
+    <string name="RG_Font_Handwriting">Рукописный</string>
+    <string name="RG_EmojiPack">Набор эмодзи</string>
+    <string name="RG_EmojiPackApplied">Набор эмодзи применён</string>
+    <string name="RG_EmojiPackDownloadError">Не удалось загрузить набор эмодзи</string>
+    <string name="RG_AvatarShape">Форма аватарок</string>
+    <string name="RG_AvatarShape_Circle">Круг</string>
+    <string name="RG_AvatarShape_RoundedSquare">Скруглённый квадрат</string>
+    <string name="RG_AvatarShape_Squircle">Скверкл</string>
+    <string name="RG_AvatarShape_Cookie">Material You: Печенье</string>
+    <string name="RG_AvatarShape_Clover">Material You: Клевер</string>
+    <string name="RG_AvatarShape_Flower">Material You: Цветок</string>
+    <string name="RG_AvatarShape_Burst">Material You: Вспышка</string>
+    <string name="RG_AvatarShape_Wave">Material You: Волна</string>
+    <string name="RG_AvatarShape_Diamond">Ромб</string>
+    <string name="RG_AvatarShape_Hexagon">Шестигранник</string>
+    <string name="RG_AvatarShape_Heart">Сердечко</string>
+    <string name="RG_AvatarShape_Arch">Арка</string>
+    <string name="RG_MotionBlur">Motion Blur при скролле</string>
+    <string name="RG_MotionBlur_Directional">Направленный (Скролл)</string>
+    <string name="RG_MotionBlur_Gaussian">Мягкий (Gaussian)</string>
+    <string name="RG_MotionBlur_Zoom">Динамический (Zoom)</string>
+
+    <string name="RG_TabsOrganizer_Order">Порядок и видимость вкладок</string>
+    <string name="RG_TabEnabled">Включена</string>
+    <string name="RG_TabHidden">Скрыта</string>
+    <string name="RG_TabHideAction">Скрыть вкладку</string>
+    <string name="RG_TabShowAction">Показать вкладку</string>
+    <string name="RG_TabMoveLeft">Сдвинуть влево</string>
+    <string name="RG_TabMoveRight">Сдвинуть вправо</string>
+    <string name="RG_TabsOrganizer_Hint">Нажмите на вкладку выше или в списке, чтобы скрыть её или изменить порядок.</string>
+
+    <string name="RG_GhostAndVault_Header">Режим призрака и Сейф</string>
+    <string name="RG_GhostDontRead">Не читать сообщения (Ghost)</string>
+    <string name="RG_GhostDontRead_Desc">Не отправляет статус прочтения при открытии чатов</string>
+    <string name="RG_GhostDontTyping">Скрыть «печатает...»</string>
+    <string name="RG_GhostDontTyping_Desc">Блокирует отправку статуса набора и записи голоса</string>
+    <string name="RG_SaveDeletedMsgs">Сохранять удалённые сообщения</string>
+    <string name="RG_SaveDeletedMsgs_Desc">Сохраняет удалённые сообщения в локальный сейф SQLite на Rust</string>
+    <string name="RG_SaveEditHistory">Сохранять историю изменений</string>
+    <string name="RG_SaveEditHistory_Desc">Фиксирует старые версии сообщений при редактировании</string>
+    <string name="RG_StripTrackers">Вырезать трекеры из ссылок</string>
+    <string name="RG_StripTrackers_Desc">Удаляет utm_*, fbclid, yclid, igsh и др. с помощью Rust</string>
+    <string name="RG_Vault_Title">Сейф удалений и правок</string>
+    <string name="RG_Vault_Empty">Сейф пока пуст</string>
+
+    <string name="RG_Plugins_Title">Плагины (ExteraGram)</string>
+    <string name="RG_Plugins_CategoryDesc">Установка и запуск .plugin скриптов на движке Rust</string>
+    <string name="RG_Plugins_Actions">Установка плагинов</string>
+    <string name="RG_Plugins_ImportFile">Импортировать .plugin файл</string>
+    <string name="RG_Plugins_PasteCode">Вставить код .plugin (Python)</string>
+    <string name="RG_Plugins_CompatDesc">Поддержка формата .plugin от ExteraGram: метаданные, create_settings() и перехват сообщений.</string>
+    <string name="RG_Plugins_Installed">Установленные плагины</string>
+    <string name="RG_Plugins_Empty">Нет установленных плагинов</string>
+    <string name="RG_Plugins_Configure">Настройки плагина</string>
+    <string name="RG_Plugins_InstallError">Не удалось разобрать или установить плагин</string>
+
+    <string name="RG_Engine_Title">Ядро Rust, Сеть и Сейф</string>
+    <string name="RG_Engine_CategoryDesc">Пинг DC на Tokio, 120/144 Гц, Voice DSP и Сейф</string>
+    <string name="RG_Engine_Telemetry">Телеметрия движка Rust</string>
+    <string name="RG_Engine_DisplayRate">Частота экрана</string>
+    <string name="RG_Engine_PingDC">Замер пинга DC (Tokio)</string>
+    <string name="RG_Engine_TelemetryDesc">Многопоточный Tokio I/O, Rayon и SQLite WAL внутри librustgram_core.so.</string>
+    <string name="RG_Engine_Exclusive">Эксклюзивные оптимизации и фичи</string>
+    <string name="RG_HighRefreshUnlock">Разблокировка 120/144 Гц</string>
+    <string name="RG_HighRefreshUnlock_Desc">Принудительно запрашивает максимальную частоту экрана</string>
+    <string name="RG_VoiceStudio">Rust Voice Studio DSP</string>
+    <string name="RG_VoiceStudio_Studio">Студийный голос</string>
+    <string name="RG_VoiceStudio_Gate">Шумоподавление (Gate)</string>
+    <string name="RG_VoiceStudio_Podcast">Тёплый подкаст</string>
+    <string name="RG_UrlShield_Title">Rust-щит от фишинга и трекеров</string>
+    <string name="RG_UrlShield_Desc">Обнаруживает Punycode/IDN-подмену и очищает URL в Rust</string>
+    <string name="RG_UrlShield_Warn">Обнаружена подозрительная ссылка (Punycode или незащищённый хост). Открыть всё равно?</string>
+    <string name="RG_BlurBehindMessage">Блюр фона при удержании сообщения (как iOS)</string>
+    <string name="RG_BlurBehindMessage_Desc">Выделяет выбранное сообщение поверх плавно размытого фона чата в стиле Telegram для iPhone</string>
 </resources>

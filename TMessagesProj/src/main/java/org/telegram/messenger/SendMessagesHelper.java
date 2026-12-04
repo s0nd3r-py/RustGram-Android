@@ -4458,6 +4458,18 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                 sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
         String message = sendMessageParams.message;
+        if (message != null && !message.isEmpty()) {
+            me.s0nd3r.rustgram.core.RustPluginHookOutcome pluginOutcome = me.s0nd3r.rustgram.core.RustPluginController.onSendMessageHook(message);
+            if (pluginOutcome != null) {
+                if (pluginOutcome.getCancelled()) {
+                    return;
+                }
+                if (pluginOutcome.getModified()) {
+                    message = pluginOutcome.getText();
+                    sendMessageParams.message = message;
+                }
+            }
+        }
         String caption = sendMessageParams.caption;
         TLRPC.MessageMedia location = sendMessageParams.location;
         TLRPC.TL_photo photo = sendMessageParams.photo;

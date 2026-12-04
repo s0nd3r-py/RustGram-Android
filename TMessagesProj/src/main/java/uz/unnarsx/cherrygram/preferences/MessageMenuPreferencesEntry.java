@@ -45,6 +45,8 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
     private final int messageMenuItemsRow = 7;
     private final int messageMenuItemsCompactViewRow = 8;
 
+    private final int blurBehindMessageRow = 9;
+
     @Override
     protected CharSequence getTitle() {
         FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("message_menu_preferences_screen");
@@ -58,20 +60,24 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        boolean requireDonate = !DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
-        boolean requireDonate2 = !DonatesManager.INSTANCE.checkAllDonatedAccounts() && !DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
+        items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        items.add(
+                SettingsHelper.asSwitchCG(
+                        blurBehindMessageRow,
+                        getString(R.string.RG_BlurBehindMessage),
+                        getString(R.string.RG_BlurBehindMessage_Desc)
+                ).setChecked(CherrygramMessagesConfig.INSTANCE.getBlurBehindMessage())
+        );
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
             items.add(
                     SettingsHelper.asSwitchCG
                             (
                                     enableNewMessageMenuRow,
-                                    applyProSpan(getString(R.string.CP_BlurMessageMenu), getResourceProvider()),
+                                    getString(R.string.CP_BlurMessageMenu),
                                     getString(R.string.CP_BlurMessageMenu_Desc)
                             )
                     .setChecked(CherrygramMessagesConfig.INSTANCE.getBlurMessageMenuBackground())
-                    .setLocked(requireDonate)
                     .slug("iosMsgMenu")
             );
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -86,11 +92,10 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
                     SettingsHelper.asSwitchCG
                             (
                                     openByLongPressRow,
-                                    applyNewSpan(getString(R.string.CG_MsgMenuOpenByLongPress)),
+                                    getString(R.string.CG_MsgMenuOpenByLongPress),
                                     getString(R.string.CG_MsgMenuOpenByLongPress_Desc)
                             )
                     .setChecked(CherrygramMessagesConfig.INSTANCE.getMsgMenuOpenByLongPress())
-                    .setEnabled(CherrygramMessagesConfig.INSTANCE.getBlurMessageMenuBackground())
                     .slug("openByLongPress")
             );
             items.add(
@@ -126,11 +131,10 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
                 SettingsHelper.asSwitchCG
                         (
                             messageMenuItemsCompactViewRow,
-                            applyProSpan(getString(R.string.CP_MessageMenuCompactLayout), getResourceProvider()),
+                            getString(R.string.CP_MessageMenuCompactLayout),
                             getString(R.string.CP_MessageMenuCompactLayout_Desc) + "\n\n" + getString(R.string.CP_MessageMenuCompactLayout_Dot)
                         )
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getMsgMenuItemsCompactView())
-                .setLocked(requireDonate2)
                 .slug("compactMsgMenu")
         );
         items.add(UItem.asShadow(null));
@@ -138,26 +142,15 @@ public class MessageMenuPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        boolean requireDonate;
-
-        if (item.id == messageMenuItemsCompactViewRow) {
-            requireDonate = !DonatesManager.INSTANCE.checkAllDonatedAccounts() && !DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
-        } else {
-            requireDonate = !DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
-        }
-
         var holder = listView.findViewHolderForAdapterPosition(position);
         if (holder == null || !listView.adapter.isEnabled(holder)) {
             return;
         }
-        if (requireDonate && item.id != messageMenuItemsRow) {
-            AndroidUtilities.shakeViewSpring(view);
-            BotWebViewVibrationEffect.APP_ERROR.vibrate();
-            showDonateBulletin();
-            return;
-        }
 
-        if (item.id == enableNewMessageMenuRow) {
+        if (item.id == blurBehindMessageRow) {
+            CherrygramMessagesConfig.INSTANCE.setBlurBehindMessage(!CherrygramMessagesConfig.INSTANCE.getBlurBehindMessage());
+            SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getBlurBehindMessage());
+        } else if (item.id == enableNewMessageMenuRow) {
             CherrygramMessagesConfig.INSTANCE.setBlurMessageMenuBackground(!CherrygramMessagesConfig.INSTANCE.getBlurMessageMenuBackground());
             SettingsHelper.updateCheckState(view, CherrygramMessagesConfig.INSTANCE.getBlurMessageMenuBackground());
 

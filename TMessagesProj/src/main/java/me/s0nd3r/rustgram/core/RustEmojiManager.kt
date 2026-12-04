@@ -1,0 +1,231 @@
+package me.s0nd3r.rustgram.core
+
+import android.app.Activity
+import android.graphics.Typeface
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.Emoji
+import org.telegram.messenger.FileLog
+import org.telegram.messenger.LocaleController.getString
+import org.telegram.messenger.NotificationCenter
+import org.telegram.messenger.R
+import org.telegram.messenger.Utilities
+import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.BaseFragment
+import org.telegram.ui.Components.BulletinFactory
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
+import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
+import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
+import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicReference
+
+data class EmojiPackOption(
+    val id: String,
+    val title: String,
+    val url: String,
+    val sizeHint: String
+)
+
+object RustEmojiManager {
+
+    private val cachedPackId = AtomicReference<String?>(null)
+    private val cachedTypeface = AtomicReference<Typeface?>(null)
+
+    @JvmStatic
+    val packs = listOf(
+        EmojiPackOption("default", "Telegram (Default)", "", "Built-in"),
+        EmojiPackOption(
+            "apple",
+            "Apple iOS 17",
+            "https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-fonts/master/AppleColorEmoji.ttf",
+            "45 MB"
+        ),
+        EmojiPackOption(
+            "discord",
+            "Discord (Twemoji)",
+            "https://raw.githubusercontent.com/o-t-w/color-font-palette/main/TwemojiMozilla.ttf",
+            "1.4 MB"
+        ),
+        EmojiPackOption(
+            "windows",
+            "Windows 11 (Fluent)",
+            "https://raw.githubusercontent.com/tetunori/fluent-emoji-webfont/main/dist/FluentEmojiFlat.ttf",
+            "26 MB"
+        ),
+        EmojiPackOption(
+            "android",
+            "Android (Noto Color)",
+            "https://github.com/google/fonts/raw/main/ofl/notocoloremoji/NotoColorEmoji-Regular.ttf",
+            "24 MB"
+        ),
+        EmojiPackOption(
+            "blobmoji",
+            "Blobmoji",
+            "https://raw.githubusercontent.com/C1710/blobmoji/main/fonts/Blobmoji.ttf",
+            "12 MB"
+        ),
+        EmojiPackOption(
+            "emojione",
+            "Joy / EmojiOne",
+            "https://raw.githubusercontent.com/STRML/emojione_minimal/master/assets/fonts/emojione-android.ttf",
+            "3.0 MB"
+        )
+    )
+
+    @JvmStatic
+    fun getActivePackTitle(): String {
+        val active = CherrygramAppearanceConfig.emojiPack
+        return packs.firstOrNull { it.id == active }?.title ?: "Telegram"
+    }
+
+    @JvmStatic
+    fun getPackFile(packId: String): File? {
+        val ctx = ApplicationLoader.applicationContext ?: return null
+        return File(File(ctx.filesDir, "emoji_packs"), "$packId.ttf")
+    }
+
+    @JvmStatic
+    fun isPackInstalled(packId: String): Boolean {
+        if (packId == "default") return true
+        val file = getPackFile(packId) ?: return false
+        return file.exists() && file.length() > 100_000L
+    }
+
+    @JvmStatic
+    fun hasActiveCustomPack(): Boolean {
+        val active = CherrygramAppearanceConfig.emojiPack
+        return active.isNotEmpty() && active != "default" && isPackInstalled(active)
+    }
+
+    @JvmStatic
+    fun getActiveEmojiTypeface(): Typeface? {
+        val active = CherrygramAppearanceConfig.emojiPack
+        if (active.isEmpty() || active == "default") {
+            return null
+        }
+        if (cachedPackId.get() == active) {
+            cachedTypeface.get()?.let { return it }
+        }
+        val file = getPackFile(active) ?: return null
+        if (!file.exists() || !hasValidTtfHeader(file)) {
+            return null
+        }
+        return try {
+            val tf = Typeface.createFromFile(file)
+            cachedTypeface.set(tf)
+            cachedPackId.set(active)
+            tf
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            null
+        }
+    }
+
+    private fun hasValidTtfHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 16) return false
+        return try {
+            FileInputStream(file).use { fis ->
+                val b = ByteArray(4)
+                if (fis.read(b) != 4) return false
+                (b[0] == 0x00.toByte() && b[1] == 0x01.toByte() && b[2] == 0x00.toByte() && b[3] == 0x00.toByte()) ||
+                    (b[0] == 'O'.code.toByte() && b[1] == 'T'.code.toByte() && b[2] == 'T'.code.toByte() && b[3] == 'O'.code.toByte()) ||
+                    (b[0] == 't'.code.toByte() && b[1] == 't'.code.toByte() && b[2] == 'c'.code.toByte() && b[3] == 'f'.code.toByte())
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @JvmStatic
+    fun selectOrInstallPack(fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
+        val ctx = fragment.parentActivity ?: fragment.context ?: return
+        val labels = ArrayList<String>()
+        for (p in packs) {
+            val installedTag = if (p.id == "default") "" else if (isPackInstalled(p.id)) " ✓" else " (${p.sizeHint})"
+            labels.add("${p.title}$installedTag")
+        }
+        val currentIdx = packs.indexOfFirst { it.id == CherrygramAppearanceConfig.emojiPack }.coerceAtLeast(0)
+        PopupHelper.show(labels, getString(R.string.RG_EmojiPack), currentIdx, ctx) { idx ->
+            val selected = packs[idx]
+            if (selected.id == "default") {
+                CherrygramAppearanceConfig.emojiPack = "default"
+                CherrygramCoreConfig.systemEmoji = false
+                cachedPackId.set(null)
+                cachedTypeface.set(null)
+                reloadEmojiRenderer()
+                if (view != null) {
+                    SettingsHelper.updateButtonValue(view, getActivePackTitle())
+                }
+                onUpdated?.run()
+                return@show
+            }
+            if (isPackInstalled(selected.id)) {
+                activatePack(selected.id, fragment, view, onUpdated)
+            } else {
+                val act = fragment.parentActivity ?: return@show
+                downloadAndActivate(selected, fragment, act, view, onUpdated)
+            }
+        }
+    }
+
+    private fun activatePack(packId: String, fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
+        CherrygramAppearanceConfig.emojiPack = packId
+        CherrygramCoreConfig.systemEmoji = true
+        cachedPackId.set(null)
+        cachedTypeface.set(null)
+        getActiveEmojiTypeface()
+        reloadEmojiRenderer()
+        if (view != null) {
+            SettingsHelper.updateButtonValue(view, getActivePackTitle())
+        }
+        onUpdated?.run()
+        BulletinFactory.of(fragment).createSuccessBulletin(getString(R.string.RG_EmojiPackApplied)).show()
+    }
+
+    private fun downloadAndActivate(
+        pack: EmojiPackOption,
+        fragment: BaseFragment,
+        activity: Activity,
+        view: android.view.View?,
+        onUpdated: Runnable?
+    ) {
+        val destFile = getPackFile(pack.id) ?: return
+        val progressDialog = AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER)
+        progressDialog.setCanCancel(false)
+        progressDialog.show()
+
+        Utilities.globalQueue.postRunnable {
+            val ok = try {
+                RustEventDispatcher.downloadFileVerified(pack.url, destFile.absolutePath, "")
+            } catch (t: Throwable) {
+                FileLog.e(t)
+                false
+            }
+            val valid = ok && hasValidTtfHeader(destFile)
+            if (!valid && destFile.exists()) {
+                destFile.delete()
+            }
+            AndroidUtilities.runOnUIThread {
+                try {
+                    progressDialog.dismiss()
+                } catch (_: Throwable) {
+                }
+                if (valid) {
+                    activatePack(pack.id, fragment, view, onUpdated)
+                } else {
+                    BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.RG_EmojiPackDownloadError)).show()
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun reloadEmojiRenderer() {
+        Emoji.clearEmojiBitmapCache()
+        AndroidUtilities.runOnUIThread {
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiLoaded)
+        }
+    }
+}

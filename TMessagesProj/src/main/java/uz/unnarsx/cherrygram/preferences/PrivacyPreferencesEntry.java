@@ -59,6 +59,12 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int deleteAccountRow = 11;
 
     private final int hideArchivedStoriesRow = 1390;
+    private final int ghostDontReadRow = 12;
+    private final int ghostDontTypingRow = 13;
+    private final int saveDeletedMsgsRow = 14;
+    private final int saveEditHistoryRow = 15;
+    private final int stripUrlTrackersRow = 16;
+    private final int openVaultRow = 17;
 
     private boolean expandedBiometricSection = false;
 
@@ -158,6 +164,25 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(getString(R.string.SP_TestFingerprint_Desc)));
 
+        items.add(UItem.asHeader(getString(R.string.RG_GhostAndVault_Header)));
+        items.add(SettingsHelper.asSwitchCG(ghostDontReadRow, getString(R.string.RG_GhostDontRead), getString(R.string.RG_GhostDontRead_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages())
+        );
+        items.add(SettingsHelper.asSwitchCG(ghostDontTypingRow, getString(R.string.RG_GhostDontTyping), getString(R.string.RG_GhostDontTyping_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping())
+        );
+        items.add(SettingsHelper.asSwitchCG(saveDeletedMsgsRow, getString(R.string.RG_SaveDeletedMsgs), getString(R.string.RG_SaveDeletedMsgs_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages())
+        );
+        items.add(SettingsHelper.asSwitchCG(saveEditHistoryRow, getString(R.string.RG_SaveEditHistory), getString(R.string.RG_SaveEditHistory_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory())
+        );
+        items.add(SettingsHelper.asSwitchCG(stripUrlTrackersRow, getString(R.string.RG_StripTrackers), getString(R.string.RG_StripTrackers_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers())
+        );
+        items.add(UItem.asButton(openVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title)));
+        items.add(UItem.asShadow(null));
+
         items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
         /*items.add(SettingsHelper.asSwitchCG(googleAnalyticsRow, getString(R.string.SP_GoogleAnalytics), getString(R.string.SP_GoogleAnalytics_Desc))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics())
@@ -230,6 +255,23 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
 
             FirebaseAnalyticsHelper.INSTANCE.onPrivacyConfigChanged(CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
+        } else if (item.id == ghostDontReadRow) {
+            CherrygramPrivacyConfig.INSTANCE.setGhostDontReadMessages(!CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages());
+            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages());
+        } else if (item.id == ghostDontTypingRow) {
+            CherrygramPrivacyConfig.INSTANCE.setGhostDontSendTyping(!CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping());
+            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping());
+        } else if (item.id == saveDeletedMsgsRow) {
+            CherrygramPrivacyConfig.INSTANCE.setSaveDeletedMessages(!CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
+            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
+        } else if (item.id == saveEditHistoryRow) {
+            CherrygramPrivacyConfig.INSTANCE.setSaveEditHistory(!CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());
+            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory());
+        } else if (item.id == stripUrlTrackersRow) {
+            CherrygramPrivacyConfig.INSTANCE.setStripUrlTrackers(!CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
+            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers());
+        } else if (item.id == openVaultRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
         } else if (item.id == deleteAccountRow) {
             if (getChatsPasswordHelper().checkBiometricAvailable()) {
                 CGBiometricPrompt.prompt(getParentActivity(), () -> DeleteAccountDialog.showDeleteAccountDialog(this));
