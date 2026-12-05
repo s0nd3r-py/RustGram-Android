@@ -1157,6 +1157,8 @@ public class FilterTabsView extends FrameLayout {
         };
         itemAnimator.setDelayAnimations(false);
         listView.setItemAnimator(itemAnimator);
+        listView.setHorizontalFadingEdgeEnabled(true);
+        listView.setFadingEdgeLength(dp(20));
         listView.setSelectorType(9);
         listView.setSelectorRadius(6);
         ThemeBind.listSelectorColor(listView, selectorColorKey, resourcesProvider);

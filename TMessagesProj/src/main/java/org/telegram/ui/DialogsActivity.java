@@ -3532,7 +3532,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
             if (folderId == 0) {
-                actionBar.setSupportsHolidayImage(true);
+                actionBar.setSupportsHolidayImage(uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar());
             }
         }
         if (

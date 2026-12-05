@@ -156,13 +156,6 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public View createView(Context context) {
-        logoDrawable = context.getResources().getDrawable(R.drawable.telegram_logo).mutate();
-        logoDrawable.setBounds(0, dp(8.666f), dp(145), dp(35));
-        SpannableStringBuilder ssb = new SpannableStringBuilder(" ");
-        ssb.setSpan(new ImageSpan(logoDrawable), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        titles[0] = ssb;
-
-
         actionBar.setAddToContainer(false);
 
         ScrollView scrollView = new ScrollView(context);
@@ -799,6 +792,14 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                 int size = dp(ICON_HEIGHT_DP);
                 Bitmap bm = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(bm);
+                android.graphics.Paint bgPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                bgPaint.setShader(new android.graphics.LinearGradient(
+                        0, 0, size, size,
+                        new int[]{0xFF1A2332, 0xFF0D1118},
+                        null,
+                        android.graphics.Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0, 0, size, size, bgPaint);
                 Drawable logo = getParentActivity().getResources().getDrawable(R.drawable.cg_splash_static_foreground);
                 float scale = size / 159f;
                 int left = Math.round(size / 2f - 133.5f * scale);
@@ -969,7 +970,9 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
 
     private void updateColors(boolean fromTheme) {
         startMessagingButtonBackground.setColors(new int[]{getThemedColor(Theme.key_cgGradient2), getThemedColor(Theme.key_cgGradient1)});
-        logoDrawable.setColorFilter(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f), PorterDuff.Mode.MULTIPLY);
+        if (logoDrawable != null) {
+            logoDrawable.setColorFilter(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultTitle), 0.9f), PorterDuff.Mode.MULTIPLY);
+        }
         fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         switchLanguageTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4));
         startMessagingButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));

@@ -511,7 +511,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
         final float menuWidth = menu != null && menu.getVisibility() != GONE ? menu.getTargetPillWidth() : 0;
         final float doneSpace = getDoneButtonSpace(true);
-        int titleSide = Math.max(hasBack ? dp(64) : dp(18), menuWidth > 0 || doneSpace > 0 ? (int) (menuWidth + doneSpace) + dp(6 + 12) : 0);
+        int titleSide = Math.max(hasBack ? dp(70) : dp(20), menuWidth > 0 || doneSpace > 0 ? (int) (menuWidth + doneSpace) + dp(10 + 14) : 0);
         titleSide = Math.max(titleSide, titleMinSideInset);
         titleLayout.setSideInset(titleSide);
         setMargins(titleLayout, 0, rowTop, 0);
@@ -1787,11 +1787,12 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     }
 
     private android.graphics.Typeface getTitleTypeface() {
-        return titleGilroy ? FontHelper.createTypeface2(FontHelper.TYPEFACE_GILROY_EXTRABOLD) : AndroidUtilities.bold();
+        final android.graphics.Typeface customBold = me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull();
+        return customBold != null ? customBold : AndroidUtilities.bold();
     }
 
     private int getTitleTextSize() {
-        return titleGilroy ? 19 : 17;
+        return titleGilroy ? 18 : 17;
     }
 
     public void cgSetBackGlassExtra(int extra) {
