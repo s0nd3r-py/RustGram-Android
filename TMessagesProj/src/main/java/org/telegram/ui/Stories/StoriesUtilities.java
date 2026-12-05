@@ -673,6 +673,27 @@ public class StoriesUtilities {
             canvas.drawRoundRect(forumRect, dp(18), dp(18), paint);
             return;
         }
+        final int avatarShape = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getAvatarShape();
+        if (avatarShape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE) {
+            forumRect.set(rectTmp);
+            final Path shapePath = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainPath(
+                avatarShape, forumRect.left, forumRect.top, forumRect.width(), forumRect.height()
+            );
+            if (params.progressToArc == 0) {
+                canvas.drawPath(shapePath, paint);
+            } else {
+                forumRoundRectPathMeasure.setPath(shapePath, false);
+                final float length = forumRoundRectPathMeasure.getLength();
+                final float gapFrac = Math.min(0.45f, Math.max(0f, params.progressToArc / 360f));
+                final float startLen = length * (gapFrac * 0.5f);
+                final float endLen = length * (1f - gapFrac * 0.5f);
+                forumSegmentPath.reset();
+                forumRoundRectPathMeasure.getSegment(startLen, endLen, forumSegmentPath, true);
+                forumSegmentPath.rLineTo(0, 0);
+                canvas.drawPath(forumSegmentPath, paint);
+            }
+            return;
+        }
         if (params.progressToArc == 0) {
             canvas.drawCircle(rectTmp.centerX(), rectTmp.centerY(), rectTmp.width() / 2f, paint);
         } else {
@@ -686,14 +707,21 @@ public class StoriesUtilities {
     private static final Path forumSegmentPath = new Path();
 
     private static void drawSegment(Canvas canvas, RectF rectTmp, Paint paint, float startAngle, float endAngle, AvatarStoryParams params, boolean isForum) {
-        if (isForum) {
-            float r = rectTmp.height() * 0.32f;
+        final int avatarShape = isForum ? me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE : uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getAvatarShape();
+        if (isForum || avatarShape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE) {
             float rotateAngle = (((int)(startAngle)) / 90) * 90 + 90;
             float pathAngleStart = -199 + rotateAngle;
             float percentFrom = (startAngle - pathAngleStart) / 360;
             float percentTo = (endAngle - pathAngleStart) / 360;
-            forumRoundRectPath.rewind();
-            forumRoundRectPath.addRoundRect(rectTmp, r, r, Path.Direction.CW);
+            if (isForum) {
+                float r = rectTmp.height() * 0.32f;
+                forumRoundRectPath.rewind();
+                forumRoundRectPath.addRoundRect(rectTmp, r, r, Path.Direction.CW);
+            } else {
+                forumRoundRectPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainPath(
+                    avatarShape, rectTmp.left, rectTmp.top, rectTmp.width(), rectTmp.height()
+                ));
+            }
 
             forumRoundRectMatrix.reset();
             forumRoundRectMatrix.postRotate(rotateAngle, rectTmp.centerX(), rectTmp.centerY());

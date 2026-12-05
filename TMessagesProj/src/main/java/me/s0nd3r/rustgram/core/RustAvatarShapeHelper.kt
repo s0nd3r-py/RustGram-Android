@@ -30,6 +30,9 @@ object RustAvatarShapeHelper {
     private val cacheKeys = LongArray(CACHE_CAPACITY)
     private val cachePaths = Array(CACHE_CAPACITY) { Path() }
     private var cacheCursor = 0
+    private val scratchPath = object : ThreadLocal<Path>() {
+        override fun initialValue(): Path = Path()
+    }
 
     @JvmStatic
     fun getShapeTitle(shapeId: Int): String {
@@ -66,11 +69,17 @@ object RustAvatarShapeHelper {
             canvas.drawRoundRect(rect, radius, radius, paint)
             return
         }
-        val path = obtainOriginPath(shape, rect.width(), rect.height())
-        canvas.save()
-        canvas.translate(rect.left, rect.top)
+        // Offset the Path instead of calling canvas.translate(), because BitmapShader's
+        // localMatrix already encodes view-space coordinates; translating canvas shifts the bitmap!
+        val origin = obtainOriginPath(shape, rect.width(), rect.height())
+        val path = scratchPath.get()!!
+        synchronized(cacheKeys) {
+            path.set(origin)
+        }
+        if (rect.left != 0f || rect.top != 0f) {
+            path.offset(rect.left, rect.top)
+        }
         canvas.drawPath(path, paint)
-        canvas.restore()
     }
 
     @JvmStatic
@@ -81,11 +90,17 @@ object RustAvatarShapeHelper {
             return
         }
         val size = radius * 2f
-        val path = obtainOriginPath(shape, size, size)
-        canvas.save()
-        canvas.translate(cx - radius, cy - radius)
+        val origin = obtainOriginPath(shape, size, size)
+        val path = scratchPath.get()!!
+        synchronized(cacheKeys) {
+            path.set(origin)
+        }
+        val dx = cx - radius
+        val dy = cy - radius
+        if (dx != 0f || dy != 0f) {
+            path.offset(dx, dy)
+        }
         canvas.drawPath(path, paint)
-        canvas.restore()
     }
 
     @JvmStatic
