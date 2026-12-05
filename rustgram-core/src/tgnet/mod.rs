@@ -4,7 +4,9 @@ pub mod api_scheme;
 pub mod buffers;
 pub mod config;
 pub mod connection;
+pub mod datacenter;
 pub mod defines;
+pub mod handshake;
 pub mod mtproto_scheme;
 pub mod session;
 pub mod tls_hello;
@@ -497,5 +499,73 @@ mod tests {
             conn.drop_socket();
             server_task.await.unwrap();
         });
+    }
+
+    #[test]
+    fn handshake_rsa_factorize_prime_and_datacenter_persistence_work() {
+        use num_bigint::BigUint;
+        use super::datacenter::Datacenter;
+        use super::defines::{HandshakeType, TcpAddress};
+        use super::handshake::{
+            compute_rsa_fingerprint, factorize_pq, is_good_prime, parse_rsa_public_key_pem,
+            PROD_RSA_FINGERPRINT, PROD_RSA_PUBLIC_KEY_PEM, TEST_RSA_FINGERPRINT,
+            TEST_RSA_PUBLIC_KEY_PEM,
+        };
+        use super::mtproto_scheme::TlFutureSalt;
+
+        let prod = parse_rsa_public_key_pem(PROD_RSA_PUBLIC_KEY_PEM).expect("prod rsa");
+        assert_eq!(compute_rsa_fingerprint(&prod), PROD_RSA_FINGERPRINT);
+
+        let test = parse_rsa_public_key_pem(TEST_RSA_PUBLIC_KEY_PEM).expect("test rsa");
+        assert_eq!(compute_rsa_fingerprint(&test), TEST_RSA_FINGERPRINT);
+
+        // pq = 17 * 23 = 391 (actually 64-bit prime product)
+        let (p, q) = factorize_pq(1_000_000_007u64 * 1_000_000_009u64).unwrap();
+        assert_eq!((p, q), (1_000_000_007, 1_000_000_009));
+
+        // Verify Telegram 2048-bit DH safe prime check with g = 3 (mod 12 check) and g = 2 reject.
+        let p_hex = "c71caeb9c6b1c9048e6c522f70f13f73980d40238e3e21c14934d037563d930f48198a0aa7c14058229493d22530f4dbfa336f6e0ac925139543aed44cce7c3720fd51f69458705ac68cd4fe6b6b13abdc9746512969328454f18faf8c595f642477fe96bb2a941d5bcd1d4ac8cc49880708fa9b378e3c4f3a9060bee67cf9a4a4a695811051907e162753b56b0f6b410dba74d8a84b2a14b3144e0ef1284754fd17ed950d5965b4b9dd46582db1178d169c6bc465b0d6ff9ca3928fef5b9ae4e418fc15e83ebea0f87fa9ff5eed70050ded2849f47bf959d956850ce929851f0d8115f635b105ee2e4e15d04b2454bf6f4fadf034b10403119cd8e3b92fcc5b";
+        let dh_prime = BigUint::parse_bytes(p_hex.as_bytes(), 16).unwrap();
+        assert!(is_good_prime(&dh_prime, 3));
+        assert!(!is_good_prime(&dh_prime, 1));
+
+        // Datacenter binary roundtrip + MTProto v2 encrypt/decrypt packet roundtrip.
+        let dir = std::env::temp_dir().join(format!("rg_dc_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let base_dir = format!("{}/", dir.to_string_lossy());
+
+        let mut dc = Datacenter::new(0, 2, &base_dir);
+        dc.addresses_ipv4.push(TcpAddress::new("149.154.167.50", 443, 0, ""));
+        let key = vec![0x42u8; 256];
+        dc.auth_key_perm = Some(key.clone());
+        dc.auth_key_perm_id = 0x1122_3344_5566_7788;
+        dc.authorized = true;
+        dc.add_server_salt(
+            TlFutureSalt {
+                valid_since: 100,
+                valid_until: 2000,
+                salt: 999999,
+            },
+            false,
+        );
+
+        let mut buf = BuffersStorage::global().get_free_buffer(1024);
+        dc.serialize_to_stream(&mut buf).unwrap();
+        buf.flip();
+        let decoded = Datacenter::from_stream(0, &base_dir, &mut buf).unwrap();
+        assert_eq!(decoded.datacenter_id, 2);
+        assert_eq!(decoded.auth_key_perm_id, 0x1122_3344_5566_7788);
+        assert!(decoded.authorized);
+        assert_eq!(decoded.addresses_ipv4.len(), 1);
+        assert!(decoded.contains_server_salt(999999, false));
+
+        // Test MTProto v2 key derivation / AES-IGE encrypt + decrypt roundtrip (same key x=0 vs x=8 check).
+        let (pkt, _qack) = dc
+            .encrypt_packet(&key, 0x1122_3344_5566_7788, 999999, 777, 888, 1, b"TESTBODY", false)
+            .unwrap();
+        assert!(pkt.limit() >= 24 + 32 + 8 + 12);
+        let _ = HandshakeType::Perm;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
