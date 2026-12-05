@@ -123,18 +123,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.Settings)));
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        generalRow,
-                        IconBackgroundColors.ORANGE_DEEP.bottom, IconBackgroundColors.RED.bottom,
-                        R.drawable.settings_filled_solar,
-                        getString(R.string.AP_Header_General),
-                        getString(R.string.CGP_General_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_General)
-        );
+        items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_UI)));
         Pair<Integer, Integer> colors = TelegramSettingsHelper.Helper.INSTANCE.getProfileButtonColor(getUserConfig().getCurrentUser(), true);
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
@@ -169,16 +158,19 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 )
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
         );
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Behavior)));
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
-                        experimentalRow,
-                        IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
-                        R.drawable.settings_tube_filled_solar,
-                        getString(R.string.EP_Category_Experimental) + " // W.I.P",
-                        getString(R.string.CGP_Experimental_Desc),
+                        generalRow,
+                        IconBackgroundColors.ORANGE_DEEP.bottom, IconBackgroundColors.RED.bottom,
+                        R.drawable.settings_filled_solar,
+                        getString(R.string.AP_Header_General),
+                        getString(R.string.CGP_General_Desc),
                         true
                 )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental)
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_General)
         );
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
@@ -191,6 +183,20 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 )
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy)
         );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
+                        experimentalRow,
+                        IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
+                        R.drawable.settings_tube_filled_solar,
+                        getString(R.string.EP_Category_Experimental) + " // Labs",
+                        getString(R.string.CGP_Experimental_Desc),
+                        true
+                )
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental)
+        );
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Engine)));
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         rustEngineRow,
@@ -211,6 +217,9 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                         true
                 )
         );
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.CGP_Header_About)));
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         aboutRow,

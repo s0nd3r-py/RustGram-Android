@@ -705,4 +705,11 @@
     <string name="RG_BlurBehindMessage">iOS Blur on Message Hold</string>
     <string name="RG_BlurBehindMessage_Desc">Highlights and pops out the selected message while smoothly blurring the chat background like Telegram on iPhone</string>
     <string name="RG_DeletedMessageBadge">deleted</string>
+    <string name="RG_Snowflakes_Off">Disabled</string>
+    <string name="RG_Snowflakes_Everywhere">Everywhere (Header &amp; Chats)</string>
+    <string name="RG_Snowflakes_HeaderOnly">Action Bar Only</string>
+    <string name="RG_Snowflakes_ChatsOnly">Chats Only</string>
+    <string name="RG_SettingsGroup_UI">Interface &amp; Visuals</string>
+    <string name="RG_SettingsGroup_Behavior">Behavior &amp; Privacy</string>
+    <string name="RG_SettingsGroup_Engine">Rust Core &amp; Extensions</string>
 </resources>

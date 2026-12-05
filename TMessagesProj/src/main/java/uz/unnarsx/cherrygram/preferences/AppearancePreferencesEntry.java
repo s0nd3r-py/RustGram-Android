@@ -103,8 +103,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
                 .slug("hideSearchBar")
         );
-        items.add(SettingsHelper.asSwitchCG(snowflakesRow, getString(R.string.CP_Snowflakes_Header))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar())
+        items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
                 .slug("snowflakes")
         );
         items.add(UItem.asShadow(null));
@@ -293,10 +292,17 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
             getNotificationCenter().postNotificationName(NotificationCenter.cgUpdateSearchFiledVisibility);
         } else if (item.id == snowflakesRow) {
-            CherrygramAppearanceConfig.INSTANCE.setDrawSnowInActionBar(!CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar());
-            SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar());
-
-            showRestartBulletin();
+            ArrayList<String> modes = new ArrayList<>();
+            modes.add(getString(R.string.RG_Snowflakes_Off));
+            modes.add(getString(R.string.RG_Snowflakes_Everywhere));
+            modes.add(getString(R.string.RG_Snowflakes_HeaderOnly));
+            modes.add(getString(R.string.RG_Snowflakes_ChatsOnly));
+            PopupHelper.show(modes, getString(R.string.CP_Snowflakes_Header), getSnowflakesModeIndex(), getContext(), i -> {
+                CherrygramAppearanceConfig.INSTANCE.setDrawSnowInActionBar(i == 1 || i == 2);
+                CherrygramChatsConfig.INSTANCE.setDrawSnowInChat(i == 1 || i == 3);
+                SettingsHelper.updateButtonValue(view, getSnowflakesValueText());
+                getParentLayout().rebuildAllFragmentViews(false, false);
+            });
         } else if (item.id == iconBasedSplashRow) {
             CherrygramAppearanceConfig.INSTANCE.setIconBasedSplash(!CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash());
@@ -413,6 +419,24 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         }
         super.scrollToRow(slug, unknown);
+    }
+
+    private int getSnowflakesModeIndex() {
+        boolean bar = CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar();
+        boolean chat = CherrygramChatsConfig.INSTANCE.getDrawSnowInChat();
+        if (bar && chat) return 1;
+        if (bar) return 2;
+        if (chat) return 3;
+        return 0;
+    }
+
+    private String getSnowflakesValueText() {
+        return switch (getSnowflakesModeIndex()) {
+            case 1 -> getString(R.string.RG_Snowflakes_Everywhere);
+            case 2 -> getString(R.string.RG_Snowflakes_HeaderOnly);
+            case 3 -> getString(R.string.RG_Snowflakes_ChatsOnly);
+            default -> getString(R.string.RG_Snowflakes_Off);
+        };
     }
 
     private String getIconPackValueText()  {
