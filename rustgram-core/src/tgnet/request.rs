@@ -32,7 +32,7 @@ pub enum InternalRequestKind {
     HelpGetConfig,
     HelpGetCdnConfig,
     AccountRegisterDevice,
-    AuthExportAuthorization,
+    AuthExportAuthorization(u32),
     AuthImportAuthorization,
     AuthBindTempAuthKey,
     RpcDropAnswer,
@@ -112,7 +112,9 @@ impl RpcPayload {
             Self::HelpGetConfig => Some(InternalRequestKind::HelpGetConfig),
             Self::HelpGetCdnConfig => Some(InternalRequestKind::HelpGetCdnConfig),
             Self::AccountRegisterDevice(_) => Some(InternalRequestKind::AccountRegisterDevice),
-            Self::AuthExportAuthorization(_) => Some(InternalRequestKind::AuthExportAuthorization),
+            Self::AuthExportAuthorization(v) => {
+                Some(InternalRequestKind::AuthExportAuthorization(v.dc_id as u32))
+            }
             Self::AuthImportAuthorization(_) => Some(InternalRequestKind::AuthImportAuthorization),
             Self::AuthBindTempAuthKey(_) => Some(InternalRequestKind::AuthBindTempAuthKey),
             Self::RpcDropAnswer(_) => Some(InternalRequestKind::RpcDropAnswer),

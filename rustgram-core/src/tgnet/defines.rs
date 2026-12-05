@@ -59,7 +59,7 @@ impl ConnectionType {
     }
 
     pub fn is_media(self) -> bool {
-        matches!(self, Self::Download | Self::Upload | Self::GenericMedia)
+        matches!(self, Self::Download | Self::GenericMedia)
     }
 }
 
