@@ -1571,7 +1571,7 @@ pub fn deserialize_server_message(
                 return Err(TgNetError::BufferUnderflow("TL_rpc_result payload"));
             }
             let mut raw_payload = PooledBuffer::allocate(body_bytes);
-            stream.read_bytes_into(raw_payload.as_full_bytes_mut())?;
+            stream.read_bytes_into(raw_payload.as_bytes_mut())?;
             Ok(ParsedMtprotoObject::RpcResult {
                 req_msg_id,
                 body_bytes,
@@ -1597,7 +1597,7 @@ pub fn deserialize_server_message(
         _ => {
             stream.set_position(start_pos);
             let mut unparsed = PooledBuffer::allocate(bytes);
-            stream.read_bytes_into(unparsed.as_full_bytes_mut())?;
+            stream.read_bytes_into(unparsed.as_bytes_mut())?;
             Ok(ParsedMtprotoObject::Unparsed(unparsed))
         }
     }

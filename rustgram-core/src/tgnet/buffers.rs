@@ -162,6 +162,11 @@ impl NativeByteBuffer {
     }
 
     #[inline]
+    pub fn as_bytes_mut(&mut self) -> &mut [u8] {
+        &mut self.storage[..self.limit]
+    }
+
+    #[inline]
     pub fn as_full_bytes(&self) -> &[u8] {
         &self.storage
     }
@@ -670,6 +675,16 @@ impl Drop for PooledBuffer {
         if let Some(boxed) = self.inner.take() {
             BuffersStorage::global().reuse_free_buffer_boxed(boxed);
         }
+    }
+}
+
+impl std::fmt::Debug for PooledBuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PooledBuffer")
+            .field("position", &self.position())
+            .field("limit", &self.limit())
+            .field("capacity", &self.capacity())
+            .finish()
     }
 }
 
