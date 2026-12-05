@@ -18513,7 +18513,8 @@ public class ChatActivity extends BaseFragment implements
             navbarContentSourceWallpaper.setSource(source);
             invalidateGlassSources();
             if (chatActivityFadeView != null) {
-                chatActivityFadeView.setOverlayColor(isCompactMode() ? getThemedColor(Theme.key_chat_compact_backgroundGradient) : 0);
+                final int topScrim = ColorUtils.setAlphaComponent(statusBarColor, statusBarBrightness <= 0.721f ? 185 : 205);
+                chatActivityFadeView.setOverlayColor(isCompactMode() ? getThemedColor(Theme.key_chat_compact_backgroundGradient) : topScrim);
                 chatActivityFadeView.invalidate();
             }
             if (chatInputViewsContainer != null) {

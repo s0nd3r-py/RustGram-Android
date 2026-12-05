@@ -2716,6 +2716,8 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         buttonsRecyclerView.setLayoutManager(buttonsLayoutManager = new LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false));
         buttonsRecyclerView.setVerticalScrollBarEnabled(false);
         buttonsRecyclerView.setHorizontalScrollBarEnabled(false);
+        buttonsRecyclerView.setHorizontalFadingEdgeEnabled(true);
+        buttonsRecyclerView.setFadingEdgeLength(dp(16));
         buttonsRecyclerView.setItemAnimator(null);
         buttonsRecyclerView.setLayoutAnimation(null);
         ThemeBind.listGlowColor(buttonsRecyclerView, Theme.key_dialogScrollGlow, resourcesProvider);

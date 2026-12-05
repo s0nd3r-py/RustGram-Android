@@ -2327,7 +2327,7 @@ impl ConnectionsManagerActor {
         let Ok(ctor) = buffer.read_uint32() else {
             return;
         };
-        let is_media = conn_type == ConnectionType::GenericMedia;
+        let is_media = matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download);
         let now_millis = self.now_millis();
         let now_sec = self.current_time();
         let next_msg_id = self.generate_message_id();

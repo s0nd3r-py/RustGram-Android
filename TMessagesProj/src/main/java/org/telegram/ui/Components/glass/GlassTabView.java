@@ -473,8 +473,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         GlassTabView tab = new GlassTabView(context);
         tab.resourcesProvider = resourcesProvider;
         tab.selfMeasure = true;
-        tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
-        tab.textView.setPadding(dp(8), 0, dp(8), 0);
+        tab.setTextSizeDp(10.5f);
+        tab.textView.setPadding(dp(1), 0, dp(1), 0);
         tab.checkPlayAnimation(false);
         tab.imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
@@ -488,8 +488,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         GlassTabView tab = new GlassTabView(context);
         tab.resourcesProvider = resourcesProvider;
         tab.selfMeasure = true;
-        tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
-        tab.textView.setPadding(dp(8), 0, dp(8), 0);
+        tab.setTextSizeDp(10.5f);
+        tab.textView.setPadding(dp(1), 0, dp(1), 0);
         tab.imageView.setVisibility(GONE);
         tab.checkPlayAnimation(false);
         tab.backupImageView = new BackupImageView(context);
@@ -515,8 +515,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public float measureAttachTabWidth() {
         final float textWidth = measureTextWidth();
-        final float padding = lerp(dpf2(16), dp(8), MathUtils.clamp((textWidth - dp(40)) / dp(16), 0, 1));
-        return Math.min(dp(84), (int) (textWidth + padding * 2));
+        final float inset = dp(12);
+        return Math.min(dp(96), Math.max(dp(64), (int) Math.ceil(textWidth + inset)));
     }
 
     public float attachScale = 1;
