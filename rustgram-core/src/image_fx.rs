@@ -28,22 +28,37 @@ fn validate_rgba(len: usize, width: u32, height: u32) -> RustResult<(usize, usiz
     Ok((w, h))
 }
 
-pub fn stack_blur_rgba(
-    mut rgba: Vec<u8>,
+pub fn stack_blur_rgba_strided_in_place(
+    rgba: &mut [u8],
     width: u32,
     height: u32,
+    stride_bytes: usize,
     radius: u32,
-) -> RustResult<Vec<u8>> {
-    let (w, h) = validate_rgba(rgba.len(), width, height)?;
+) -> RustResult<()> {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 || stride_bytes < w * 4 {
+        return Err(RustGramError::InvalidArgument {
+            reason: "Invalid strided RGBA dimensions".to_string(),
+        });
+    }
+    let min_len = (h - 1).saturating_mul(stride_bytes).saturating_add(w * 4);
+    if rgba.len() < min_len {
+        return Err(RustGramError::InvalidArgument {
+            reason: "Buffer smaller than strided image size".to_string(),
+        });
+    }
     let r = (radius as usize).clamp(1, 64);
     if w < 2 || h < 2 {
-        return Ok(rgba);
+        return Ok(());
     }
     let div = r * 2 + 1;
-    let mut temp = vec![0u8; rgba.len()];
+    let tight_stride = w * 4;
+    let mut temp = vec![0u8; h * tight_stride];
 
     for y in 0..h {
-        let row_offset = y * w * 4;
+        let row_offset = y * stride_bytes;
+        let out_row = y * tight_stride;
         let mut sum_r = 0u32;
         let mut sum_g = 0u32;
         let mut sum_b = 0u32;
@@ -57,7 +72,7 @@ pub fn stack_blur_rgba(
             sum_a += u32::from(rgba[idx + 3]);
         }
         for x in 0..w {
-            let out_idx = row_offset + x * 4;
+            let out_idx = out_row + x * 4;
             temp[out_idx] = (sum_r / div as u32) as u8;
             temp[out_idx + 1] = (sum_g / div as u32) as u8;
             temp[out_idx + 2] = (sum_b / div as u32) as u8;
@@ -74,7 +89,6 @@ pub fn stack_blur_rgba(
         }
     }
 
-    let stride = w * 4;
     for x in 0..w {
         let mut sum_r = 0u32;
         let mut sum_g = 0u32;
@@ -82,14 +96,14 @@ pub fn stack_blur_rgba(
         let mut sum_a = 0u32;
         for i in -(r as isize)..=(r as isize) {
             let sy = i.clamp(0, (h - 1) as isize) as usize;
-            let idx = sy * stride + x * 4;
+            let idx = sy * tight_stride + x * 4;
             sum_r += u32::from(temp[idx]);
             sum_g += u32::from(temp[idx + 1]);
             sum_b += u32::from(temp[idx + 2]);
             sum_a += u32::from(temp[idx + 3]);
         }
         for y in 0..h {
-            let out_idx = y * stride + x * 4;
+            let out_idx = y * stride_bytes + x * 4;
             rgba[out_idx] = (sum_r / div as u32) as u8;
             rgba[out_idx + 1] = (sum_g / div as u32) as u8;
             rgba[out_idx + 2] = (sum_b / div as u32) as u8;
@@ -97,8 +111,8 @@ pub fn stack_blur_rgba(
 
             let remove_y = (y as isize - r as isize).max(0) as usize;
             let add_y = (y + r + 1).min(h - 1);
-            let rem_idx = remove_y * stride + x * 4;
-            let add_idx = add_y * stride + x * 4;
+            let rem_idx = remove_y * tight_stride + x * 4;
+            let add_idx = add_y * tight_stride + x * 4;
             sum_r = sum_r + u32::from(temp[add_idx]) - u32::from(temp[rem_idx]);
             sum_g = sum_g + u32::from(temp[add_idx + 1]) - u32::from(temp[rem_idx + 1]);
             sum_b = sum_b + u32::from(temp[add_idx + 2]) - u32::from(temp[rem_idx + 2]);
@@ -106,7 +120,68 @@ pub fn stack_blur_rgba(
         }
     }
 
+    Ok(())
+}
+
+pub fn stack_blur_rgba(
+    mut rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    radius: u32,
+) -> RustResult<Vec<u8>> {
+    let (w, _h) = validate_rgba(rgba.len(), width, height)?;
+    stack_blur_rgba_strided_in_place(&mut rgba, width, height, w * 4, radius)?;
     Ok(rgba)
+}
+
+pub fn average_color_rgba_strided(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    stride_bytes: usize,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+) -> u32 {
+    let w = width as i32;
+    let h = height as i32;
+    if w <= 0 || h <= 0 || stride_bytes < (w as usize) * 4 {
+        return 0xFF00_0000;
+    }
+    let l = left.clamp(0, w - 1) as usize;
+    let t = top.clamp(0, h - 1) as usize;
+    let r = right.clamp(l as i32 + 1, w) as usize;
+    let b = bottom.clamp(t as i32 + 1, h) as usize;
+    let step_x = ((r - l) / 24).max(1);
+    let step_y = ((b - t) / 24).max(1);
+    let mut acc_r = 0u64;
+    let mut acc_g = 0u64;
+    let mut acc_b = 0u64;
+    let mut count = 0u64;
+    let mut y = t;
+    while y < b {
+        let row = y * stride_bytes;
+        let mut x = l;
+        while x < r {
+            let idx = row + x * 4;
+            if idx + 3 < rgba.len() {
+                acc_r += u64::from(rgba[idx]);
+                acc_g += u64::from(rgba[idx + 1]);
+                acc_b += u64::from(rgba[idx + 2]);
+                count += 1;
+            }
+            x += step_x;
+        }
+        y += step_y;
+    }
+    if count == 0 {
+        return 0xFF00_0000;
+    }
+    let ar = (acc_r / count) as u32;
+    let ag = (acc_g / count) as u32;
+    let ab = (acc_b / count) as u32;
+    0xFF00_0000 | (ar << 16) | (ag << 8) | ab
 }
 
 pub fn extract_palette_accent(

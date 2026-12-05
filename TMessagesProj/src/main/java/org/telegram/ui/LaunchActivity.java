@@ -713,10 +713,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             FileLog.e(e);
         }
         MediaController.getInstance().setBaseActivity(this, true);
-        ApplicationLoader.startAppCenter(this);
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            FingerprintController.checkKeyReady();
+        if (frameLayout != null) {
+            frameLayout.post(() -> {
+                ApplicationLoader.runDeferredPostInit();
+                ApplicationLoader.startAppCenter(LaunchActivity.this);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    FingerprintController.checkKeyReady();
+                }
+            });
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

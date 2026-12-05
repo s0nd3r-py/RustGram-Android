@@ -147,11 +147,32 @@ public class Utilities {
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         Rect rect = new Rect(0, 0, b.getWidth(), b.getHeight());
         new Canvas(b).drawBitmap(src, null, rect, paint);
-        stackBlurBitmap(b, 12);
+        if (!me.s0nd3r.rustgram.core.RustEventDispatcher.stackBlurBitmap(b, 12)) {
+            stackBlurBitmap(b, 12);
+        }
         return b;
     }
 
+    public static void aesCtrDecryptionSafe(ByteBuffer buffer, byte[] key, byte[] iv, int offset, int length) {
+        if (buffer != null && buffer.isDirect() && key != null && key.length == 32 && iv != null && iv.length == 16
+                && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel()
+                && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            if (me.s0nd3r.rustgram.core.RustNativeBridge.nativeAesCtrDirect(buffer, key, iv, offset, length)) {
+                return;
+            }
+        }
+        aesCtrDecryption(buffer, key, iv, offset, length);
+    }
+
     public static void aesIgeEncryption(ByteBuffer buffer, byte[] key, byte[] iv, boolean encrypt, boolean changeIv, int offset, int length) {
+        if (buffer != null && buffer.isDirect() && key != null && key.length == 32 && iv != null && iv.length == 32
+                && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel()
+                && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] targetIv = changeIv ? iv : iv.clone();
+            if (me.s0nd3r.rustgram.core.RustNativeBridge.nativeAesIgeDirect(buffer, key, targetIv, encrypt, changeIv, offset, length)) {
+                return;
+            }
+        }
         aesIgeEncryption(buffer, key, changeIv ? iv : iv.clone(), encrypt, offset, length);
     }
 
@@ -413,6 +434,12 @@ public class Utilities {
     }
 
     public static byte[] computeSHA256(byte[] b1, int o1, int l1, ByteBuffer b2, int o2, int l2) {
+        if (b2 != null && b2.isDirect() && l2 >= o2 && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            byte[] rustHash = me.s0nd3r.rustgram.core.RustNativeBridge.nativeSha256Direct(b1, o1, l1, b2, o2, l2);
+            if (rustHash != null && rustHash.length == 32) {
+                return rustHash;
+            }
+        }
         int oldp = b2.position();
         int oldl = b2.limit();
         try {
