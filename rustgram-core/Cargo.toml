@@ -34,6 +34,6 @@ android_logger = "0.15"
 
 [profile.release]
 opt-level = "z"
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 4
 panic = "abort"

@@ -1452,7 +1452,50 @@ public class MessagesController extends BaseController implements NotificationCe
         if (dialogs == null) {
             return;
         }
-        Collections.sort(dialogs, dialogComparator);
+        if (!sortDialogArrayViaRust(dialogs, false)) {
+            Collections.sort(dialogs, dialogComparator);
+        }
+    }
+
+    private boolean sortDialogArrayViaRust(ArrayList<TLRPC.Dialog> dialogs, boolean useFilterComparator) {
+        int n = dialogs.size();
+        if (n <= 1 || !me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            return false;
+        }
+        try {
+            java.nio.ByteBuffer buf = me.s0nd3r.rustgram.core.RustEventDispatcher.acquireDialogSortBuffer(n * 24);
+            byte sortByUnread = CherrygramChatsConfig.INSTANCE.getSortByUnread() ? (byte) 1 : (byte) 0;
+            MediaDataController mediaDataController = getMediaDataController();
+            for (int i = 0; i < n; i++) {
+                TLRPC.Dialog d = dialogs.get(i);
+                byte isFolder = (d instanceof TLRPC.TL_dialogFolder) ? (byte) 1 : (byte) 0;
+                byte isPinned = d.pinned ? (byte) 1 : (byte) 0;
+                byte isUnread = d.unread_count > 0 ? (byte) 1 : (byte) 0;
+                int pinnedNum = useFilterComparator
+                        ? (sortingDialogFilter == null ? Integer.MIN_VALUE : sortingDialogFilter.pinnedDialogs.get(d.id, Integer.MIN_VALUE))
+                        : d.pinnedNum;
+                long sortDate = DialogObject.getLastMessageOrDraftDate(d, mediaDataController.getDraft(d.id, 0));
+                int base = i * 24;
+                buf.putInt(base, i);
+                buf.put(base + 4, isFolder);
+                buf.put(base + 5, isPinned);
+                buf.put(base + 6, isUnread);
+                buf.put(base + 7, sortByUnread);
+                buf.putInt(base + 8, pinnedNum);
+                buf.putInt(base + 12, 0);
+                buf.putLong(base + 16, sortDate);
+            }
+            if (!me.s0nd3r.rustgram.core.RustEventDispatcher.sortDialogsBuffer(buf, n, useFilterComparator ? 1 : 0)) {
+                return false;
+            }
+            Object[] snap = dialogs.toArray();
+            for (int i = 0; i < n; i++) {
+                dialogs.set(i, (TLRPC.Dialog) snap[buf.getInt(i * 4)]);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private Comparator<TLRPC.Dialog> dialogComparator = (dialog1, dialog2) -> {
@@ -16378,21 +16421,18 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private int isValidUpdate(TLRPC.Updates updates, int type) {
-        if (type == 1 && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-            me.s0nd3r.rustgram.core.GapResolutionStatus status = me.s0nd3r.rustgram.core.RustEventDispatcher.checkUpdateGap(
+        if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            int res = me.s0nd3r.rustgram.core.RustEventDispatcher.validateUpdateState(
                     currentAccount,
                     0L,
+                    type,
+                    getUpdateSeq(updates),
                     updates.pts,
                     updates.pts_count,
-                    getMessagesStorage().getLastQtsValue(),
-                    updates.seq,
-                    updates.date
+                    updates.updates.size()
             );
-            if (status == me.s0nd3r.rustgram.core.GapResolutionStatus.DUPLICATE_IGNORED) {
-                return 2;
-            }
-            if (status == me.s0nd3r.rustgram.core.GapResolutionStatus.NEED_DIFFERENCE) {
-                return 1;
+            if (res >= 0) {
+                return res;
             }
         }
         if (type == 0) {
@@ -22606,7 +22646,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 dialogs.clear();
                 dialogsForward.clear();
                 try {
-                    Collections.sort(allDialogs, dialogDateComparator);
+                    if (!sortDialogArrayViaRust(allDialogs, true)) {
+                        Collections.sort(allDialogs, dialogDateComparator);
+                    }
                 } catch (Exception e) {
                     CherrygramChatsConfig.INSTANCE.setSortByUnread(false);
                     try {
@@ -22645,7 +22687,9 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         try {
-            Collections.sort(allDialogs, dialogComparator);
+            if (!sortDialogArrayViaRust(allDialogs, false)) {
+                Collections.sort(allDialogs, dialogComparator);
+            }
         } catch (Exception e) {
             CherrygramChatsConfig.INSTANCE.setSortByUnread(false);
             try {

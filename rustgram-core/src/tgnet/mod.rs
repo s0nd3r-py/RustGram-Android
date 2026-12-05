@@ -664,7 +664,12 @@ mod tests {
         );
         mgr.send_java_request(vec![1, 2, 3, 4], 0, 2, ConnectionType::Generic as u32, true, 9001, 0);
         mgr.cancel_request(9001, false);
-        std::thread::sleep(std::time::Duration::from_millis(80));
+        for _ in 0..50 {
+            if mgr.current_datacenter_id() == 2 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         assert_eq!(mgr.current_datacenter_id(), 2);
         let _ = TlDataJson { data: "{}".into() };
         let _ = std::fs::remove_dir_all(&dir);

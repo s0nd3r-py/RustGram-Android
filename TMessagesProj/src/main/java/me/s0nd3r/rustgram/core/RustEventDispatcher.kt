@@ -6,6 +6,8 @@ import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.tgnet.ConnectionsManager
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -14,6 +16,11 @@ object RustEventDispatcher : RustCoreEventCallback {
     private val initialized = AtomicBoolean(false)
     private val nativeLoaded = AtomicBoolean(false)
     private val storagePaths = ConcurrentHashMap<Int, String>()
+    private val dialogSortBufferTL = object : ThreadLocal<ByteBuffer>() {
+        override fun initialValue(): ByteBuffer {
+            return ByteBuffer.allocateDirect(4096 * 24).order(ByteOrder.LITTLE_ENDIAN)
+        }
+    }
 
     @JvmStatic
     fun ensureInitialized(): Boolean {
@@ -965,6 +972,142 @@ object RustEventDispatcher : RustCoreEventCallback {
             if (out.isNotEmpty()) out else dspEncodeWaveform(pcm)
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    @JvmStatic
+    external fun nativeCacheUserBuffer(account: Int, userId: Long, nbAddress: Long, statusExpires: Int)
+
+    @JvmStatic
+    external fun nativeUpdateUserStatus(account: Int, userId: Long, statusExpires: Int)
+
+    @JvmStatic
+    external fun nativeGetCachedUserBuffer(account: Int, userId: Long, outStatus: IntArray): Long
+
+    @JvmStatic
+    external fun nativeCacheChatBuffer(account: Int, chatId: Long, nbAddress: Long)
+
+    @JvmStatic
+    external fun nativeGetCachedChatBuffer(account: Int, chatId: Long): Long
+
+    @JvmStatic
+    external fun nativeValidateUpdateState(
+        account: Int,
+        channelId: Long,
+        updateType: Int,
+        seqVal: Int,
+        ptsVal: Int,
+        ptsCount: Int,
+        updateCount: Int
+    ): Int
+
+    @JvmStatic
+    external fun nativeSortDialogsBuffer(buffer: ByteBuffer, count: Int, mode: Int): Boolean
+
+    @JvmStatic
+    external fun nativeIndexPeerUsernames(account: Int, peerId: Long, usernamesCsv: String)
+
+    @JvmStatic
+    external fun nativeResolveUsernamePeerId(account: Int, username: String): Long
+
+    @JvmStatic
+    fun cacheUserBuffer(account: Int, userId: Long, nbAddress: Long, statusExpires: Int) {
+        if (!initialized.get() || nbAddress == 0L) {
+            return
+        }
+        try {
+            nativeCacheUserBuffer(account, userId, nbAddress, statusExpires)
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun updateUserStatusL1(account: Int, userId: Long, statusExpires: Int) {
+        if (!initialized.get()) {
+            return
+        }
+        try {
+            nativeUpdateUserStatus(account, userId, statusExpires)
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun getCachedUserBuffer(account: Int, userId: Long, outStatus: IntArray): Long {
+        if (!initialized.get()) {
+            return 0L
+        }
+        return try {
+            nativeGetCachedUserBuffer(account, userId, outStatus)
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    @JvmStatic
+    fun cacheChatBuffer(account: Int, chatId: Long, nbAddress: Long) {
+        if (!initialized.get() || nbAddress == 0L) {
+            return
+        }
+        try {
+            nativeCacheChatBuffer(account, chatId, nbAddress)
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun getCachedChatBuffer(account: Int, chatId: Long): Long {
+        if (!initialized.get()) {
+            return 0L
+        }
+        return try {
+            nativeGetCachedChatBuffer(account, chatId)
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    @JvmStatic
+    fun validateUpdateState(
+        account: Int,
+        channelId: Long,
+        updateType: Int,
+        seqVal: Int,
+        ptsVal: Int,
+        ptsCount: Int,
+        updateCount: Int
+    ): Int {
+        if (!initialized.get()) {
+            return -1
+        }
+        return try {
+            nativeValidateUpdateState(account, channelId, updateType, seqVal, ptsVal, ptsCount, updateCount)
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
+    @JvmStatic
+    fun acquireDialogSortBuffer(requiredBytes: Int): ByteBuffer {
+        var buf = dialogSortBufferTL.get()
+        if (buf == null || buf.capacity() < requiredBytes) {
+            val newCap = Integer.highestOneBit(requiredBytes.coerceAtLeast(24 * 64) - 1) shl 1
+            buf = ByteBuffer.allocateDirect(newCap.coerceAtLeast(requiredBytes)).order(ByteOrder.LITTLE_ENDIAN)
+            dialogSortBufferTL.set(buf)
+        }
+        buf.clear()
+        return buf
+    }
+
+    @JvmStatic
+    fun sortDialogsBuffer(buffer: ByteBuffer, count: Int, mode: Int): Boolean {
+        if (!initialized.get() || count <= 1) {
+            return false
+        }
+        return try {
+            nativeSortDialogsBuffer(buffer, count, mode)
+        } catch (_: Throwable) {
+            false
         }
     }
 }

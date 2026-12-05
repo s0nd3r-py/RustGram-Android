@@ -1,4 +1,5 @@
 mod cold_start;
+pub mod controller;
 mod dsp;
 mod error;
 mod file_loader;
@@ -7,6 +8,7 @@ mod jni_image;
 mod jni_intro;
 mod jni_ocr;
 pub mod jni_sqlite;
+pub mod jni_storage;
 mod jni_utilities;
 mod media;
 mod mtproto;
@@ -95,7 +97,7 @@ fn file_loaders() -> &'static DashMap<i32, Arc<ParallelFileLoader>> {
     FILE_LOADERS.get_or_init(DashMap::new)
 }
 
-fn get_storage(account: i32) -> RustResult<Arc<AccountStorage>> {
+pub(crate) fn get_storage(account: i32) -> RustResult<Arc<AccountStorage>> {
     storages()
         .get(&account)
         .map(|s| Arc::clone(&s))
@@ -111,7 +113,7 @@ fn get_mtproto(account: i32) -> Arc<MtprotoEngine> {
         .clone()
 }
 
-fn get_resolver(account: i32) -> Arc<UpdateGapResolver> {
+pub(crate) fn get_resolver(account: i32) -> Arc<UpdateGapResolver> {
     update_resolvers()
         .entry(account)
         .or_insert_with(|| Arc::new(UpdateGapResolver::new(account, 0, 0, 0, 0)))
