@@ -24394,19 +24394,25 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return upstream;
         }
         final String time = LocaleController.getInstance().getFormatterDay().format((long) (messageObject.messageOwner.date) * 1000);
+        CharSequence result;
         if (edited) {
             int editDate = currentMessagesGroup != null ? currentMessagesGroup.getMaxEditDate() : messageObject.messageOwner.edit_date;
             if (editDate == 0 && currentMessageObject.isEditing()) {
                 editDate = ConnectionsManager.getInstance(currentAccount).getCurrentTime();
             }
-            return ChatsHelper.createEditedString(currentMessageObject, editDate);
+            result = ChatsHelper.createEditedString(currentMessageObject, editDate);
         } else if (CherrygramAppearanceConfig.INSTANCE.getMsgForwardDate() && currentMessageObject.isSaved && currentMessageObject.messageOwner.fwd_from != null && (currentMessageObject.messageOwner.fwd_from.date != 0 || currentMessageObject.messageOwner.fwd_from.saved_date != 0)
                 && !(MessageObject.getMedia(currentMessageObject.messageOwner) instanceof TLRPC.TL_messageMediaWidget)) {
-            return upstream;
+            result = upstream;
         } else if (currentMessageObject.shouldBlockMessage()) {
-            return "\uD83D\uDEAB " + time;
+            result = "\uD83D\uDEAB " + time;
+        } else {
+            result = !currentMessageObject.isMusic() && messageObject.messageOwner.forwards > 0 ? ChatsHelper.createForwardedString(messageObject) : time;
         }
-        return !currentMessageObject.isMusic() && messageObject.messageOwner.forwards > 0 ? ChatsHelper.createForwardedString(messageObject) : time;
+        if ((messageObject.rustDeleted || currentMessageObject.rustDeleted) && !currentMessageObject.isRepostPreview) {
+            return getString(R.string.RG_DeletedMessageBadge) + " · " + result;
+        }
+        return result;
     }
 
     @Override

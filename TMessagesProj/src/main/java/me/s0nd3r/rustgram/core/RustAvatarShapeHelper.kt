@@ -66,8 +66,11 @@ object RustAvatarShapeHelper {
             canvas.drawRoundRect(rect, radius, radius, paint)
             return
         }
-        val path = obtainPath(shape, rect.left, rect.top, rect.width(), rect.height())
+        val path = obtainOriginPath(shape, rect.width(), rect.height())
+        canvas.save()
+        canvas.translate(rect.left, rect.top)
         canvas.drawPath(path, paint)
+        canvas.restore()
     }
 
     @JvmStatic
@@ -78,17 +81,18 @@ object RustAvatarShapeHelper {
             return
         }
         val size = radius * 2f
-        val path = obtainPath(shape, cx - radius, cy - radius, size, size)
+        val path = obtainOriginPath(shape, size, size)
+        canvas.save()
+        canvas.translate(cx - radius, cy - radius)
         canvas.drawPath(path, paint)
+        canvas.restore()
     }
 
     @JvmStatic
-    fun obtainPath(shape: Int, left: Float, top: Float, width: Float, height: Float): Path {
-        val wq = (width * 2f).toInt().toLong() and 0xFFFFL
-        val hq = (height * 2f).toInt().toLong() and 0xFFFFL
-        val lq = (left * 2f).toInt().toLong() and 0xFFFL
-        val tq = (top * 2f).toInt().toLong() and 0xFFFL
-        val key = ((shape.toLong() and 0xFL) shl 56) or (wq shl 40) or (hq shl 24) or (lq shl 12) or tq
+    fun obtainOriginPath(shape: Int, width: Float, height: Float): Path {
+        val wq = (width * 4f).toInt().coerceAtLeast(1).toLong() and 0xFFFFFL
+        val hq = (height * 4f).toInt().coerceAtLeast(1).toLong() and 0xFFFFFL
+        val key = ((shape.toLong() and 0xFL) shl 48) or (wq shl 24) or hq
         synchronized(cacheKeys) {
             for (i in 0 until CACHE_CAPACITY) {
                 if (cacheKeys[i] == key) {
@@ -99,9 +103,18 @@ object RustAvatarShapeHelper {
             cacheCursor = (cacheCursor + 1) % CACHE_CAPACITY
             cacheKeys[idx] = key
             val path = cachePaths[idx]
-            buildShapePath(path, shape, left, top, width, height)
+            buildShapePath(path, shape, 0f, 0f, width, height)
             return path
         }
+    }
+
+    @JvmStatic
+    fun obtainPath(shape: Int, left: Float, top: Float, width: Float, height: Float): Path {
+        val out = Path(obtainOriginPath(shape, width, height))
+        if (left != 0f || top != 0f) {
+            out.offset(left, top)
+        }
+        return out
     }
 
     private fun buildShapePath(path: Path, shape: Int, left: Float, top: Float, w: Float, h: Float) {

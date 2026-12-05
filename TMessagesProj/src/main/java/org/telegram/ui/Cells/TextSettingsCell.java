@@ -80,6 +80,10 @@ public class TextSettingsCell extends FrameLayout {
         this.padding = padding;
 
         textView = new TextView(context);
+        android.graphics.Typeface customReg = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (customReg != null) {
+            textView.setTypeface(customReg);
+        }
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         textView.setLines(1);
         textView.setMaxLines(1);

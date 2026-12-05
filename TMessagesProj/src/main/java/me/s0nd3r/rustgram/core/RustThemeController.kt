@@ -216,6 +216,9 @@ object RustThemeController {
             colors.put(Theme.key_windowBackgroundGray, canvas)
             colors.put(Theme.key_actionBarDefault, actionBar)
             colors.put(Theme.key_actionBarDefaultArchived, actionBar)
+            colors.put(Theme.key_chat_topPanelBackground, actionBar)
+            colors.put(Theme.key_glass_targetMainTabs, surface)
+            colors.put(Theme.key_glass_targetMainTopPanel, actionBar)
             colors.put(Theme.key_divider, divider)
             colors.put(Theme.key_listSelector, selector)
             colors.put(Theme.key_chat_messagePanelBackground, surface)
@@ -226,6 +229,14 @@ object RustThemeController {
             colors.put(Theme.key_graySection, canvas)
             return
         }
+
+        colors.put(Theme.key_chat_topPanelBackground, actionBar)
+        colors.put(Theme.key_glass_targetMainTabs, surface)
+        colors.put(Theme.key_glass_targetMainTopPanel, surface)
+        colors.put(Theme.key_chat_compact_glassOutline, Theme.multAlpha(divider, 0.55f))
+        colors.put(Theme.key_chat_compact_glassHairline, Theme.multAlpha(textPrimary, if (sheet.dark) 0.10f else 0.06f))
+        colors.put(Theme.key_chat_compact_glassShadow, if (sheet.dark) 0x28000000 else 0x16000000)
+        colors.put(Theme.key_chat_compact_inputGlassOutline, Theme.multAlpha(divider, 0.65f))
 
         colors.put(Theme.key_windowBackgroundWhite, surface)
         colors.put(Theme.key_windowBackgroundGray, canvas)

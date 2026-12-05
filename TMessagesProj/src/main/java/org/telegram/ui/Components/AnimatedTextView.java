@@ -54,6 +54,12 @@ public class AnimatedTextView extends View {
     public static class AnimatedTextDrawable extends Drawable {
 
         private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        {
+            Typeface customReg = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+            if (customReg != null) {
+                textPaint.setTypeface(customReg);
+            }
+        }
         private int gravity = 0;
 
         private boolean isRTL = false;

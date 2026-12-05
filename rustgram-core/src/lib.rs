@@ -58,8 +58,9 @@ use crate::tl::{
 };
 use crate::updates::{GapResolutionResult, SyncStateSnapshot, UpdateEnvelope, UpdateGapResolver};
 use crate::vault::{
-    get_deleted_messages, get_message_edits, get_vault_stats, open_vault, record_deleted_message,
-    record_message_edit, RustDeletedMessage, RustMessageEdit, RustVaultStats,
+    get_deleted_messages, get_message_edits, get_vault_stats, is_message_deleted, open_vault,
+    record_deleted_message, record_message_edit, RustDeletedMessage, RustMessageEdit,
+    RustVaultStats,
 };
 use dashmap::DashMap;
 use std::sync::{Arc, OnceLock};
@@ -617,6 +618,11 @@ pub fn vault_record_deleted(
 }
 
 #[uniffi::export]
+pub fn vault_is_message_deleted(account: i32, dialog_id: i64, msg_id: i32) -> bool {
+    is_message_deleted(account, dialog_id, msg_id)
+}
+
+#[uniffi::export]
 pub fn vault_record_edit(
     account: i32,
     dialog_id: i64,
@@ -1013,5 +1019,14 @@ class ShrugPlugin(BasePlugin):
         let policy = file_recommend_policy(0, 20 * 1024 * 1024, false, true, false);
         assert_eq!(policy.chunk_size, 512 * 1024);
         assert_eq!(policy.download_connections, 4);
+
+        let vdir = std::env::temp_dir().join(format!("rg_vault_idx_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&vdir);
+        let vdb = vdir.join("vault.db");
+        assert!(vault_open(99, vdb.to_string_lossy().to_string()).is_ok());
+        assert!(!vault_is_message_deleted(99, 1001, 55));
+        assert!(vault_record_deleted(99, 1001, 55, 7, 1700000000, "hi".to_string(), "text".to_string()).is_ok());
+        assert!(vault_is_message_deleted(99, 1001, 55));
+        let _ = std::fs::remove_dir_all(vdir);
     }
 }

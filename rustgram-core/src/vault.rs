@@ -1,6 +1,7 @@
 use crate::error::{RustGramError, RustResult};
 use dashmap::DashMap;
 use rusqlite::{params, Connection, OpenFlags};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,9 +37,14 @@ struct VaultDb {
 }
 
 static VAULTS: OnceLock<DashMap<i32, Arc<VaultDb>>> = OnceLock::new();
+static DELETED_INDEX: OnceLock<DashMap<(i32, i64), HashSet<i32>>> = OnceLock::new();
 
 fn vault_map() -> &'static DashMap<i32, Arc<VaultDb>> {
     VAULTS.get_or_init(DashMap::new)
+}
+
+fn deleted_index() -> &'static DashMap<(i32, i64), HashSet<i32>> {
+    DELETED_INDEX.get_or_init(DashMap::new)
 }
 
 fn now_secs() -> i64 {
@@ -86,6 +92,15 @@ pub fn open_vault(account: i32, db_path: &str) -> RustResult<()> {
          );
          CREATE INDEX IF NOT EXISTS idx_edits_msg ON message_edits(dialog_id, msg_id, edited_at DESC);",
     )?;
+    if let Ok(mut stmt) = conn.prepare("SELECT dialog_id, msg_id FROM deleted_messages") {
+        if let Ok(mut rows) = stmt.query([]) {
+            while let Ok(Some(row)) = rows.next() {
+                if let (Ok(did), Ok(mid)) = (row.get::<_, i64>(0), row.get::<_, i32>(1)) {
+                    deleted_index().entry((account, did)).or_default().insert(mid);
+                }
+            }
+        }
+    }
     vault_map().insert(account, Arc::new(VaultDb { conn: Mutex::new(conn) }));
     Ok(())
 }
@@ -117,7 +132,15 @@ pub fn record_deleted_message(
          VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![dialog_id, msg_id, sender_id, msg_date, now_secs(), text, media_kind],
     )?;
+    deleted_index().entry((account, dialog_id)).or_default().insert(msg_id);
     Ok(())
+}
+
+pub fn is_message_deleted(account: i32, dialog_id: i64, msg_id: i32) -> bool {
+    deleted_index()
+        .get(&(account, dialog_id))
+        .map(|s| s.contains(&msg_id))
+        .unwrap_or(false)
 }
 
 pub fn record_message_edit(
