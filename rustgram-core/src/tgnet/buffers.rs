@@ -9,11 +9,8 @@ use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::sync::{Mutex, OnceLock};
 
-#[cfg(target_os = "android")]
 use jni::objects::GlobalRef;
-#[cfg(target_os = "android")]
 use jni::sys::jobject;
-#[cfg(target_os = "android")]
 use jni::JNIEnv;
 
 use super::TgNetError;
@@ -28,7 +25,6 @@ pub struct NativeByteBuffer {
     position: usize,
     limit: usize,
     capacity: usize,
-    #[cfg(target_os = "android")]
     java_byte_buffer: Option<GlobalRef>,
 }
 
@@ -45,7 +41,6 @@ impl NativeByteBuffer {
             position: 0,
             limit: alloc_size,
             capacity: alloc_size,
-            #[cfg(target_os = "android")]
             java_byte_buffer: None,
         }
     }
@@ -57,7 +52,6 @@ impl NativeByteBuffer {
             position: 0,
             limit: 0,
             capacity: 0,
-            #[cfg(target_os = "android")]
             java_byte_buffer: None,
         }
     }
@@ -484,7 +478,6 @@ impl NativeByteBuffer {
         Ok(f64::from_bits(bits))
     }
 
-    #[cfg(target_os = "android")]
     pub fn get_or_init_java_byte_buffer(&mut self, env: &mut JNIEnv<'_>) -> Result<jobject, TgNetError> {
         if let Some(ref global_ref) = self.java_byte_buffer {
             return Ok(global_ref.as_raw());

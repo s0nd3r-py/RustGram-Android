@@ -7,6 +7,7 @@ pub mod connection;
 pub mod datacenter;
 pub mod defines;
 pub mod handshake;
+pub mod jni_bridge;
 pub mod manager;
 pub mod mtproto_scheme;
 pub mod request;
