@@ -112,9 +112,7 @@ public class Utilities {
         canvas.drawBitmap(bitmap, 0, 0, null);
         canvas.restore();
         int blurR = Math.max(10, Math.max(w, h) / 150);
-        if (!me.s0nd3r.rustgram.core.RustEventDispatcher.stackBlurBitmap(scaledBitmap, blurR)) {
-            Utilities.stackBlurBitmap(scaledBitmap, blurR);
-        }
+        Utilities.stackBlurBitmap(scaledBitmap, blurR);
         return scaledBitmap;
     }
 
@@ -128,9 +126,7 @@ public class Utilities {
         canvas.drawBitmap(bitmap, 0, 0, null);
         canvas.restore();
         int blurR = Math.max(10, Math.max(w, h) / 150);
-        if (!me.s0nd3r.rustgram.core.RustEventDispatcher.stackBlurBitmap(scaledBitmap, blurR)) {
-            Utilities.stackBlurBitmap(scaledBitmap, blurR);
-        }
+        Utilities.stackBlurBitmap(scaledBitmap, blurR);
         return scaledBitmap;
     }
 
@@ -147,53 +143,34 @@ public class Utilities {
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         Rect rect = new Rect(0, 0, b.getWidth(), b.getHeight());
         new Canvas(b).drawBitmap(src, null, rect, paint);
-        if (!me.s0nd3r.rustgram.core.RustEventDispatcher.stackBlurBitmap(b, 12)) {
-            stackBlurBitmap(b, 12);
-        }
+        stackBlurBitmap(b, 12);
         return b;
     }
 
     public static void aesCtrDecryptionSafe(ByteBuffer buffer, byte[] key, byte[] iv, int offset, int length) {
-        if (buffer != null && buffer.isDirect() && key != null && key.length == 32 && iv != null && iv.length == 16
-                && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel()
-                && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-            if (me.s0nd3r.rustgram.core.RustNativeBridge.nativeAesCtrDirect(buffer, key, iv, offset, length)) {
-                return;
-            }
+        if (buffer == null || !buffer.isDirect() || key == null || key.length != 32 || iv == null || iv.length != 16 || length <= 0) {
+            return;
         }
         aesCtrDecryption(buffer, key, iv, offset, length);
     }
 
     public static void aesIgeEncryption(ByteBuffer buffer, byte[] key, byte[] iv, boolean encrypt, boolean changeIv, int offset, int length) {
-        if (buffer != null && buffer.isDirect() && key != null && key.length == 32 && iv != null && iv.length == 32
-                && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel()
-                && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] targetIv = changeIv ? iv : iv.clone();
-            if (me.s0nd3r.rustgram.core.RustNativeBridge.nativeAesIgeDirect(buffer, key, targetIv, encrypt, changeIv, offset, length)) {
-                return;
-            }
+        if (buffer == null || !buffer.isDirect() || key == null || key.length != 32 || iv == null || iv.length != 32 || length <= 0) {
+            return;
         }
         aesIgeEncryption(buffer, key, changeIv ? iv : iv.clone(), encrypt, offset, length);
     }
 
     public static void aesIgeEncryptionByteArray(byte[] buffer, byte[] key, byte[] iv, boolean encrypt, boolean changeIv, int offset, int length) {
-        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 32 && length % 16 == 0 && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] res = me.s0nd3r.rustgram.core.RustEventDispatcher.aesIge(buffer, key, changeIv ? iv : iv.clone(), encrypt);
-            if (res != null && res.length == buffer.length) {
-                System.arraycopy(res, 0, buffer, 0, res.length);
-                return;
-            }
+        if (buffer == null || key == null || key.length != 32 || iv == null || iv.length != 32 || length <= 0) {
+            return;
         }
         aesIgeEncryptionByteArray(buffer, key, changeIv ? iv : iv.clone(), encrypt, offset, length);
     }
 
     public static void aesCbcEncryptionByteArraySafe(byte[] buffer, byte[] key, byte[] iv, int offset, int length, int n, int encrypt) {
-        if (offset == 0 && length == buffer.length && key != null && key.length == 32 && iv != null && iv.length == 16 && length % 16 == 0 && uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getRustCryptoAccel() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-            byte[] res = me.s0nd3r.rustgram.core.RustEventDispatcher.aesCbc(buffer, key, iv.clone(), encrypt != 0);
-            if (res != null && res.length == buffer.length) {
-                System.arraycopy(res, 0, buffer, 0, res.length);
-                return;
-            }
+        if (buffer == null || key == null || key.length != 32 || iv == null || iv.length != 16 || length <= 0) {
+            return;
         }
         aesCbcEncryptionByteArray(buffer, key, iv.clone(), offset, length, n, encrypt);
     }
