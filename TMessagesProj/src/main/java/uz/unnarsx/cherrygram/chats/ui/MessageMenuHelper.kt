@@ -172,7 +172,11 @@ class MessageMenuHelper private constructor() {
         hide: Boolean,
         animated: Boolean
     ) {
-        v?.alpha = if (hide) 0.0f else 1.0f
+        // ChatActivity draws scrimView directly above the dimmed/blurred backdrop;
+        // hiding v with alpha = 0 made the highlighted selected message vanish completely.
+        if (v != null && v.alpha != 1.0f) {
+            v.alpha = 1.0f
+        }
         if (!hide) {
             val runnable: Runnable?
             synchronized(pendingRunnablesLock) {

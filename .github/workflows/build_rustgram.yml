@@ -253,19 +253,25 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Prepare release keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
           mkdir -p TMessagesProj/config
           rm -f TMessagesProj/config/release.keystore
-          keytool -genkeypair -v \
-            -storetype JKS \
-            -keystore TMessagesProj/config/release.keystore \
-            -alias "${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass "${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
-            -keypass "${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}" \
-            -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
+          if [ -n "${RELEASE_KEYSTORE_BASE64}" ]; then
+            echo "${RELEASE_KEYSTORE_BASE64}" | base64 -d > TMessagesProj/config/release.keystore
+          else
+            keytool -genkeypair -v \
+              -storetype JKS \
+              -keystore TMessagesProj/config/release.keystore \
+              -alias "${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
+              -keypass "${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}" \
+              -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
+          fi
 
       - name: Build RustGram Release APK
         env:
@@ -274,6 +280,8 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --max-workers=4 --stacktrace \
+            -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
+            -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
             -PRELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
             -PRELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}"

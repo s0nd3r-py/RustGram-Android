@@ -17,8 +17,12 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 data class EmojiPackOption(
@@ -32,6 +36,14 @@ object RustEmojiManager {
 
     private val cachedPackId = AtomicReference<String?>(null)
     private val cachedTypeface = AtomicReference<Typeface?>(null)
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
 
     @JvmStatic
     val packs = listOf(
@@ -39,8 +51,8 @@ object RustEmojiManager {
         EmojiPackOption(
             "apple",
             "Apple iOS 17",
-            "https://raw.githubusercontent.com/BlueBubblesApp/bluebubbles-fonts/master/AppleColorEmoji.ttf",
-            "45 MB"
+            "https://raw.githubusercontent.com/Keinta15/Magisk-iOS-Emoji/main/system/fonts/NotoColorEmoji.ttf",
+            "34 MB"
         ),
         EmojiPackOption(
             "discord",
@@ -172,11 +184,11 @@ object RustEmojiManager {
 
     private fun activatePack(packId: String, fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
         CherrygramAppearanceConfig.emojiPack = packId
-        CherrygramCoreConfig.systemEmoji = true
+        CherrygramCoreConfig.systemEmoji = false
         cachedPackId.set(null)
         cachedTypeface.set(null)
         getActiveEmojiTypeface()
-        reloadEmojiRenderer()
+        reloadEmojiRenderer(fragment)
         if (view != null) {
             SettingsHelper.updateButtonValue(view, getActivePackTitle())
         }
@@ -192,18 +204,65 @@ object RustEmojiManager {
         onUpdated: Runnable?
     ) {
         val destFile = getPackFile(pack.id) ?: return
+        val partFile = File(destFile.parentFile, "${pack.id}.ttf.part")
         val progressDialog = AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER)
+        progressDialog.setMessage("${pack.title} (0%)...")
         progressDialog.setCanCancel(false)
         progressDialog.show()
 
         Utilities.globalQueue.postRunnable {
-            val ok = try {
-                RustEventDispatcher.downloadFileVerified(pack.url, destFile.absolutePath, "")
+            var ok = false
+            var lastPct = -1
+            try {
+                destFile.parentFile?.mkdirs()
+                val req = Request.Builder()
+                    .url(pack.url)
+                    .header("User-Agent", "RustGram-Android/1.0")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body
+                        val total = body?.contentLength() ?: -1L
+                        val input = body?.byteStream()
+                        if (input != null) {
+                            FileOutputStream(partFile).use { fos ->
+                                val buf = ByteArray(32 * 1024)
+                                var written = 0L
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    fos.write(buf, 0, n)
+                                    written += n
+                                    if (total > 0) {
+                                        val pct = ((written * 100L) / total).toInt().coerceIn(0, 100)
+                                        if (pct != lastPct && (pct % 5 == 0 || pct == 100)) {
+                                            lastPct = pct
+                                            AndroidUtilities.runOnUIThread {
+                                                try {
+                                                    progressDialog.setMessage("${pack.title} ($pct%)...")
+                                                } catch (_: Throwable) {
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                fos.flush()
+                            }
+                            if (partFile.exists() && partFile.length() > 100_000L) {
+                                if (destFile.exists()) destFile.delete()
+                                ok = partFile.renameTo(destFile)
+                            }
+                        }
+                    }
+                }
             } catch (t: Throwable) {
                 FileLog.e(t)
-                false
+                ok = false
             }
-            val valid = ok && hasValidTtfHeader(destFile)
+            if (partFile.exists()) {
+                partFile.delete()
+            }
+            val valid = ok && hasValidTtfHeader(destFile) && Typeface.createFromFile(destFile) != null
             if (!valid && destFile.exists()) {
                 destFile.delete()
             }
@@ -222,10 +281,11 @@ object RustEmojiManager {
     }
 
     @JvmStatic
-    fun reloadEmojiRenderer() {
+    fun reloadEmojiRenderer(fragment: BaseFragment? = null) {
         Emoji.clearEmojiBitmapCache()
         AndroidUtilities.runOnUIThread {
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiLoaded)
+            fragment?.parentLayout?.rebuildAllFragmentViews(false, false)
         }
     }
 }
