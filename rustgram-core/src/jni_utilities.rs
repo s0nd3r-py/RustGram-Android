@@ -15,9 +15,9 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 #[cfg(target_os = "android")]
-use jni::objects::{JByteArray, JByteBuffer, JClass, JString};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JShortArray, JString};
 #[cfg(target_os = "android")]
-use jni::sys::{jboolean, jint, jlong, JNI_FALSE};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring, JNI_FALSE};
 #[cfg(target_os = "android")]
 use jni::JNIEnv;
 
@@ -370,6 +370,77 @@ pub(crate) fn get_last_usage_file_time_impl(path: &Path) -> i64 {
     }
 }
 
+/// Safe replacement for `utilities.cpp` `readlink` / `readlinkFd` (also fixes C++ `path += fd` bug).
+pub(crate) fn readlink_impl(path: &Path) -> Option<String> {
+    fs::read_link(path)
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn readlink_fd_impl(fd: i32) -> Option<String> {
+    if fd < 0 {
+        return None;
+    }
+    let path = format!("/proc/self/fd/{fd}");
+    readlink_impl(Path::new(&path))
+}
+
+#[inline(always)]
+fn set_waveform_bits(bytes: &mut [u8], bit_offset: usize, value: u8) {
+    let byte_idx = bit_offset / 8;
+    let shift = bit_offset % 8;
+    let bits = (value as u16) << shift;
+    bytes[byte_idx] |= bits as u8;
+    if byte_idx + 1 < bytes.len() {
+        bytes[byte_idx + 1] |= (bits >> 8) as u8;
+    }
+}
+
+/// Pure-Rust replacement for `MediaController.getWaveform2` (5-bit packed 100-bar waveform).
+pub(crate) fn get_waveform2_impl(pcm: &[i16]) -> Vec<u8> {
+    const RESULT_SAMPLES: usize = 100;
+    let mut samples = [0u16; RESULT_SAMPLES];
+    let length = pcm.len();
+    let sample_rate = (length / RESULT_SAMPLES).max(1);
+    let mut peak_sample = 0u16;
+    let mut out_idx = 0usize;
+
+    for (sample_index, &raw) in pcm.iter().enumerate() {
+        let sample = raw.unsigned_abs();
+        if sample > peak_sample {
+            peak_sample = sample;
+        }
+        if sample_index % sample_rate == 0 {
+            if out_idx < RESULT_SAMPLES {
+                samples[out_idx] = peak_sample;
+                out_idx += 1;
+            }
+            peak_sample = 0;
+        }
+    }
+
+    let sum_samples: u64 = samples.iter().map(|&s| s as u64).sum();
+    let mut peak = ((sum_samples as f32) * 1.8 / RESULT_SAMPLES as f32) as u16;
+    if peak < 2500 {
+        peak = 2500;
+    }
+
+    for s in samples.iter_mut() {
+        if *s > peak {
+            *s = peak;
+        }
+    }
+
+    let bitstream_len = RESULT_SAMPLES * 5 / 8 + 1;
+    let mut bytes = vec![0u8; bitstream_len];
+    for (i, &s) in samples.iter().enumerate() {
+        let value = (((s as u32) * 31) / (peak as u32)).min(31) as u8;
+        set_waveform_bits(&mut bytes, i * 5, value & 31);
+    }
+    bytes
+}
+
 // ---------------------------------------------------------------------------
 // JNI Exports replacing `TMessagesProj/jni/jni.c`
 // ---------------------------------------------------------------------------
@@ -719,6 +790,69 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_clearDir<'local>(
     );
 }
 
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_messenger_Utilities_readlink<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    path: JString<'local>,
+) -> jstring {
+    let Ok(path_str) = env.get_string(&path) else {
+        return std::ptr::null_mut();
+    };
+    let Some(target) = readlink_impl(Path::new(path_str.to_str().unwrap_or(""))) else {
+        return std::ptr::null_mut();
+    };
+    env.new_string(target)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_messenger_Utilities_readlinkFd(
+    env: JNIEnv,
+    _class: JClass,
+    fd: jint,
+) -> jstring {
+    let Some(target) = readlink_fd_impl(fd) else {
+        return std::ptr::null_mut();
+    };
+    env.new_string(target)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_messenger_MediaController_getWaveform2<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    array: JShortArray<'local>,
+    length: jint,
+) -> jbyteArray {
+    if array.is_null() || length <= 0 {
+        return std::ptr::null_mut();
+    }
+    let Ok(arr_len) = env.get_array_length(&array) else {
+        return std::ptr::null_mut();
+    };
+    let count = (length.min(arr_len)) as usize;
+    let mut pcm = vec![0i16; count];
+    if env.get_short_array_region(&array, 0, &mut pcm).is_err() {
+        return std::ptr::null_mut();
+    }
+    let packed = get_waveform2_impl(&pcm);
+    let Ok(out) = env.new_byte_array(packed.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    let out_i8: Vec<i8> = packed.into_iter().map(|b| b as i8).collect();
+    if env.set_byte_array_region(&out, 0, &out_i8).is_err() {
+        return std::ptr::null_mut();
+    }
+    out.into_raw()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -780,5 +914,11 @@ mod tests {
         assert!(!tmp.join("track.mp3").exists());
         assert!(tmp.join("photo.jpg").exists());
         let _ = fs::remove_dir_all(&tmp);
+
+        let pcm = vec![4000i16; 400];
+        let wf = get_waveform2_impl(&pcm);
+        assert_eq!(wf.len(), 63);
+        assert!(wf.iter().any(|&b| b != 0));
+        assert!(readlink_impl(Path::new("nonexistent_rustgram_symlink")).is_none());
     }
 }
