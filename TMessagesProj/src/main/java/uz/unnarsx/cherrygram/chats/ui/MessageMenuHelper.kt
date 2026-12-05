@@ -119,14 +119,15 @@ class MessageMenuHelper private constructor() {
         }
         val pad = 22
         if (reactionsLayout != null) {
+            val topDp = (reactionsLayout.topOffset / AndroidUtilities.density).toInt()
             val rParams = LayoutHelper.createLinear(
                 LayoutHelper.MATCH_PARENT,
-                (52 + reactionsLayout.topOffset / AndroidUtilities.density + pad).toInt(),
+                52 + topDp + pad,
                 Gravity.RIGHT,
                 0,
-                50,
+                8,
                 0,
-                -20
+                -10
             )
             container.addView(reactionsLayout, rParams)
             container.setReactionsLayout(reactionsLayout)

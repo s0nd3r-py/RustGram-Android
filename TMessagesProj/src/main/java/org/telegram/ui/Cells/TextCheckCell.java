@@ -101,6 +101,10 @@ public class TextCheckCell extends FrameLayout {
         this.padding = padding;
 
         textView = new TextView(context);
+        android.graphics.Typeface customReg = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (customReg != null) {
+            textView.setTypeface(customReg);
+        }
         ThemeBind.textColor(textView, dialog ? Theme.key_dialogTextBlack : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         textView.setLines(1);
@@ -111,6 +115,9 @@ public class TextCheckCell extends FrameLayout {
         addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? 70 : padding, 0, LocaleController.isRTL ? padding : 70, 0));
 
         valueTextView = new TextView(context);
+        if (customReg != null) {
+            valueTextView.setTypeface(customReg);
+        }
         ThemeBind.textColor(valueTextView, dialog ? Theme.key_dialogIcon : Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
         valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         valueTextView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);

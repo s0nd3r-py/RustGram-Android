@@ -8118,6 +8118,25 @@ public class Theme {
             applyDialogsTheme();
         }
 
+        Typeface regular = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (dialogs_namePaint != null) {
+            for (int a = 0; a < 2; a++) {
+                dialogs_namePaint[a].setTypeface(AndroidUtilities.bold());
+                dialogs_nameEncryptedPaint[a].setTypeface(AndroidUtilities.bold());
+                dialogs_messagePaint[a].setTypeface(regular);
+                dialogs_messagePrintingPaint[a].setTypeface(regular);
+            }
+            dialogs_searchNamePaint.setTypeface(AndroidUtilities.bold());
+            dialogs_searchNameEncryptedPaint.setTypeface(AndroidUtilities.bold());
+            dialogs_messageNamePaint.setTypeface(AndroidUtilities.bold());
+            dialogs_timePaint.setTypeface(regular);
+            dialogs_archiveTextPaint.setTypeface(AndroidUtilities.bold());
+            dialogs_archiveTextPaintSmall.setTypeface(AndroidUtilities.bold());
+            dialogs_onlinePaint.setTypeface(regular);
+            dialogs_offlinePaint.setTypeface(regular);
+            dialogs_tagTextPaint.setTypeface(AndroidUtilities.bold());
+        }
+
         dialogs_messageNamePaint.setTextSize(dp(14));
         dialogs_timePaint.setTextSize(dp(12));
         dialogs_timePaintBold.setTextSize(dp(12));
@@ -8251,6 +8270,22 @@ public class Theme {
             }
 
             final float[] emojiSizePercents = new float[] {.68f, .46f, .34f, .28f, .22f, .19f};
+            Typeface regular = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+            Typeface bold = AndroidUtilities.bold();
+            chat_msgTextPaint.setTypeface(regular);
+            chat_msgGameTextPaint.setTypeface(regular);
+            chat_msgBotButtonPaint.setTypeface(bold);
+            chat_namePaint.setTypeface(bold);
+            chat_replyNamePaint.setTypeface(bold);
+            chat_replyTextPaint.setTypeface(regular);
+            chat_quoteTextPaint.setTypeface(regular);
+            chat_explanationTextPaint.setTypeface(regular);
+            chat_titleLabelTextPaint.setTypeface(regular);
+            chat_topicTextPaint.setTypeface(bold);
+            chat_forwardNamePaint.setTypeface(regular);
+            chat_adminPaint.setTypeface(regular);
+            chat_timePaint.setTypeface(regular);
+            chat_ephemeralPaint.setTypeface(regular);
             for (int i = 0; i < chat_msgTextPaintEmoji.length; ++i) {
                 chat_msgTextPaintEmoji[i] = new TextPaint(Paint.ANTI_ALIAS_FLAG);
                 chat_msgTextPaintEmoji[i].setTextSize(dp(emojiSizePercents[i] * 120f));

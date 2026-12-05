@@ -145,6 +145,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
     public SimpleTextView(Context context) {
         super(context);
         textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        Typeface regular = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (regular != null) {
+            textPaint.setTypeface(regular);
+        }
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 

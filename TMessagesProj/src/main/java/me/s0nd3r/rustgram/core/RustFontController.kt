@@ -37,14 +37,40 @@ object RustFontController {
     }
 
     @JvmStatic
+    fun getRegularTypefaceOrNull(): Typeface? {
+        if (CherrygramAppearanceConfig.customFont == FONT_DEFAULT) {
+            return null
+        }
+        return resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+    }
+
+    @JvmStatic
+    fun getBoldTypefaceOrNull(): Typeface? {
+        if (CherrygramAppearanceConfig.customFont == FONT_DEFAULT) {
+            return null
+        }
+        return resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM)
+    }
+
+    @JvmStatic
     fun resolveCustomTypeface(requestedAssetPath: String?): Typeface? {
         val fontId = CherrygramAppearanceConfig.customFont
         if (fontId == FONT_DEFAULT || requestedAssetPath == null) {
             return null
         }
+        val isExtraBold = requestedAssetPath.contains("extrabold")
+        val isMedium = requestedAssetPath.contains("medium") || requestedAssetPath.contains("condensed")
+        val isBold = isExtraBold || requestedAssetPath.contains("bold")
+        val isItalic = requestedAssetPath.contains("italic")
+        val weight = when {
+            isExtraBold -> 800
+            isBold -> 700
+            isMedium -> 600
+            else -> 400
+        }
         val assetName = when (fontId) {
             FONT_GEOLOGICA -> "fonts/geologica.ttf"
-            FONT_MINECRAFT -> "fonts/minecraft.ttf"
+            FONT_MINECRAFT -> if (isBold || isMedium) "fonts/minecraft_bold.ttf" else "fonts/minecraft.ttf"
             FONT_CONSOLE -> "fonts/console.ttf"
             FONT_COMFORTAA -> "fonts/comfortaa.ttf"
             FONT_HANDWRITING -> "fonts/handwriting.ttf"
@@ -52,16 +78,17 @@ object RustFontController {
             FONT_LORA -> "fonts/lora.ttf"
             else -> return null
         }
-        val isBold = requestedAssetPath.contains("medium") || requestedAssetPath.contains("bold")
-        val isItalic = requestedAssetPath.contains("italic")
-        val cacheKey = "$assetName|$isBold|$isItalic"
+        val cacheKey = "$assetName|$weight|$isItalic"
         customCache[cacheKey]?.let { return it }
 
         val ctx = ApplicationLoader.applicationContext ?: return null
         return try {
             val built = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val builder = Typeface.Builder(ctx.assets, assetName)
-                builder.setWeight(if (requestedAssetPath.contains("extrabold")) 800 else if (isBold) 600 else 400)
+                builder.setWeight(weight)
+                if (fontId != FONT_MINECRAFT) {
+                    builder.setFontVariationSettings("'wght' $weight")
+                }
                 if (isItalic) {
                     builder.setItalic(true)
                 }
@@ -69,8 +96,8 @@ object RustFontController {
             } else {
                 val base = Typeface.createFromAsset(ctx.assets, assetName)
                 val style = when {
-                    isBold && isItalic -> Typeface.BOLD_ITALIC
-                    isBold -> Typeface.BOLD
+                    (isBold || isMedium) && isItalic -> Typeface.BOLD_ITALIC
+                    isBold || isMedium -> Typeface.BOLD
                     isItalic -> Typeface.ITALIC
                     else -> Typeface.NORMAL
                 }
@@ -90,5 +117,9 @@ object RustFontController {
         CherrygramAppearanceConfig.customFont = fontId
         customCache.clear()
         AndroidUtilities.clearTypefaceCache()
+        val ctx = ApplicationLoader.applicationContext
+        if (ctx != null) {
+            org.telegram.ui.ActionBar.Theme.reloadAllResources(ctx)
+        }
     }
 }

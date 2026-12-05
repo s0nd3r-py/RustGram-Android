@@ -23717,6 +23717,35 @@ public class ChatActivity extends BaseFragment implements
             }
             ArrayList<Integer> markAsDeletedMessages = (ArrayList<Integer>) args[0];
             long channelId = (Long) args[1];
+            boolean preserveAntiDelete = args.length > 7 && Boolean.TRUE.equals(args[7])
+                    && uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages()
+                    && (chatMode == MODE_DEFAULT || chatMode == MODE_PINNED || chatMode == MODE_SAVED);
+            if (preserveAntiDelete) {
+                int loadIndex = 0;
+                if (ChatObject.isChannel(currentChat)) {
+                    if (channelId == 0 && mergeDialogId != 0) {
+                        loadIndex = 1;
+                    } else if (channelId == -dialog_id) {
+                        loadIndex = 0;
+                    } else {
+                        return;
+                    }
+                } else if (channelId != 0) {
+                    return;
+                }
+                for (int msg_id : markAsDeletedMessages) {
+                    MessageObject obj = chatAdapter != null && chatAdapter.isFiltered ? filteredMessagesDict.get(msg_id) : messagesDict[loadIndex].get(msg_id);
+                    if (obj != null) {
+                        obj.rustDeleted = true;
+                        int idx = chatAdapter != null && chatAdapter.isFiltered ? chatAdapter.filteredMessages.indexOf(obj) : messages.indexOf(obj);
+                        if (idx >= 0 && chatAdapter != null && !chatAdapter.isFrozen) {
+                            chatAdapter.notifyItemChanged(chatAdapter.messagesStartRow + idx);
+                        }
+                    }
+                }
+                updateVisibleRows();
+                return;
+            }
             boolean update = args.length > 2 && (boolean) args[2];
             boolean sent = args.length > 3 && (boolean) args[3];
             int scheduledMessageId = args.length > 5 ? (int) args[5] : 0;
@@ -33845,7 +33874,7 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 final boolean tags = getUserConfig().getClientUserId() == getDialogId();
                 reactionsLayout = new ReactionsContainerLayout(tags ? ReactionsContainerLayout.TYPE_TAGS : ReactionsContainerLayout.TYPE_DEFAULT, ChatActivity.this, contentView.getContext(), currentAccount, getResourceProvider());
-                if (!getMessageMenuHelper().allowNewMessageMenu()) reactionsLayout.setBackgroundFactory(scrimBlur3Factory, BlurredBackgroundProviderImpl.messageMenuReactionsBackground(resourceProvider));
+                reactionsLayout.setBackgroundFactory(scrimBlur3Factory, BlurredBackgroundProviderImpl.messageMenuReactionsBackground(resourceProvider));
                 if (tags && !getMessageMenuHelper().allowNewMessageMenu()) {
                     reactionsLayout.setHint(getUserConfig().isPremium() ? LocaleController.getString(R.string.SavedTagReactionsHint2) : AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.SavedTagReactionsPremiumHint), Theme.key_windowBackgroundWhiteBlueText2, 0, () -> {
                         closeMenu(false);
@@ -34080,7 +34109,7 @@ public class ChatActivity extends BaseFragment implements
             }
             scrimPopupWindow = new ActionBarPopupWindow(
                     scrimPopupContainerLayout,
-                    getMessageMenuHelper().allowNewMessageMenu(message) ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT,
+                    LayoutHelper.WRAP_CONTENT,
                     LayoutHelper.WRAP_CONTENT
             ) {
                 @Override
@@ -34184,31 +34213,14 @@ public class ChatActivity extends BaseFragment implements
                 popupY = inBubbleMode ? 0 : AndroidUtilities.statusBarHeight;
             }
 
-            if (getMessageMenuHelper().allowNewMessageMenu(message)) {
-                popupX = 0;
-                popupY = 0;
-            }
-
             final int finalPopupX = scrimPopupX = popupX;
             final int finalPopupY = scrimPopupY = popupY;
-            if (getMessageMenuHelper().allowNewMessageMenu(message)) {
-                final View decor = getParentActivity() != null ? getParentActivity().getWindow().getDecorView() : null;
-                scrimPopupContainerLayout.setMaxHeight(decor != null && decor.getHeight() > 0
-                        ? decor.getHeight()
-                        : AndroidUtilities.displaySize.y + AndroidUtilities.statusBarHeight + AndroidUtilities.navigationBarHeight);
-            } else {
-                scrimPopupContainerLayout.setMaxHeight(maxY + height - popupY + additionalPaddingForCompact);
-            }
+            scrimPopupContainerLayout.setMaxHeight(maxY + height - popupY + additionalPaddingForCompact);
 
             ReactionsContainerLayout finalReactionsLayout = reactionsLayout;
             Runnable showMenu = () -> {
                 if (scrimPopupWindow == null || fragmentView == null || scrimPopupWindow.isShowing() || !AndroidUtilities.isActivityRunning(getParentActivity())) {
                     return;
-                }
-
-                if (getMessageMenuHelper().allowNewMessageMenu(message)) {
-                    scrimPopupWindow.setHeight(ViewGroup.LayoutParams.MATCH_PARENT);
-                    scrimPopupWindow.setWidth(ViewGroup.LayoutParams.MATCH_PARENT);
                 }
 
                 scrimPopupWindow.showAtLocation(chatListView, Gravity.LEFT | Gravity.TOP, finalPopupX, finalPopupY);

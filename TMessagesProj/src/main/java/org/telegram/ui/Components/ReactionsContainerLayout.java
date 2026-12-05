@@ -2140,9 +2140,14 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 if (particles == null) {
                     particles = new StarsReactionsSheet.Particles(StarsReactionsSheet.Particles.TYPE_RADIAL, SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH ? 45 : 18);
                 }
-            } else if (type == TYPE_STICKER_SET_EMOJI && react != null && react.emojicon != null) {
-                enterImageView.getImageReceiver().setImageBitmap(Emoji.getEmojiDrawable(react.emojicon));
-                loopImageView.getImageReceiver().setImageBitmap(Emoji.getEmojiDrawable(react.emojicon));
+            } else if ((type == TYPE_STICKER_SET_EMOJI || me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()) && react != null && react.emojicon != null) {
+                enterImageView.setVisibility(View.GONE);
+                loopImageView.setVisibility(View.VISIBLE);
+                switchedToLoopView = true;
+                Drawable customEmoji = Emoji.getEmojiDrawable(react.emojicon);
+                enterImageView.getImageReceiver().setImageBitmap(customEmoji);
+                loopImageView.getImageReceiver().setImageBitmap(customEmoji);
+                pressedBackupImageView.getImageReceiver().setImageBitmap(customEmoji);
             } else if (currentReaction.isEffect) {
                 TLRPC.Document document = MessagesController.getInstance(currentAccount).getEffectDocument(currentReaction.documentId);
                 SvgHelper.SvgDrawable svgThumb = DocumentObject.getSvgThumb(document, Theme.key_windowBackgroundWhiteGrayIcon, 0.2f);

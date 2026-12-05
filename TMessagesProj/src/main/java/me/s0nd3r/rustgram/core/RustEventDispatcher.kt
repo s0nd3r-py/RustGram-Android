@@ -833,6 +833,18 @@ object RustEventDispatcher : RustCoreEventCallback {
     }
 
     @JvmStatic
+    fun isMessageDeletedInVault(account: Int, dialogId: Long, msgId: Int): Boolean {
+        if (!initialized.get()) {
+            return false
+        }
+        return try {
+            vaultIsMessageDeleted(account, dialogId, msgId)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @JvmStatic
     fun recordMessageEdit(account: Int, dialogId: Long, msgId: Int, oldText: String, newText: String) {
         if (!ensureInitialized()) {
             return

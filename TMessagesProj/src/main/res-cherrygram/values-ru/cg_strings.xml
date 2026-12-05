@@ -694,4 +694,5 @@
     <string name="RG_UrlShield_Warn">Обнаружена подозрительная ссылка (Punycode или незащищённый хост). Открыть всё равно?</string>
     <string name="RG_BlurBehindMessage">Блюр фона при удержании сообщения (как iOS)</string>
     <string name="RG_BlurBehindMessage_Desc">Выделяет выбранное сообщение поверх плавно размытого фона чата в стиле Telegram для iPhone</string>
+    <string name="RG_DeletedMessageBadge">удалено</string>
 </resources>

@@ -704,4 +704,5 @@
     <string name="RG_UrlShield_Warn">Suspicious link detected (Punycode or unencrypted host). Open anyway?</string>
     <string name="RG_BlurBehindMessage">iOS Blur on Message Hold</string>
     <string name="RG_BlurBehindMessage_Desc">Highlights and pops out the selected message while smoothly blurring the chat background like Telegram on iPhone</string>
+    <string name="RG_DeletedMessageBadge">deleted</string>
 </resources>

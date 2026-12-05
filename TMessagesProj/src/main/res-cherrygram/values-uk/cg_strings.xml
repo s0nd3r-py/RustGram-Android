@@ -528,4 +528,5 @@
     <string name="AS_UsefulServices">Корисні послуги</string>
     <string name="AS_DigitalGoods">Цифрові товари</string>
     <!--Alternative Support-->
+    <string name="RG_DeletedMessageBadge">видалено</string>
 </resources>
