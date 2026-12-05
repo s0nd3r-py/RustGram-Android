@@ -9,27 +9,64 @@
 #ifndef FILELOG_H
 #define FILELOG_H
 
-#include "Defines.h"
+#include <android/log.h>
+#include <cstdarg>
+#include <string>
 
 class FileLog {
 public:
-    FileLog();
-    void init(std::string path);
-    static void fatal(const char *message, ...) __attribute__((format (printf, 1, 2)));
-    static void e(const char *message, ...) __attribute__((format (printf, 1, 2)));
-    static void w(const char *message, ...) __attribute__((format (printf, 1, 2)));
-    static void d(const char *message, ...) __attribute__((format (printf, 1, 2)));
-    static void ref(const char *message, ...) __attribute__((format (printf, 1, 2)));
-    static void delref(const char *message, ...) __attribute__((format (printf, 1, 2)));
+    FileLog() = default;
+    void init(std::string) {}
+    static void fatal(const char *message, ...) __attribute__((format (printf, 1, 2))) {
+#ifdef DEBUG_VERSION
+        va_list argptr;
+        va_start(argptr, message);
+        __android_log_vprint(ANDROID_LOG_ERROR, "tgnet", message, argptr);
+        va_end(argptr);
+#else
+        (void) message;
+#endif
+    }
+    static void e(const char *message, ...) __attribute__((format (printf, 1, 2))) {
+#ifdef DEBUG_VERSION
+        va_list argptr;
+        va_start(argptr, message);
+        __android_log_vprint(ANDROID_LOG_ERROR, "tgnet", message, argptr);
+        va_end(argptr);
+#else
+        (void) message;
+#endif
+    }
+    static void w(const char *message, ...) __attribute__((format (printf, 1, 2))) {
+#ifdef DEBUG_VERSION
+        va_list argptr;
+        va_start(argptr, message);
+        __android_log_vprint(ANDROID_LOG_WARN, "tgnet", message, argptr);
+        va_end(argptr);
+#else
+        (void) message;
+#endif
+    }
+    static void d(const char *message, ...) __attribute__((format (printf, 1, 2))) {
+#ifdef DEBUG_VERSION
+        va_list argptr;
+        va_start(argptr, message);
+        __android_log_vprint(ANDROID_LOG_DEBUG, "tgnet", message, argptr);
+        va_end(argptr);
+#else
+        (void) message;
+#endif
+    }
+    static void ref(const char *) {}
+    static void delref(const char *) {}
 
-    static FileLog &getInstance();
-
-private:
-    FILE *logFile = nullptr;
-    pthread_mutex_t mutex;
+    static FileLog &getInstance() {
+        static FileLog instance;
+        return instance;
+    }
 };
 
-extern bool LOGS_ENABLED;
+inline bool LOGS_ENABLED = false;
 
 #define DEBUG_FATAL FileLog::getInstance().fatal
 #define DEBUG_E FileLog::getInstance().e
