@@ -22,4 +22,29 @@ public final class RustNativeBridge {
     public static native byte[] nativeSha256Direct(byte[] prefix, int prefixOffset, int prefixLen, ByteBuffer buffer, int bufOffset, int bufLimit);
 
     public static native byte[] nativeEncodeWaveform(byte[] pcm);
+
+    public static native boolean nativeStepSpoilerParticles(
+            ByteBuffer particlesBuf,
+            int[] stateArr,
+            int maxParticles,
+            float dtMs,
+            float[] rectParams,
+            float bitmapSize,
+            float[] halfStrokes,
+            ByteBuffer outPointsBuf,
+            int[] outCounts,
+            int bucketCapFloats
+    );
+
+    public static native boolean nativeSolveBubbleMetrics(
+            int maxBubbleWidth,
+            int contentWidth,
+            int lastLineWidth,
+            int timeWidth,
+            int minWidth,
+            int hPad,
+            boolean singleLineAllowed,
+            int extraLineHeight,
+            int[] outMetrics
+    );
 }

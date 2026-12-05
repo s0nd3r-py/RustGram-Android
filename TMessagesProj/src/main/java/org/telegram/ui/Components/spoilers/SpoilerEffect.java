@@ -51,6 +51,9 @@ import org.telegram.ui.Components.QuoteSpan;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
 import org.telegram.ui.Components.TextStyleSpan;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -58,6 +61,9 @@ import java.util.List;
 import java.util.Stack;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+
+import me.s0nd3r.rustgram.core.RustEventDispatcher;
+import me.s0nd3r.rustgram.core.RustNativeBridge;
 
 public class SpoilerEffect extends Drawable {
     public final static int MAX_PARTICLES_PER_ENTITY = measureMaxParticlesCount();
@@ -77,6 +83,12 @@ public class SpoilerEffect extends Drawable {
     private static final float[][] particlePoints = new float[ALPHAS.length][MAX_PARTICLES_PER_ENTITY * 5];
     private final float[] particleRands = new float[RAND_REPEAT];
     private final int[] renderCount = new int[ALPHAS.length];
+
+    private ByteBuffer rustParticlesBuf;
+    private int rustParticlesCap;
+    private final int[] rustState = new int[]{0, (int) (System.nanoTime() ^ System.identityHashCode(this)) | 1};
+    private final float[] rustRectParams = new float[12];
+    private static final ThreadLocal<ByteBuffer> RUST_OUT_BUF = new ThreadLocal<>();
 
     private static final Path tempPath = new Path();
 
@@ -228,6 +240,7 @@ public class SpoilerEffect extends Drawable {
                     }
                     it.remove();
                 }
+                rustState[0] = 0;
 
                 if (onRippleEndCallback != null) {
                     onRippleEndCallback.run();
@@ -364,6 +377,55 @@ public class SpoilerEffect extends Drawable {
         final float visibleBottom = clipRegion.bottom + damageM;
 
         final float hdtMul = dt / 500f;
+
+        if (maxParticles > 0 && RustEventDispatcher.isReady()) {
+            if (rustParticlesBuf == null || rustParticlesCap < maxParticles) {
+                rustParticlesCap = Math.max(maxParticles, 16);
+                rustParticlesBuf = ByteBuffer.allocateDirect(rustParticlesCap * 8 * 4).order(ByteOrder.nativeOrder());
+            }
+            final int bucketCap = particlePoints[0].length;
+            final int outNeededBytes = ALPHAS.length * bucketCap * 4;
+            ByteBuffer outBuf = RUST_OUT_BUF.get();
+            if (outBuf == null || outBuf.capacity() < outNeededBytes) {
+                outBuf = ByteBuffer.allocateDirect(outNeededBytes).order(ByteOrder.nativeOrder());
+                RUST_OUT_BUF.set(outBuf);
+            }
+            rustRectParams[0] = spawnLeft;
+            rustRectParams[1] = spawnTop;
+            rustRectParams[2] = spawnWidth;
+            rustRectParams[3] = spawnHeight;
+            rustRectParams[4] = insetLeft;
+            rustRectParams[5] = insetTop;
+            rustRectParams[6] = insetRight;
+            rustRectParams[7] = insetBottom;
+            rustRectParams[8] = visibleLeft;
+            rustRectParams[9] = visibleTop;
+            rustRectParams[10] = visibleRight;
+            rustRectParams[11] = visibleBottom;
+            if (RustNativeBridge.nativeStepSpoilerParticles(
+                    rustParticlesBuf,
+                    rustState,
+                    maxParticles,
+                    dt,
+                    rustRectParams,
+                    bitmapSize,
+                    halfStrokeWidths,
+                    outBuf,
+                    renderCount,
+                    bucketCap
+            )) {
+                FloatBuffer fb = outBuf.asFloatBuffer();
+                for (int a = 0; a < alphaCount; a++) {
+                    int c = renderCount[a];
+                    if (c > 0 && c <= bucketCap) {
+                        fb.position(a * bucketCap);
+                        fb.get(particlePoints[a], 0, c);
+                        buffers[a].addPoints(particlePoints[a], 0, c);
+                    }
+                }
+                return;
+            }
+        }
 
         for (int i = 0, size = particles.size(); i < size; i++) {
             final Particle particle = particles.get(i);

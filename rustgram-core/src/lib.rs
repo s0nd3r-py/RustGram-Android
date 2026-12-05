@@ -14,6 +14,7 @@ mod text_engine;
 mod theme_engine;
 mod tl;
 pub mod tl_codec;
+mod ui_math;
 mod updates;
 mod vault;
 
@@ -26,7 +27,7 @@ use crate::dsp::{
     PcmBeatResult, StereoMixResult,
 };
 use crate::error::{RustGramError, RustResult};
-use crate::file_loader::{ChunkPlanItem, FileTransferProgress, ParallelFileLoader};
+use crate::file_loader::{ChunkPlanItem, FileChunkPolicy, FileTransferProgress, ParallelFileLoader};
 use crate::image_fx::{
     directional_motion_blur_rgba, downscale_rgba_bilinear, extract_palette_accent, stack_blur_rgba,
     RustImagePalette,
@@ -182,6 +183,11 @@ pub fn put_dialog_cache(account: i32, dialog: CachedDialog) -> RustResult<()> {
 }
 
 #[uniffi::export]
+pub fn put_dialogs_cache(account: i32, dialogs: Vec<CachedDialog>) -> RustResult<()> {
+    get_storage(account)?.put_dialogs(dialogs)
+}
+
+#[uniffi::export]
 pub fn get_dialogs_cache(account: i32, limit: u32, offset: u32) -> RustResult<Vec<CachedDialog>> {
     get_storage(account)?.get_dialogs(limit, offset)
 }
@@ -321,6 +327,17 @@ pub fn process_update_envelope(account: i32, envelope: UpdateEnvelope) -> GapRes
 #[uniffi::export]
 pub fn get_update_state_snapshot(account: i32) -> SyncStateSnapshot {
     get_resolver(account).snapshot()
+}
+
+#[uniffi::export]
+pub fn file_recommend_policy(
+    account: i32,
+    total_bytes: u64,
+    is_stream: bool,
+    is_premium: bool,
+    force_small: bool,
+) -> FileChunkPolicy {
+    get_file_loader(account).recommend_policy(total_bytes, is_stream, is_premium, force_small)
 }
 
 #[uniffi::export]
@@ -966,5 +983,35 @@ class ShrugPlugin(BasePlugin):
         let snap = cold_start_prewarm_sync(dir.to_string_lossy().to_string(), 0);
         assert_eq!(snap.account, 0);
         let _ = std::fs::remove_dir_all(dir);
+
+        let mut particles = vec![0.0f32; 20 * ui_math::PARTICLE_STRIDE];
+        let mut out_pts = vec![0.0f32; 3 * 120];
+        let mut active = 0usize;
+        let mut rng = 0x1234_5678u32;
+        let mut counts = [0i32; 3];
+        let strokes = [1.0f32, 1.5, 2.0];
+        let spawned = ui_math::step_spoiler_particles(
+            &mut particles,
+            &mut active,
+            20,
+            &mut rng,
+            16.6,
+            [0.0, 0.0, 100.0, 40.0],
+            [0.0, 2.0, 100.0, 38.0],
+            [0.0, 0.0, 100.0, 40.0],
+            100.0,
+            &strokes,
+            &mut out_pts,
+            &mut counts,
+            120,
+        );
+        assert_eq!(spawned, 20);
+        assert!(counts.iter().sum::<i32>() > 0);
+        let metrics = ui_math::solve_bubble_metrics(300, 120, 120, 50, 80, 24, true, 18);
+        assert_eq!(metrics[1], 1);
+        assert_eq!(metrics[2], 0);
+        let policy = file_recommend_policy(0, 20 * 1024 * 1024, false, true, false);
+        assert_eq!(policy.chunk_size, 512 * 1024);
+        assert_eq!(policy.download_connections, 4);
     }
 }
