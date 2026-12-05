@@ -2158,7 +2158,9 @@ public class MessageObject {
         emojiAnimatedSticker = null;
         emojiAnimatedStickerId = null;
         if (emojiOnlyCount == 1 && !(getMedia(messageOwner) instanceof TLRPC.TL_messageMediaWebPage) && !(getMedia(messageOwner) instanceof TLRPC.TL_messageMediaInvoice) && (getMedia(messageOwner) instanceof TLRPC.TL_messageMediaEmpty || getMedia(messageOwner) == null) && this.messageOwner.grouped_id == 0) {
-            if (messageOwner.entities.isEmpty()) {
+            if (messageOwner.entities.isEmpty()
+                    && !CherrygramCoreConfig.INSTANCE.getSystemEmoji()
+                    && !me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()) {
                 CharSequence emoji = messageText;
                 int index;
                 if ((index = TextUtils.indexOf(emoji, "\uD83C\uDFFB")) >= 0) {
@@ -8221,7 +8223,9 @@ public class MessageObject {
     }
 
     public void replaceEmojiToLottieFrame(CharSequence text, int[] emojiOnly) {
-        if (!(text instanceof Spannable) || (CherrygramCoreConfig.INSTANCE.getSystemEmoji() && !me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack())) {
+        if (!(text instanceof Spannable)
+                || CherrygramCoreConfig.INSTANCE.getSystemEmoji()
+                || me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()) {
             return;
         }
         Spannable spannable = (Spannable) text;
@@ -8246,6 +8250,7 @@ public class MessageObject {
                 AnimatedEmojiSpan span = new AnimatedEmojiSpan(lottieDocument, spans[i].fontMetrics);
                 span.standard = true;
                 span.invert = invert;
+                span.emoji = emoji == null ? null : emoji.toString();
                 spannable.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }

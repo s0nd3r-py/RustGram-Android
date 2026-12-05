@@ -84,7 +84,7 @@ public class SnowflakesEffect {
 
     public SnowflakesEffect(int viewType) {
         this.viewType = viewType;
-        this.maxCount = viewType == 0 ? 100 : 300;
+        this.maxCount = viewType == 0 ? 22 : 60;
         particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         particlePaint.setStrokeWidth(dp(1.5f));
         particlePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -193,7 +193,7 @@ public class SnowflakesEffect {
             }
         }
 
-        int createPerFrame = viewType == 0 ? 1 : 10;
+        int createPerFrame = viewType == 0 ? 1 : 2;
         if (particles.size() < maxCount) {
             for (int i = 0; i < createPerFrame; i++) {
                 if (particles.size() < maxCount && Utilities.random.nextFloat() > 0.7f) {
@@ -244,7 +244,7 @@ public class SnowflakesEffect {
         long dt = Math.min(17, newTime - lastAnimationTime);
         updateParticles(dt);
         lastAnimationTime = newTime;
-        parent.invalidate();
+        parent.postInvalidateOnAnimation();
     }
 
 

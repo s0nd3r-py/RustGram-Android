@@ -27,11 +27,14 @@ object RustAvatarShapeHelper {
     const val SHAPE_ARCH = 11
 
     private const val CACHE_CAPACITY = 24
-    private val cacheKeys = LongArray(CACHE_CAPACITY)
-    private val cachePaths = Array(CACHE_CAPACITY) { Path() }
-    private var cacheCursor = 0
-    private val scratchPath = object : ThreadLocal<Path>() {
-        override fun initialValue(): Path = Path()
+    private class PathCache {
+        val keys = LongArray(CACHE_CAPACITY)
+        val paths = Array(CACHE_CAPACITY) { Path() }
+        var cursor = 0
+        val scratch = Path()
+    }
+    private val threadCache = object : ThreadLocal<PathCache>() {
+        override fun initialValue(): PathCache = PathCache()
     }
 
     @JvmStatic
@@ -71,11 +74,10 @@ object RustAvatarShapeHelper {
         }
         // Offset the Path instead of calling canvas.translate(), because BitmapShader's
         // localMatrix already encodes view-space coordinates; translating canvas shifts the bitmap!
-        val origin = obtainOriginPath(shape, rect.width(), rect.height())
-        val path = scratchPath.get()!!
-        synchronized(cacheKeys) {
-            path.set(origin)
-        }
+        val cache = threadCache.get()!!
+        val origin = obtainOriginPath(shape, rect.width(), rect.height(), cache)
+        val path = cache.scratch
+        path.set(origin)
         if (rect.left != 0f || rect.top != 0f) {
             path.offset(rect.left, rect.top)
         }
@@ -90,11 +92,10 @@ object RustAvatarShapeHelper {
             return
         }
         val size = radius * 2f
-        val origin = obtainOriginPath(shape, size, size)
-        val path = scratchPath.get()!!
-        synchronized(cacheKeys) {
-            path.set(origin)
-        }
+        val cache = threadCache.get()!!
+        val origin = obtainOriginPath(shape, size, size, cache)
+        val path = cache.scratch
+        path.set(origin)
         val dx = cx - radius
         val dy = cy - radius
         if (dx != 0f || dy != 0f) {
@@ -105,22 +106,24 @@ object RustAvatarShapeHelper {
 
     @JvmStatic
     fun obtainOriginPath(shape: Int, width: Float, height: Float): Path {
+        return obtainOriginPath(shape, width, height, threadCache.get()!!)
+    }
+
+    private fun obtainOriginPath(shape: Int, width: Float, height: Float, cache: PathCache): Path {
         val wq = (width * 4f).toInt().coerceAtLeast(1).toLong() and 0xFFFFFL
         val hq = (height * 4f).toInt().coerceAtLeast(1).toLong() and 0xFFFFFL
         val key = ((shape.toLong() and 0xFL) shl 48) or (wq shl 24) or hq
-        synchronized(cacheKeys) {
-            for (i in 0 until CACHE_CAPACITY) {
-                if (cacheKeys[i] == key) {
-                    return cachePaths[i]
-                }
+        for (i in 0 until CACHE_CAPACITY) {
+            if (cache.keys[i] == key) {
+                return cache.paths[i]
             }
-            val idx = cacheCursor
-            cacheCursor = (cacheCursor + 1) % CACHE_CAPACITY
-            cacheKeys[idx] = key
-            val path = cachePaths[idx]
-            buildShapePath(path, shape, 0f, 0f, width, height)
-            return path
         }
+        val idx = cache.cursor
+        cache.cursor = (cache.cursor + 1) % CACHE_CAPACITY
+        cache.keys[idx] = key
+        val path = cache.paths[idx]
+        buildShapePath(path, shape, 0f, 0f, width, height)
+        return path
     }
 
     @JvmStatic
@@ -145,7 +148,7 @@ object RustAvatarShapeHelper {
             SHAPE_SQUIRCLE -> {
                 val rx = w * 0.5f
                 val ry = h * 0.5f
-                val steps = 96
+                val steps = 36
                 for (i in 0 until steps) {
                     val t = (2.0 * PI * i) / steps
                     val ct = cos(t)

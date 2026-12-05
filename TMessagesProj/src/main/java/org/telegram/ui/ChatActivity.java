@@ -34188,35 +34188,65 @@ public class ChatActivity extends BaseFragment implements
             }
             int additionalPaddingForCompact = MessageMenuCompactView.allowCompactStyle() ? dp(20) : 0;
             int totalHeight = contentView.getHeight() - additionalPaddingForCompact;
-            int height = scrimPopupContainerLayout.getMeasuredHeight() + AndroidUtilities.dp(48);
+            int measuredMenuHeight = scrimPopupContainerLayout.getMeasuredHeight();
+            int height = measuredMenuHeight + AndroidUtilities.dp(48);
             /*int keyboardHeight = contentView.measureKeyboardHeight();
             if (keyboardHeight > AndroidUtilities.dp(20)) {
                 totalHeight += keyboardHeight;
             }*/
             int popupY;
             int minY = (int) (chatListView.getY() + dp(24));
-            int maxY = totalHeight - height - dp(8);
+            int bottomLimit = totalHeight - dp(8);
+            int cellTop = (int) (chatListView.getY() + Math.max(0, v.getTop()));
+            int cellBottom = (int) (chatListView.getY() + Math.min(chatListView.getHeight(), v.getBottom()));
+            if (isInsideContainer) {
+                int[] location = new int[2];
+                v.getLocationInWindow(location);
+                cellTop = location[1];
+                cellBottom = location[1] + v.getHeight();
+                chatListView.getLocationInWindow(location);
+                minY = dp(24);
+                bottomLimit = Math.min(location[1] + chatListView.getMeasuredHeight(), AndroidUtilities.displaySize.y) - dp(8);
+            }
+            int maxY = bottomLimit - height;
+            int maxH = Math.max(dp(180), measuredMenuHeight);
             if (height < totalHeight) {
-                popupY = (int) (chatListView.getY() + v.getTop() + y);
-                if (isInsideContainer) {
-                    int[] location = new int[2];
-                    v.getLocationInWindow(location);
-                    popupY = (int) (location[1] + y);
-
-                    chatListView.getLocationInWindow(location);
-                    minY = dp(24);
-                    maxY = Math.min(location[1] + chatListView.getMeasuredHeight(), AndroidUtilities.displaySize.y) - dp(8) - height;
-                } else if (height - backgroundPaddings.top - backgroundPaddings.bottom > AndroidUtilities.dp(240)) {
-                    popupY += AndroidUtilities.dp(240) - height;
+                int gap = dp(8);
+                int spaceBelow = bottomLimit - (cellBottom + gap);
+                int spaceAbove = (cellTop - gap) - minY;
+                if (spaceBelow >= measuredMenuHeight) {
+                    popupY = cellBottom + gap;
+                    maxH = spaceBelow;
+                } else if (spaceAbove >= measuredMenuHeight) {
+                    popupY = cellTop - gap - measuredMenuHeight;
+                    maxH = measuredMenuHeight;
+                } else if (spaceAbove >= dp(180) && spaceAbove >= spaceBelow) {
+                    popupY = minY;
+                    maxH = spaceAbove;
+                } else if (spaceBelow >= dp(180)) {
+                    popupY = cellBottom + gap;
+                    maxH = spaceBelow;
+                } else {
+                    popupY = (int) (chatListView.getY() + v.getTop() + y);
+                    if (isInsideContainer) {
+                        int[] location = new int[2];
+                        v.getLocationInWindow(location);
+                        popupY = (int) (location[1] + y);
+                    } else if (height - backgroundPaddings.top - backgroundPaddings.bottom > AndroidUtilities.dp(240)) {
+                        popupY += AndroidUtilities.dp(240) - height;
+                    }
+                    popupY = Utilities.clamp(popupY, maxY, minY);
+                    maxH = maxY + height - popupY + additionalPaddingForCompact;
                 }
-                popupY = Utilities.clamp(popupY, maxY, minY);
+                popupY = Math.max(minY, popupY);
             } else {
                 popupY = inBubbleMode ? 0 : AndroidUtilities.statusBarHeight;
+                maxH = maxY + height - popupY + additionalPaddingForCompact;
             }
 
             final int finalPopupX = scrimPopupX = popupX;
             final int finalPopupY = scrimPopupY = popupY;
-            scrimPopupContainerLayout.setMaxHeight(maxY + height - popupY + additionalPaddingForCompact);
+            scrimPopupContainerLayout.setMaxHeight(Math.max(dp(160), maxH));
 
             ReactionsContainerLayout finalReactionsLayout = reactionsLayout;
             Runnable showMenu = () -> {
