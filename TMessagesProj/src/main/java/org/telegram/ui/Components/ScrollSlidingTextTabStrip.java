@@ -175,6 +175,8 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         setWillNotDraw(false);
 
         setHorizontalScrollBarEnabled(false);
+        setHorizontalFadingEdgeEnabled(true);
+        setFadingEdgeLength(AndroidUtilities.dp(16));
         tabsContainer = new LinearLayout(context) {
             @Override
             public void setAlpha(float alpha) {

@@ -147,11 +147,20 @@ public class TextSettingsCell extends FrameLayout {
             if (betterLayout) width -= valueBackupImageView.getMeasuredWidth() + AndroidUtilities.dp(8);
         }
         if (valueTextView.getVisibility() == VISIBLE) {
-            valueTextView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
+            CharSequence titleText = textView.getText();
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            float titleDesired = titleText != null ? textView.getPaint().measureText(titleText, 0, titleText.length()) : 0f;
+            int maxValueWidth = betterLayout
+                ? width
+                : Math.max((int) (availableWidth * 0.42f), availableWidth - (int) Math.min(titleDesired, availableWidth * 0.62f) - AndroidUtilities.dp(12));
+            valueTextView.measure(MeasureSpec.makeMeasureSpec(maxValueWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
             if (betterLayout) {
                 width -= valueTextView.getMeasuredWidth() + AndroidUtilities.dp(8);
             } else {
-                width = availableWidth - valueTextView.getMeasuredWidth() - AndroidUtilities.dp(8);
+                width = Math.max(0, availableWidth - valueTextView.getMeasuredWidth() - AndroidUtilities.dp(12));
+            }
+            if (titleText != null && titleDesired > width && width > AndroidUtilities.dp(40)) {
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
             }
 
             if (valueImageView.getVisibility() == VISIBLE) {
@@ -163,6 +172,7 @@ public class TextSettingsCell extends FrameLayout {
                 }
             }
         } else {
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             width = availableWidth;
         }
         textView.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));

@@ -1414,8 +1414,18 @@ public class ProfileActionsView extends View {
             label = new Text[]{action.text, new Text(action.text.getText(), 12, AndroidUtilities.bold())};
             cgLabels.put(action, label);
         }
-        label[1].ellipsize(action.rect.width() - dp(2));
-        label[1].draw(canvas, cx - label[1].getWidth() / 2f, circle.bottom + dp(CG_LABEL_GAP_DP) + label[1].getHeight() / 2f, textColor, alpha);
+        final float maxLabelWidth = Math.max(dp(24), action.rect.width() - dp(4));
+        final float labelScale = Math.min(1f, Math.max(0.82f, maxLabelWidth / Math.max(1f, label[1].getCurrentWidth())));
+        label[1].ellipsize(maxLabelWidth / labelScale);
+        final float labelCenterY = circle.bottom + dp(CG_LABEL_GAP_DP) + label[1].getHeight() / 2f;
+        if (labelScale < 0.999f) {
+            canvas.save();
+            canvas.scale(labelScale, labelScale, cx, labelCenterY);
+            label[1].draw(canvas, cx - label[1].getWidth() / 2f, labelCenterY, textColor, alpha);
+            canvas.restore();
+        } else {
+            label[1].draw(canvas, cx - label[1].getWidth() / 2f, labelCenterY, textColor, alpha);
+        }
 
         final int iconHalf = dp(12);
         action.setBounds((int) (cx - iconHalf), (int) (cy - iconHalf), (int) (cx + iconHalf), (int) (cy + iconHalf));
