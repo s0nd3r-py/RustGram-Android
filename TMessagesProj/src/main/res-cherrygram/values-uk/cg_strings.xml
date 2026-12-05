@@ -529,4 +529,11 @@
     <string name="AS_DigitalGoods">Цифрові товари</string>
     <!--Alternative Support-->
     <string name="RG_DeletedMessageBadge">видалено</string>
+    <string name="RG_Snowflakes_Off">Вимкнено</string>
+    <string name="RG_Snowflakes_Everywhere">Усюди (шапка та чати)</string>
+    <string name="RG_Snowflakes_HeaderOnly">Лише у шапці</string>
+    <string name="RG_Snowflakes_ChatsOnly">Лише у чатах</string>
+    <string name="RG_SettingsGroup_UI">Інтерфейс та вигляд</string>
+    <string name="RG_SettingsGroup_Behavior">Поведінка та приватність</string>
+    <string name="RG_SettingsGroup_Engine">Ядро Rust та розширення</string>
 </resources>

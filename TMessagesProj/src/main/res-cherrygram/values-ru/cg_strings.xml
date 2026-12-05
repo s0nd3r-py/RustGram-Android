@@ -695,4 +695,11 @@
     <string name="RG_BlurBehindMessage">Блюр фона при удержании сообщения (как iOS)</string>
     <string name="RG_BlurBehindMessage_Desc">Выделяет выбранное сообщение поверх плавно размытого фона чата в стиле Telegram для iPhone</string>
     <string name="RG_DeletedMessageBadge">удалено</string>
+    <string name="RG_Snowflakes_Off">Выключены</string>
+    <string name="RG_Snowflakes_Everywhere">Везде (шапка и чаты)</string>
+    <string name="RG_Snowflakes_HeaderOnly">Только в шапке</string>
+    <string name="RG_Snowflakes_ChatsOnly">Только в чатах</string>
+    <string name="RG_SettingsGroup_UI">Интерфейс и внешний вид</string>
+    <string name="RG_SettingsGroup_Behavior">Поведение и приватность</string>
+    <string name="RG_SettingsGroup_Engine">Ядро Rust и расширения</string>
 </resources>

@@ -57,7 +57,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     private final int headerSettingsRow = 1, centerTitleRow = 2, centerTitleAdaptiveWidthRow = 3, unreadBadgeRow = 4, iOSUnreadBadgeRow = 5, chatMenuShortcutsRow = 6;
 
-    private final int customBackgroundInChatsRow = 7, snowflakesRow = 8;
+    private final int customBackgroundInChatsRow = 7;
 
     private final int bottomBarSettingsRow = 9, iOSMessageInputField = 10, sendAsChannelButtonRow = 11, hideBottomBarRow = 12, recentEmojisStickersRow = 13;
 
@@ -159,10 +159,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers), getString(R.string.CP_CustomWallpapers_Desc))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomWallpapers())
                 .slug("customBackground")
-        );
-        items.add(SettingsHelper.asSwitchCG(snowflakesRow, getString(R.string.CP_Snowflakes_Header))
-                .setChecked(CherrygramChatsConfig.INSTANCE.getDrawSnowInChat())
-                .slug("snowflakes")
         );
         items.add(UItem.asShadow(null));
 
@@ -371,11 +367,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == customBackgroundInChatsRow) {
             CherrygramChatsConfig.INSTANCE.setCustomWallpapers(!CherrygramChatsConfig.INSTANCE.getCustomWallpapers());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCustomWallpapers());
-        } else if (item.id == snowflakesRow) {
-            CherrygramChatsConfig.INSTANCE.setDrawSnowInChat(!CherrygramChatsConfig.INSTANCE.getDrawSnowInChat());
-            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getDrawSnowInChat());
-
-            getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == bottomBarSettingsRow) {
             expandedBottomBarSettingsSection = !expandedBottomBarSettingsSection;
             item.collapsed = !item.collapsed;
