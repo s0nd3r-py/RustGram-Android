@@ -53,16 +53,17 @@ jobs:
       - name: Set up sccache
         uses: mozilla-actions/sccache-action@v0.0.9
 
-      - name: Cache Cargo registry
+      - name: Cache Cargo registry and target
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-reg-${{ hashFiles('rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock') }}
+            rustgram-core/target/
+          key: ${{ runner.os }}-cargo-v2-${{ hashFiles('rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-reg-
+            ${{ runner.os }}-cargo-v2-
 
       - name: Build Rust Core and UniFFI Kotlin bindings
         env:
@@ -132,16 +133,23 @@ jobs:
           echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
           mkdir -p /tmp/ccache
 
-      - name: Restore ccache and Gradle caches
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ccache
+          key: ${{ runner.os }}-ccache-v2-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/jni/**/CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-ccache-v2-${{ matrix.abi }}-
+
+      - name: Restore Gradle caches
         uses: actions/cache@v4
         with:
           path: |
-            /tmp/ccache
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-ndk-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', '**/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
-            ${{ runner.os }}-ndk-${{ matrix.abi }}-
+            ${{ runner.os }}-gradle-
 
       - name: Compile native C/C++ for ABI
         env:
@@ -151,11 +159,13 @@ jobs:
           CCACHE_DIR: /tmp/ccache
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_NOHASHDIR: "true"
+          CCACHE_COMPILERCHECK: "content"
+          CCACHE_SLOPPINESS: "time_macros,include_file_mtime,include_file_ctime"
           CCACHE_MAXSIZE: "2G"
           CCACHE_COMPRESS: "1"
         run: |
           chmod +x gradlew
-          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --stacktrace
+          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true
           mkdir -p "prebuilt-ndk/${{ matrix.abi }}"
           find TMessagesProj/build/intermediates/cxx -path "*/obj/${{ matrix.abi }}/*.so" -exec cp -v {} "prebuilt-ndk/${{ matrix.abi }}/" \;
@@ -263,7 +273,7 @@ jobs:
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --max-workers=2 --stacktrace \
+          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --max-workers=4 --stacktrace \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
             -PRELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
             -PRELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}"
