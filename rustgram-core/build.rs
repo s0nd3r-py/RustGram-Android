@@ -173,6 +173,7 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
         println!("cargo:rustc-link-lib=jnigraphics");
         println!("cargo:rustc-link-lib=android");
+        println!("cargo:rustc-link-lib=GLESv2");
     }
     let out_dir = match env::var("OUT_DIR") {
         Ok(v) => PathBuf::from(v),
