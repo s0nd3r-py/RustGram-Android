@@ -15,6 +15,7 @@ mod plugin_vm;
 mod runtime;
 mod storage;
 mod text_engine;
+pub mod tgnet;
 mod theme_engine;
 mod tl;
 pub mod tl_codec;
