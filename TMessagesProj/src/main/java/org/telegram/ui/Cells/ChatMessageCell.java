@@ -7199,7 +7199,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 groupMedia.x = x;
                 groupMedia.y = y + namesOffset + additionalTop;
             } else {
-                final int mediaState = setupMediaMessageContent(messageObject, drawAvatar, messageChanged, messageIdChanged, canChangeRadius, captionNewLine);
+                final int mediaState = setupMediaMessageContent(messageObject, drawAvatar, messageChanged, messageIdChanged, dataChanged, canChangeRadius, captionNewLine);
                 canChangeRadius = (mediaState & 1) != 0;
                 captionNewLine = mediaState >>> 1;
             }
@@ -9295,7 +9295,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return canChangeRadius;
     }
 
-    private int setupMediaMessageContent(MessageObject messageObject, boolean drawAvatar, boolean messageChanged, boolean messageIdChanged, boolean canChangeRadius, int captionNewLine) {
+    private int setupMediaMessageContent(MessageObject messageObject, boolean drawAvatar, boolean messageChanged, boolean messageIdChanged, boolean dataChanged, boolean canChangeRadius, int captionNewLine) {
         drawForwardedName = (messageObject.messageOwner.fwd_from != null && !(messageObject.isAnyKindOfSticker() && messageObject.isDice())) || messageObject.type == MessageObject.TYPE_STORY;
         if (!messageObject.isAnyKindOfSticker() && messageObject.type != MessageObject.TYPE_ROUND_VIDEO) {
             // compact mode has no side avatar to tell senders apart, so wherever it would be, the name shows
