@@ -689,12 +689,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             ThemeBind.textColor(titleTextView[i], Theme.key_actionBarDefaultTitle, resourcesProvider);
         }
         titleTextView[i].setEmojiColor(titleTextView[i].getTextColor());
-        if (gilroy && me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull() == null) {
-            titleTextView[i].setTypeface(FontHelper.createTypeface2(FontHelper.TYPEFACE_GILROY_EXTRABOLD));
-            cgGilroyTitles.add(titleTextView[i]);
-        } else {
-            titleTextView[i].setTypeface(AndroidUtilities.bold());
-        }
+        final android.graphics.Typeface customBold = me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull();
+        titleTextView[i].setTypeface(customBold != null ? customBold : AndroidUtilities.bold());
         titleTextView[i].setDrawablePadding(dp(4));
         titleTextView[i].setPadding(0, dp(8), 0, dp(8));
         titleTextView[i].setRightDrawableTopPadding(-dp(1));

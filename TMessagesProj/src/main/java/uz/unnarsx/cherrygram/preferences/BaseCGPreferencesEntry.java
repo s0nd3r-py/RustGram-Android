@@ -358,9 +358,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         final int safeTop = Math.max(top, AndroidUtilities.statusBarHeight);
+        final int safeBottom = Math.max(bottom, AndroidUtilities.navigationBarHeight) + dp(12);
 
-        if (listView != null && !needActionBarPadding()) {
-            listView.setPadding(listView.getPaddingLeft(), safeTop + dp(16), listView.getPaddingRight(), listView.getPaddingBottom());
+        if (listView != null) {
+            final int padTop = needActionBarPadding() ? listView.getPaddingTop() : (safeTop + dp(16));
+            listView.setPadding(listView.getPaddingLeft(), padTop, listView.getPaddingRight(), safeBottom);
         }
         updateActionBarFadeHeight(safeTop);
         super.onInsets(left, safeTop, right, bottom);

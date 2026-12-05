@@ -2365,7 +2365,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             final TextPaint tp = getTimeTextPaint();
             timeWidth = (int) Math.ceil(tp.measureText(timeString));
             timeLayout = new StaticLayout(timeString, tp, timeWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-            timeWidth += dp(getIsPinned() ? 24 : 0);
+            timeWidth += dp(getIsPinned() ? 30 : 0);
             if (!LocaleController.isRTL) {
                 timeLeft = getMeasuredWidth() - dp(15) - timeWidth;
             } else {
@@ -2483,7 +2483,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
         }
         try {
-            int ellipsizeWidth = nameWidth - dp(12);
+            int ellipsizeWidth = nameWidth - dp(getIsPinned() ? 18 : 12);
             if (ellipsizeWidth < 0) {
                 ellipsizeWidth = 0;
             }
@@ -4289,18 +4289,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
                 final TextPaint timeTextPaint = getTimeTextPaint();
                 if (getIsPinned()) {
-                    canvas.translate(dp(20), 0);
+                    canvas.translate(dp(23), 0);
 
                     final float y = timeLayout.getHeight() / 2f - dp(17 / 2f);
-                    final float l = -dp(20);
-                    final float r = timeLayout.getWidth() + dp(6);
+                    final float l = -dp(23);
+                    final float r = timeLayout.getWidth() + dp(7);
 
                     final Drawable pd = drawCount && !isCounterMuted() ?
                         Theme.dialogs_pinnedDrawable2Accent:
                         Theme.dialogs_pinnedDrawable2;
 
                     final int dy = (int) (y + (dp(17) - pd.getIntrinsicHeight()) / 2f);
-                    final int dx = (int) l + dp(4);
+                    final int dx = (int) l + dp(6);
 
                     pd.setBounds(dx, dy,
                         dx + pd.getIntrinsicWidth(),
