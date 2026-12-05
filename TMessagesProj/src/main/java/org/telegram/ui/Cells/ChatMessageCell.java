@@ -6941,1490 +6941,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 forwardedNameLayout[1] = null;
                 drawName = false;
             } else if (messageObject.type == MessageObject.TYPE_TEXT || messageObject.type == MessageObject.TYPE_ARTICLE || messageObject.type == MessageObject.TYPE_STORY_MENTION || messageObject.isGiveawayOrGiveawayResults() || messageObject.isSponsored()) {
-                drawForwardedName = !isRepliesChat;
-                int maxWidth;
-                boolean measuredReactions = false;
-
-                final boolean isArticle = messageObject.type == MessageObject.TYPE_ARTICLE;
-                if (AndroidUtilities.isTablet()) {
-                    maxWidth = (isArticle ? MessageObject.getTabletChatWidth() : AndroidUtilities.getMinTabletSide()) - dp((isArticle ? 40 : 80) + (isSideMenuEnabled ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 42 : 0));
-                } else {
-                    maxWidth = Math.min(getParentWidth(), AndroidUtilities.displaySize.y) - dp((isArticle ? 40 : 80) + (isSideMenuEnabled ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 42 : 0));
-                }
-                if (isCompactIn()) {
-                    // matches MessageObject#getMaxMessageTextWidth: full chat width minus 16dp on each side
-                    maxWidth = getCompactContentWidth();
-                }
-                drawName = drawAvatar || hasCompactNameAvatar() || isPinnedChat || isSavedChat && !messageObject.isOutOwner() && (messageObject.getSavedDialogId() < 0 || messageObject.getSavedDialogId() == UserObject.ANONYMOUS) || (messageObject.messageOwner.peer_id != null && messageObject.messageOwner.peer_id.channel_id != 0 && (!messageObject.isOutOwner() || messageObject.isSupergroup())) || messageObject.isImportedForward() && messageObject.messageOwner.fwd_from.from_id == null;
-
-                availableTimeWidth = maxWidth;
-                if (messageObject.isRoundVideo()) {
-                    availableTimeWidth -= Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) + (messageObject.isOutOwner() ? 0 : dp(64));
-                }
-                measureTime(messageObject);
-                int timeMore = timeWidth + dp(6);
-                if (messageObject.isQuickReply() && !messageObject.isSendError()) {
-                    timeMore -= dp(3);
-                } else if (messageObject.isOutOwner()) {
-                    timeMore += dp(20.5f);
-                }
-                timeMore += getExtraTimeX();
-
-                hasGamePreview = MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaGame && MessageObject.getMedia(messageObject.messageOwner).game instanceof TLRPC.TL_game;
-                hasInvoicePrice = hasInvoicePreview = MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaInvoice;
-                if (hasInvoicePrice) {
-                    TLRPC.TL_messageMediaInvoice invoice = (TLRPC.TL_messageMediaInvoice) MessageObject.getMedia(messageObject.messageOwner);
-                    if (StarsController.currency.equals(invoice.currency)) {
-                        hasInvoicePrice = false;
-                    }
-                }
-                hasLinkPreview = !messageObject.isRestrictedMessage && !messageObject.linksHidden && MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaWebPage && MessageObject.getMedia(messageObject.messageOwner).webpage instanceof TLRPC.TL_webPage;
-                TLRPC.WebPage webpage = hasLinkPreview ? MessageObject.getMedia(messageObject.messageOwner).webpage : null;
-                if (messageObject.isStoryMention()) {
-                    hasLinkPreview = true;
-                    webpage = messageObject.getStoryMentionWebpage();
-                }
-
-                drawInstantView = hasLinkPreview && webpage.cached_page != null;
-                String siteName = hasLinkPreview ? webpage.site_name : null;
-                hasEmbed = hasLinkPreview && !TextUtils.isEmpty(webpage.embed_url) && !messageObject.isGif() && !"instagram".equalsIgnoreCase(siteName);
-                boolean slideshow = false;
-                String webpageType = webpage != null ? webpage.type : null;
-                TLRPC.Document androidThemeDocument = null;
-                TL_stories.StoryItem storyItem = null;
-                TLRPC.ThemeSettings androidThemeSettings = null;
-                ArrayList<TLRPC.Document> stickers = null;
-                long emoji_id = 0;
-                TLRPC.TL_webPageAttributeStarGiftAuction starGiftAuction = null;
-                TL_stars.StarGift stargift = null;
-                boolean stickersTextColor = false;
-                if (messageObject.isGiveawayOrGiveawayResults()) {
-                    hasLinkPreview = true;
-                }
-                instantDrawable = null;
-
-                if (!drawInstantView) {
-                    if (messageObject.isUnsupported()) {
-                        drawInstantView = true;
-                        drawInstantViewType = 21;
-                    } else if (messageObject.isSponsored()) {
-                        drawInstantView = true;
-                        hasLinkPreview = true;
-                        instantViewButtonText = messageObject.sponsoredButtonText;
-                        drawInstantViewType = 1;
-                    } else if (messageObject.isGiveawayOrGiveawayResults()) {
-                        drawInstantView = true;
-                        drawInstantViewType = 19;
-                    } else if ("telegram_channel_boost".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 18;
-                    } else if ("telegram_group_boost".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 22;
-                    } else if ("telegram_giftcode".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 20;
-                    } else if ("telegram_livestream".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 11;
-                    } else if ("telegram_voicechat".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 9;
-                    } else if ("telegram_videochat".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 25;
-                    } else if ("telegram_channel".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 1;
-                    } else if ("telegram_channel_direct".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 29;
-                    } else if ("telegram_user".equals(webpageType)) {
-                        boolean isProfile = false;
-                        if (webpage != null && webpage.url != null) {
-                            Uri data = Uri.parse(webpage.url);
-                            if (data != null && data.getBooleanQueryParameter("profile", false)) {
-                                isProfile = true;
-                            }
-                        }
-                        drawInstantView = true;
-                        if (isProfile) {
-                            drawInstantViewType = INSTANT_BUTTON_TYPE_PROFILE;
-                        } else {
-                            drawInstantViewType = 13;
-                        }
-                    } else if ("telegram_aicomposetone".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = INSTANT_BUTTON_TYPE_AI_STYLE;
-                        final TLRPC.TL_webPageAttributeAiComposeTone attr = find(webpage.attributes, TLRPC.TL_webPageAttributeAiComposeTone.class);
-                        emoji_id = attr != null ? attr.emoji_id : 0;
-                    } else if ("telegram_nft".equals(webpageType)) {
-                        for (int b = 0, N2 = webpage.attributes.size(); b < N2; b++) {
-                            final TLRPC.WebPageAttribute attribute_ = webpage.attributes.get(b);
-                            if (!(attribute_ instanceof TLRPC.TL_webPageAttributeUniqueStarGift)) {
-                                continue;
-                            }
-                            final TLRPC.TL_webPageAttributeUniqueStarGift attribute = (TLRPC.TL_webPageAttributeUniqueStarGift) attribute_;
-                            if (attribute.gift instanceof TL_stars.TL_starGiftUnique) {
-                                drawInstantView = true;
-                                drawInstantViewType = 26;
-                                stargift = attribute.gift;
-                            }
-                            break;
-                        }
-                    } else if ("telegram_megagroup".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 2;
-                    } else if ("telegram_message".equals(webpageType) || "photo".equals(webpageType) && webpage != null && Browser.isTMe(webpage.url)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 3;
-                    } else if ("telegram_community".equals(webpageType) || "telegram_chatlist".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 14;
-                    } else if ("telegram_botapp".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 15;
-                    } else if ("telegram_theme".equals(webpageType)) {
-                        for (int b = 0, N2 = MessageObject.getMedia(messageObject.messageOwner).webpage.attributes.size(); b < N2; b++) {
-                            TLRPC.WebPageAttribute attribute_ = MessageObject.getMedia(messageObject.messageOwner).webpage.attributes.get(b);
-                            if (!(attribute_ instanceof TLRPC.TL_webPageAttributeTheme)) {
-                                continue;
-                            }
-                            TLRPC.TL_webPageAttributeTheme attribute = (TLRPC.TL_webPageAttributeTheme) attribute_;
-                            ArrayList<TLRPC.Document> documents = attribute.documents;
-                            for (int a = 0, N = documents.size(); a < N; a++) {
-                                TLRPC.Document document = documents.get(a);
-                                if ("application/x-tgtheme-android".equals(document.mime_type)) {
-                                    drawInstantView = true;
-                                    drawInstantViewType = 7;
-                                    androidThemeDocument = document;
-                                    break;
-                                }
-                            }
-                            if (drawInstantView) {
-                                break;
-                            }
-                            if (attribute.settings != null) {
-                                drawInstantView = true;
-                                drawInstantViewType = 7;
-                                androidThemeSettings = attribute.settings;
-                                break;
-                            }
-                        }
-                    } else if ("telegram_story".equals(webpageType)) {
-                        for (int b = 0, N2 = webpage.attributes.size(); b < N2; b++) {
-                            TLRPC.WebPageAttribute attribute_ = webpage.attributes.get(b);
-                            if (!(attribute_ instanceof TLRPC.TL_webPageAttributeStory)) {
-                                continue;
-                            }
-                            drawInstantView = true;
-                            drawInstantViewType = 17;
-                            TLRPC.TL_webPageAttributeStory attribute = (TLRPC.TL_webPageAttributeStory) attribute_;
-                            storyItem = attribute.storyItem;
-                            if (storyItem != null) {
-                                storyItem.messageId = messageObject.getId();
-                                storyItem.dialogId = DialogObject.getPeerDialogId(attribute.peer);
-                                if (storyItem instanceof TL_stories.TL_storyItemDeleted) {
-                                    drawInstantView = false;
-                                    hasLinkPreview = false;
-                                    drawInstantViewType = 0;
-                                }
-                            } else {
-                                drawInstantView = false;
-                                hasLinkPreview = false;
-                                drawInstantViewType = 0;
-                            }
-                            break;
-                        }
-                    } else if ("telegram_background".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 6;
-                        try {
-                            Uri url = Uri.parse(MessageObject.getMedia(messageObject.messageOwner).webpage.url);
-                            ensureLinkPreview().imageBackgroundIntensity = Utilities.parseInt(url.getQueryParameter("intensity"));
-                            String bgColor = url.getQueryParameter("bg_color");
-                            String rotation = url.getQueryParameter("rotation");
-                            if (rotation != null) {
-                                ensureLinkPreview().imageBackgroundGradientRotation = Utilities.parseInt(rotation);
-                            }
-                            if (TextUtils.isEmpty(bgColor)) {
-                                TLRPC.Document document = messageObject.getDocument();
-                                if (document != null && "image/png".equals(document.mime_type)) {
-                                    bgColor = "ffffff";
-                                }
-                                if (ensureLinkPreview().imageBackgroundIntensity == 0) {
-                                    ensureLinkPreview().imageBackgroundIntensity = 50;
-                                }
-                            }
-                            if (bgColor != null) {
-                                ensureLinkPreview().imageBackgroundColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                int averageColor = ensureLinkPreview().imageBackgroundColor;
-                                if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                    ensureLinkPreview().imageBackgroundGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                    averageColor = AndroidUtilities.getAverageColor(ensureLinkPreview().imageBackgroundColor, ensureLinkPreview().imageBackgroundGradientColor1);
-                                }
-                                if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                    ensureLinkPreview().imageBackgroundGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                }
-                                if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                    ensureLinkPreview().imageBackgroundGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                }
-                                if (ensureLinkPreview().imageBackgroundIntensity < 0) {
-                                    imageBackgroundSideColor = 0xff111111;
-                                } else {
-                                    imageBackgroundSideColor = AndroidUtilities.getPatternSideColor(averageColor);
-                                }
-                                photoImage.setColorFilter(new PorterDuffColorFilter(AndroidUtilities.getPatternColor(averageColor), PorterDuff.Mode.SRC_IN));
-                                photoImage.setAlpha(Math.abs(ensureLinkPreview().imageBackgroundIntensity) / 100.0f);
-                            } else {
-                                String color = url.getLastPathSegment();
-                                if (color != null && color.length() >= 6) {
-                                    ensureLinkPreview().imageBackgroundColor = Integer.parseInt(color.substring(0, 6), 16) | 0xff000000;
-                                    if (color.length() >= 13 && AndroidUtilities.isValidWallChar(color.charAt(6))) {
-                                        ensureLinkPreview().imageBackgroundGradientColor1 = Integer.parseInt(color.substring(7, 13), 16) | 0xff000000;
-                                    }
-                                    if (color.length() >= 20 && AndroidUtilities.isValidWallChar(color.charAt(13))) {
-                                        ensureLinkPreview().imageBackgroundGradientColor2 = Integer.parseInt(color.substring(14, 20), 16) | 0xff000000;
-                                    }
-                                    if (color.length() == 27 && AndroidUtilities.isValidWallChar(color.charAt(20))) {
-                                        ensureLinkPreview().imageBackgroundGradientColor3 = Integer.parseInt(color.substring(21), 16) | 0xff000000;
-                                    }
-                                    currentPhotoObject = new TLRPC.TL_photoSizeEmpty();
-                                    currentPhotoObject.type = "s";
-                                    currentPhotoObject.w = dp(180);
-                                    currentPhotoObject.h = dp(150);
-                                    currentPhotoObject.location = new TLRPC.TL_fileLocationUnavailable();
-                                }
-                            }
-                        } catch (Exception ignore) {
-
-                        }
-                    } else if ("telegram_auction".equals(webpageType)) {
-                        final TLRPC.TL_webPageAttributeStarGiftAuction attr =
-                            TlUtils.findFirstInstance(webpage.attributes, TLRPC.TL_webPageAttributeStarGiftAuction.class);
-                        drawInstantView = true;
-                        drawInstantViewType = 26;
-                        if (attr != null) {
-                            instantViewTypeIsGiftAuction = attr.gift;
-                            stargift = attr.gift;
-                            starGiftAuction = attr;
-                        }
-                    } else if ("telegram_stickerset".equals(webpageType)) {
-                        final TLRPC.TL_webPageAttributeStickerSet attr =
-                            TlUtils.findFirstInstance(webpage.attributes, TLRPC.TL_webPageAttributeStickerSet.class);
-                        drawInstantView = true;
-                        if (attr != null && attr.emojis) {
-                            drawInstantViewType = 24;
-                        } else {
-                            drawInstantViewType = 23;
-                        }
-                        isSmallImage = true;
-                        if (attr != null) {
-                            stickers = attr.stickers;
-                            stickersTextColor = attr.text_color;
-                        }
-                    } else if ("telegram_collection".equals(webpageType)) {
-                        TLRPC.TL_webPageAttributeStarGiftCollection attr =
-                            TlUtils.findFirstInstance(webpage.attributes, TLRPC.TL_webPageAttributeStarGiftCollection.class);
-                        drawInstantView = true;
-                        drawInstantViewType = 28;
-                        isSmallImage = true;
-                        if (attr != null) {
-                            stickers = attr.icons;
-                            stickersTextColor = false;
-                        }
-                    } else if ("telegram_call".equals(webpageType)) {
-                        drawInstantView = true;
-                        drawInstantViewType = 27;
-                    }
-                } else if (siteName != null) {
-                    siteName = siteName.toLowerCase();
-                    if ((siteName.equals("instagram") || siteName.equals("twitter") || "telegram_album".equals(webpageType) || "telegram_story_album".equals(webpageType)) && webpage.cached_page instanceof TL_iv.TL_page &&
-                            (webpage.photo instanceof TLRPC.TL_photo || MessageObject.isVideoDocument(webpage.document))) {
-                        drawInstantView = false;
-                        slideshow = true;
-                        ArrayList<TL_iv.PageBlock> blocks = MessageObject.getMedia(messageObject.messageOwner).webpage.cached_page.blocks;
-                        int count = 1;
-                        for (int a = 0; a < blocks.size(); a++) {
-                            TL_iv.PageBlock block = blocks.get(a);
-                            if (block instanceof TL_iv.pageBlockSlideshow) {
-                                TL_iv.pageBlockSlideshow b = (TL_iv.pageBlockSlideshow) block;
-                                count = b.items.size();
-                            } else if (block instanceof TL_iv.pageBlockCollage) {
-                                TL_iv.pageBlockCollage b = (TL_iv.pageBlockCollage) block;
-                                count = b.items.size();
-                            }
-                        }
-                        String str = formatString("Of", R.string.Of, 1, count);
-                        ensureLinkPreview().photosCountWidth = (int) Math.ceil(Theme.chat_durationPaint.measureText(str));
-                        ensureLinkPreview().photosCountLayout = new StaticLayout(str, Theme.chat_durationPaint, ensureLinkPreview().photosCountWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                    }
-                }
-                if (messageObject.isRepostPreview) {
-                    drawInstantView = false;
-                }
-                backgroundWidth = maxWidth;
-                if (hasLinkPreview && !linkPreviewAbove || hasGamePreview || hasInvoicePreview || maxWidth - messageObject.getLastLineWidth() < timeMore) {
-                    backgroundWidth = Math.max(backgroundWidth, messageObject.getLastLineWidth()) + dp(31);
-                    backgroundWidth = Math.max(backgroundWidth, timeWidth + dp(31));
-                } else {
-                    int diff = backgroundWidth - messageObject.getLastLineWidth();
-                    if (diff >= 0 && diff <= timeMore) {
-                        backgroundWidth = backgroundWidth + timeMore - diff + dp(31);
-                    } else {
-                        backgroundWidth = Math.max(backgroundWidth, messageObject.getLastLineWidth() + timeMore) + dp(31);
-                    }
-                }
-                availableTimeWidth = backgroundWidth - dp(31);
-                if (messageObject.isRoundVideo()) {
-                    availableTimeWidth -= Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) + (messageObject.isOutOwner() ? 0 : dp(64));
-                }
-
-                setMessageObjectInternal(messageObject);
-                giveawayMessageCell.setMessageContent(messageObject, getParentWidth(), forwardedNameWidth);
-                giveawayResultsMessageCell.setMessageContent(messageObject, getParentWidth(), forwardedNameWidth);
-
-                if (messageObject.type == MessageObject.TYPE_ARTICLE) {
-                    if (messageObject.richLayout == null) {
-                        messageObject.richLayout = new RichMessageLayout(messageObject, maxWidth, null);
-                    }
-                    if (isCellAttachedToWindow()) {
-                        messageObject.richLayout.attach(this);
-                    }
-                    messageObject.richLayout.setTypingAnimator(botDraftTypingAnimator);
-                    if (botDraftTypingAnimator != null) {
-                        botDraftTypingAnimator.setBlocks(messageObject.richLayout.getAnimatorBlocks());
-                    }
-                    backgroundWidth = messageObject.richLayout.getMinWidth() + getExtraTextX() * 2;
-                } else if (messageObject.isSponsored()) {
-                    if (AndroidUtilities.isTablet()) {
-                        backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50), dp(270));
-                    } else {
-                        backgroundWidth = Math.min(getParentWidth() - dp(50), dp(270));
-                    }
-                } else if (messageObject.isWideModeSupported()) {
-                    int defaultWidth = messageObject.textWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
-
-                    int bounds = dp(messageObject.getWideMessageBounds());
-                    int wideWidth = getParentWidth() - bounds;
-
-                    if (messageObject.isWideModeSupported() && defaultWidth >= wideWidth) {
-                        messageObject.setForceDrawDirectShare(false);
-                        messageObject.textWidth = wideWidth;
-                        backgroundWidth = wideWidth;
-                    } else {
-                        messageObject.setForceDrawDirectShare(true);
-                        backgroundWidth = defaultWidth;
-                    }
-                } else {
-                    backgroundWidth = messageObject.textWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
-                }
-                if (messageObject.isSponsored()) {
-                    totalHeight = dp(22.5f);
-                } else if (messageObject.type == MessageObject.TYPE_ARTICLE && widgetTimeOver()) {
-                    // No time line: the widget ends the bubble 2 dp inside its edge, as on the sides and the top
-                    // (textY is 5 dp from the bubble's top without a name), and the time goes over its corner.
-                    totalHeight = messageObject.richLayout.getHeight() + dp(8 + (namesOffset <= 0 ? -3 : 2) + 5) + namesOffset;
-                } else if (messageObject.type == MessageObject.TYPE_ARTICLE) {
-                    totalHeight = messageObject.richLayout.getHeight() + dp(19.5f) + namesOffset;
-                } else {
-                    totalHeight = messageObject.textHeight() + dp(19.5f) + namesOffset;
-                }
-
-                if (!reactionsLayoutInBubble.isSmall) {
-                    int availableWidth = maxWidth;
-                    if (messageObject.isGiveaway()) {
-                        availableWidth = giveawayMessageCell.getMeasuredWidth();
-                    } else if (messageObject.isGiveawayResults()) {
-                        availableWidth = giveawayResultsMessageCell.getMeasuredWidth();
-                    }
-                    measuredReactions = true;
-                    reactionsLayoutInBubble.measure(availableWidth, Gravity.LEFT);
-                    if (!reactionsLayoutInBubble.isEmpty) {
-                        reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(8);
-                        if (reactionsLayoutInBubble.width > backgroundWidth) {
-                            backgroundWidth = reactionsLayoutInBubble.width;
-                        }
-
-                        totalHeight += reactionsLayoutInBubble.totalHeight;
-                    }
-                }
-                if (drawPinnedTop) {
-                    namesOffset -= dp(1);
-                }
-                if (currentMessageObject != null && currentMessageObject.hasCodeAtTop && namesOffset > 0) {
-                    totalHeight += dp(5);
-                }
-
-                int maxChildWidth = backgroundWidth;
-                maxChildWidth = Math.max(maxChildWidth, nameWidth);
-                maxChildWidth = Math.max(maxChildWidth, sideNameWidth);
-                maxChildWidth = Math.max(maxChildWidth, forwardedNameWidth);
-                maxChildWidth = Math.max(maxChildWidth, replyNameWidth);
-                maxChildWidth = Math.max(maxChildWidth, ephemeralWidth);
-                if (drawSummaryReply && summaryTitle != null && summarySubtitle != null) {
-                    maxChildWidth = Math.max(maxChildWidth, dp(20) + (int) Math.max(summaryTitle.getWidth(), summarySubtitle.getWidth()));
-                }
-                maxChildWidth = Math.max(maxChildWidth, replyTextWidth);
-                if (commentLayout != null && drawSideButton != 3) {
-                    maxChildWidth = Math.max(maxChildWidth, totalCommentWidth);
-                }
-                int maxWebWidth = 0;
-
-                if (hasLinkPreview || hasGamePreview || hasInvoicePreview) {
-                    int linkPreviewMaxWidth;
-                    if (currentMessageObject.isRepostPreview) {
-                        linkPreviewMaxWidth = currentMessageObject.getMaxMessageTextWidth();
-                    } else if (AndroidUtilities.isTablet()) {
-                        linkPreviewMaxWidth = AndroidUtilities.getMinTabletSide() - dp(80 + (isSideMenued ? 68 : drawAvatar ? 52 : 0));
-                    } else {
-                        linkPreviewMaxWidth = getParentWidth() - dp(80 + (isSideMenued ? 68 : drawAvatar ? 52 : 0));
-                    }
-                    if (drawSideButton != 0) {
-                        linkPreviewMaxWidth -= dp(currentMessageObject.isSaved && currentMessageObject.isOutOwner() ? 25 : 20);
-                    }
-                    int site_name_additionalWidth = 0;
-                    CharSequence site_name;
-                    CharSequence titleLabel = null;
-                    String title;
-                    CharSequence author;
-                    String description;
-                    TLObject peerPhoto = null;
-                    TLRPC.Photo photo;
-                    TLRPC.Document document;
-                    TLRPC.Photo documentCover = null;
-                    WebFile webDocument;
-                    int duration;
-                    boolean smallImage;
-                    String type;
-                    final int smallImageSide = dp(48), smallSideMargin = dp(10);
-                    CharSequence overrideDescrption = null;
-                    if (messageObject.isSponsored()) {
-                        if (messageObject.sponsoredCanReport) {
-                            site_name = getString(R.string.SponsoredMessageAd);
-                            titleLabel = getString(R.string.SponsoredMessageAdWhatIsThis);
-                        } else if (messageObject.sponsoredRecommended) {
-                            site_name = getString(R.string.SponsoredMessage2Recommended);
-                        } else {
-                            site_name = getString(R.string.SponsoredMessage2);
-                        }
-                        title = messageObject.customName != null ? messageObject.customName : getAuthorName();
-                        webDocument = null;
-                        overrideDescrption = messageObject.messageText;
-                        description = overrideDescrption != null ? overrideDescrption.toString() : null;
-                        author = null;
-                        document = null;
-                        photo = messageObject.sponsoredPhoto;
-                        isSmallImage = photo != null || peerPhoto != null;
-                        smallImage = true;
-                        duration = 0;
-                        type = null;
-                        if (messageObject.sponsoredMedia != null) {
-                            if (messageObject.sponsoredMedia instanceof TLRPC.TL_messageMediaDocument) {
-                                TLRPC.TL_messageMediaDocument media = (TLRPC.TL_messageMediaDocument) messageObject.sponsoredMedia;
-                                document = media.document;
-                                duration = (int) MessageObject.getDocumentDuration(media.document);
-                            } else if (messageObject.sponsoredMedia instanceof TLRPC.TL_messageMediaPhoto) {
-                                TLRPC.TL_messageMediaPhoto media = (TLRPC.TL_messageMediaPhoto) messageObject.sponsoredMedia;
-                                photo = media.photo;
-                            }
-                            smallImage = false;
-                            isSmallImage = false;
-                        }
-                        linkPreviewAbove = false;
-                    } else if (drawInstantViewType == 19) {
-                        site_name = null;
-                        title = null;
-                        webDocument = null;
-                        description = null;
-                        photo = null;
-                        author = null;
-                        document = null;
-                        duration = 0;
-                        type = null;
-                        isSmallImage = false;
-                        linkPreviewAbove = false;
-                        smallImage = false;
-                    } else if (drawInstantViewType == 17) {
-                        site_name = null;
-                        TLRPC.User user = storyItem == null ? null : MessagesController.getInstance(currentAccount).getUser(storyItem.dialogId);
-                        if (storyItem instanceof TL_stories.TL_storyItemDeleted) {
-                            site_name_additionalWidth += dp(14);
-                            site_name = StoriesUtilities.createExpiredStoryString();
-                        } else if (user != null) {
-                            site_name = UserObject.getUserName(user);
-                        } else {
-                            site_name = webpage == null ? null : webpage.title;
-                        }
-                        title = null;
-                        description = storyItem != null ? storyItem.caption : (webpage == null ? null : webpage.description);
-                        author = null;
-                        document = storyItem != null && storyItem.media != null && storyItem.media.document != null ? storyItem.media.document : (webpage == null ? null : webpage.document);
-                        photo = storyItem != null && storyItem.media != null && storyItem.media.photo != null ? storyItem.media.photo : (webpage == null ? null : webpage.photo);
-                        webDocument = null;
-                        type = webpage == null ? null : webpage.type;
-                        duration = storyItem != null && storyItem.media != null && storyItem.media.document != null ? (int) MessageObject.getDocumentDuration(storyItem.media.document) : 0;
-                        smallImage = false;
-                        isSmallImage = false;
-                        linkPreviewAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media;
-                    } else if (hasLinkPreview) {
-                        TLRPC.TL_webPage webPage = (TLRPC.TL_webPage) webpage;
-                        site_name = webPage.site_name;
-                        title = drawInstantViewType != 6 && drawInstantViewType != 7 ? webPage.title : null;
-                        if (instantViewTypeIsGiftAuction != null) {
-                            if (instantViewTypeIsGiftAuction.auction_start_date > ConnectionsManager.getInstance(currentAccount).getCurrentTime()) {
-                                title = getString(R.string.Gift2LinkUpcomingAuction);
-                            } else {
-                                title = getString(R.string.Gift2LinkGiftAuction);
-                            }
-                        }
-                        author = drawInstantViewType != 6 && drawInstantViewType != 7 ? webPage.author : null;
-                        description = drawInstantViewType != 6 && drawInstantViewType != 7 ? webPage.description : null;
-                        photo = webPage.photo;
-                        webDocument = null;
-                        if (drawInstantViewType == 7) {
-                            if (androidThemeSettings != null) {
-                                document = new DocumentObject.ThemeDocument(androidThemeSettings);
-                            } else {
-                                document = androidThemeDocument;
-                            }
-                        } else {
-                            document = webPage.document;
-                        }
-                        if (photo != null && document != null && webPage.video_cover_photo) {
-                            documentCover = photo;
-                            photo = null;
-                        }
-                        type = webPage.type;
-                        duration = webPage.duration;
-                        if (site_name != null && photo != null && site_name.toString().toLowerCase().equals("instagram")) {
-                            linkPreviewMaxWidth = Math.max(AndroidUtilities.displaySize.y / 3, currentMessageObject.textWidth);
-                        }
-                        final boolean isSmallImageType = isSmallImageLinkPreviewType(type);
-                        smallImage = !slideshow && (!drawInstantView || drawInstantViewType == 1 || drawInstantViewType == 29 || drawInstantViewType == 2 || drawInstantViewType == 9 || drawInstantViewType == 11 || drawInstantViewType == 25 || drawInstantViewType == 13 || drawInstantViewType == 18 || drawInstantViewType == 20 || drawInstantViewType == 22 || drawInstantViewType == INSTANT_BUTTON_TYPE_PROFILE || drawInstantViewType == INSTANT_BUTTON_TYPE_AI_STYLE) && document == null && isSmallImageType || (drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty();
-                        TLRPC.MessageMedia media = MessageObject.getMedia(messageObject.messageOwner);
-                        if (media != null && !(drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28 || drawInstantViewType == 25)) {
-                            if (media.force_large_media) {
-                                smallImage = false;
-                            }
-                            if (media.force_small_media) {
-                                smallImage = true;
-                            }
-                        }
-                        if (isCompactLayout() && !slideshow && document == null) {
-                            // compact previews always show the photo as a thumbnail on the right
-                            smallImage = true;
-                        }
-                        linkPreviewAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media;
-                        isSmallImage = smallImage && type != null && currentMessageObject.photoThumbs != null || (drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty() || emoji_id != 0;
-                    } else if (hasInvoicePreview) {
-                        TLRPC.TL_messageMediaInvoice invoice = (TLRPC.TL_messageMediaInvoice) MessageObject.getMedia(messageObject.messageOwner);
-                        site_name = MessageObject.getMedia(messageObject.messageOwner).title;
-                        title = null;
-                        description = null;
-                        photo = null;
-                        author = null;
-                        document = null;
-                        if (invoice.webPhoto instanceof TLRPC.TL_webDocument) {
-                            webDocument = WebFile.createWithWebDocument(invoice.webPhoto);
-                        } else {
-                            webDocument = null;
-                        }
-                        duration = 0;
-                        type = "invoice";
-                        isSmallImage = false;
-                        linkPreviewAbove = false;
-                        smallImage = false;
-                    } else {
-                        TLRPC.TL_game game = MessageObject.getMedia(messageObject.messageOwner).game;
-                        site_name = game.title;
-                        title = null;
-                        webDocument = null;
-                        description = TextUtils.isEmpty(messageObject.messageText) ? game.description : null;
-                        photo = game.photo;
-                        author = null;
-                        document = game.document;
-                        duration = 0;
-                        type = "game";
-                        isSmallImage = false;
-                        linkPreviewAbove = false;
-                        smallImage = false;
-                    }
-                    if (drawInstantViewType == 18) {
-                        site_name = getString("BoostChannel", R.string.BoostChannel);
-                    } else if (drawInstantViewType == 22) {
-                        site_name = getString("BoostGroup", R.string.BoostGroup);
-                    } else if (drawInstantViewType == 11) {
-                        site_name = getString("VoipChannelVoiceChat", R.string.VoipChannelVoiceChat);
-                    } else if (drawInstantViewType == 25) {
-                        site_name = getString("VoipGroupVoiceChat", R.string.VoipGroupVoiceChat);
-                    } else if (drawInstantViewType == 9) {
-                        site_name = getString("VoipGroupVideoChat", R.string.VoipGroupVideoChat);
-                    } else if (drawInstantViewType == 6) {
-                        site_name = getString("ChatBackground", R.string.ChatBackground);
-                    } else if ("telegram_theme".equals(webpageType)) {
-                        site_name = getString("ColorTheme", R.string.ColorTheme);
-                    }
-                    if (stargift != null) {
-                        description = null;
-                    }
-
-                    int additinalWidth = dp(20);
-                    if (hasInvoicePreview) {
-                        additinalWidth = 0;
-                    }
-                    if (drawInstantViewType == 17) {
-                        additinalWidth += dp(20);
-                    }
-                    int restLinesCount = 3;
-                    linkPreviewMaxWidth -= additinalWidth;
-
-                    if (currentMessageObject.photoThumbs == null && photo != null) {
-                        currentMessageObject.generateThumbs(true);
-                    }
-
-                    totalHeight += giveawayMessageCell.getMeasuredHeight();
-                    linkPreviewHeight += giveawayMessageCell.getMeasuredHeight();
-                    totalHeight += giveawayResultsMessageCell.getMeasuredHeight();
-                    linkPreviewHeight += giveawayResultsMessageCell.getMeasuredHeight();
-                    maxChildWidth = Math.max(maxChildWidth, giveawayMessageCell.getMeasuredWidth());
-                    maxChildWidth = Math.max(maxChildWidth, giveawayResultsMessageCell.getMeasuredWidth());
-
-                    if (site_name != null) {
-                        try {
-                            int width = (int) Math.ceil(Theme.chat_replyNamePaint.measureText(site_name.toString()) + 1 + site_name_additionalWidth);
-                            int restLines = 0;
-                            if (!isSmallImage) {
-                                siteNameLayout = new StaticLayout(site_name, Theme.chat_replyNamePaint, Math.min(width, linkPreviewMaxWidth), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                            } else {
-                                restLines = restLinesCount;
-                                siteNameLayout = generateStaticLayout(site_name, Theme.chat_replyNamePaint, linkPreviewMaxWidth, linkPreviewMaxWidth - smallImageSide - smallSideMargin, restLinesCount, 1);
-                                restLinesCount -= siteNameLayout.getLineCount();
-                            }
-                            siteNameLeft = siteNameLayout.getWidth();
-                            siteNameLayoutWidth = 0;
-                            for (int i = 0; i < siteNameLayout.getLineCount(); ++i) {
-                                int left = (int) siteNameLayout.getLineLeft(i);
-                                if (i > 0 && (siteNameLeft == 0) != (left == 0)) {
-                                    siteNameLayoutWidth = siteNameLayout.getWidth();
-                                }
-                                siteNameLeft = Math.min(siteNameLeft, left);
-                                siteNameLayoutWidth = Math.max(siteNameLayoutWidth, siteNameLayout.getLineWidth(i));
-                            }
-                            int height = siteNameLayout.getLineBottom(siteNameLayout.getLineCount() - 1);
-                            linkPreviewHeight += height;
-                            totalHeight += height;
-                            int layoutWidth = 0;
-                            for (int a = 0; a < siteNameLayout.getLineCount(); ++a) {
-                                int lineLeft = (int) Math.max(0, siteNameLayout.getLineLeft(a));
-                                int lineWidth;
-                                if (lineLeft != 0) {
-                                    lineWidth = siteNameLayout.getWidth() - lineLeft;
-                                } else {
-                                    int max = linkPreviewMaxWidth;
-                                    if (a < restLines || lineLeft != 0 && isSmallImage) {
-                                        max -= smallImageSide + smallSideMargin;
-                                    }
-                                    lineWidth = (int) Math.min(max, Math.ceil(siteNameLayout.getLineWidth(a)));
-                                }
-                                if (a < restLines || lineLeft != 0 && isSmallImage) {
-                                    lineWidth += smallImageSide + smallSideMargin;
-                                }
-                                layoutWidth = Math.max(layoutWidth, lineWidth);
-                            }
-                            siteNameWidth = width = layoutWidth;
-                            maxChildWidth = Math.max(maxChildWidth, width + additinalWidth);
-                            maxWebWidth = Math.max(maxWebWidth, width + additinalWidth);
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    if (titleLabel != null) {
-                        try {
-                            int width = (int) Math.ceil(Theme.chat_titleLabelTextPaint.measureText(titleLabel.toString()));
-                            titleLabelLayout = new StaticLayout(titleLabel, Theme.chat_titleLabelTextPaint, Math.min(width, linkPreviewMaxWidth), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                            titleLabelLayoutWidth = titleLabelLayout.getLineWidth(0);
-                            titleLabelLayoutHeight = titleLabelLayout.getLineBottom(0);
-                            maxChildWidth = Math.max(maxChildWidth, siteNameWidth + width + additinalWidth);
-                            maxWebWidth = Math.max(maxWebWidth, siteNameWidth + width + additinalWidth);
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    boolean titleIsRTL = false;
-                    if (title != null) {
-                        try {
-                            titleX = Integer.MAX_VALUE;
-                            if (linkPreviewHeight != 0) {
-                                linkPreviewHeight += dp(2);
-                                totalHeight += dp(2);
-                            }
-                            int restLines = 0;
-                            CharSequence titleCs = title;
-                            try {
-                                titleCs = Emoji.replaceEmoji(title, Theme.chat_replyNamePaint.getFontMetricsInt(), false);
-                            } catch (Exception ignore) {
-                            }
-                            int maxLines = 4;
-                            if (currentMessageObject.isRepostPreview) {
-                                maxLines = 1;
-                            }
-                            if (!isSmallImage) {
-                                titleLayout = StaticLayoutEx.createStaticLayout(titleCs, Theme.chat_replyNamePaint, linkPreviewMaxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, dp(1), false, TextUtils.TruncateAt.END, linkPreviewMaxWidth, maxLines);
-                            } else {
-                                restLines = restLinesCount;
-                                titleLayout = generateStaticLayout(titleCs, Theme.chat_replyNamePaint, linkPreviewMaxWidth, linkPreviewMaxWidth - smallImageSide - smallSideMargin, restLinesCount, maxLines);
-                                restLinesCount -= titleLayout.getLineCount();
-                            }
-
-                            ensureLinkPreview().titleLayoutWidth = 0;
-                            ensureLinkPreview().titleLayoutLeft = titleLayout.getWidth();
-                            for (int a = 0; a < titleLayout.getLineCount(); a++) {
-                                ensureLinkPreview().titleLayoutLeft = (int) Math.min(ensureLinkPreview().titleLayoutLeft, titleLayout.getLineLeft(a));
-                                float width = titleLayout.getLineWidth(a);
-                                if (a < restLines || ensureLinkPreview().titleLayoutLeft != 0 && isSmallImage) {
-                                    width += smallImageSide + smallSideMargin;
-                                }
-                                ensureLinkPreview().titleLayoutWidth = (int) Math.max(ensureLinkPreview().titleLayoutWidth, width);
-                            }
-                            maxChildWidth = Math.max(maxChildWidth, ensureLinkPreview().titleLayoutWidth + additinalWidth);
-                            maxWebWidth = Math.max(maxWebWidth, ensureLinkPreview().titleLayoutWidth + additinalWidth);
-                            titleIsRTL = ensureLinkPreview().titleLayoutLeft != 0;
-
-                            int height = titleLayout.getLineBottom(titleLayout.getLineCount() - 1);
-                            linkPreviewHeight += height;
-                            totalHeight += height;
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-                    if (titleIsRTL && isSmallImage) {
-                        linkPreviewMaxWidth -= dp(48);
-                    }
-
-                    if (author != null && title == null) {
-                        try {
-                            if (linkPreviewHeight != 0) {
-                                linkPreviewHeight += dp(2);
-                                totalHeight += dp(2);
-                            }
-                            try {
-                                author = Emoji.replaceEmoji(author, Theme.chat_replyNamePaint.getFontMetricsInt(), false);
-                            } catch (Exception ignore) {
-                            }
-                            if (restLinesCount == 3 && (!isSmallImage || description == null)) {
-                                ensureLinkPreview().authorLayout = new StaticLayout(author, Theme.chat_replyNamePaint, linkPreviewMaxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                            } else {
-                                ensureLinkPreview().authorLayout = generateStaticLayout(author, Theme.chat_replyNamePaint, linkPreviewMaxWidth, linkPreviewMaxWidth - smallImageSide - smallSideMargin, restLinesCount, 1);
-                                restLinesCount -= ensureLinkPreview().authorLayout.getLineCount();
-                            }
-                            ensureLinkPreview().authorLayoutLeft = ensureLinkPreview().authorLayout.getWidth();
-                            ensureLinkPreview().authorLayoutWidth = 0;
-                            for (int i = 0; i < ensureLinkPreview().authorLayout.getLineCount(); ++i) {
-                                int left = (int) ensureLinkPreview().authorLayout.getLineLeft(i);
-                                if (i > 0 && (ensureLinkPreview().authorLayoutLeft == 0) != (left == 0)) {
-                                    ensureLinkPreview().authorLayoutWidth = ensureLinkPreview().authorLayout.getWidth();
-                                }
-                                ensureLinkPreview().authorLayoutLeft = (int) Math.min(ensureLinkPreview().authorLayoutLeft, left);
-                                ensureLinkPreview().authorLayoutWidth = (int) Math.max(ensureLinkPreview().authorLayoutWidth, ensureLinkPreview().authorLayout.getLineWidth(i));
-                            }
-                            int height = ensureLinkPreview().authorLayout.getLineBottom(ensureLinkPreview().authorLayout.getLineCount() - 1);
-                            linkPreviewHeight += height;
-                            totalHeight += height;
-                            maxChildWidth = Math.max(maxChildWidth, ensureLinkPreview().authorLayoutWidth + additinalWidth);
-                            maxWebWidth = Math.max(maxWebWidth, ensureLinkPreview().authorLayoutWidth + additinalWidth);
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    if (description != null) {
-                        try {
-                            descriptionX = 0;
-                            currentMessageObject.generateLinkDescription();
-                            if (linkPreviewHeight != 0) {
-                                linkPreviewHeight += dp(2);
-                                totalHeight += dp(2);
-                            }
-                            int restLines = 0;
-                            boolean allowAllLines = site_name != null && site_name.toString().toLowerCase().equals("twitter");
-                            CharSequence text = overrideDescrption != null ? overrideDescrption : messageObject.linkDescription;
-                            boolean isRTL = AndroidUtilities.isRTL(text);
-                            int maxLines = isCompactLayout() ? 3 : allowAllLines ? 100 : (currentMessageObject.isRepostPreview ? 3 : 6);
-                            if (restLinesCount == 3 && !isSmallImage) {
-                                descriptionLayout = StaticLayoutEx.createStaticLayout(text, Theme.chat_replyTextPaint, linkPreviewMaxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, dp(1), false, TextUtils.TruncateAt.END, linkPreviewMaxWidth, maxLines);
-                            } else {
-                                restLines = restLinesCount;
-                                descriptionLayout = generateStaticLayout(text, Theme.chat_replyTextPaint, linkPreviewMaxWidth - (isRTL ? smallImageSide + 2 * smallSideMargin : 0), linkPreviewMaxWidth - smallImageSide - 2 * smallSideMargin, restLinesCount, maxLines);
-                            }
-                            animatedEmojiDescriptionStack = AnimatedEmojiSpan.update(AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, this, false, animatedEmojiDescriptionStack, descriptionLayout);
-
-                            int height = descriptionLayout.getLineBottom(descriptionLayout.getLineCount() - 1);
-                            linkPreviewHeight += height;
-                            totalHeight += height;
-
-                            descriptionLayoutWidth = 0;
-                            int descriptionLayoutLeft = descriptionLayout.getWidth(), descriptionLayoutRight = 0;
-                            for (int a = 0; a < descriptionLayout.getLineCount(); a++) {
-                                descriptionLayoutLeft = (int) Math.min(descriptionLayoutLeft, descriptionLayout.getLineLeft(a));
-                                int addright = 0;
-                                if (a < restLines || restLines != 0 && descriptionLayoutLeft != 0 && isSmallImage) {
-                                    addright = smallImageSide + smallSideMargin;
-                                }
-                                descriptionLayoutRight = (int) Math.max(descriptionLayoutRight, descriptionLayout.getLineRight(a) + addright);
-                            }
-                            descriptionLayoutWidth = Math.abs(descriptionLayoutRight - descriptionLayoutLeft);
-                            this.descriptionLayoutLeft = descriptionLayoutLeft;
-                            if (maxWebWidth < descriptionLayoutWidth + additinalWidth) {
-                                maxWebWidth = descriptionLayoutWidth + additinalWidth;
-                            }
-                            maxChildWidth = Math.max(maxChildWidth, descriptionLayoutWidth + additinalWidth);
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    if (smallImage && (descriptionLayout == null && titleLayout == null)) {
-                        smallImage = false;
-                        isSmallImage = false;
-                    }
-                    int maxPhotoWidth = smallImage ? smallImageSide : linkPreviewMaxWidth;
-
-                    if (drawInstantViewType == 17) {
-                        if (storyItem != null && storyItem.media != null) {
-                            int side = (int) (maxPhotoWidth * 16f / 9f);
-                            if (storyItem.media.document != null) {
-                                document = storyItem.media.document;
-                                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, side);
-                                if (currentMessageObject.strippedThumb == null) {
-                                    currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
-                                } else {
-                                    currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                                }
-                                if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
-                                    for (int a = 0; a < document.attributes.size(); a++) {
-                                        TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                        if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
-                                            currentPhotoObject.w = attribute.w;
-                                            currentPhotoObject.h = attribute.h;
-                                            break;
-                                        }
-                                    }
-                                    if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
-                                        currentPhotoObject.w = dp(150);
-                                        currentPhotoObject.h = (int) (currentPhotoObject.w / 9f * 16f);
-                                    }
-                                }
-                                documentAttach = document;
-                            } else if (storyItem.media.photo != null) {
-                                photo = storyItem.media.photo;
-                                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, side);
-                                if (currentMessageObject.strippedThumb == null) {
-                                    currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, 40);
-                                } else {
-                                    currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                                }
-                            }
-                            photoParentObject = storyItem;
-                            documentAttachType = DOCUMENT_ATTACH_TYPE_STORY;
-                        }
-                    } else if (document != null) {
-                        if (MessageObject.isRoundVideoDocument(document)) {
-                            currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
-                            photoParentObject = document;
-                            documentAttach = document;
-                            isSmallImage = smallImage = false;
-                            documentAttachType = DOCUMENT_ATTACH_TYPE_ROUND;
-                        } else if (MessageObject.isGifDocument(document, messageObject.hasValidGroupId())) {
-                            if (!messageObject.isGame() && !(SharedConfig.isAutoplayGifs() && !messageObject.isRepostPreview)) {
-                                messageObject.gifState = 1;
-                            }
-                            photoImage.setAllowStartAnimation(messageObject.gifState != 1);
-                            currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
-                            if (currentPhotoObject != null) {
-                                photoParentObject = document;
-                            } else if (photo != null) {
-                                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, 90);
-                                photoParentObject = photo;
-                            }
-                            if (currentPhotoObject != null && (currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
-                                for (int a = 0; a < document.attributes.size(); a++) {
-                                    TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                    if (attribute instanceof TLRPC.TL_documentAttributeImageSize || attribute instanceof TLRPC.TL_documentAttributeVideo) {
-                                        currentPhotoObject.w = attribute.w;
-                                        currentPhotoObject.h = attribute.h;
-                                        break;
-                                    }
-                                }
-                                if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
-                                    currentPhotoObject.w = currentPhotoObject.h = dp(150);
-                                }
-                            }
-                            documentAttach = document;
-                            documentAttachType = DOCUMENT_ATTACH_TYPE_GIF;
-                        } else if (MessageObject.isVideoDocument(document)) {
-                            if (documentCover != null) {
-                                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(documentCover.sizes, AndroidUtilities.getPhotoSize(), true);
-                                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(documentCover.sizes, 40);
-                                photoParentObject = documentCover;
-                            } else if (photo != null) {
-                                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, AndroidUtilities.getPhotoSize(), true);
-                                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, 40);
-                                photoParentObject = photo;
-                            }
-                            if (currentPhotoObject == null) {
-                                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 320);
-                                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
-                                photoParentObject = document;
-                            }
-                            if (currentPhotoObject == currentPhotoObjectThumb) {
-                                currentPhotoObjectThumb = null;
-                            }
-                            if (currentMessageObject.strippedThumb != null) {
-                                currentPhotoObjectThumb = null;
-                                currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                            }
-                            if (currentPhotoObject == null) {
-                                currentPhotoObject = new TLRPC.TL_photoSize();
-                                currentPhotoObject.type = "s";
-                                currentPhotoObject.location = new TLRPC.TL_fileLocationUnavailable();
-                            }
-                            if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0 || currentPhotoObject instanceof TLRPC.TL_photoStrippedSize)) {
-                                for (int a = 0; a < document.attributes.size(); a++) {
-                                    TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                    if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
-                                        if (currentPhotoObject instanceof TLRPC.TL_photoStrippedSize) {
-                                            float scale = Math.max(attribute.w, attribute.w) / 50.0f;
-                                            currentPhotoObject.w = (int) (attribute.w / scale);
-                                            currentPhotoObject.h = (int) (attribute.h / scale);
-                                        } else {
-                                            currentPhotoObject.w = attribute.w;
-                                            currentPhotoObject.h = attribute.h;
-                                        }
-                                        break;
-                                    }
-                                }
-                                if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
-                                    currentPhotoObject.w = currentPhotoObject.h = dp(150);
-                                }
-                            }
-                            createDocumentLayout(0, messageObject);
-                        } else if (MessageObject.isStickerDocument(document) || MessageObject.isAnimatedStickerDocument(document, true)) {
-                            currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
-                            photoParentObject = document;
-                            if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
-                                for (int a = 0; a < document.attributes.size(); a++) {
-                                    TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                    if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
-                                        currentPhotoObject.w = attribute.w;
-                                        currentPhotoObject.h = attribute.h;
-                                        break;
-                                    }
-                                }
-                                if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
-                                    currentPhotoObject.w = currentPhotoObject.h = dp(150);
-                                }
-                            }
-                            documentAttach = document;
-                            isSmallImage = smallImage = false;
-                            documentAttachType = DOCUMENT_ATTACH_TYPE_STICKER;
-                        } else if (drawInstantViewType == 6) {
-                            currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 320);
-                            photoParentObject = document;
-                            if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
-                                for (int a = 0; a < document.attributes.size(); a++) {
-                                    TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                    if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
-                                        currentPhotoObject.w = attribute.w;
-                                        currentPhotoObject.h = attribute.h;
-                                        break;
-                                    }
-                                }
-                                if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
-                                    currentPhotoObject.w = currentPhotoObject.h = dp(150);
-                                }
-                            }
-                            documentAttach = document;
-                            isSmallImage = smallImage = false;
-                            documentAttachType = DOCUMENT_ATTACH_TYPE_WALLPAPER;
-                            String str = AndroidUtilities.formatFileSize(documentAttach.size);
-                            durationWidth = (int) Math.ceil(Theme.chat_durationPaint.measureText(str));
-                            videoInfoLayout = new StaticLayout(str, Theme.chat_durationPaint, durationWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                        } else if (drawInstantViewType == 7) {
-                            currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 700);
-                            if (currentMessageObject.strippedThumb == null) {
-                                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
-                            } else {
-                                currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                            }
-                            photoParentObject = document;
-                            if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
-                                for (int a = 0; a < document.attributes.size(); a++) {
-                                    TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                    if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
-                                        currentPhotoObject.w = attribute.w;
-                                        currentPhotoObject.h = attribute.h;
-                                        break;
-                                    }
-                                }
-                                if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
-                                    currentPhotoObject.w = currentPhotoObject.h = dp(150);
-                                }
-                            }
-                            isSmallImage = smallImage = false;
-                            documentAttach = document;
-                            documentAttachType = DOCUMENT_ATTACH_TYPE_THEME;
-                        } else {
-                            calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
-                            if (backgroundWidth < maxWidth + dp(20)) {
-                                backgroundWidth = maxWidth + dp(20);
-                            }
-                            if (MessageObject.isVoiceDocument(document)) {
-                                createDocumentLayout(backgroundWidth - dp(10), messageObject);
-                                mediaOffsetY = (linkPreviewAbove ? 0 : currentMessageObject.textHeight(transitionParams)) + dp(8) + linkPreviewHeight;
-                                totalHeight += dp(44 + (hasLinkPreview ? 4 : (linkPreviewAbove ? -4 : 0)));
-                                linkPreviewHeight += dp(44 + (hasLinkPreview ? 4 : 0));
-
-                                maxWidth = maxWidth - dp(86);
-                                if (AndroidUtilities.isTablet()) {
-                                    maxChildWidth = Math.max(maxChildWidth, Math.min(AndroidUtilities.getMinTabletSide() - dp(isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0), dp(220)) - dp(30) + additinalWidth);
-                                } else {
-                                    maxChildWidth = Math.max(maxChildWidth, Math.min(getParentWidth() - dp(isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0), dp(220)) - dp(30) + additinalWidth);
-                                }
-                                calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
-                            } else if (MessageObject.isMusicDocument(document)) {
-                                int durationWidth = createDocumentLayout(backgroundWidth - dp(10), messageObject);
-                                mediaOffsetY = (linkPreviewAbove ? 0 : currentMessageObject.textHeight(transitionParams)) + dp(8) + linkPreviewHeight;
-                                totalHeight += dp(56 + (linkPreviewAbove ? -4 : 0));
-                                linkPreviewHeight += dp(60);
-
-                                maxWidth = maxWidth - dp(86);
-                                maxChildWidth = Math.max(maxChildWidth, durationWidth + additinalWidth + dp(86 + 8));
-                                if (audio != null && audio.songLayout != null && audio.songLayout.getLineCount() > 0) {
-                                    maxChildWidth = (int) Math.max(maxChildWidth, audio.songLayout.getLineWidth(0) + additinalWidth + dp(86));
-                                }
-                                if (audio != null && audio.performerLayout != null && audio.performerLayout.getLineCount() > 0) {
-                                    maxChildWidth = (int) Math.max(maxChildWidth, audio.performerLayout.getLineWidth(0) + additinalWidth + dp(86));
-                                }
-
-                                calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
-                            } else {
-                                createDocumentLayout(backgroundWidth - dp(86 + 24 + 58), messageObject);
-                                drawImageButton = true;
-                                if (drawPhotoImage) {
-                                    totalHeight += dp(86 + 14);
-                                    linkPreviewHeight += dp(86);
-                                    photoImage.setImageCoords(0, totalHeight + namesOffset, dp(86), dp(86));
-                                } else {
-                                    mediaOffsetY = (linkPreviewAbove ? 0 : currentMessageObject.textHeight(transitionParams)) + dp(8) + linkPreviewHeight;
-                                    photoImage.setImageCoords(0, totalHeight + namesOffset - dp(14), dp(56), dp(56));
-                                    totalHeight += dp(50 + 14 + (linkPreviewAbove ? -4 : 0));
-                                    linkPreviewHeight += dp(50);
-                                    if (docTitleLayout != null && docTitleLayout.getLineCount() > 1) {
-                                        int h = (docTitleLayout.getLineCount() - 1) * dp(16);
-                                        totalHeight += h;
-                                        linkPreviewHeight += h;
-                                    }
-                                }
-                            }
-                        }
-                    } else if (peerPhoto != null) {
-                        checkOnlyButtonPressed = false;
-                        if (peerPhoto instanceof TLRPC.User) {
-                            TLRPC.UserProfilePhoto userProfilePhoto = ((TLRPC.User) peerPhoto).photo;
-                            photoParentObject = userProfilePhoto;
-                            currentPhotoObjectThumbStripped = userProfilePhoto.strippedBitmap;
-                        } else if (peerPhoto instanceof TLRPC.Chat) {
-                            TLRPC.ChatPhoto chatPhoto = ((TLRPC.Chat) peerPhoto).photo;
-                            photoParentObject = chatPhoto;
-                            currentPhotoObjectThumbStripped = chatPhoto.strippedBitmap;
-                        }
-                    } else if (photo != null) {
-                        boolean isPhoto = type != null && type.equals("photo");
-                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, isPhoto || !smallImage ? AndroidUtilities.getPhotoSize() : maxPhotoWidth, !isPhoto);
-                        photoParentObject = messageObject.photoThumbsObject;
-                        checkOnlyButtonPressed = !isPhoto;
-                        if (currentMessageObject.strippedThumb == null) {
-                            currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
-                        } else {
-                            currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                        }
-                        if (currentPhotoObjectThumb == currentPhotoObject) {
-                            currentPhotoObjectThumb = null;
-                        }
-                    } else if (webDocument != null) {
-                        if (!webDocument.mime_type.startsWith("image/")) {
-                            webDocument = null;
-                        }
-                        drawImageButton = false;
-                    }
-
-                    if (documentAttachType != DOCUMENT_ATTACH_TYPE_MUSIC && documentAttachType != DOCUMENT_ATTACH_TYPE_AUDIO && documentAttachType != DOCUMENT_ATTACH_TYPE_DOCUMENT) {
-                        if (stargift != null) {
-                            final int size = dp(220);
-                            drawImageButton = false;
-                            drawPhotoImage = true;
-                            if (linkPreviewHeight != 0) {
-                                linkPreviewHeight += dp(2);
-                                totalHeight += dp(2);
-                            }
-                            totalHeight += size + dp(12);
-                            linkPreviewHeight += size;
-                            maxChildWidth = Math.max(maxChildWidth, size + additinalWidth);
-                            photoImage.setImageCoords(0, 0, size, size);
-                            currentPhotoFilter = "220_220";
-                            currentPhotoFilterThumb = "220_220_b";
-
-                            StarGiftSheet.StarGiftDrawableIcon starGiftDrawableIcon = new StarGiftSheet.StarGiftDrawableIcon(this, stargift, 220, 1.0f).setRounding(dp(12)).setPatternsType(StarGiftPatterns.TYPE_LINK_PREVIEW);
-                            if (starGiftAuction != null) {
-                                starGiftDrawableIcon.setGradient(starGiftAuction.center_color, starGiftAuction.edge_color);
-                                starGiftDrawableIcon.setAuctionStateTextColor(starGiftAuction.text_color);
-                                starGiftDrawableIcon.setCountdownRemainingTime(starGiftAuction.gift.auction_start_date, starGiftAuction.end_date);
-                            }
-
-                            photoImage.setImageBitmap(starGiftDrawableIcon);
-                            clearBlurredImage(blurredPhotoImage);
-                        } else if (currentPhotoObject != null || currentPhotoLocation != null || webDocument != null || documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER || documentAttachType == DOCUMENT_ATTACH_TYPE_THEME || (drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty() || emoji_id != 0) {
-                            drawImageButton = photo != null && !smallImage || type != null && (type.equals("photo") || type.equals("document") && documentAttachType != DOCUMENT_ATTACH_TYPE_STICKER || type.equals("gif") || documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER);
-                            if (isSmallImage) {
-                                drawImageButton = false;
-                            }
-                            if (linkPreviewHeight != 0) {
-                                linkPreviewHeight += dp(2);
-                                totalHeight += dp(2);
-                            }
-
-                            if (emoji_id != 0) {
-                                maxPhotoWidth = dp(45);
-                            } else if (imageBackgroundSideColor != 0) {
-                                maxPhotoWidth = dp(208);
-                            } else if (currentPhotoObject instanceof TLRPC.TL_photoSizeEmpty && currentPhotoObject.w != 0) {
-                                maxPhotoWidth = currentPhotoObject.w;
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STICKER || documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER || documentAttachType == DOCUMENT_ATTACH_TYPE_THEME) {
-                                if (AndroidUtilities.isTablet()) {
-                                    maxPhotoWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.5f);
-                                } else {
-                                    maxPhotoWidth = (int) (getParentWidth() * 0.5f);
-                                }
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND) {
-                                maxPhotoWidth = AndroidUtilities.roundMessageSize;
-                                photoImage.setAllowDecodeSingleFrame(true);
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STORY) {
-                                maxPhotoWidth /= 2;
-                            }
-                            if (hasInvoicePreview && maxPhotoWidth < messageObject.textWidth) {
-                                maxPhotoWidth = messageObject.textWidth + dp(22);
-                            }
-
-                            maxChildWidth = Math.max(maxChildWidth, maxPhotoWidth - (hasInvoicePreview ? dp(12) : 0) + additinalWidth);
-                            if (currentPhotoObject != null) {
-                                currentPhotoObject.size = -1;
-                                if (currentPhotoObjectThumb != null) {
-                                    currentPhotoObjectThumb.size = -1;
-                                }
-                            } else if (webDocument != null) {
-                                webDocument.size = -1;
-                            }
-                            if (imageBackgroundSideColor != 0) {
-                                ensureLinkPreview().imageBackgroundSideWidth = maxChildWidth - dp(13);
-                            }
-
-                            int width;
-                            int height;
-                            if (smallImage || documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND) {
-                                width = height = maxPhotoWidth;
-                                photoImage.setInvalidateAll(true);
-                            } else {
-                                if (hasGamePreview || hasInvoicePreview) {
-                                    if (hasInvoicePreview) {
-                                        width = 640;
-                                        height = 360;
-                                        for (int a = 0, N = webDocument.attributes.size(); a < N; a++) {
-                                            TLRPC.DocumentAttribute attribute = webDocument.attributes.get(a);
-                                            if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
-                                                width = attribute.w;
-                                                height = attribute.h;
-                                                break;
-                                            }
-                                        }
-                                    } else {
-                                        width = 640;
-                                        height = 360;
-                                    }
-                                    float scale = width / (float) (maxPhotoWidth - dp(2));
-                                    width /= scale;
-                                    height /= scale;
-                                } else {
-                                    if (drawInstantViewType == 7) {
-                                        width = 560;
-                                        height = 678;
-                                    } else if (currentPhotoObject != null) {
-                                        width = currentPhotoObject.w;
-                                        height = currentPhotoObject.h;
-                                    } else {
-                                        width = 30;
-                                        height = 50;
-                                    }
-                                    float scale = width / (float) (maxPhotoWidth - dp(2));
-                                    width /= scale;
-                                    height /= scale;
-                                    if (site_name == null || site_name != null && !site_name.toString().toLowerCase().equals("instagram") && documentAttachType == 0) {
-                                        if (height > AndroidUtilities.displaySize.y / 3) {
-                                            height = AndroidUtilities.displaySize.y / 3;
-                                        }
-                                    } else {
-                                        if (height > AndroidUtilities.displaySize.y / 2) {
-                                            height = AndroidUtilities.displaySize.y / 2;
-                                        }
-                                    }
-                                    if (imageBackgroundSideColor != 0) {
-                                        scale = height / (float) dp(160);
-                                        width /= scale;
-                                        height /= scale;
-                                    }
-                                    if (height < dp(60)) {
-                                        height = dp(60);
-                                    }
-                                }
-                            }
-                            if (isSmallImage) {
-                                if (dp(50) > linkPreviewHeight) {
-                                    totalHeight += dp(50) - linkPreviewHeight + dp(8);
-                                    linkPreviewHeight = dp(50);
-                                }
-                                linkPreviewHeight -= dp(8);
-                            } else {
-                                totalHeight += height + dp(12);
-                                linkPreviewHeight += height;
-                            }
-
-                            if (documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER && imageBackgroundSideColor == 0) {
-                                photoImage.setImageCoords(0, 0, Math.max(maxChildWidth - dp(13), width), height);
-                            } else {
-                                photoImage.setImageCoords(0, 0, width, height);
-                            }
-
-                            int w = (int) (width / AndroidUtilities.density);
-                            int h = (int) (height / AndroidUtilities.density);
-                            currentPhotoFilter = String.format(Locale.US, "%d_%d", w, h);
-                            currentPhotoFilterThumb = String.format(Locale.US, "%d_%d_b", w, h);
-
-                            if (emoji_id != 0) {
-                                photoImage.setImageBitmap(new AnimatedEmojiDrawable(AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES_LARGE, currentAccount, emoji_id));
-                            } else if ((drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty()) {
-                                if (stickerSetIcons == null || !stickerSetIcons.equals(stickers)) {
-                                    if (stickerSetIcons != null) {
-                                        stickerSetIcons.detach(this);
-                                    }
-                                    stickerSetIcons = new StickerSetLinkIcon(currentAccount, currentMessageObject.isOutOwner(), stickers, stickersTextColor);
-                                    if (attachedToWindow) {
-                                        stickerSetIcons.attach(this);
-                                    }
-                                }
-                                if (stickerSetIcons != null) {
-                                    stickerSetIcons.keepAlive();
-                                }
-                                photoImage.setImageBitmap(stickerSetIcons);
-                            } else if (webDocument != null) {
-                                /*TODO*/
-                                photoImage.setImage(ImageLocation.getForWebFile(webDocument), currentPhotoFilter, null, null, webDocument.size, null, messageObject, 1);
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER) {
-                                if (messageObject.mediaExists) {
-                                    photoImage.setImage(ImageLocation.getForDocument(documentAttach), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObject, document), "b1", 0, "jpg", messageObject, 1);
-                                } else {
-                                    photoImage.setImage(null, null, ImageLocation.getForDocument(currentPhotoObject, document), "b1", 0, "jpg", messageObject, 1);
-                                }
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_THEME) {
-                                if (document instanceof DocumentObject.ThemeDocument) {
-                                    photoImage.setImage(ImageLocation.getForDocument(document), currentPhotoFilter, null, "b1", 0, "jpg", messageObject, 1);
-                                } else {
-                                    photoImage.setImage(ImageLocation.getForDocument(currentPhotoObject, document), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), "b1", currentPhotoObjectThumbStripped, 0, "jpg", messageObject, 1);
-                                }
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STORY) {
-                                if (document != null) {
-                                    photoImage.setImage(ImageLocation.getForDocument(currentPhotoObject, document), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), "b1", currentPhotoObjectThumbStripped, 0, "jpg", messageObject, 1);
-                                } else if (photo != null) {
-                                    photoImage.setImage(ImageLocation.getForPhoto(currentPhotoObject, photo), currentPhotoFilter, ImageLocation.getForPhoto(currentPhotoObjectThumb, photo), "b1", currentPhotoObjectThumbStripped, 0, "jpg", messageObject, 1);
-                                }
-                                if (currentPhotoObject != null && (currentPhotoObject.gradientTopColor != 0 && currentPhotoObject.gradientBottomColor != 0)) {
-                                    ensureLinkPreview().gradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { currentPhotoObject.gradientTopColor, currentPhotoObject.gradientBottomColor });
-                                } else if (currentPhotoObjectThumbStripped != null && currentPhotoObjectThumbStripped.getBitmap() != null) {
-                                    final int[] colors = DominantColors.getColorsSync(false, currentPhotoObjectThumbStripped.getBitmap(), Theme.isCurrentThemeDark());
-                                    ensureLinkPreview().gradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors);
-                                    if (currentPhotoObject != null) {
-                                        currentPhotoObject.gradientTopColor = colors[0];
-                                        currentPhotoObject.gradientBottomColor = colors[1];
-                                    }
-                                }
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STICKER) {
-                                boolean isWebpSticker = messageObject.isSticker();
-                                if (!SharedConfig.loopStickers() && messageObject.isVideoSticker()) {
-                                    photoImage.animatedFileDrawableRepeatMaxCount = 1;
-                                }
-                                if (SharedConfig.loopStickers() || (isWebpSticker && !messageObject.isVideoSticker())) {
-                                    photoImage.setAutoRepeat(1);
-                                } else {
-                                    currentPhotoFilter = String.format(Locale.US, "%d_%d_nr_messageId=%d", w, h, messageObject.stableId);
-                                    photoImage.setAutoRepeat(delegate != null && delegate.shouldRepeatSticker(messageObject) ? 2 : 3);
-                                }
-                                photoImage.setImage(ImageLocation.getForDocument(documentAttach), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObject, documentAttach), "b1", documentAttach.size, "webp", messageObject, 1);
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO) {
-                                photoImage.setNeedsQualityThumb(true);
-                                photoImage.setShouldGenerateQualityThumb(true);
-                                if (!isSmallImage && !currentMessageObject.isHiddenSensitive() && (documentCover == null || currentMessageObject.isLivePhoto()) && SharedConfig.isAutoplayVideo() && !currentMessageObject.isRepostPreview && (!currentMessageObject.hasMediaSpoilers() || currentMessageObject.isMediaSpoilersRevealed || currentMessageObject.revealingMediaSpoilers) && (
-                                    (currentMessageObject.mediaExists || currentMessageObject.attachPathExists) ||
-                                    messageObject.canStreamVideo() && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject)
-                                )) {
-                                    photoImage.setAllowDecodeSingleFrame(true);
-                                    photoImage.setAllowStartAnimation(true);
-                                    photoImage.startAnimation();
-                                    photoImage.setImage(ImageLocation.getForDocument(documentAttach), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, documentAttach), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, documentAttach.size, null, messageObject, 0);
-                                    autoPlayingMedia = true;
-                                } else {
-                                    if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
-                                        photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
-                                    } else {
-                                        photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || "s".equals(currentPhotoObject.type) ? currentPhotoFilterThumb : currentPhotoFilter, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
-                                    }
-                                }
-                            } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_GIF || documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND) {
-                                photoImage.setAllowDecodeSingleFrame(true);
-                                boolean autoDownload = false;
-                                if (MessageObject.isRoundVideoDocument(document)) {
-                                    photoImage.setRoundRadius(AndroidUtilities.roundMessageSize / 2);
-                                    canChangeRadius = false;
-                                    autoDownload = DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject);
-                                } else if (MessageObject.isGifDocument(document, messageObject.hasValidGroupId())) {
-                                    autoDownload = DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject);
-                                }
-                                if (currentMessageObject.isHiddenSensitive()) {
-                                    autoDownload = false;
-                                }
-                                String filter = currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || "s".equals(currentPhotoObject.type) ? currentPhotoFilterThumb : currentPhotoFilter;
-                                if ((messageObject.mediaExists || autoDownload) && !currentMessageObject.isRepostPreview) {
-                                    autoPlayingMedia = true;
-                                    TLRPC.VideoSize videoSize = MessageObject.getDocumentVideoThumb(document);
-                                    if (!messageObject.mediaExists && videoSize != null && (currentPhotoObject == null || currentPhotoObjectThumb == null)) {
-                                        photoImage.setImage(ImageLocation.getForDocument(document), document.size < 1024 * 32 ? null : ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(videoSize, documentAttach), null, ImageLocation.getForDocument(currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb, documentAttach), currentPhotoObject != null ? filter : currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
-                                    } else {
-                                        photoImage.setImage(ImageLocation.getForDocument(document), document.size < 1024 * 32 ? null : ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(currentPhotoObject, documentAttach), filter, ImageLocation.getForDocument(currentPhotoObjectThumb, documentAttach), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
-                                    }
-                                } else {
-                                    photoImage.setImage(null, null, ImageLocation.getForDocument(currentPhotoObject, documentAttach), filter, 0, null, currentMessageObject, 0);
-                                }
-                            } else {
-                                boolean photoExist = messageObject.mediaExists;
-                                String fileName = FileLoader.getAttachFileName(currentPhotoObject);
-                                if (hasGamePreview || photoExist || DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || currentMessageObject.isSponsored()) {
-                                    photoNotSet = false;
-                                    if (currentPhotoLocation != null) {
-                                        photoImage.setImage(currentPhotoLocation, currentPhotoFilter, currentPhotoThumbLocation, currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
-                                    } else {
-                                        photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
-                                    }
-                                } else {
-                                    photoNotSet = true;
-                                    if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
-                                        photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), String.format(Locale.US, "%d_%d_b", w, h), currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
-                                    } else {
-                                        photoImage.setImageBitmap((Drawable) null);
-                                    }
-                                }
-                            }
-                            clearBlurredImage(blurredPhotoImage);
-                            if (photoImage.getBitmap() != null && !photoImage.getBitmap().isRecycled() && (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.isMediaSpoilersRevealed || fitPhotoImage)) {
-                                blurredPhotoImage.setImageBitmap(Utilities.stackBlurBitmapMax(photoImage.getBitmap(), currentMessageObject.isRoundVideo()));
-                                blurredPhotoImage.setColorFilter(getFancyBlurFilter());
-                            }
-                            drawPhotoImage = true;
-
-                            if ((type != null && type.equals("video") || documentAttachType == DOCUMENT_ATTACH_TYPE_STORY) && duration != 0) {
-                                String str = AndroidUtilities.formatShortDuration(duration);
-                                durationWidth = (int) Math.ceil(Theme.chat_durationPaint.measureText(str));
-                                videoInfoLayout = new StaticLayout(str, Theme.chat_durationPaint, durationWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                            } else if (hasGamePreview) {
-                                boolean showGameOverlay = true;
-                                try {
-                                    long bot_id = messageObject.messageOwner.via_bot_id != 0 ? messageObject.messageOwner.via_bot_id : messageObject.messageOwner.from_id.user_id;
-                                    if (bot_id != 0) {
-                                        TLRPC.User botUser = MessagesController.getInstance(currentAccount).getUser(bot_id);
-                                        if (botUser != null && botUser.username != null && botUser.username.equals("donate")) {
-                                            showGameOverlay = false;
-                                        }
-                                    }
-                                } catch (Exception e) {
-                                }
-                                if (showGameOverlay) {
-                                    String str = getString(R.string.AttachGame).toUpperCase();
-                                    durationWidth = (int) Math.ceil(Theme.chat_gamePaint.measureText(str));
-                                    videoInfoLayout = new StaticLayout(str, Theme.chat_gamePaint, durationWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                                }
-                            }
-                        } else {
-                            photoImage.setImageBitmap((Drawable) null);
-                            clearBlurredImage(blurredPhotoImage);
-                            linkPreviewHeight -= dp(4);
-                            totalHeight += dp(4);
-                        }
-                        if (hasInvoicePreview && hasInvoicePrice) {
-                            CharSequence str;
-                            if ((MessageObject.getMedia(messageObject.messageOwner).flags & 4) != 0) {
-                                str = getString(R.string.PaymentReceipt).toUpperCase();
-                            } else {
-                                str = getString(MessageObject.getMedia(messageObject.messageOwner).test ? R.string.PaymentTestInvoice : R.string.PaymentInvoice).toUpperCase();
-                            }
-                            String price = LocaleController.getInstance().formatCurrencyString(MessageObject.getMedia(messageObject.messageOwner).total_amount, MessageObject.getMedia(messageObject.messageOwner).currency);
-                            SpannableStringBuilder stringBuilder = new SpannableStringBuilder(price + " " + str);
-                            stringBuilder = StarsIntroActivity.replaceStars(stringBuilder);
-                            stringBuilder.setSpan(new TypefaceSpan(AndroidUtilities.bold()), 0, price.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                            videoInfoLayout = new StaticLayout(stringBuilder, Theme.chat_shipmentPaint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                            durationWidth = (int) (videoInfoLayout.getLineCount() > 0 ? videoInfoLayout.getLineWidth(0) : 0);
-                            if (!drawPhotoImage) {
-                                totalHeight += dp(6);
-                                int timeWidthTotal = timeWidth + dp(14 + (messageObject.isOutOwner() ? 20 : 0));
-                                if (durationWidth + timeWidthTotal > maxWidth) {
-                                    maxChildWidth = Math.max(durationWidth, maxChildWidth);
-                                    totalHeight += dp(12);
-                                } else {
-                                    maxChildWidth = Math.max(durationWidth + timeWidthTotal, maxChildWidth);
-                                }
-                            }
-                        }
-                        if (hasGamePreview && messageObject.textHeight(transitionParams) != 0) {
-                            linkPreviewHeight += messageObject.textHeight(transitionParams) + dp(6);
-                            totalHeight += dp(4);
-                        }
-                        calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
-                    }
-
-                    if (!hasInvoicePreview && !currentMessageObject.isGiveawayOrGiveawayResults()) {
-                        linkPreviewHeight += dp(6);
-                        totalHeight += dp(6);
-                    }
-                    if (!hasInvoicePreview && !currentMessageObject.isGiveawayOrGiveawayResults() && (
-                            currentPhotoObject != null || documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO
-                    ) && (ensureLinkPreview().authorLayout != null || descriptionLayout != null || titleLayout != null || siteNameLayout != null)) {
-                        linkPreviewHeight += dp(2.66f);
-                    }
-
-                    totalHeight += dp(2 + (!drawInstantView ? 4 : 0));
-
-                    createInstantViewButton();
-                } else {
-                    photoImage.setImageBitmap((Drawable) null);
-                    calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
-                    clearBlurredImage(blurredPhotoImage);
-                    if (messageObject.isUnsupported()) {
-                        createInstantViewButton();
-                    }
-                }
-                totalHeight += layoutFactCheck(maxWidth - dp(30));
-                if (hasFactCheck()) {
-                    maxChildWidth = Math.max(maxChildWidth, factCheck.contentWidth);
-                    calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
-                }
+                canChangeRadius = setupTextMessageContent(messageObject, drawAvatar, canChangeRadius);
             } else if (messageObject.type == MessageObject.TYPE_PHONE_CALL) {
                 ensurePhoneCall().layoutCall(messageObject, drawAvatar);
             } else if (messageObject.type == MessageObject.TYPE_CONTACT) {
@@ -8682,1302 +7199,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 groupMedia.x = x;
                 groupMedia.y = y + namesOffset + additionalTop;
             } else {
-                drawForwardedName = (messageObject.messageOwner.fwd_from != null && !(messageObject.isAnyKindOfSticker() && messageObject.isDice())) || messageObject.type == MessageObject.TYPE_STORY;
-                if (!messageObject.isAnyKindOfSticker() && messageObject.type != MessageObject.TYPE_ROUND_VIDEO) {
-                    // compact mode has no side avatar to tell senders apart, so wherever it would be, the name shows
-                    drawName = (isSavedChat && !messageObject.isOutOwner() && (messageObject.getSavedDialogId() < 0 || messageObject.getSavedDialogId() == UserObject.ANONYMOUS) || messageObject.isFromGroup() && messageObject.isSupergroup() || hasCompactNameAvatar() || messageObject.isRepostPreview || messageObject.isImportedForward() && messageObject.messageOwner.fwd_from.from_id == null || isSideMenuEnabled && !messageObject.isOutOwner() && (isMonoForum && isAllChats || isForum)) && (currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_TOP) != 0);
-                }
-                mediaBackground = isMedia = messageObject.type != MessageObject.TYPE_FILE;
-                drawImageButton = true;
-                drawPhotoImage = true;
-
-                int photoWidth = 0;
-                int photoHeight = 0;
-                int additionHeight = 0;
-
-                if (messageObject.gifState != 2 && !(SharedConfig.isAutoplayGifs() && !messageObject.isRepostPreview) && (messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO)) {
-                    messageObject.gifState = 1;
-                }
-
-                photoImage.setAllowDecodeSingleFrame(true);
-                if (messageObject.isVideo()) {
-                    photoImage.setAllowStartAnimation(true);
-                } else if (messageObject.isRoundVideo()) {
-                    MessageObject playingMessage = MediaController.getInstance().getPlayingMessageObject();
-                    photoImage.setAllowStartAnimation(playingMessage == null || !playingMessage.isRoundVideo());
-                } else {
-                    photoImage.setAllowStartAnimation(messageObject.gifState == 0);
-                }
-
-                photoImage.setForcePreview(messageObject.needDrawBluredPreview());
-                if (messageObject.type == MessageObject.TYPE_FILE) {
-                    if (currentPosition == null) {
-                        backgroundWidth = messageObject.getMaxMessageTextWidth();
-                    } else {
-                        if (AndroidUtilities.isTablet()) {
-                            backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(300));
-                        } else {
-                            backgroundWidth = Math.min(getParentWidth() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(300));
-                        }
-                        if (checkNeedDrawShareButton(messageObject)) {
-                            backgroundWidth -= dp(20);
-                        }
-                    }
-                    int maxTextWidth = 0;
-                    int maxWidth = backgroundWidth - dp(86 + (currentPosition == null ? 0 : 52));
-                    if (currentPosition == null) {
-                        captionFullWidth = backgroundWidth - getExtraTextX() * 2;
-                        currentCaption = messageObject.caption;
-                        if (!TextUtils.isEmpty(currentCaption)) {
-                            try {
-                                captionLayout = new MessageObject.TextLayoutBlocks(getPrimaryMessageObject(), currentCaption, Theme.chat_msgTextPaint, captionFullWidth);
-                                captionLayout.bounceFrom(prevCaptionLayout);
-                                updateSeekBarWaveformWidth(null);
-                            } catch (Exception e) {
-                                FileLog.e(e);
-                            }
-                        }
-                        if (captionLayout != null) {
-                            maxTextWidth = Math.max(captionLayout.textWidth, maxTextWidth);
-                        }
-                        if (maxWidth > maxTextWidth) {
-                            maxWidth = Math.max(maxTextWidth, backgroundWidth - dp(86 + 52));
-                        }
-                    }
-                    createDocumentLayout(maxWidth, messageObject);
-                    if (currentPosition != null) {
-                        captionFullWidth = backgroundWidth - dp(41);
-                    }
-
-                    if (docTitleLayout != null) {
-                        for (int a = 0, N = docTitleLayout.getLineCount(); a < N; a++) {
-                            maxTextWidth = Math.max(maxTextWidth, (int) Math.ceil(docTitleLayout.getLineWidth(a) + docTitleLayout.getLineLeft(a)) + dp(86 + (drawPhotoImage ? 52 : 22)));
-                        }
-                    }
-                    if (infoLayout != null) {
-                        for (int a = 0, N = infoLayout.getLineCount(); a < N; a++) {
-                            maxTextWidth = Math.max(maxTextWidth, infoWidth + dp(86 + (drawPhotoImage ? 52 : 22)));
-                        }
-                    }
-                    if (captionLayout != null) {
-                        maxTextWidth = Math.max(captionLayout.textWidth + getExtraTextX() * 2 + dp(31), maxTextWidth);
-                    }
-                    if (!reactionsLayoutInBubble.isSmall) {
-                        reactionsLayoutInBubble.measure(captionFullWidth, Gravity.LEFT);
-                        if (!reactionsLayoutInBubble.isEmpty) {
-                            maxTextWidth = Math.max(maxTextWidth, reactionsLayoutInBubble.width + dp(31));
-                        }
-                    }
-                    if (maxTextWidth > backgroundWidth && currentPosition == null) {
-                        backgroundWidth = maxTextWidth;
-                        maxWidth = maxTextWidth - dp(31);
-                    }
-                    availableTimeWidth = maxWidth;
-                    if (drawPhotoImage) {
-                        photoWidth = dp(86);
-                        photoHeight = dp(86);
-                        availableTimeWidth -= photoWidth;
-                    } else {
-                        photoWidth = dp(56);
-                        photoHeight = dp(56);
-                        if (docTitleLayout != null && docTitleLayout.getLineCount() > 1) {
-                            photoHeight += (docTitleLayout.getLineCount() - 1) * dp(16);
-                        }
-                        if (TextUtils.isEmpty(messageObject.caption) && infoLayout != null) {
-                            int lineCount = infoLayout.getLineCount();
-                            measureTime(messageObject);
-                            int timeLeft = backgroundWidth - dp(40 + 18 + 56 + 8) - infoWidth;
-                            if (reactionsLayoutInBubble.isSmall || reactionsLayoutInBubble.isEmpty) {
-                                if (timeLeft < timeWidth) {
-                                    photoHeight += dp(12);
-                                } else if (lineCount == 1) {
-                                    photoHeight += dp(4);
-                                }
-                            }
-                        }
-                    }
-                    if (!reactionsLayoutInBubble.isSmall && !reactionsLayoutInBubble.isEmpty) {
-                        if (!drawPhotoImage) {
-                            reactionsLayoutInBubble.positionOffsetY += dp(2);
-                        }
-                        reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(!drawPhotoImage || captionLayout == null ? 8 : 0);
-                        measureTime(messageObject);
-
-                        if (drawPhotoImage && captionLayout == null) {
-                            reactionsLayoutInBubble.totalHeight += dp(8);
-                        }
-
-                        int timeLeft = backgroundWidth - reactionsLayoutInBubble.lastLineX - dp(42);
-
-                        if (timeLeft < timeWidth) {
-                            reactionsLayoutInBubble.totalHeight += dp(captionLayout == null ? 15 : 12);
-                            reactionsLayoutInBubble.positionOffsetY -= dp(15);
-                        }
-                        additionHeight += reactionsLayoutInBubble.totalHeight;
-                    }
-                } else if (messageObject.type == MessageObject.TYPE_GEO) {
-                    ensureLocation();
-                    TLRPC.GeoPoint point = MessageObject.getMedia(messageObject.messageOwner).geo;
-                    double lat = point.lat;
-                    double lon = point._long;
-
-                    int provider;
-                    if ((int) messageObject.getDialogId() == 0) {
-                        if (SharedConfig.mapPreviewType == 0) {
-                            provider = -1;
-                        } else if (SharedConfig.mapPreviewType == 1) {
-                            provider = 4;
-                        } else if (SharedConfig.mapPreviewType == 3) {
-                            provider = 1;
-                        } else {
-                            provider = -1;
-                        }
-                    } else {
-                        provider = -1;
-                    }
-
-                    if (MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaGeoLive) {
-                        if (AndroidUtilities.isTablet()) {
-                            backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
-                        } else {
-                            backgroundWidth = Math.min(getParentWidth() - dp(59 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
-                        }
-                        backgroundWidth -= dp(4);
-                        if (checkNeedDrawShareButton(messageObject)) {
-                            backgroundWidth -= dp(20);
-                        }
-                        int maxWidth = backgroundWidth - dp(37);
-                        availableTimeWidth = maxWidth;
-                        maxWidth -= dp(54);
-
-                        photoWidth = backgroundWidth - dp(17);
-                        photoHeight = dp(195);
-
-                        int offset = 268435456;
-                        double rad = offset / Math.PI;
-                        double y = Math.round(offset - rad * Math.log((1 + Math.sin(lat * Math.PI / 180.0)) / (1 - Math.sin(lat * Math.PI / 180.0))) / 2) - (dp(10.3f) << (21 - 15));
-                        lat = (Math.PI / 2.0 - 2 * Math.atan(Math.exp((y - offset) / rad))) * 180.0 / Math.PI;
-                        location.currentUrl = AndroidUtilities.formapMapUrl(currentAccount, lat, lon, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), false, 15, provider);
-                        location.lastWebFile = location.currentWebFile;
-                        location.currentWebFile = WebFile.createWithGeoPoint(lat, lon, point.access_hash, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)));
-
-                        photoImage.setCrossfadeWithOldImage(true);
-                        if (!(locationExpired = isCurrentLocationTimeExpired(messageObject))) {
-                            mediaBackground = false;
-                            additionHeight = dp(56);
-                            AndroidUtilities.runOnUIThread(invalidateRunnable, 1000);
-                            scheduledInvalidate = true;
-                        } else {
-                            backgroundWidth -= dp(9);
-                        }
-                        docTitleLayout = new StaticLayout(TextUtils.ellipsize(getString("AttachLiveLocation", R.string.AttachLiveLocation), Theme.chat_locationTitlePaint, maxWidth, TextUtils.TruncateAt.END), Theme.chat_locationTitlePaint, maxWidth + dp(2), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-
-                        updateCurrentUserAndChat();
-                        if (currentUser != null) {
-                            contactAvatarDrawable.setInfo(currentAccount, currentUser);
-                            locationImageReceiver.setForUserOrChat(currentUser, contactAvatarDrawable);
-                        } else if (currentChat != null) {
-                            if (currentChat.photo != null) {
-                                currentPhoto = currentChat.photo.photo_small;
-                            }
-                            contactAvatarDrawable.setInfo(currentAccount, currentChat);
-                            locationImageReceiver.setForUserOrChat(currentChat, contactAvatarDrawable);
-                        } else {
-                            locationImageReceiver.setImage(null, null, contactAvatarDrawable, null, null, 0);
-                        }
-                        infoLayout = new StaticLayout(TextUtils.ellipsize(LocaleController.formatLocationUpdateDate(messageObject.messageOwner.edit_date != 0 ? messageObject.messageOwner.edit_date : messageObject.messageOwner.date), Theme.chat_locationAddressPaint, maxWidth + dp(2), TextUtils.TruncateAt.END), Theme.chat_locationAddressPaint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
-                    } else if (!TextUtils.isEmpty(MessageObject.getMedia(messageObject.messageOwner).title)) {
-                        if (AndroidUtilities.isTablet()) {
-                            backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
-                        } else {
-                            backgroundWidth = Math.min(getParentWidth() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
-                        }
-                        backgroundWidth -= dp(4);
-                        if (checkNeedDrawShareButton(messageObject)) {
-                            backgroundWidth -= dp(20);
-                        }
-                        int maxWidth = backgroundWidth - dp(34);
-                        availableTimeWidth = maxWidth;
-
-                        photoWidth = backgroundWidth - dp(17);
-                        photoHeight = dp(195);
-
-                        mediaBackground = false;
-                        location.currentUrl = AndroidUtilities.formapMapUrl(currentAccount, lat, lon, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), true, 15, provider);
-                        location.currentWebFile = WebFile.createWithGeoPoint(point, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)));
-
-                        docTitleLayout = StaticLayoutEx.createStaticLayout(MessageObject.getMedia(messageObject.messageOwner).title, Theme.chat_locationTitlePaint, maxWidth + dp(4), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false, TextUtils.TruncateAt.END, maxWidth, 1);
-                        additionHeight += dp(50);
-                        int lineCount = docTitleLayout.getLineCount();
-                        if (!TextUtils.isEmpty(MessageObject.getMedia(messageObject.messageOwner).address)) {
-                            infoLayout = StaticLayoutEx.createStaticLayout(MessageObject.getMedia(messageObject.messageOwner).address, Theme.chat_locationAddressPaint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false, TextUtils.TruncateAt.END, maxWidth, 1);
-                            measureTime(messageObject);
-                            int timeLeft = backgroundWidth - (int) Math.ceil(infoLayout.getLineWidth(0)) - dp(24);
-                            boolean isRtl = infoLayout.getLineLeft(0) > 0;
-                            if (isRtl || timeLeft < timeWidth + dp(20 + (messageObject.isOutOwner() ? 20 : 0))) {
-                                additionHeight += dp(isRtl ? 10 : 8);
-                            }
-                        } else {
-                            infoLayout = null;
-                        }
-                    } else {
-                        if (AndroidUtilities.isTablet()) {
-                            backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
-                        } else {
-                            backgroundWidth = Math.min(getParentWidth() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
-                        }
-                        backgroundWidth -= dp(4);
-                        if (checkNeedDrawShareButton(messageObject)) {
-                            backgroundWidth -= dp(20);
-                        }
-                        availableTimeWidth = backgroundWidth - dp(34);
-
-                        photoWidth = backgroundWidth - dp(8);
-                        photoHeight = dp(195);
-
-                        location.currentUrl = AndroidUtilities.formapMapUrl(currentAccount, lat, lon, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), true, 15, provider);
-                        location.currentWebFile = WebFile.createWithGeoPoint(point, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)));
-                    }
-                    if ((int) messageObject.getDialogId() == 0) {
-                        if (SharedConfig.mapPreviewType == 0) {
-                            location.currentMapProvider = 2;
-                        } else if (SharedConfig.mapPreviewType == 1) {
-                            location.currentMapProvider = 1;
-                        } else if (SharedConfig.mapPreviewType == 3) {
-                            location.currentMapProvider = 1;
-                        } else {
-                            location.currentMapProvider = -1;
-                        }
-                    } else {
-                        location.currentMapProvider = MessagesController.getInstance(messageObject.currentAccount).mapProvider;
-                    }
-                    if (location.loadingThumb == null) {
-                        SvgHelper.SvgDrawable svgThumb = DocumentObject.getSvgThumb(R.raw.map_placeholder, Theme.key_chat_outLocationIcon, (Theme.isCurrentThemeDark() ? 3 : 6) * .12f);
-                        svgThumb.setAspectCenter(true);
-                        location.loadingThumb = new ClipRoundedDrawable(svgThumb);
-                    }
-                    if (location.loadingThumb instanceof ClipRoundedDrawable && ((ClipRoundedDrawable) location.loadingThumb).getDrawable() instanceof SvgHelper.SvgDrawable) {
-                        SvgHelper.SvgDrawable drawable = (SvgHelper.SvgDrawable) ((ClipRoundedDrawable) location.loadingThumb).getDrawable();
-                        drawable.setColorKey(messageObject.isOutOwner() ? Theme.key_chat_outLocationIcon : Theme.key_chat_inLocationIcon, resourcesProvider);
-                    }
-                    photoImage.setCrossfadeDuration(2 * ImageReceiver.DEFAULT_CROSSFADE_DURATION);
-                    photoImage.setCrossfadeByScale(.05f);
-                    if (location.currentMapProvider == -1) {
-                        photoImage.setImage(null, null, null, null, messageObject, 0);
-                    } else if (location.currentMapProvider == 2) {
-                        if (location.currentWebFile != null) {
-                            ImageLocation lastLocation;
-                            if (messageObject.lastGeoWebFileLoaded instanceof ImageLocation) {
-                                lastLocation = (ImageLocation) messageObject.lastGeoWebFileLoaded;
-                            } else {
-                                lastLocation = null;
-                            }
-                            messageObject.lastGeoWebFileSet = ImageLocation.getForWebFile(location.currentWebFile);
-                            photoImage.setImage(ImageLocation.getForWebFile(location.currentWebFile), null, lastLocation, null, location.loadingThumb, messageObject, 0);
-                        }
-                    } else {
-                        if (location.currentMapProvider == 3 || location.currentMapProvider == 4) {
-                            ImageLoader.getInstance().addTestWebFile(location.currentUrl, location.currentWebFile);
-                            addedForTest = true;
-                        }
-                        if (location.currentUrl != null) {
-                            photoImage.setImage(location.currentUrl, null, location.loadingThumb, null, 0);
-                        }
-                    }
-                    if (!reactionsLayoutInBubble.isSmall && !reactionsLayoutInBubble.isEmpty) {
-                        reactionsLayoutInBubble.measure(backgroundWidth - dp(16), Gravity.LEFT);
-                        reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(14);
-                        measureTime(messageObject);
-                        if (reactionsLayoutInBubble.lastLineX + timeWidth + dp(24) > backgroundWidth) {
-                            reactionsLayoutInBubble.totalHeight += dp(12);
-                            reactionsLayoutInBubble.positionOffsetY -= dp(12);
-                        }
-                        additionHeight += reactionsLayoutInBubble.totalHeight;
-                    }
-                } else if (messageObject.type == MessageObject.TYPE_EMOJIS) {
-                    drawBackground = false;
-                    photoWidth = (int) messageObject.textWidth;
-                    photoHeight = (int) messageObject.textHeight(transitionParams) + dp(32);
-                    backgroundWidth = photoWidth + dp(14);
-                    availableTimeWidth = photoWidth - dp(12);
-                    int maxWidth;
-                    if (AndroidUtilities.isTablet()) {
-                        maxWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.4f);
-                    } else {
-                        maxWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f);
-                    }
-                    maxWidth = Math.max(backgroundWidth, maxWidth);
-                    if (!reactionsLayoutInBubble.isSmall) {
-                        reactionsLayoutInBubble.measure(maxWidth, currentMessageObject.isOutOwner() ? Gravity.RIGHT : Gravity.LEFT);
-                        reactionsLayoutInBubble.drawServiceShaderBackground = 1f;
-                        reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height;// + dp(8);
-                        additionHeight += reactionsLayoutInBubble.totalHeight + dp(8);
-                        reactionsLayoutInBubble.positionOffsetY += dp(8);
-                    }
-                    additionHeight -= dp(17);
-                } else if (messageObject.isAnyKindOfSticker()) {
-
-                    drawBackground = false;
-                    boolean isWebpSticker = messageObject.type == MessageObject.TYPE_STICKER;
-                    TLRPC.Document stickerDocument = messageObject.getDocument();
-                    if (stickerDocument != null) {
-                        for (int a = 0; a < stickerDocument.attributes.size(); a++) {
-                            TLRPC.DocumentAttribute attribute = stickerDocument.attributes.get(a);
-                            if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
-                                photoWidth = attribute.w;
-                                photoHeight = attribute.h;
-                                break;
-                            }
-                            if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
-                                photoWidth = attribute.w;
-                                photoHeight = attribute.h;
-                                break;
-                            }
-                        }
-                    }
-                    if ((messageObject.isAnimatedSticker() || messageObject.isVideoSticker()) && photoWidth == 0 && photoHeight == 0) {
-                        photoWidth = photoHeight = 512;
-                    }
-                    if (messageObject.isAnimatedAnimatedEmoji()) {
-                        photoWidth = Math.max(512, photoWidth);
-                        photoHeight = Math.max(512, photoHeight);
-                        if (MessageObject.isTextColorEmoji(messageObject.getDocument())) {
-                            photoImage.setColorFilter(getAdaptiveEmojiColorFilter(0, getThemedColor(Theme.key_windowBackgroundWhiteBlackText)));
-                        }
-                    }
-                    float maxHeight;
-                    int maxWidth;
-                    if (AndroidUtilities.isTablet()) {
-                        maxHeight = maxWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.4f);
-                    } else {
-                        maxHeight = maxWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f);
-                    }
-                    String filter;
-                    if (messageObject.isAnimatedEmoji() || messageObject.isDice()) {
-                        float zoom = MessagesController.getInstance(currentAccount).animatedEmojisZoom;
-                        photoWidth = (int) ((photoWidth / 512.0f) * maxWidth * zoom);
-                        photoHeight = (int) ((photoHeight / 512.0f) * maxHeight * zoom);
-                    } else {
-                        if (photoWidth == 0) {
-                            photoHeight = (int) maxHeight;
-                            photoWidth = photoHeight + dp(100);
-                        }
-                        photoHeight *= maxWidth / (float) photoWidth;
-                        photoWidth = (int) maxWidth;
-                        if (photoHeight > maxHeight) {
-                            photoWidth *= maxHeight / photoHeight;
-                            photoHeight = (int) maxHeight;
-                        }
-                    }
-
-                    float modifier = CherrygramMessagesConfig.INSTANCE.getSlider_stickerAmplifier() / 100f;
-                    photoWidth = (int) (photoWidth * modifier);
-                    photoHeight = (int) (photoHeight * modifier);
-                    maxWidth = (int) (maxWidth * modifier);
-                    maxHeight = (int) (maxHeight * modifier);
-
-                    Object parentObject = messageObject;
-                    int w = (int) (photoWidth / AndroidUtilities.density);
-                    int h = (int) (photoHeight / AndroidUtilities.density);
-                    boolean shouldRepeatSticker = delegate != null && delegate.shouldRepeatSticker(messageObject);
-                    if (currentMessageObject.strippedThumb == null) {
-                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
-                    } else {
-                        currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                    }
-                    photoParentObject = messageObject.photoThumbsObject;
-                    Drawable thumb = null;
-                    if (messageObject.isDice()) {
-                        filter = String.format(Locale.US, "%d_%d_dice_%s_%s", w, h, messageObject.getDiceEmoji(), messageObject.toString());
-                        photoImage.setAutoRepeat(2);
-                        String emoji = currentMessageObject.getDiceEmoji();
-                        TLRPC.TL_messages_stickerSet stickerSet = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(emoji);
-                        if (stickerSet != null) {
-                            if (stickerSet.documents.size() > 0) {
-                                int value = currentMessageObject.getDiceValue();
-                                if (value <= 0) {
-                                    TLRPC.Document document = stickerSet.documents.get(0);
-                                    if ("\uD83C\uDFB0".equals(emoji)) {
-                                        currentPhotoObjectThumb = null;
-                                    } else {
-                                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
-                                    }
-                                    photoParentObject = document;
-                                }
-                            }
-                        }
-                    } else if (messageObject.isAnimatedEmoji()) {
-                        if (!LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_CHAT)) {
-                            filter = String.format(Locale.US, "%d_%d_nr_messageId=%d" + messageObject.emojiAnimatedStickerColor, w, h, messageObject.stableId);
-                            thumb = DocumentObject.getCircleThumb(.4f, Theme.key_chat_serviceBackground, resourcesProvider, 0.65f);
-                            photoImage.setAutoRepeat(3);
-                            messageObject.loadAnimatedEmojiDocument();
-                        } else if (messageObject.emojiAnimatedSticker == null && messageObject.emojiAnimatedStickerId != null) {
-                            filter = String.format(Locale.US, "%d_%d_nr_messageId=%d" + messageObject.emojiAnimatedStickerColor, w, h, messageObject.stableId);
-                            thumb = DocumentObject.getCircleThumb(.4f, Theme.key_chat_serviceBackground, resourcesProvider, 0.65f);
-                            photoImage.setAutoRepeat(1);
-                            messageObject.loadAnimatedEmojiDocument();
-                        } else {
-                            filter = String.format(Locale.US, "%d_%d_nr_messageId=%d" + messageObject.emojiAnimatedStickerColor, w, h, messageObject.stableId);
-                            if (MessageObject.isAnimatedEmoji(messageObject.emojiAnimatedSticker)) {
-                                photoImage.setAutoRepeat(1);
-                            } else {
-                                photoImage.setAutoRepeat(shouldRepeatSticker ? 2 : 3);
-                            }
-                            parentObject = MessageObject.getInputStickerSet(messageObject.emojiAnimatedSticker);
-                            if (messageObject.emojiAnimatedStickerId != null) {
-                                photoImage.setCrossfadeWithOldImage(true);
-                            }
-                        }
-                    } else if (SharedConfig.loopStickers() || (isWebpSticker && !messageObject.isVideoSticker())) {
-                        filter = String.format(Locale.US, "%d_%d", w, h);
-                        photoImage.setAutoRepeat(1);
-                    } else {
-                        filter = String.format(Locale.US, "%d_%d_nr_messageId=%d", w, h, messageObject.stableId);
-                        photoImage.setAutoRepeat(shouldRepeatSticker ? 2 : 3);
-                    }
-                    documentAttachType = DOCUMENT_ATTACH_TYPE_STICKER;
-                    availableTimeWidth = photoWidth - dp(14);
-                    backgroundWidth = photoWidth + dp(12);
-
-                    photoImage.setRoundRadius(0);
-                    canChangeRadius = false;
-                    if (!messageObject.isOutOwner() && MessageObject.isPremiumSticker(messageObject.getDocument())) {
-                        flipImage = true;
-                    }
-                    if (messageObject.getDocument() != null) {
-                        if (messageObject.isVideoSticker()) {
-                            photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), ImageLoader.AUTOPLAY_FILTER,
-                                    ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1",
-                                    messageObject.pathThumb,
-                                    messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
-                            if (!loopStickers()) {
-                                photoImage.animatedFileDrawableRepeatMaxCount = 1;
-                            }
-                        } else if (messageObject.pathThumb != null) {
-                            photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), filter,
-                                    messageObject.pathThumb,
-                                    messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
-                        } else if (messageObject.attachPathExists) {
-                            photoImage.setImage(ImageLocation.getForPath(messageObject.messageOwner.attachPath), filter,
-                                    ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1", thumb != null ? thumb : currentPhotoObjectThumbStripped,
-                                    messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
-                        } else if (messageObject.getDocument().id != 0) {
-                            photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), filter,
-                                    ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1", thumb != null ? thumb : currentPhotoObjectThumbStripped,
-                                    messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
-                        } else {
-                            photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1", thumb, 0, null, messageObject, 0);
-                        }
-                    } else {
-                        photoImage.setImage(null, null, thumb, null, messageObject, 0);
-                    }
-                    if (!reactionsLayoutInBubble.isSmall) {
-                        reactionsLayoutInBubble.measure(maxWidth + dp(36), currentMessageObject.isOutOwner() && (currentMessageObject.isAnimatedEmoji() || currentMessageObject.isAnyKindOfSticker()) ? Gravity.RIGHT : Gravity.LEFT);
-                        reactionsLayoutInBubble.drawServiceShaderBackground = 1f;
-                        reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(8);
-                        additionHeight += reactionsLayoutInBubble.totalHeight;
-                        if (!currentMessageObject.isAnimatedEmoji()) {
-                            reactionsLayoutInBubble.positionOffsetY += dp(4);
-                        }
-                    }
-
-                    clearBlurredImage(blurredPhotoImage);
-                    if (photoImage.getBitmap() != null && !photoImage.getBitmap().isRecycled() && (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.isMediaSpoilersRevealed || fitPhotoImage)) {
-                        blurredPhotoImage.setImageBitmap(Utilities.stackBlurBitmapMax(photoImage.getBitmap(), currentMessageObject.isRoundVideo()));
-                        blurredPhotoImage.setColorFilter(getFancyBlurFilter());
-                    }
-                } else {
-                    currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, AndroidUtilities.getPhotoSize(true));
-                    photoParentObject = messageObject.photoThumbsObject;
-                    boolean useFullWidth = false;
-                    if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                        documentAttach = messageObject.getDocument();
-                        documentAttachType = DOCUMENT_ATTACH_TYPE_ROUND;
-                    } else {
-                        if (AndroidUtilities.isTablet()) {
-                            photoWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.7f);
-                        } else {
-                            if (
-                                currentPhotoObject != null && (
-                                    messageObject.type == MessageObject.TYPE_PHOTO ||
-                                    messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW ||
-                                    messageObject.type == MessageObject.TYPE_VIDEO ||
-                                    messageObject.type == MessageObject.TYPE_GIF
-                                ) && currentPhotoObject.w >= currentPhotoObject.h
-                            ) {
-                                photoWidth = Math.min(getParentWidth(), AndroidUtilities.displaySize.y) - dp(64 + (checkNeedDrawShareButton(messageObject) ? 10 : 0));
-                                useFullWidth = true;
-                            } else {
-                                photoWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.7f);
-                            }
-                        }
-                    }
-                    photoHeight = photoWidth + dp(100);
-                    if (!useFullWidth) {
-                        if (messageObject.type != MessageObject.TYPE_ROUND_VIDEO && checkNeedDrawShareButton(messageObject)) {
-                            photoWidth -= dp(20);
-                        }
-                        if (photoWidth > AndroidUtilities.getPhotoSize()) {
-                            photoWidth = AndroidUtilities.getPhotoSize();
-                        }
-                        if (photoHeight > AndroidUtilities.getPhotoSize()) {
-                            photoHeight = AndroidUtilities.getPhotoSize();
-                        }
-                    } else if (currentMessageObject != null && !currentMessageObject.isOutOwner() && isSideMenuPossibleLeftMargin()) {
-                        photoWidth -= dp(ChatActivity.SIDE_MENU_WIDTH);
-                    } else if (isSideMenuEnabled) {
-                        photoWidth -= dp(ChatActivity.SIDE_MENU_WIDTH);
-                    } else if (drawAvatar) {
-                        photoWidth -= dp(52);
-                    }
-                    if (useFullWidth && isCompactLayout()) {
-                        photoWidth = getCompactContentWidth();
-                        photoHeight = photoWidth + dp(100);
-                    }
-
-                    float modifier;
-                    if (messageObject.type == MessageObject.TYPE_GIF) {
-                        modifier = CherrygramMessagesConfig.INSTANCE.getSlider_gifsAmplifier() / 100f;
-                    } else {
-                        modifier = CherrygramMessagesConfig.INSTANCE.getSlider_mediaAmplifier() / 100f;
-                    }
-                    photoWidth = (int) (photoWidth * modifier);
-                    photoHeight = (int) (photoHeight * modifier);
-
-                    boolean needQualityPreview = false;
-
-                    if (messageObject.type == MessageObject.TYPE_PHOTO || messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) { // photo
-                        updateSecretTimeText(messageObject);
-                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
-                    } else if (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.type == MessageObject.TYPE_GIF) {
-                        createDocumentLayout(0, messageObject);
-                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
-                        updateSecretTimeText(messageObject);
-                        needQualityPreview = true;
-                    } else if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
-                        needQualityPreview = true;
-                    }
-                    if (currentMessageObject.strippedThumb != null) {
-                        currentPhotoObjectThumb = null;
-                        currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
-                    }
-                    int w;
-                    int h;
-                    if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                        if (isPlayingRound && !messageObject.isVoiceTranscriptionOpen()) {
-                            w = h = AndroidUtilities.roundPlayingMessageSize(isSideMenued, isCompactMode());
-                        } else {
-                            w = h = AndroidUtilities.roundMessageSize;
-                        }
-                    } else {
-                        TLRPC.PhotoSize size = currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb;
-                        int imageW = 0;
-                        int imageH = 0;
-                        if (messageObject.hasExtendedMediaPreview()) {
-                            TLRPC.TL_messageExtendedMediaPreview preview = (TLRPC.TL_messageExtendedMediaPreview) messageObject.messageOwner.media.extended_media.get(0);
-                            if (preview.w != 0 && preview.h != 0) {
-                                imageW = preview.w;
-                                imageH = preview.h;
-                            } else if (preview.thumb != null) {
-                                imageW = preview.thumb.w;
-                                imageH = preview.thumb.h;
-                            }
-                        } else if (size != null && !(size instanceof TLRPC.TL_photoStrippedSize)) {
-                            imageW = size.w;
-                            imageH = size.h;
-                        } else if (documentAttach != null) {
-                            for (int a = 0, N = documentAttach.attributes.size(); a < N; a++) {
-                                TLRPC.DocumentAttribute attribute = documentAttach.attributes.get(a);
-                                if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
-                                    imageW = attribute.w;
-                                    imageH = attribute.h;
-                                }
-                            }
-                        }
-                        PointF point = getMessageSize(imageW, imageH, photoWidth, photoHeight);
-                        w = (int) point.x;
-                        h = (int) point.y;
-                    }
-                    if (currentPhotoObject != null && "s".equals(currentPhotoObject.type)) {
-                        currentPhotoObject = null;
-                    }
-
-                    if (currentPhotoObject != null && currentPhotoObject == currentPhotoObjectThumb) {
-                        if (messageObject.type == MessageObject.TYPE_PHOTO || messageObject.hasVideoCover() && !messageObject.isLivePhoto() || messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) {
-                            currentPhotoObjectThumb = null;
-                            currentPhotoObjectThumbStripped = null;
-                        } else {
-                            currentPhotoObject = null;
-                        }
-                    }
-
-                    if (needQualityPreview) {
-                        if (!messageObject.needDrawBluredPreview() && (currentPhotoObject == null || currentPhotoObject == currentPhotoObjectThumb) && (currentPhotoObjectThumb == null || !"m".equals(currentPhotoObjectThumb.type))) {
-                            photoImage.setNeedsQualityThumb(true);
-                            photoImage.setShouldGenerateQualityThumb(true);
-                        }
-                    }
-
-                    if (currentMessagesGroup == null && messageObject.caption != null && !captionAbove) {
-                        mediaBackground = false;
-                    }
-
-                    if ((w == 0 || h == 0) && messageObject.type == MessageObject.TYPE_GIF) {
-                        TLRPC.Document document = messageObject.getDocument();
-                        if (document != null) {
-                            for (int a = 0; a < document.attributes.size(); a++) {
-                                TLRPC.DocumentAttribute attribute = document.attributes.get(a);
-                                if (attribute instanceof TLRPC.TL_documentAttributeImageSize || attribute instanceof TLRPC.TL_documentAttributeVideo) {
-                                    float scale = (float) attribute.w / (float) photoWidth;
-                                    w = (int) (attribute.w / scale);
-                                    h = (int) (attribute.h / scale);
-                                    if (h > photoHeight) {
-                                        float scale2 = h;
-                                        h = photoHeight;
-                                        scale2 /= h;
-                                        w = (int) (w / scale2);
-                                    } else if (h < dp(120)) {
-                                        h = dp(120);
-                                        float hScale = (float) attribute.h / h;
-                                        if (attribute.w / hScale < photoWidth) {
-                                            w = (int) (attribute.w / hScale);
-                                        }
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    if (w == 0 || h == 0) {
-                        w = h = dp(150);
-                    }
-                    if (messageObject.type == MessageObject.TYPE_VIDEO) {
-                        if (w < infoWidth + dp(16 + 24)) {
-                            w = infoWidth + dp(16 + 24);
-                        }
-                    }
-                    if (messageObject.type == MessageObject.TYPE_STORY || messageObject.type == MessageObject.TYPE_STORY_MENTION) {
-                        w = (int) Math.min(AndroidUtilities.displaySize.x * 0.53, dp(300));
-                        h = (int) (w * 16f / 9f);
-                    }
-                    if (commentLayout != null && drawSideButton != 3 && w < totalCommentWidth + dp(10)) {
-                        w = totalCommentWidth + dp(10);
-                    }
-
-                    if (currentMessagesGroup != null) {
-                        int firstLineWidth = 0;
-                        int dWidth = getGroupPhotosWidth();
-                        for (int a = 0; a < currentMessagesGroup.posArray.size(); a++) {
-                            MessageObject.GroupedMessagePosition position = currentMessagesGroup.posArray.get(a);
-                            if (position.minY == 0) {
-                                firstLineWidth += Math.ceil((position.pw + position.leftSpanOffset) / 1000.0f * dWidth);
-                            } else {
-                                break;
-                            }
-                        }
-                        availableTimeWidth = firstLineWidth - dp(35);
-                    } else {
-                        availableTimeWidth = photoWidth - dp(14);
-                    }
-
-                    if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                        availableTimeWidth = (int) (AndroidUtilities.roundMessageSize - Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) - dp(46));
-                    }
-                    measureTime(messageObject);
-                    int timeWidthTotal = timeWidth + dp((SharedConfig.bubbleRadius >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0));
-                    if (w < timeWidthTotal) {
-                        w = timeWidthTotal;
-                    }
-
-                    if (messageObject.isRoundVideo()) {
-                        w = h = Math.min(w, h);
-                        drawBackground = messageObject.isVoiceTranscriptionOpen();
-                        mediaBackground = !drawBackground;
-                        if (drawBackground) {
-                            h = 0;
-                        }
-                        photoImage.setRoundRadius(w / 2);
-                        canChangeRadius = false;
-                    } else if (messageObject.needDrawBluredPreview() && !messageObject.hasExtendedMediaPreview()) {
-                        if (AndroidUtilities.isTablet()) {
-                            w = (int) (AndroidUtilities.getMinTabletSide() * 0.6f);
-                        } else {
-                            w = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.6f);
-                        }
-                        h = (int) (0.61f * w);
-                    }
-
-                    int widthForCaption = 0;
-                    int widthCaptionMin = -1;
-                    boolean fixPhotoWidth = false;
-                    if (currentMessagesGroup != null) {
-                        float maxHeight = Math.max(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f;
-                        int dWidth = getGroupPhotosWidth();
-                        w = (int) Math.ceil(currentPosition.pw / 1000.0f * dWidth);
-                        if (currentPosition.minY != 0 && (messageObject.isOutOwner() && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 || !messageObject.isOutOwner() && (currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0)) {
-                            int firstLineWidth = 0;
-                            int currentLineWidth = 0;
-                            for (int a = 0; a < currentMessagesGroup.posArray.size(); a++) {
-                                MessageObject.GroupedMessagePosition position = currentMessagesGroup.posArray.get(a);
-                                if (position.minY == 0) {
-                                    firstLineWidth += Math.ceil(position.pw / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
-                                } else if (position.minY == currentPosition.minY) {
-                                    currentLineWidth += Math.ceil((position.pw) / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
-                                } else if (position.minY > currentPosition.minY) {
-                                    break;
-                                }
-                            }
-                            w += firstLineWidth - currentLineWidth;
-                        }
-                        w -= dp(9);
-                        if (currentMessageObject != null && !currentMessageObject.isOutOwner() && isSideMenuPossibleLeftMargin()) {
-                            w -= dp(ChatActivity.SIDE_MENU_WIDTH);
-                        } else if (isAvatarVisible) {
-                            w -= dp(48);
-                        }
-                        if (currentPosition.siblingHeights != null) {
-                            h = 0;
-                            for (int a = 0; a < currentPosition.siblingHeights.length; a++) {
-                                h += (int) Math.ceil(maxHeight * currentPosition.siblingHeights[a]);
-                            }
-                            h += (currentPosition.maxY - currentPosition.minY) * Math.round(7 * AndroidUtilities.density); //TODO fix
-                        } else {
-                            h = (int) Math.ceil(maxHeight * currentPosition.ph);
-                        }
-                        backgroundWidth = w;
-                        if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0) {
-                            w -= dp(8);
-                        } else if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) == 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0) {
-                            w -= dp(11);
-                        } else if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0) {
-                            w -= dp(10);
-                        } else {
-                            w -= dp(9);
-                        }
-                        photoWidth = w;
-                        if (!currentPosition.edge) {
-                            photoWidth += dp(10);
-                        }
-                        photoHeight = h;
-                        if (isCompactAlbum()) {
-                            layoutCompactAlbumItem(h, dWidth);
-                            photoWidth = backgroundWidth = compactAlbumWidth;
-                            photoHeight = compactAlbumHeight;
-                        }
-                        if (currentPosition == null || (currentPosition.flags & captionFlag()) != 0) {
-                            widthForCaption += photoWidth - dp(15);
-                        }
-                        boolean checkCaption = true;
-                        if ((currentPosition.flags & captionFlag()) != 0 || captionAbove || currentMessagesGroup.hasSibling && (currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
-
-                            if (currentPosition == null || (currentPosition.flags & captionFlag()) != 0) {
-                                widthForCaption += getAdditionalWidthForPosition(currentPosition);
-                            }
-                            int count = Math.min(currentMessagesGroup.posArray.size(), currentMessagesGroup.messages.size());
-                            for (int i = 0; i < count; i++) {
-                                MessageObject m = currentMessagesGroup.messages.get(i);
-                                MessageObject.GroupedMessagePosition rowPosition = currentMessagesGroup.posArray.get(i);
-                                if (rowPosition != currentPosition && (rowPosition.flags & captionFlag()) != 0) {
-                                    w = (int) Math.ceil(rowPosition.pw / 1000.0f * dWidth);
-                                    if (rowPosition.minY != 0 && (messageObject.isOutOwner() && (rowPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 || !messageObject.isOutOwner() && (rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0)) {
-                                        int firstLineWidth = 0;
-                                        int currentLineWidth = 0;
-                                        for (int a = 0; a < currentMessagesGroup.posArray.size(); a++) {
-                                            MessageObject.GroupedMessagePosition position = currentMessagesGroup.posArray.get(a);
-                                            if (position.minY == 0) {
-                                                firstLineWidth += Math.ceil(position.pw / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
-                                            } else if (position.minY == rowPosition.minY) {
-                                                currentLineWidth += Math.ceil((position.pw) / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
-                                            } else if (position.minY > rowPosition.minY) {
-                                                break;
-                                            }
-                                        }
-                                        w += firstLineWidth - currentLineWidth;
-                                    }
-                                    w -= dp(9);
-                                    if ((rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0 && (rowPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0) {
-                                        w -= dp(8);
-                                    } else if ((rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) == 0 && (rowPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0) {
-                                        w -= dp(11);
-                                    } else if ((rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0) {
-                                        w -= dp(10);
-                                    } else {
-                                        w -= dp(9);
-                                    }
-                                    if (((isChat || m.isRepostPreview) && !isThreadPost && !m.isOutOwner() || m.forceAvatar || m.messageOwner.guestchat_via_from != null || m.getDialogId() == UserObject.VERIFY) && m.needDrawAvatar() && (rowPosition == null || rowPosition.edge)) {
-                                        w -= dp(48);
-                                    }
-                                    w += getAdditionalWidthForPosition(rowPosition);
-                                    if (!rowPosition.edge) {
-                                        w += dp(10);
-                                    }
-                                    widthForCaption += w;
-                                    if (rowPosition.minX < currentPosition.minX || currentMessagesGroup.hasSibling && rowPosition.minY != rowPosition.maxY) {
-                                        captionOffsetX -= w;
-                                    }
-                                }
-                                if (checkCaption) {
-                                    if (m.caption != null) {
-                                        if (currentCaption != null) {
-                                            currentCaption = null;
-                                            checkCaption = false;
-                                        } else {
-                                            currentCaption = m.caption;
-                                        }
-                                    }
-                                }
-                            }
-                            if ((currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 && currentCaption != null) {
-                                currentMessagesGroup.cachedWidthForCaption = widthForCaption;
-                            } else if (currentMessagesGroup.cachedWidthForCaption > 0) {
-                                widthForCaption = currentMessagesGroup.cachedWidthForCaption;
-                            }
-                        }
-                    } else {
-                        photoHeight = h;
-                        photoWidth = w;
-                        currentCaption = messageObject.caption;
-
-                        int minCaptionWidth = currentMessageObject.getMaxMessageTextWidth();
-                        if (!messageObject.needDrawBluredPreview() && (currentCaption != null || (!reactionsLayoutInBubble.isEmpty && !reactionsLayoutInBubble.isSmall)) && photoWidth < minCaptionWidth) {
-                            widthForCaption = minCaptionWidth;
-                            fixPhotoWidth = true;
-                        } else {
-                            widthForCaption = photoWidth - dp(10);
-                        }
-
-                        backgroundWidth = photoWidth + dp(8);
-                        if (!mediaBackground) {
-                            backgroundWidth += dp(9);
-                        }
-                    }
-
-                    if (isCompactLayout()) {
-                        // compact mode: no bubble to widen for a caption or reactions, the media keeps its own size
-                        if (currentCaption != null) {
-                            widthForCaption = getCompactContentWidth() + getExtraTextX() * 2;
-                        }
-                        fixPhotoWidth = false;
-                    }
-                    if (currentCaption != null) {
-                        try {
-                            captionFullWidth = widthForCaption;
-                            widthForCaption -= getExtraTextX() * 2;
-                            captionLayout = new MessageObject.TextLayoutBlocks(getPrimaryMessageObject(), currentCaption, Theme.chat_msgTextPaint, widthForCaption);
-                            captionLayout.bounceFrom(prevCaptionLayout);
-                            if (fixPhotoWidth) {
-                                captionWidth = captionLayout.textWidth;
-                                // feature: blur on sides, instead of cropping photo
-//                                if (!currentMessageObject.isVideo() && !currentMessageObject.isGif() && captionWidth > photoWidth - dp(10)) {
-//                                    fitPhotoImage = true;
-//                                    photoImage.setAspectFit(true);
-//                                    photoImage.setRoundRadiusEnabled(false);
-//                                }
-                                if (captionWidth > widthForCaption) {
-                                    captionWidth = widthForCaption;
-                                }
-                            } else {
-                                captionWidth = widthForCaption;
-                            }
-                            if (widthCaptionMin > 0 && captionWidth > widthCaptionMin) {
-                                photoWidth += captionWidth - widthCaptionMin;
-                                backgroundWidth += captionWidth - widthCaptionMin;
-                            }
-                            captionHeight = captionLayout.textHeight();
-                            addedCaptionHeight = captionHeight + dp(9);
-                            if (!captionAbove && (captionLayout.hasCodeAtBottom || captionLayout.hasQuoteAtBottom)) {
-                                captionHeight += dp(14);
-                                addedCaptionHeight += dp(14);
-                            }
-                            if (currentPosition == null || (currentPosition.flags & captionFlag()) != 0) {
-                                additionHeight += addedCaptionHeight;
-                                int widthToCheck = Math.max(captionWidth, photoWidth - dp(10));
-                                if ((reactionsLayoutInBubble.isEmpty || reactionsLayoutInBubble.isSmall) && !shouldDrawTimeOnMedia() && widthToCheck + dp(2) - captionLayout.lastLineWidth < timeWidthTotal + getExtraTimeX() && !hasFactCheck()) {
-                                    additionHeight += dp(14);
-                                    addedCaptionHeight += dp(14);
-                                    captionNewLine = 1;
-                                }
-                            } else {
-                                captionLayout = null;
-                            }
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-                    int addedFactCheckHeight = layoutFactCheck(widthForCaption - dp(30));
-                    if (currentPosition == null && hasFactCheck()) {
-                        additionHeight += dp(12) + addedFactCheckHeight;
-                    }
-                    if (highlightCaptionToSetStart >= 0 && captionLayout != null) {
-                        highlight(highlightCaptionToSetStart, highlightCaptionToSetEnd, captionLayout.textLayoutBlocks);
-                    }
-                    highlightCaptionToSetStart = highlightCaptionToSetEnd = -1;
-                    if (!reactionsLayoutInBubble.isSmall) {
-                        boolean useBackgroundWidth = backgroundWidth - dp(24) > widthForCaption;
-                        int maxWidth = Math.max(backgroundWidth - dp(36), widthForCaption);
-                        reactionsLayoutInBubble.measure(maxWidth, Gravity.LEFT);
-                        if (!reactionsLayoutInBubble.isEmpty) {
-                            if (isRoundVideo) {
-                                reactionsLayoutInBubble.drawServiceShaderBackground = 1f - getVideoTranscriptionProgress();
-                            } else if (shouldDrawTimeOnMedia()) {
-                                reactionsLayoutInBubble.drawServiceShaderBackground = 1f;
-                            }
-                            int heightLocal = reactionsLayoutInBubble.height;
-                            if (captionLayout == null) {
-                                heightLocal += dp(12);
-                                heightLocal += dp(4);
-                            } else {
-                                heightLocal += dp(12);
-                                reactionsLayoutInBubble.positionOffsetY += dp(12);
-                            }
-                            reactionsLayoutInBubble.totalHeight = heightLocal;
-                            additionHeight += reactionsLayoutInBubble.totalHeight;
-
-                            if (isRoundVideo && currentMessageObject != null && currentMessageObject.isVoiceTranscriptionOpen()) {
-                                reactionsLayoutInBubble.positionOffsetY += dp(8);
-                            }
-
-                            if (!shouldDrawTimeOnMedia()) {
-                                int widthToCheck = Math.min(maxWidth, reactionsLayoutInBubble.width + timeWidthTotal + getExtraTimeX() + dp(2));
-                                float lastLineWidth = reactionsLayoutInBubble.lastLineX;
-                                if (!shouldDrawTimeOnMedia() && widthToCheck - lastLineWidth < timeWidthTotal + getExtraTimeX()) {
-                                    additionHeight += dp(14);
-                                    reactionsLayoutInBubble.totalHeight += dp(14);
-                                    reactionsLayoutInBubble.positionOffsetY -= dp(14);
-                                    captionNewLine = 1;
-                                    if (!useBackgroundWidth && captionWidth < reactionsLayoutInBubble.width) {
-                                        captionWidth = reactionsLayoutInBubble.width;
-                                    }
-                                } else if (!useBackgroundWidth) {
-                                    if (reactionsLayoutInBubble.lastLineX + timeWidthTotal > captionWidth) {
-                                        captionWidth = reactionsLayoutInBubble.lastLineX + timeWidthTotal;
-                                    }
-                                    if (reactionsLayoutInBubble.width > captionWidth) {
-                                        captionWidth = reactionsLayoutInBubble.width;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    int minWidth = (int) (Theme.chat_infoPaint.measureText("100%") + dp(100/*48*/)/* + timeWidth*/);
-                    if (currentMessagesGroup == null && (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_GIF) && photoWidth < minWidth) {
-                        photoWidth = minWidth;
-                        backgroundWidth = photoWidth + dp(8);
-                        if (!mediaBackground) {
-                            backgroundWidth += dp(9);
-                        }
-                    }
-
-                    if (fixPhotoWidth && photoWidth < captionWidth + dp(10)) {
-                        photoWidth = captionWidth + dp(10);
-                        backgroundWidth = photoWidth + dp(8);
-                        if (!mediaBackground) {
-                            backgroundWidth += dp(9);
-                        }
-                    }
-                    if (messageChanged || messageIdChanged || dataChanged) {
-                        currentPhotoFilter = currentPhotoFilterThumb = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density));
-                        if (
-                            messageObject.photoThumbs != null && messageObject.photoThumbs.size() > 1 ||
-                            messageObject.type == MessageObject.TYPE_VIDEO ||
-                            messageObject.type == MessageObject.TYPE_GIF ||
-                            messageObject.type == MessageObject.TYPE_ROUND_VIDEO
-                        ) {
-                            if (messageObject.needDrawBluredPreview()) {
-                                photoImage.setColorFilter(getFancyBlurFilter());
-                                if (!messageObject.isRoundOnce()) {
-                                    currentPhotoFilter += "_b2";
-                                }
-                                if (messageObject.isRoundOnce()) {
-                                    currentPhotoFilterThumb += "_b2r";
-                                } else {
-                                    currentPhotoFilterThumb += "_b2";
-                                }
-                            } else {
-                                currentPhotoFilterThumb += "_b";
-                            }
-                        }
-                    } else {
-                        String filterNew = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density));
-                        if (!messageObject.needDrawBluredPreview() && !filterNew.equals(currentPhotoFilter)) {
-                            ImageLocation location = ImageLocation.getForObject(currentPhotoObject, photoParentObject);
-                            if (location != null) {
-                                String key = location.getKey(photoParentObject, null, false) + "@" + currentPhotoFilter;
-                                if (ImageLoader.getInstance().isInMemCache(key, false)) {
-                                    currentPhotoObjectThumb = currentPhotoObject;
-                                    currentPhotoFilterThumb = currentPhotoFilter;
-                                    currentPhotoFilter = filterNew;
-                                }
-                            }
-                        } else if (messageObject.needDrawBluredPreview()) {
-                            photoImage.setColorFilter(getFancyBlurFilter());
-                        }
-                    }
-
-                    boolean noSize = false;
-                    if (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                        noSize = true;
-                    }
-                    if (currentPhotoObject != null && !noSize && currentPhotoObject.size == 0) {
-                        currentPhotoObject.size = -1;
-                    }
-                    if (currentPhotoObjectThumb != null && !noSize && currentPhotoObjectThumb.size == 0) {
-                        currentPhotoObjectThumb.size = -1;
-                    }
-
-                    if (!currentMessageObject.isHiddenSensitive() && SharedConfig.isAutoplayVideo() && (!currentMessageObject.hasVideoCover() || currentMessageObject.isLivePhoto()) && !currentMessageObject.isRepostPreview && (!currentMessageObject.hasMediaSpoilers() || currentMessageObject.isMediaSpoilersRevealed || currentMessageObject.revealingMediaSpoilers) && (messageObject.type == MessageObject.TYPE_VIDEO /*|| messageObject.type == MessageObject.TYPE_STORY && messageObject.getDocument() != null*/) && !messageObject.needDrawBluredPreview() &&
-                            ((currentMessageObject.mediaExists || currentMessageObject.attachPathExists) || messageObject.canStreamVideo() && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject))
-                    ) {
-                        if (currentPosition != null) {
-                            autoPlayingMedia = (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0;
-                        } else {
-                            autoPlayingMedia = true;
-                        }
-                    }
-
-                    final int cacheType = currentMessageObject.shouldEncryptPhotoOrVideo() ? ImageLoader.CACHE_TYPE_ENCRYPTED : ImageLoader.CACHE_TYPE_NONE;
-                    if (currentMessageObject.sendPreviewEntry != null) {
-                        photoImage.setCrossfadeWithOldImage(false);
-                        if (currentMessageObject.sendPreviewEntry.thumbPath != null) {
-                            photoImage.setImage(ImageLocation.getForPath(currentMessageObject.sendPreviewEntry.thumbPath), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
-                        } else if (currentMessageObject.sendPreviewEntry.path != null) {
-                            if (currentMessageObject.sendPreviewEntry.isVideo && !currentMessageObject.sendPreviewEntry.isLivePhoto()) {
-                                photoImage.setImage(ImageLocation.getForPath("vthumb://" + currentMessageObject.sendPreviewEntry.imageId + ":" + currentMessageObject.sendPreviewEntry.path), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
-                            } else {
-                                photoImage.setOrientation(currentMessageObject.sendPreviewEntry.orientation, currentMessageObject.sendPreviewEntry.invert, true);
-                                photoImage.setImage(ImageLocation.getForPath("thumb://" + currentMessageObject.sendPreviewEntry.imageId + ":" + currentMessageObject.sendPreviewEntry.path), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
-                            }
-                        }
-                    } else if (autoPlayingMedia) {
-                        photoImage.setAllowStartAnimation(true);
-                        photoImage.startAnimation();
-                        TLRPC.Document document = messageObject.getDocument();
-                        if (messageObject.hasVideoQualities() && messageObject.thumbQuality != null) {
-                            document = messageObject.thumbQuality.document;
-                        }
-
-                        final String filter = currentMessageObject.isLivePhoto() ? ImageLoader.AUTOPLAY_FILTER_NONLOOP : ImageLoader.AUTOPLAY_FILTER;
-                        if (currentMessageObject.videoEditedInfo != null && currentMessageObject.videoEditedInfo.canAutoPlaySourceVideo() && document != null) {
-                            photoImage.setImage(ImageLocation.getForPath(currentMessageObject.videoEditedInfo.originalPath), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
-                            photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
-                        } else if (messageObject.cachedQuality != null) {
-                            if (!messageIdChanged && !dataChanged) {
-                                photoImage.setCrossfadeWithOldImage(true);
-                            }
-                            photoImage.setImage(ImageLocation.getForVideoPath(messageObject.cachedQuality.uri.getPath()), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, messageObject.getDocument().size, null, messageObject, 0);
-                        } else if (document != null) {
-                            if (!messageIdChanged && !dataChanged) {
-                                photoImage.setCrossfadeWithOldImage(true);
-                            }
-                            photoImage.setImage(ImageLocation.getForDocument(document), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, messageObject.getDocument().size, null, messageObject, 0);
-                        }
-                    } else if (messageObject.type == MessageObject.TYPE_STORY || messageObject.type == MessageObject.TYPE_STORY_MENTION) {
-                        TL_stories.StoryItem storyItem = messageObject.messageOwner.media.storyItem;
-                        if (storyItem != null) {
-                            if (storyItem instanceof TL_stories.TL_storyItemDeleted) {
-                                photoImage.setImageBitmap(StoriesUtilities.getExpiredStoryDrawable());
-                            } else {
-                                StoriesUtilities.setImage(photoImage, storyItem);
-                            }
-                        } else {
-                            photoImage.clearImage();
-                        }
-                    } else if (messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) {
-                        photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
-                    } else if (messageObject.type == MessageObject.TYPE_PHOTO) {
-                        if (messageObject.useCustomPhoto) {
-                            photoImage.setImageBitmap(getResources().getDrawable(R.drawable.theme_preview_image));
-                        } else {
-                            if (currentPhotoObject != null) {
-                                boolean photoExist = true;
-                                String fileName = FileLoader.getAttachFileName(currentPhotoObject);
-                                if (messageObject.mediaExists) {
-                                    DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
-                                } else {
-                                    photoExist = false;
-                                }
-                                if (photoExist || !currentMessageObject.loadingCancelled && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
-                                    photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, currentPhotoObject.size, null, currentMessageObject, cacheType);
-                                } else {
-                                    photoNotSet = true;
-                                    if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
-                                        photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
-                                    } else {
-                                        photoImage.setImageBitmap((Drawable) null);
-                                    }
-                                }
-                            } else {
-                                photoImage.setImageBitmap((Drawable) null);
-                            }
-                        }
-                    } else if (messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                        String fileName = FileLoader.getAttachFileName(messageObject.getDocument());
-                        int localFile = 0;
-                        if (messageObject.attachPathExists) {
-                            DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
-                            localFile = 1;
-                        } else if (messageObject.mediaExists) {
-                            localFile = 2;
-                        }
-                        boolean autoDownload = false;
-                        TLRPC.Document document = messageObject.getDocument();
-                        if (MessageObject.isGifDocument(document, messageObject.hasValidGroupId()) || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
-                            autoDownload = DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject);
-                        }
-                        if (messageObject.isHiddenSensitive()) {
-                            autoDownload = false;
-                        }
-                        TLRPC.VideoSize videoSize = MessageObject.getDocumentVideoThumb(document);
-                        if (((MessageObject.isGifDocument(document, messageObject.hasValidGroupId()) && messageObject.videoEditedInfo == null) || (!messageObject.isSending() && !messageObject.isEditing())) && (localFile != 0 || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || autoDownload)) {
-                            if (localFile != 1 && !messageObject.needDrawBluredPreview() && (localFile != 0 || messageObject.canStreamVideo() && autoDownload)) {
-                                autoPlayingMedia = true;
-                                if (!messageIdChanged) {
-                                    photoImage.setCrossfadeWithOldImage(true);
-                                    photoImage.setCrossfadeDuration(250);
-                                }
-                                if (localFile == 0 && videoSize != null && (currentPhotoObject == null || currentPhotoObjectThumb == null)) {
-                                    photoImage.setImage(ImageLocation.getForDocument(document), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(videoSize, documentAttach), null, ImageLocation.getForDocument(currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb, documentAttach), currentPhotoObject != null ? currentPhotoFilter : currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, cacheType);
-                                } else {
-                                    if (isRoundVideo && !messageIdChanged && photoImage.hasStaticThumb()) {
-                                        photoImage.setImage(ImageLocation.getForDocument(document), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, null, null, photoImage.getStaticThumb(), document.size, null, messageObject, messageObject.isRoundOnce() ? cacheType : 0);
-                                    } else {
-                                        photoImage.setImage(ImageLocation.getForDocument(document), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, cacheType);
-                                    }
-                                }
-                            } else if (localFile == 1) {
-                                photoImage.setImage(ImageLocation.getForPath(messageObject.isSendError() ? null : messageObject.messageOwner.attachPath), null, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
-                            } else {
-                                if (videoSize != null && (currentPhotoObject == null || currentPhotoObjectThumb == null)) {
-                                    photoImage.setImage(ImageLocation.getForDocument(document), null, ImageLocation.getForDocument(videoSize, documentAttach), null, ImageLocation.getForDocument(currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb, documentAttach), currentPhotoObject != null ? currentPhotoFilter : currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, cacheType);
-                                } else {
-                                    photoImage.setImage(ImageLocation.getForDocument(document), null, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, messageObject.isRoundOnce() ? cacheType : 0);
-                                }
-                            }
-                        } else {
-                            if (messageObject.videoEditedInfo != null && messageObject.type == MessageObject.TYPE_ROUND_VIDEO && !currentMessageObject.needDrawBluredPreview()) {
-                                photoImage.setImage(ImageLocation.getForPath(messageObject.videoEditedInfo.originalPath), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
-                                photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
-                            } else {
-                                if (!messageIdChanged && !currentMessageObject.needDrawBluredPreview()) {
-                                    photoImage.setCrossfadeWithOldImage(true);
-                                    photoImage.setCrossfadeDuration(250);
-                                }
-                                photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
-                            }
-                        }
-                    } else {
-                        if (messageObject.videoEditedInfo != null && messageObject.type == MessageObject.TYPE_ROUND_VIDEO && !currentMessageObject.needDrawBluredPreview()) {
-                            photoImage.setImage(ImageLocation.getForPath(messageObject.videoEditedInfo.originalPath), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
-                            photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
-                        } else {
-                            if (!messageIdChanged && !currentMessageObject.needDrawBluredPreview()) {
-                                photoImage.setCrossfadeWithOldImage(true);
-                                photoImage.setCrossfadeDuration(250);
-                            }
-                            photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
-                        }
-                    }
-                }
-                clearBlurredImage(blurredPhotoImage);
-                if (photoImage.getBitmap() != null && !photoImage.getBitmap().isRecycled() && (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.isMediaSpoilersRevealed || fitPhotoImage)) {
-                    blurredPhotoImage.setImageBitmap(Utilities.stackBlurBitmapMax(photoImage.getBitmap(), currentMessageObject.isRoundVideo()));
-                    blurredPhotoImage.setColorFilter(getFancyBlurFilter());
-                }
-                setMessageObjectInternal(messageObject);
-
-                if (drawForwardedName && messageObject.needDrawForwarded() && (currentPosition == null || currentPosition.minY == 0)) {
-                    if (messageObject.type != MessageObject.TYPE_ROUND_VIDEO) {
-                        namesOffset += dp(5);
-                    }
-                } else if (drawNameLayout && (messageObject.getReplyMsgId() == 0 || isThreadChat && messageObject.getReplyTopMsgId() == 0 || isCompactLayout())) {
-                    // compact mode puts the reply above the name, so the name always needs the gap to the media
-                    namesOffset += dp(7);
-                }
-                totalHeight = photoHeight + dp(14) + namesOffset + additionHeight;
-                if (messageObject.isVoiceTranscriptionOpen()) {
-                    totalHeight += dp(70 - 14);
-                }
-                if (currentPosition != null && (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0 && !currentMessageObject.isDocument() && currentMessageObject.type != MessageObject.TYPE_EMOJIS) {
-                    totalHeight -= dp(3);
-                }
-                if (currentMessageObject.isDice()) {
-                    totalHeight += dp(21);
-                    additionalTimeOffsetY = dp(21);
-                }
-
-                int additionalTop = 0;
-                if (currentPosition != null && !currentMessageObject.isDocument()) {
-                    if (!isCompactAlbum()) {
-                        photoWidth += getAdditionalWidthForPosition(currentPosition);
-                    }
-                    if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
-                        photoHeight += dp(4);
-                        additionalTop -= dp(4);
-                    }
-                    if ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0) {
-                        photoHeight += dp(1);
-                    }
-                } else if (currentPosition != null && currentMessageObject.isDocument()) {
-                    if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0 && !messageObject.isOutOwner() && !drawPhotoImage) {
-                        totalHeight -= dp(2);
-                    }
-                }
-                if (captionLayout != null && captionAbove && (currentPosition == null || (currentPosition.flags & captionFlag()) != 0)) {
-                    additionalTop = captionLayout.textHeight() + dp(8);
-                }
-
-                int y = 0;
-                if (currentMessageObject.type != MessageObject.TYPE_EMOJIS) {
-                    if (drawPinnedTop) {
-                        namesOffset -= dp(documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT ? 2 : 1);
-                    }
-                    if (drawPinnedTop && !messageObject.isOutOwner()) {
-                        totalHeight += dp(documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT ? 2 : 0);
-                    }
-//                    if (drawPinnedBottom && !messageObject.isOutOwner()) {
-//                        totalHeight += dp(documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT ? 1 : 0);
-//                    }
-                    if (namesOffset > 0) {
-                        y = dp(7);
-                        totalHeight -= dp(2);
-                    } else {
-                        y = dp(5);
-                        totalHeight -= dp(4);
-                    }
-                }
-                if (currentPosition != null && currentMessagesGroup.isDocuments && currentMessagesGroup.messages.size() > 1) {
-                    if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
-                        totalHeight -= dp(drawPhotoImage ? 3 : 6);
-                        mediaOffsetY -= dp(drawPhotoImage ? 3 : 6);
-                        y -= dp(drawPhotoImage ? 3 : 6);
-                    }
-                    if ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0) {
-                        totalHeight -= dp(drawPhotoImage ? 3 : 6);
-                    }
-                }
-                if (messageObject.isRoundVideo() && messageObject.isVoiceTranscriptionOpen()) {
-                    photoImage.setImageCoords(0, dp(13), dp(44), dp(44));
-                } else {
-                    photoImage.setImageCoords(0, y + namesOffset + additionalTop, photoWidth, photoHeight);
-                }
-                if (messageObject.hasMediaSpoilers() && SpoilerEffect2.supports()) {
-                    if (mediaSpoilerEffect2 == null && attachedToWindow) {
-                        mediaSpoilerEffect2 = makeSpoilerEffect();
-                        if (mediaSpoilerEffect2Index != null) {
-                            mediaSpoilerEffect2.reassignAttach(this, mediaSpoilerEffect2Index);
-                        }
-                    }
-                } else {
-                    if (mediaSpoilerEffect2 != null) {
-                        mediaSpoilerEffect2.detach(this);
-                        mediaSpoilerEffect2 = null;
-                    }
-                }
-                invalidate();
+                final int mediaState = setupMediaMessageContent(messageObject, drawAvatar, messageChanged, messageIdChanged, canChangeRadius, captionNewLine);
+                canChangeRadius = (mediaState & 1) != 0;
+                captionNewLine = mediaState >>> 1;
             }
 
             if ((currentPosition == null || currentMessageObject.isMusic() || currentMessageObject.type == MessageObject.TYPE_PAID_MEDIA || currentMessageObject.isDocument()) && !messageObject.isSponsored() && !messageObject.isAnyKindOfSticker() && addedCaptionHeight == 0 && !messageObject.isExpiredStory() && !messageObject.isUnsupported()) {
@@ -10581,6 +7805,2794 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         highlightCaptionToSetStart = highlightCaptionToSetEnd = -1;
 
         updateFlagSecure();
+    }
+
+    private boolean setupTextMessageContent(MessageObject messageObject, boolean drawAvatar, boolean canChangeRadius) {
+        drawForwardedName = !isRepliesChat;
+        int maxWidth;
+        boolean measuredReactions = false;
+
+        final boolean isArticle = messageObject.type == MessageObject.TYPE_ARTICLE;
+        if (AndroidUtilities.isTablet()) {
+            maxWidth = (isArticle ? MessageObject.getTabletChatWidth() : AndroidUtilities.getMinTabletSide()) - dp((isArticle ? 40 : 80) + (isSideMenuEnabled ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 42 : 0));
+        } else {
+            maxWidth = Math.min(getParentWidth(), AndroidUtilities.displaySize.y) - dp((isArticle ? 40 : 80) + (isSideMenuEnabled ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 42 : 0));
+        }
+        if (isCompactIn()) {
+            // matches MessageObject#getMaxMessageTextWidth: full chat width minus 16dp on each side
+            maxWidth = getCompactContentWidth();
+        }
+        drawName = drawAvatar || hasCompactNameAvatar() || isPinnedChat || isSavedChat && !messageObject.isOutOwner() && (messageObject.getSavedDialogId() < 0 || messageObject.getSavedDialogId() == UserObject.ANONYMOUS) || (messageObject.messageOwner.peer_id != null && messageObject.messageOwner.peer_id.channel_id != 0 && (!messageObject.isOutOwner() || messageObject.isSupergroup())) || messageObject.isImportedForward() && messageObject.messageOwner.fwd_from.from_id == null;
+
+        availableTimeWidth = maxWidth;
+        if (messageObject.isRoundVideo()) {
+            availableTimeWidth -= Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) + (messageObject.isOutOwner() ? 0 : dp(64));
+        }
+        measureTime(messageObject);
+        int timeMore = timeWidth + dp(6);
+        if (messageObject.isQuickReply() && !messageObject.isSendError()) {
+            timeMore -= dp(3);
+        } else if (messageObject.isOutOwner()) {
+            timeMore += dp(20.5f);
+        }
+        timeMore += getExtraTimeX();
+
+        hasGamePreview = MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaGame && MessageObject.getMedia(messageObject.messageOwner).game instanceof TLRPC.TL_game;
+        hasInvoicePrice = hasInvoicePreview = MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaInvoice;
+        if (hasInvoicePrice) {
+            TLRPC.TL_messageMediaInvoice invoice = (TLRPC.TL_messageMediaInvoice) MessageObject.getMedia(messageObject.messageOwner);
+            if (StarsController.currency.equals(invoice.currency)) {
+                hasInvoicePrice = false;
+            }
+        }
+        hasLinkPreview = !messageObject.isRestrictedMessage && !messageObject.linksHidden && MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaWebPage && MessageObject.getMedia(messageObject.messageOwner).webpage instanceof TLRPC.TL_webPage;
+        TLRPC.WebPage webpage = hasLinkPreview ? MessageObject.getMedia(messageObject.messageOwner).webpage : null;
+        if (messageObject.isStoryMention()) {
+            hasLinkPreview = true;
+            webpage = messageObject.getStoryMentionWebpage();
+        }
+
+        drawInstantView = hasLinkPreview && webpage.cached_page != null;
+        String siteName = hasLinkPreview ? webpage.site_name : null;
+        hasEmbed = hasLinkPreview && !TextUtils.isEmpty(webpage.embed_url) && !messageObject.isGif() && !"instagram".equalsIgnoreCase(siteName);
+        boolean slideshow = false;
+        String webpageType = webpage != null ? webpage.type : null;
+        TLRPC.Document androidThemeDocument = null;
+        TL_stories.StoryItem storyItem = null;
+        TLRPC.ThemeSettings androidThemeSettings = null;
+        ArrayList<TLRPC.Document> stickers = null;
+        long emoji_id = 0;
+        TLRPC.TL_webPageAttributeStarGiftAuction starGiftAuction = null;
+        TL_stars.StarGift stargift = null;
+        boolean stickersTextColor = false;
+        if (messageObject.isGiveawayOrGiveawayResults()) {
+            hasLinkPreview = true;
+        }
+        instantDrawable = null;
+
+        if (!drawInstantView) {
+            if (messageObject.isUnsupported()) {
+                drawInstantView = true;
+                drawInstantViewType = 21;
+            } else if (messageObject.isSponsored()) {
+                drawInstantView = true;
+                hasLinkPreview = true;
+                instantViewButtonText = messageObject.sponsoredButtonText;
+                drawInstantViewType = 1;
+            } else if (messageObject.isGiveawayOrGiveawayResults()) {
+                drawInstantView = true;
+                drawInstantViewType = 19;
+            } else if ("telegram_channel_boost".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 18;
+            } else if ("telegram_group_boost".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 22;
+            } else if ("telegram_giftcode".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 20;
+            } else if ("telegram_livestream".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 11;
+            } else if ("telegram_voicechat".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 9;
+            } else if ("telegram_videochat".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 25;
+            } else if ("telegram_channel".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 1;
+            } else if ("telegram_channel_direct".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 29;
+            } else if ("telegram_user".equals(webpageType)) {
+                boolean isProfile = false;
+                if (webpage != null && webpage.url != null) {
+                    Uri data = Uri.parse(webpage.url);
+                    if (data != null && data.getBooleanQueryParameter("profile", false)) {
+                        isProfile = true;
+                    }
+                }
+                drawInstantView = true;
+                if (isProfile) {
+                    drawInstantViewType = INSTANT_BUTTON_TYPE_PROFILE;
+                } else {
+                    drawInstantViewType = 13;
+                }
+            } else if ("telegram_aicomposetone".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = INSTANT_BUTTON_TYPE_AI_STYLE;
+                final TLRPC.TL_webPageAttributeAiComposeTone attr = find(webpage.attributes, TLRPC.TL_webPageAttributeAiComposeTone.class);
+                emoji_id = attr != null ? attr.emoji_id : 0;
+            } else if ("telegram_nft".equals(webpageType)) {
+                for (int b = 0, N2 = webpage.attributes.size(); b < N2; b++) {
+                    final TLRPC.WebPageAttribute attribute_ = webpage.attributes.get(b);
+                    if (!(attribute_ instanceof TLRPC.TL_webPageAttributeUniqueStarGift)) {
+                        continue;
+                    }
+                    final TLRPC.TL_webPageAttributeUniqueStarGift attribute = (TLRPC.TL_webPageAttributeUniqueStarGift) attribute_;
+                    if (attribute.gift instanceof TL_stars.TL_starGiftUnique) {
+                        drawInstantView = true;
+                        drawInstantViewType = 26;
+                        stargift = attribute.gift;
+                    }
+                    break;
+                }
+            } else if ("telegram_megagroup".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 2;
+            } else if ("telegram_message".equals(webpageType) || "photo".equals(webpageType) && webpage != null && Browser.isTMe(webpage.url)) {
+                drawInstantView = true;
+                drawInstantViewType = 3;
+            } else if ("telegram_community".equals(webpageType) || "telegram_chatlist".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 14;
+            } else if ("telegram_botapp".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 15;
+            } else if ("telegram_theme".equals(webpageType)) {
+                for (int b = 0, N2 = MessageObject.getMedia(messageObject.messageOwner).webpage.attributes.size(); b < N2; b++) {
+                    TLRPC.WebPageAttribute attribute_ = MessageObject.getMedia(messageObject.messageOwner).webpage.attributes.get(b);
+                    if (!(attribute_ instanceof TLRPC.TL_webPageAttributeTheme)) {
+                        continue;
+                    }
+                    TLRPC.TL_webPageAttributeTheme attribute = (TLRPC.TL_webPageAttributeTheme) attribute_;
+                    ArrayList<TLRPC.Document> documents = attribute.documents;
+                    for (int a = 0, N = documents.size(); a < N; a++) {
+                        TLRPC.Document document = documents.get(a);
+                        if ("application/x-tgtheme-android".equals(document.mime_type)) {
+                            drawInstantView = true;
+                            drawInstantViewType = 7;
+                            androidThemeDocument = document;
+                            break;
+                        }
+                    }
+                    if (drawInstantView) {
+                        break;
+                    }
+                    if (attribute.settings != null) {
+                        drawInstantView = true;
+                        drawInstantViewType = 7;
+                        androidThemeSettings = attribute.settings;
+                        break;
+                    }
+                }
+            } else if ("telegram_story".equals(webpageType)) {
+                for (int b = 0, N2 = webpage.attributes.size(); b < N2; b++) {
+                    TLRPC.WebPageAttribute attribute_ = webpage.attributes.get(b);
+                    if (!(attribute_ instanceof TLRPC.TL_webPageAttributeStory)) {
+                        continue;
+                    }
+                    drawInstantView = true;
+                    drawInstantViewType = 17;
+                    TLRPC.TL_webPageAttributeStory attribute = (TLRPC.TL_webPageAttributeStory) attribute_;
+                    storyItem = attribute.storyItem;
+                    if (storyItem != null) {
+                        storyItem.messageId = messageObject.getId();
+                        storyItem.dialogId = DialogObject.getPeerDialogId(attribute.peer);
+                        if (storyItem instanceof TL_stories.TL_storyItemDeleted) {
+                            drawInstantView = false;
+                            hasLinkPreview = false;
+                            drawInstantViewType = 0;
+                        }
+                    } else {
+                        drawInstantView = false;
+                        hasLinkPreview = false;
+                        drawInstantViewType = 0;
+                    }
+                    break;
+                }
+            } else if ("telegram_background".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 6;
+                try {
+                    Uri url = Uri.parse(MessageObject.getMedia(messageObject.messageOwner).webpage.url);
+                    ensureLinkPreview().imageBackgroundIntensity = Utilities.parseInt(url.getQueryParameter("intensity"));
+                    String bgColor = url.getQueryParameter("bg_color");
+                    String rotation = url.getQueryParameter("rotation");
+                    if (rotation != null) {
+                        ensureLinkPreview().imageBackgroundGradientRotation = Utilities.parseInt(rotation);
+                    }
+                    if (TextUtils.isEmpty(bgColor)) {
+                        TLRPC.Document document = messageObject.getDocument();
+                        if (document != null && "image/png".equals(document.mime_type)) {
+                            bgColor = "ffffff";
+                        }
+                        if (ensureLinkPreview().imageBackgroundIntensity == 0) {
+                            ensureLinkPreview().imageBackgroundIntensity = 50;
+                        }
+                    }
+                    if (bgColor != null) {
+                        ensureLinkPreview().imageBackgroundColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
+                        int averageColor = ensureLinkPreview().imageBackgroundColor;
+                        if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
+                            ensureLinkPreview().imageBackgroundGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
+                            averageColor = AndroidUtilities.getAverageColor(ensureLinkPreview().imageBackgroundColor, ensureLinkPreview().imageBackgroundGradientColor1);
+                        }
+                        if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
+                            ensureLinkPreview().imageBackgroundGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
+                        }
+                        if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
+                            ensureLinkPreview().imageBackgroundGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
+                        }
+                        if (ensureLinkPreview().imageBackgroundIntensity < 0) {
+                            imageBackgroundSideColor = 0xff111111;
+                        } else {
+                            imageBackgroundSideColor = AndroidUtilities.getPatternSideColor(averageColor);
+                        }
+                        photoImage.setColorFilter(new PorterDuffColorFilter(AndroidUtilities.getPatternColor(averageColor), PorterDuff.Mode.SRC_IN));
+                        photoImage.setAlpha(Math.abs(ensureLinkPreview().imageBackgroundIntensity) / 100.0f);
+                    } else {
+                        String color = url.getLastPathSegment();
+                        if (color != null && color.length() >= 6) {
+                            ensureLinkPreview().imageBackgroundColor = Integer.parseInt(color.substring(0, 6), 16) | 0xff000000;
+                            if (color.length() >= 13 && AndroidUtilities.isValidWallChar(color.charAt(6))) {
+                                ensureLinkPreview().imageBackgroundGradientColor1 = Integer.parseInt(color.substring(7, 13), 16) | 0xff000000;
+                            }
+                            if (color.length() >= 20 && AndroidUtilities.isValidWallChar(color.charAt(13))) {
+                                ensureLinkPreview().imageBackgroundGradientColor2 = Integer.parseInt(color.substring(14, 20), 16) | 0xff000000;
+                            }
+                            if (color.length() == 27 && AndroidUtilities.isValidWallChar(color.charAt(20))) {
+                                ensureLinkPreview().imageBackgroundGradientColor3 = Integer.parseInt(color.substring(21), 16) | 0xff000000;
+                            }
+                            currentPhotoObject = new TLRPC.TL_photoSizeEmpty();
+                            currentPhotoObject.type = "s";
+                            currentPhotoObject.w = dp(180);
+                            currentPhotoObject.h = dp(150);
+                            currentPhotoObject.location = new TLRPC.TL_fileLocationUnavailable();
+                        }
+                    }
+                } catch (Exception ignore) {
+
+                }
+            } else if ("telegram_auction".equals(webpageType)) {
+                final TLRPC.TL_webPageAttributeStarGiftAuction attr =
+                    TlUtils.findFirstInstance(webpage.attributes, TLRPC.TL_webPageAttributeStarGiftAuction.class);
+                drawInstantView = true;
+                drawInstantViewType = 26;
+                if (attr != null) {
+                    instantViewTypeIsGiftAuction = attr.gift;
+                    stargift = attr.gift;
+                    starGiftAuction = attr;
+                }
+            } else if ("telegram_stickerset".equals(webpageType)) {
+                final TLRPC.TL_webPageAttributeStickerSet attr =
+                    TlUtils.findFirstInstance(webpage.attributes, TLRPC.TL_webPageAttributeStickerSet.class);
+                drawInstantView = true;
+                if (attr != null && attr.emojis) {
+                    drawInstantViewType = 24;
+                } else {
+                    drawInstantViewType = 23;
+                }
+                isSmallImage = true;
+                if (attr != null) {
+                    stickers = attr.stickers;
+                    stickersTextColor = attr.text_color;
+                }
+            } else if ("telegram_collection".equals(webpageType)) {
+                TLRPC.TL_webPageAttributeStarGiftCollection attr =
+                    TlUtils.findFirstInstance(webpage.attributes, TLRPC.TL_webPageAttributeStarGiftCollection.class);
+                drawInstantView = true;
+                drawInstantViewType = 28;
+                isSmallImage = true;
+                if (attr != null) {
+                    stickers = attr.icons;
+                    stickersTextColor = false;
+                }
+            } else if ("telegram_call".equals(webpageType)) {
+                drawInstantView = true;
+                drawInstantViewType = 27;
+            }
+        } else if (siteName != null) {
+            siteName = siteName.toLowerCase();
+            if ((siteName.equals("instagram") || siteName.equals("twitter") || "telegram_album".equals(webpageType) || "telegram_story_album".equals(webpageType)) && webpage.cached_page instanceof TL_iv.TL_page &&
+                    (webpage.photo instanceof TLRPC.TL_photo || MessageObject.isVideoDocument(webpage.document))) {
+                drawInstantView = false;
+                slideshow = true;
+                ArrayList<TL_iv.PageBlock> blocks = MessageObject.getMedia(messageObject.messageOwner).webpage.cached_page.blocks;
+                int count = 1;
+                for (int a = 0; a < blocks.size(); a++) {
+                    TL_iv.PageBlock block = blocks.get(a);
+                    if (block instanceof TL_iv.pageBlockSlideshow) {
+                        TL_iv.pageBlockSlideshow b = (TL_iv.pageBlockSlideshow) block;
+                        count = b.items.size();
+                    } else if (block instanceof TL_iv.pageBlockCollage) {
+                        TL_iv.pageBlockCollage b = (TL_iv.pageBlockCollage) block;
+                        count = b.items.size();
+                    }
+                }
+                String str = formatString("Of", R.string.Of, 1, count);
+                ensureLinkPreview().photosCountWidth = (int) Math.ceil(Theme.chat_durationPaint.measureText(str));
+                ensureLinkPreview().photosCountLayout = new StaticLayout(str, Theme.chat_durationPaint, ensureLinkPreview().photosCountWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+            }
+        }
+        if (messageObject.isRepostPreview) {
+            drawInstantView = false;
+        }
+        backgroundWidth = maxWidth;
+        if (hasLinkPreview && !linkPreviewAbove || hasGamePreview || hasInvoicePreview || maxWidth - messageObject.getLastLineWidth() < timeMore) {
+            backgroundWidth = Math.max(backgroundWidth, messageObject.getLastLineWidth()) + dp(31);
+            backgroundWidth = Math.max(backgroundWidth, timeWidth + dp(31));
+        } else {
+            int diff = backgroundWidth - messageObject.getLastLineWidth();
+            if (diff >= 0 && diff <= timeMore) {
+                backgroundWidth = backgroundWidth + timeMore - diff + dp(31);
+            } else {
+                backgroundWidth = Math.max(backgroundWidth, messageObject.getLastLineWidth() + timeMore) + dp(31);
+            }
+        }
+        availableTimeWidth = backgroundWidth - dp(31);
+        if (messageObject.isRoundVideo()) {
+            availableTimeWidth -= Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) + (messageObject.isOutOwner() ? 0 : dp(64));
+        }
+
+        setMessageObjectInternal(messageObject);
+        giveawayMessageCell.setMessageContent(messageObject, getParentWidth(), forwardedNameWidth);
+        giveawayResultsMessageCell.setMessageContent(messageObject, getParentWidth(), forwardedNameWidth);
+
+        if (messageObject.type == MessageObject.TYPE_ARTICLE) {
+            if (messageObject.richLayout == null) {
+                messageObject.richLayout = new RichMessageLayout(messageObject, maxWidth, null);
+            }
+            if (isCellAttachedToWindow()) {
+                messageObject.richLayout.attach(this);
+            }
+            messageObject.richLayout.setTypingAnimator(botDraftTypingAnimator);
+            if (botDraftTypingAnimator != null) {
+                botDraftTypingAnimator.setBlocks(messageObject.richLayout.getAnimatorBlocks());
+            }
+            backgroundWidth = messageObject.richLayout.getMinWidth() + getExtraTextX() * 2;
+        } else if (messageObject.isSponsored()) {
+            if (AndroidUtilities.isTablet()) {
+                backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50), dp(270));
+            } else {
+                backgroundWidth = Math.min(getParentWidth() - dp(50), dp(270));
+            }
+        } else if (messageObject.isWideModeSupported()) {
+            int defaultWidth = messageObject.textWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
+
+            int bounds = dp(messageObject.getWideMessageBounds());
+            int wideWidth = getParentWidth() - bounds;
+
+            if (messageObject.isWideModeSupported() && defaultWidth >= wideWidth) {
+                messageObject.setForceDrawDirectShare(false);
+                messageObject.textWidth = wideWidth;
+                backgroundWidth = wideWidth;
+            } else {
+                messageObject.setForceDrawDirectShare(true);
+                backgroundWidth = defaultWidth;
+            }
+        } else {
+            backgroundWidth = messageObject.textWidth + getExtraTextX() * 2 + (hasGamePreview || hasInvoicePreview ? dp(10) : 0);
+        }
+        if (messageObject.isSponsored()) {
+            totalHeight = dp(22.5f);
+        } else if (messageObject.type == MessageObject.TYPE_ARTICLE && widgetTimeOver()) {
+            // No time line: the widget ends the bubble 2 dp inside its edge, as on the sides and the top
+            // (textY is 5 dp from the bubble's top without a name), and the time goes over its corner.
+            totalHeight = messageObject.richLayout.getHeight() + dp(8 + (namesOffset <= 0 ? -3 : 2) + 5) + namesOffset;
+        } else if (messageObject.type == MessageObject.TYPE_ARTICLE) {
+            totalHeight = messageObject.richLayout.getHeight() + dp(19.5f) + namesOffset;
+        } else {
+            totalHeight = messageObject.textHeight() + dp(19.5f) + namesOffset;
+        }
+
+        if (!reactionsLayoutInBubble.isSmall) {
+            int availableWidth = maxWidth;
+            if (messageObject.isGiveaway()) {
+                availableWidth = giveawayMessageCell.getMeasuredWidth();
+            } else if (messageObject.isGiveawayResults()) {
+                availableWidth = giveawayResultsMessageCell.getMeasuredWidth();
+            }
+            measuredReactions = true;
+            reactionsLayoutInBubble.measure(availableWidth, Gravity.LEFT);
+            if (!reactionsLayoutInBubble.isEmpty) {
+                reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(8);
+                if (reactionsLayoutInBubble.width > backgroundWidth) {
+                    backgroundWidth = reactionsLayoutInBubble.width;
+                }
+
+                totalHeight += reactionsLayoutInBubble.totalHeight;
+            }
+        }
+        if (drawPinnedTop) {
+            namesOffset -= dp(1);
+        }
+        if (currentMessageObject != null && currentMessageObject.hasCodeAtTop && namesOffset > 0) {
+            totalHeight += dp(5);
+        }
+
+        int maxChildWidth = backgroundWidth;
+        maxChildWidth = Math.max(maxChildWidth, nameWidth);
+        maxChildWidth = Math.max(maxChildWidth, sideNameWidth);
+        maxChildWidth = Math.max(maxChildWidth, forwardedNameWidth);
+        maxChildWidth = Math.max(maxChildWidth, replyNameWidth);
+        maxChildWidth = Math.max(maxChildWidth, ephemeralWidth);
+        if (drawSummaryReply && summaryTitle != null && summarySubtitle != null) {
+            maxChildWidth = Math.max(maxChildWidth, dp(20) + (int) Math.max(summaryTitle.getWidth(), summarySubtitle.getWidth()));
+        }
+        maxChildWidth = Math.max(maxChildWidth, replyTextWidth);
+        if (commentLayout != null && drawSideButton != 3) {
+            maxChildWidth = Math.max(maxChildWidth, totalCommentWidth);
+        }
+        int maxWebWidth = 0;
+
+        if (hasLinkPreview || hasGamePreview || hasInvoicePreview) {
+            int linkPreviewMaxWidth;
+            if (currentMessageObject.isRepostPreview) {
+                linkPreviewMaxWidth = currentMessageObject.getMaxMessageTextWidth();
+            } else if (AndroidUtilities.isTablet()) {
+                linkPreviewMaxWidth = AndroidUtilities.getMinTabletSide() - dp(80 + (isSideMenued ? 68 : drawAvatar ? 52 : 0));
+            } else {
+                linkPreviewMaxWidth = getParentWidth() - dp(80 + (isSideMenued ? 68 : drawAvatar ? 52 : 0));
+            }
+            if (drawSideButton != 0) {
+                linkPreviewMaxWidth -= dp(currentMessageObject.isSaved && currentMessageObject.isOutOwner() ? 25 : 20);
+            }
+            int site_name_additionalWidth = 0;
+            CharSequence site_name;
+            CharSequence titleLabel = null;
+            String title;
+            CharSequence author;
+            String description;
+            TLObject peerPhoto = null;
+            TLRPC.Photo photo;
+            TLRPC.Document document;
+            TLRPC.Photo documentCover = null;
+            WebFile webDocument;
+            int duration;
+            boolean smallImage;
+            String type;
+            final int smallImageSide = dp(48), smallSideMargin = dp(10);
+            CharSequence overrideDescrption = null;
+            if (messageObject.isSponsored()) {
+                if (messageObject.sponsoredCanReport) {
+                    site_name = getString(R.string.SponsoredMessageAd);
+                    titleLabel = getString(R.string.SponsoredMessageAdWhatIsThis);
+                } else if (messageObject.sponsoredRecommended) {
+                    site_name = getString(R.string.SponsoredMessage2Recommended);
+                } else {
+                    site_name = getString(R.string.SponsoredMessage2);
+                }
+                title = messageObject.customName != null ? messageObject.customName : getAuthorName();
+                webDocument = null;
+                overrideDescrption = messageObject.messageText;
+                description = overrideDescrption != null ? overrideDescrption.toString() : null;
+                author = null;
+                document = null;
+                photo = messageObject.sponsoredPhoto;
+                isSmallImage = photo != null || peerPhoto != null;
+                smallImage = true;
+                duration = 0;
+                type = null;
+                if (messageObject.sponsoredMedia != null) {
+                    if (messageObject.sponsoredMedia instanceof TLRPC.TL_messageMediaDocument) {
+                        TLRPC.TL_messageMediaDocument media = (TLRPC.TL_messageMediaDocument) messageObject.sponsoredMedia;
+                        document = media.document;
+                        duration = (int) MessageObject.getDocumentDuration(media.document);
+                    } else if (messageObject.sponsoredMedia instanceof TLRPC.TL_messageMediaPhoto) {
+                        TLRPC.TL_messageMediaPhoto media = (TLRPC.TL_messageMediaPhoto) messageObject.sponsoredMedia;
+                        photo = media.photo;
+                    }
+                    smallImage = false;
+                    isSmallImage = false;
+                }
+                linkPreviewAbove = false;
+            } else if (drawInstantViewType == 19) {
+                site_name = null;
+                title = null;
+                webDocument = null;
+                description = null;
+                photo = null;
+                author = null;
+                document = null;
+                duration = 0;
+                type = null;
+                isSmallImage = false;
+                linkPreviewAbove = false;
+                smallImage = false;
+            } else if (drawInstantViewType == 17) {
+                site_name = null;
+                TLRPC.User user = storyItem == null ? null : MessagesController.getInstance(currentAccount).getUser(storyItem.dialogId);
+                if (storyItem instanceof TL_stories.TL_storyItemDeleted) {
+                    site_name_additionalWidth += dp(14);
+                    site_name = StoriesUtilities.createExpiredStoryString();
+                } else if (user != null) {
+                    site_name = UserObject.getUserName(user);
+                } else {
+                    site_name = webpage == null ? null : webpage.title;
+                }
+                title = null;
+                description = storyItem != null ? storyItem.caption : (webpage == null ? null : webpage.description);
+                author = null;
+                document = storyItem != null && storyItem.media != null && storyItem.media.document != null ? storyItem.media.document : (webpage == null ? null : webpage.document);
+                photo = storyItem != null && storyItem.media != null && storyItem.media.photo != null ? storyItem.media.photo : (webpage == null ? null : webpage.photo);
+                webDocument = null;
+                type = webpage == null ? null : webpage.type;
+                duration = storyItem != null && storyItem.media != null && storyItem.media.document != null ? (int) MessageObject.getDocumentDuration(storyItem.media.document) : 0;
+                smallImage = false;
+                isSmallImage = false;
+                linkPreviewAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media;
+            } else if (hasLinkPreview) {
+                TLRPC.TL_webPage webPage = (TLRPC.TL_webPage) webpage;
+                site_name = webPage.site_name;
+                title = drawInstantViewType != 6 && drawInstantViewType != 7 ? webPage.title : null;
+                if (instantViewTypeIsGiftAuction != null) {
+                    if (instantViewTypeIsGiftAuction.auction_start_date > ConnectionsManager.getInstance(currentAccount).getCurrentTime()) {
+                        title = getString(R.string.Gift2LinkUpcomingAuction);
+                    } else {
+                        title = getString(R.string.Gift2LinkGiftAuction);
+                    }
+                }
+                author = drawInstantViewType != 6 && drawInstantViewType != 7 ? webPage.author : null;
+                description = drawInstantViewType != 6 && drawInstantViewType != 7 ? webPage.description : null;
+                photo = webPage.photo;
+                webDocument = null;
+                if (drawInstantViewType == 7) {
+                    if (androidThemeSettings != null) {
+                        document = new DocumentObject.ThemeDocument(androidThemeSettings);
+                    } else {
+                        document = androidThemeDocument;
+                    }
+                } else {
+                    document = webPage.document;
+                }
+                if (photo != null && document != null && webPage.video_cover_photo) {
+                    documentCover = photo;
+                    photo = null;
+                }
+                type = webPage.type;
+                duration = webPage.duration;
+                if (site_name != null && photo != null && site_name.toString().toLowerCase().equals("instagram")) {
+                    linkPreviewMaxWidth = Math.max(AndroidUtilities.displaySize.y / 3, currentMessageObject.textWidth);
+                }
+                final boolean isSmallImageType = isSmallImageLinkPreviewType(type);
+                smallImage = !slideshow && (!drawInstantView || drawInstantViewType == 1 || drawInstantViewType == 29 || drawInstantViewType == 2 || drawInstantViewType == 9 || drawInstantViewType == 11 || drawInstantViewType == 25 || drawInstantViewType == 13 || drawInstantViewType == 18 || drawInstantViewType == 20 || drawInstantViewType == 22 || drawInstantViewType == INSTANT_BUTTON_TYPE_PROFILE || drawInstantViewType == INSTANT_BUTTON_TYPE_AI_STYLE) && document == null && isSmallImageType || (drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty();
+                TLRPC.MessageMedia media = MessageObject.getMedia(messageObject.messageOwner);
+                if (media != null && !(drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28 || drawInstantViewType == 25)) {
+                    if (media.force_large_media) {
+                        smallImage = false;
+                    }
+                    if (media.force_small_media) {
+                        smallImage = true;
+                    }
+                }
+                if (isCompactLayout() && !slideshow && document == null) {
+                    // compact previews always show the photo as a thumbnail on the right
+                    smallImage = true;
+                }
+                linkPreviewAbove = currentMessageObject.messageOwner != null && currentMessageObject.messageOwner.invert_media;
+                isSmallImage = smallImage && type != null && currentMessageObject.photoThumbs != null || (drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty() || emoji_id != 0;
+            } else if (hasInvoicePreview) {
+                TLRPC.TL_messageMediaInvoice invoice = (TLRPC.TL_messageMediaInvoice) MessageObject.getMedia(messageObject.messageOwner);
+                site_name = MessageObject.getMedia(messageObject.messageOwner).title;
+                title = null;
+                description = null;
+                photo = null;
+                author = null;
+                document = null;
+                if (invoice.webPhoto instanceof TLRPC.TL_webDocument) {
+                    webDocument = WebFile.createWithWebDocument(invoice.webPhoto);
+                } else {
+                    webDocument = null;
+                }
+                duration = 0;
+                type = "invoice";
+                isSmallImage = false;
+                linkPreviewAbove = false;
+                smallImage = false;
+            } else {
+                TLRPC.TL_game game = MessageObject.getMedia(messageObject.messageOwner).game;
+                site_name = game.title;
+                title = null;
+                webDocument = null;
+                description = TextUtils.isEmpty(messageObject.messageText) ? game.description : null;
+                photo = game.photo;
+                author = null;
+                document = game.document;
+                duration = 0;
+                type = "game";
+                isSmallImage = false;
+                linkPreviewAbove = false;
+                smallImage = false;
+            }
+            if (drawInstantViewType == 18) {
+                site_name = getString("BoostChannel", R.string.BoostChannel);
+            } else if (drawInstantViewType == 22) {
+                site_name = getString("BoostGroup", R.string.BoostGroup);
+            } else if (drawInstantViewType == 11) {
+                site_name = getString("VoipChannelVoiceChat", R.string.VoipChannelVoiceChat);
+            } else if (drawInstantViewType == 25) {
+                site_name = getString("VoipGroupVoiceChat", R.string.VoipGroupVoiceChat);
+            } else if (drawInstantViewType == 9) {
+                site_name = getString("VoipGroupVideoChat", R.string.VoipGroupVideoChat);
+            } else if (drawInstantViewType == 6) {
+                site_name = getString("ChatBackground", R.string.ChatBackground);
+            } else if ("telegram_theme".equals(webpageType)) {
+                site_name = getString("ColorTheme", R.string.ColorTheme);
+            }
+            if (stargift != null) {
+                description = null;
+            }
+
+            int additinalWidth = dp(20);
+            if (hasInvoicePreview) {
+                additinalWidth = 0;
+            }
+            if (drawInstantViewType == 17) {
+                additinalWidth += dp(20);
+            }
+            int restLinesCount = 3;
+            linkPreviewMaxWidth -= additinalWidth;
+
+            if (currentMessageObject.photoThumbs == null && photo != null) {
+                currentMessageObject.generateThumbs(true);
+            }
+
+            totalHeight += giveawayMessageCell.getMeasuredHeight();
+            linkPreviewHeight += giveawayMessageCell.getMeasuredHeight();
+            totalHeight += giveawayResultsMessageCell.getMeasuredHeight();
+            linkPreviewHeight += giveawayResultsMessageCell.getMeasuredHeight();
+            maxChildWidth = Math.max(maxChildWidth, giveawayMessageCell.getMeasuredWidth());
+            maxChildWidth = Math.max(maxChildWidth, giveawayResultsMessageCell.getMeasuredWidth());
+
+            if (site_name != null) {
+                try {
+                    int width = (int) Math.ceil(Theme.chat_replyNamePaint.measureText(site_name.toString()) + 1 + site_name_additionalWidth);
+                    int restLines = 0;
+                    if (!isSmallImage) {
+                        siteNameLayout = new StaticLayout(site_name, Theme.chat_replyNamePaint, Math.min(width, linkPreviewMaxWidth), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                    } else {
+                        restLines = restLinesCount;
+                        siteNameLayout = generateStaticLayout(site_name, Theme.chat_replyNamePaint, linkPreviewMaxWidth, linkPreviewMaxWidth - smallImageSide - smallSideMargin, restLinesCount, 1);
+                        restLinesCount -= siteNameLayout.getLineCount();
+                    }
+                    siteNameLeft = siteNameLayout.getWidth();
+                    siteNameLayoutWidth = 0;
+                    for (int i = 0; i < siteNameLayout.getLineCount(); ++i) {
+                        int left = (int) siteNameLayout.getLineLeft(i);
+                        if (i > 0 && (siteNameLeft == 0) != (left == 0)) {
+                            siteNameLayoutWidth = siteNameLayout.getWidth();
+                        }
+                        siteNameLeft = Math.min(siteNameLeft, left);
+                        siteNameLayoutWidth = Math.max(siteNameLayoutWidth, siteNameLayout.getLineWidth(i));
+                    }
+                    int height = siteNameLayout.getLineBottom(siteNameLayout.getLineCount() - 1);
+                    linkPreviewHeight += height;
+                    totalHeight += height;
+                    int layoutWidth = 0;
+                    for (int a = 0; a < siteNameLayout.getLineCount(); ++a) {
+                        int lineLeft = (int) Math.max(0, siteNameLayout.getLineLeft(a));
+                        int lineWidth;
+                        if (lineLeft != 0) {
+                            lineWidth = siteNameLayout.getWidth() - lineLeft;
+                        } else {
+                            int max = linkPreviewMaxWidth;
+                            if (a < restLines || lineLeft != 0 && isSmallImage) {
+                                max -= smallImageSide + smallSideMargin;
+                            }
+                            lineWidth = (int) Math.min(max, Math.ceil(siteNameLayout.getLineWidth(a)));
+                        }
+                        if (a < restLines || lineLeft != 0 && isSmallImage) {
+                            lineWidth += smallImageSide + smallSideMargin;
+                        }
+                        layoutWidth = Math.max(layoutWidth, lineWidth);
+                    }
+                    siteNameWidth = width = layoutWidth;
+                    maxChildWidth = Math.max(maxChildWidth, width + additinalWidth);
+                    maxWebWidth = Math.max(maxWebWidth, width + additinalWidth);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+
+            if (titleLabel != null) {
+                try {
+                    int width = (int) Math.ceil(Theme.chat_titleLabelTextPaint.measureText(titleLabel.toString()));
+                    titleLabelLayout = new StaticLayout(titleLabel, Theme.chat_titleLabelTextPaint, Math.min(width, linkPreviewMaxWidth), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                    titleLabelLayoutWidth = titleLabelLayout.getLineWidth(0);
+                    titleLabelLayoutHeight = titleLabelLayout.getLineBottom(0);
+                    maxChildWidth = Math.max(maxChildWidth, siteNameWidth + width + additinalWidth);
+                    maxWebWidth = Math.max(maxWebWidth, siteNameWidth + width + additinalWidth);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+
+            boolean titleIsRTL = false;
+            if (title != null) {
+                try {
+                    titleX = Integer.MAX_VALUE;
+                    if (linkPreviewHeight != 0) {
+                        linkPreviewHeight += dp(2);
+                        totalHeight += dp(2);
+                    }
+                    int restLines = 0;
+                    CharSequence titleCs = title;
+                    try {
+                        titleCs = Emoji.replaceEmoji(title, Theme.chat_replyNamePaint.getFontMetricsInt(), false);
+                    } catch (Exception ignore) {
+                    }
+                    int maxLines = 4;
+                    if (currentMessageObject.isRepostPreview) {
+                        maxLines = 1;
+                    }
+                    if (!isSmallImage) {
+                        titleLayout = StaticLayoutEx.createStaticLayout(titleCs, Theme.chat_replyNamePaint, linkPreviewMaxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, dp(1), false, TextUtils.TruncateAt.END, linkPreviewMaxWidth, maxLines);
+                    } else {
+                        restLines = restLinesCount;
+                        titleLayout = generateStaticLayout(titleCs, Theme.chat_replyNamePaint, linkPreviewMaxWidth, linkPreviewMaxWidth - smallImageSide - smallSideMargin, restLinesCount, maxLines);
+                        restLinesCount -= titleLayout.getLineCount();
+                    }
+
+                    ensureLinkPreview().titleLayoutWidth = 0;
+                    ensureLinkPreview().titleLayoutLeft = titleLayout.getWidth();
+                    for (int a = 0; a < titleLayout.getLineCount(); a++) {
+                        ensureLinkPreview().titleLayoutLeft = (int) Math.min(ensureLinkPreview().titleLayoutLeft, titleLayout.getLineLeft(a));
+                        float width = titleLayout.getLineWidth(a);
+                        if (a < restLines || ensureLinkPreview().titleLayoutLeft != 0 && isSmallImage) {
+                            width += smallImageSide + smallSideMargin;
+                        }
+                        ensureLinkPreview().titleLayoutWidth = (int) Math.max(ensureLinkPreview().titleLayoutWidth, width);
+                    }
+                    maxChildWidth = Math.max(maxChildWidth, ensureLinkPreview().titleLayoutWidth + additinalWidth);
+                    maxWebWidth = Math.max(maxWebWidth, ensureLinkPreview().titleLayoutWidth + additinalWidth);
+                    titleIsRTL = ensureLinkPreview().titleLayoutLeft != 0;
+
+                    int height = titleLayout.getLineBottom(titleLayout.getLineCount() - 1);
+                    linkPreviewHeight += height;
+                    totalHeight += height;
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+            if (titleIsRTL && isSmallImage) {
+                linkPreviewMaxWidth -= dp(48);
+            }
+
+            if (author != null && title == null) {
+                try {
+                    if (linkPreviewHeight != 0) {
+                        linkPreviewHeight += dp(2);
+                        totalHeight += dp(2);
+                    }
+                    try {
+                        author = Emoji.replaceEmoji(author, Theme.chat_replyNamePaint.getFontMetricsInt(), false);
+                    } catch (Exception ignore) {
+                    }
+                    if (restLinesCount == 3 && (!isSmallImage || description == null)) {
+                        ensureLinkPreview().authorLayout = new StaticLayout(author, Theme.chat_replyNamePaint, linkPreviewMaxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                    } else {
+                        ensureLinkPreview().authorLayout = generateStaticLayout(author, Theme.chat_replyNamePaint, linkPreviewMaxWidth, linkPreviewMaxWidth - smallImageSide - smallSideMargin, restLinesCount, 1);
+                        restLinesCount -= ensureLinkPreview().authorLayout.getLineCount();
+                    }
+                    ensureLinkPreview().authorLayoutLeft = ensureLinkPreview().authorLayout.getWidth();
+                    ensureLinkPreview().authorLayoutWidth = 0;
+                    for (int i = 0; i < ensureLinkPreview().authorLayout.getLineCount(); ++i) {
+                        int left = (int) ensureLinkPreview().authorLayout.getLineLeft(i);
+                        if (i > 0 && (ensureLinkPreview().authorLayoutLeft == 0) != (left == 0)) {
+                            ensureLinkPreview().authorLayoutWidth = ensureLinkPreview().authorLayout.getWidth();
+                        }
+                        ensureLinkPreview().authorLayoutLeft = (int) Math.min(ensureLinkPreview().authorLayoutLeft, left);
+                        ensureLinkPreview().authorLayoutWidth = (int) Math.max(ensureLinkPreview().authorLayoutWidth, ensureLinkPreview().authorLayout.getLineWidth(i));
+                    }
+                    int height = ensureLinkPreview().authorLayout.getLineBottom(ensureLinkPreview().authorLayout.getLineCount() - 1);
+                    linkPreviewHeight += height;
+                    totalHeight += height;
+                    maxChildWidth = Math.max(maxChildWidth, ensureLinkPreview().authorLayoutWidth + additinalWidth);
+                    maxWebWidth = Math.max(maxWebWidth, ensureLinkPreview().authorLayoutWidth + additinalWidth);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+
+            if (description != null) {
+                try {
+                    descriptionX = 0;
+                    currentMessageObject.generateLinkDescription();
+                    if (linkPreviewHeight != 0) {
+                        linkPreviewHeight += dp(2);
+                        totalHeight += dp(2);
+                    }
+                    int restLines = 0;
+                    boolean allowAllLines = site_name != null && site_name.toString().toLowerCase().equals("twitter");
+                    CharSequence text = overrideDescrption != null ? overrideDescrption : messageObject.linkDescription;
+                    boolean isRTL = AndroidUtilities.isRTL(text);
+                    int maxLines = isCompactLayout() ? 3 : allowAllLines ? 100 : (currentMessageObject.isRepostPreview ? 3 : 6);
+                    if (restLinesCount == 3 && !isSmallImage) {
+                        descriptionLayout = StaticLayoutEx.createStaticLayout(text, Theme.chat_replyTextPaint, linkPreviewMaxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, dp(1), false, TextUtils.TruncateAt.END, linkPreviewMaxWidth, maxLines);
+                    } else {
+                        restLines = restLinesCount;
+                        descriptionLayout = generateStaticLayout(text, Theme.chat_replyTextPaint, linkPreviewMaxWidth - (isRTL ? smallImageSide + 2 * smallSideMargin : 0), linkPreviewMaxWidth - smallImageSide - 2 * smallSideMargin, restLinesCount, maxLines);
+                    }
+                    animatedEmojiDescriptionStack = AnimatedEmojiSpan.update(AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, this, false, animatedEmojiDescriptionStack, descriptionLayout);
+
+                    int height = descriptionLayout.getLineBottom(descriptionLayout.getLineCount() - 1);
+                    linkPreviewHeight += height;
+                    totalHeight += height;
+
+                    descriptionLayoutWidth = 0;
+                    int descriptionLayoutLeft = descriptionLayout.getWidth(), descriptionLayoutRight = 0;
+                    for (int a = 0; a < descriptionLayout.getLineCount(); a++) {
+                        descriptionLayoutLeft = (int) Math.min(descriptionLayoutLeft, descriptionLayout.getLineLeft(a));
+                        int addright = 0;
+                        if (a < restLines || restLines != 0 && descriptionLayoutLeft != 0 && isSmallImage) {
+                            addright = smallImageSide + smallSideMargin;
+                        }
+                        descriptionLayoutRight = (int) Math.max(descriptionLayoutRight, descriptionLayout.getLineRight(a) + addright);
+                    }
+                    descriptionLayoutWidth = Math.abs(descriptionLayoutRight - descriptionLayoutLeft);
+                    this.descriptionLayoutLeft = descriptionLayoutLeft;
+                    if (maxWebWidth < descriptionLayoutWidth + additinalWidth) {
+                        maxWebWidth = descriptionLayoutWidth + additinalWidth;
+                    }
+                    maxChildWidth = Math.max(maxChildWidth, descriptionLayoutWidth + additinalWidth);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+
+            if (smallImage && (descriptionLayout == null && titleLayout == null)) {
+                smallImage = false;
+                isSmallImage = false;
+            }
+            int maxPhotoWidth = smallImage ? smallImageSide : linkPreviewMaxWidth;
+
+            if (drawInstantViewType == 17) {
+                if (storyItem != null && storyItem.media != null) {
+                    int side = (int) (maxPhotoWidth * 16f / 9f);
+                    if (storyItem.media.document != null) {
+                        document = storyItem.media.document;
+                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, side);
+                        if (currentMessageObject.strippedThumb == null) {
+                            currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
+                        } else {
+                            currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+                        }
+                        if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
+                            for (int a = 0; a < document.attributes.size(); a++) {
+                                TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                                if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
+                                    currentPhotoObject.w = attribute.w;
+                                    currentPhotoObject.h = attribute.h;
+                                    break;
+                                }
+                            }
+                            if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
+                                currentPhotoObject.w = dp(150);
+                                currentPhotoObject.h = (int) (currentPhotoObject.w / 9f * 16f);
+                            }
+                        }
+                        documentAttach = document;
+                    } else if (storyItem.media.photo != null) {
+                        photo = storyItem.media.photo;
+                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, side);
+                        if (currentMessageObject.strippedThumb == null) {
+                            currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, 40);
+                        } else {
+                            currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+                        }
+                    }
+                    photoParentObject = storyItem;
+                    documentAttachType = DOCUMENT_ATTACH_TYPE_STORY;
+                }
+            } else if (document != null) {
+                if (MessageObject.isRoundVideoDocument(document)) {
+                    currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
+                    photoParentObject = document;
+                    documentAttach = document;
+                    isSmallImage = smallImage = false;
+                    documentAttachType = DOCUMENT_ATTACH_TYPE_ROUND;
+                } else if (MessageObject.isGifDocument(document, messageObject.hasValidGroupId())) {
+                    if (!messageObject.isGame() && !(SharedConfig.isAutoplayGifs() && !messageObject.isRepostPreview)) {
+                        messageObject.gifState = 1;
+                    }
+                    photoImage.setAllowStartAnimation(messageObject.gifState != 1);
+                    currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
+                    if (currentPhotoObject != null) {
+                        photoParentObject = document;
+                    } else if (photo != null) {
+                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, 90);
+                        photoParentObject = photo;
+                    }
+                    if (currentPhotoObject != null && (currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
+                        for (int a = 0; a < document.attributes.size(); a++) {
+                            TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                            if (attribute instanceof TLRPC.TL_documentAttributeImageSize || attribute instanceof TLRPC.TL_documentAttributeVideo) {
+                                currentPhotoObject.w = attribute.w;
+                                currentPhotoObject.h = attribute.h;
+                                break;
+                            }
+                        }
+                        if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
+                            currentPhotoObject.w = currentPhotoObject.h = dp(150);
+                        }
+                    }
+                    documentAttach = document;
+                    documentAttachType = DOCUMENT_ATTACH_TYPE_GIF;
+                } else if (MessageObject.isVideoDocument(document)) {
+                    if (documentCover != null) {
+                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(documentCover.sizes, AndroidUtilities.getPhotoSize(), true);
+                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(documentCover.sizes, 40);
+                        photoParentObject = documentCover;
+                    } else if (photo != null) {
+                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, AndroidUtilities.getPhotoSize(), true);
+                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, 40);
+                        photoParentObject = photo;
+                    }
+                    if (currentPhotoObject == null) {
+                        currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 320);
+                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
+                        photoParentObject = document;
+                    }
+                    if (currentPhotoObject == currentPhotoObjectThumb) {
+                        currentPhotoObjectThumb = null;
+                    }
+                    if (currentMessageObject.strippedThumb != null) {
+                        currentPhotoObjectThumb = null;
+                        currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+                    }
+                    if (currentPhotoObject == null) {
+                        currentPhotoObject = new TLRPC.TL_photoSize();
+                        currentPhotoObject.type = "s";
+                        currentPhotoObject.location = new TLRPC.TL_fileLocationUnavailable();
+                    }
+                    if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0 || currentPhotoObject instanceof TLRPC.TL_photoStrippedSize)) {
+                        for (int a = 0; a < document.attributes.size(); a++) {
+                            TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                            if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
+                                if (currentPhotoObject instanceof TLRPC.TL_photoStrippedSize) {
+                                    float scale = Math.max(attribute.w, attribute.w) / 50.0f;
+                                    currentPhotoObject.w = (int) (attribute.w / scale);
+                                    currentPhotoObject.h = (int) (attribute.h / scale);
+                                } else {
+                                    currentPhotoObject.w = attribute.w;
+                                    currentPhotoObject.h = attribute.h;
+                                }
+                                break;
+                            }
+                        }
+                        if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
+                            currentPhotoObject.w = currentPhotoObject.h = dp(150);
+                        }
+                    }
+                    createDocumentLayout(0, messageObject);
+                } else if (MessageObject.isStickerDocument(document) || MessageObject.isAnimatedStickerDocument(document, true)) {
+                    currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
+                    photoParentObject = document;
+                    if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
+                        for (int a = 0; a < document.attributes.size(); a++) {
+                            TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                            if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
+                                currentPhotoObject.w = attribute.w;
+                                currentPhotoObject.h = attribute.h;
+                                break;
+                            }
+                        }
+                        if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
+                            currentPhotoObject.w = currentPhotoObject.h = dp(150);
+                        }
+                    }
+                    documentAttach = document;
+                    isSmallImage = smallImage = false;
+                    documentAttachType = DOCUMENT_ATTACH_TYPE_STICKER;
+                } else if (drawInstantViewType == 6) {
+                    currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 320);
+                    photoParentObject = document;
+                    if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
+                        for (int a = 0; a < document.attributes.size(); a++) {
+                            TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                            if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
+                                currentPhotoObject.w = attribute.w;
+                                currentPhotoObject.h = attribute.h;
+                                break;
+                            }
+                        }
+                        if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
+                            currentPhotoObject.w = currentPhotoObject.h = dp(150);
+                        }
+                    }
+                    documentAttach = document;
+                    isSmallImage = smallImage = false;
+                    documentAttachType = DOCUMENT_ATTACH_TYPE_WALLPAPER;
+                    String str = AndroidUtilities.formatFileSize(documentAttach.size);
+                    durationWidth = (int) Math.ceil(Theme.chat_durationPaint.measureText(str));
+                    videoInfoLayout = new StaticLayout(str, Theme.chat_durationPaint, durationWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                } else if (drawInstantViewType == 7) {
+                    currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 700);
+                    if (currentMessageObject.strippedThumb == null) {
+                        currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
+                    } else {
+                        currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+                    }
+                    photoParentObject = document;
+                    if (currentPhotoObject != null && (currentPhotoObject.w == 0 || currentPhotoObject.h == 0)) {
+                        for (int a = 0; a < document.attributes.size(); a++) {
+                            TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                            if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
+                                currentPhotoObject.w = attribute.w;
+                                currentPhotoObject.h = attribute.h;
+                                break;
+                            }
+                        }
+                        if (currentPhotoObject.w == 0 || currentPhotoObject.h == 0) {
+                            currentPhotoObject.w = currentPhotoObject.h = dp(150);
+                        }
+                    }
+                    isSmallImage = smallImage = false;
+                    documentAttach = document;
+                    documentAttachType = DOCUMENT_ATTACH_TYPE_THEME;
+                } else {
+                    calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
+                    if (backgroundWidth < maxWidth + dp(20)) {
+                        backgroundWidth = maxWidth + dp(20);
+                    }
+                    if (MessageObject.isVoiceDocument(document)) {
+                        createDocumentLayout(backgroundWidth - dp(10), messageObject);
+                        mediaOffsetY = (linkPreviewAbove ? 0 : currentMessageObject.textHeight(transitionParams)) + dp(8) + linkPreviewHeight;
+                        totalHeight += dp(44 + (hasLinkPreview ? 4 : (linkPreviewAbove ? -4 : 0)));
+                        linkPreviewHeight += dp(44 + (hasLinkPreview ? 4 : 0));
+
+                        maxWidth = maxWidth - dp(86);
+                        if (AndroidUtilities.isTablet()) {
+                            maxChildWidth = Math.max(maxChildWidth, Math.min(AndroidUtilities.getMinTabletSide() - dp(isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0), dp(220)) - dp(30) + additinalWidth);
+                        } else {
+                            maxChildWidth = Math.max(maxChildWidth, Math.min(getParentWidth() - dp(isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0), dp(220)) - dp(30) + additinalWidth);
+                        }
+                        calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
+                    } else if (MessageObject.isMusicDocument(document)) {
+                        int durationWidth = createDocumentLayout(backgroundWidth - dp(10), messageObject);
+                        mediaOffsetY = (linkPreviewAbove ? 0 : currentMessageObject.textHeight(transitionParams)) + dp(8) + linkPreviewHeight;
+                        totalHeight += dp(56 + (linkPreviewAbove ? -4 : 0));
+                        linkPreviewHeight += dp(60);
+
+                        maxWidth = maxWidth - dp(86);
+                        maxChildWidth = Math.max(maxChildWidth, durationWidth + additinalWidth + dp(86 + 8));
+                        if (audio != null && audio.songLayout != null && audio.songLayout.getLineCount() > 0) {
+                            maxChildWidth = (int) Math.max(maxChildWidth, audio.songLayout.getLineWidth(0) + additinalWidth + dp(86));
+                        }
+                        if (audio != null && audio.performerLayout != null && audio.performerLayout.getLineCount() > 0) {
+                            maxChildWidth = (int) Math.max(maxChildWidth, audio.performerLayout.getLineWidth(0) + additinalWidth + dp(86));
+                        }
+
+                        calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
+                    } else {
+                        createDocumentLayout(backgroundWidth - dp(86 + 24 + 58), messageObject);
+                        drawImageButton = true;
+                        if (drawPhotoImage) {
+                            totalHeight += dp(86 + 14);
+                            linkPreviewHeight += dp(86);
+                            photoImage.setImageCoords(0, totalHeight + namesOffset, dp(86), dp(86));
+                        } else {
+                            mediaOffsetY = (linkPreviewAbove ? 0 : currentMessageObject.textHeight(transitionParams)) + dp(8) + linkPreviewHeight;
+                            photoImage.setImageCoords(0, totalHeight + namesOffset - dp(14), dp(56), dp(56));
+                            totalHeight += dp(50 + 14 + (linkPreviewAbove ? -4 : 0));
+                            linkPreviewHeight += dp(50);
+                            if (docTitleLayout != null && docTitleLayout.getLineCount() > 1) {
+                                int h = (docTitleLayout.getLineCount() - 1) * dp(16);
+                                totalHeight += h;
+                                linkPreviewHeight += h;
+                            }
+                        }
+                    }
+                }
+            } else if (peerPhoto != null) {
+                checkOnlyButtonPressed = false;
+                if (peerPhoto instanceof TLRPC.User) {
+                    TLRPC.UserProfilePhoto userProfilePhoto = ((TLRPC.User) peerPhoto).photo;
+                    photoParentObject = userProfilePhoto;
+                    currentPhotoObjectThumbStripped = userProfilePhoto.strippedBitmap;
+                } else if (peerPhoto instanceof TLRPC.Chat) {
+                    TLRPC.ChatPhoto chatPhoto = ((TLRPC.Chat) peerPhoto).photo;
+                    photoParentObject = chatPhoto;
+                    currentPhotoObjectThumbStripped = chatPhoto.strippedBitmap;
+                }
+            } else if (photo != null) {
+                boolean isPhoto = type != null && type.equals("photo");
+                currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, isPhoto || !smallImage ? AndroidUtilities.getPhotoSize() : maxPhotoWidth, !isPhoto);
+                photoParentObject = messageObject.photoThumbsObject;
+                checkOnlyButtonPressed = !isPhoto;
+                if (currentMessageObject.strippedThumb == null) {
+                    currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
+                } else {
+                    currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+                }
+                if (currentPhotoObjectThumb == currentPhotoObject) {
+                    currentPhotoObjectThumb = null;
+                }
+            } else if (webDocument != null) {
+                if (!webDocument.mime_type.startsWith("image/")) {
+                    webDocument = null;
+                }
+                drawImageButton = false;
+            }
+
+            if (documentAttachType != DOCUMENT_ATTACH_TYPE_MUSIC && documentAttachType != DOCUMENT_ATTACH_TYPE_AUDIO && documentAttachType != DOCUMENT_ATTACH_TYPE_DOCUMENT) {
+                if (stargift != null) {
+                    final int size = dp(220);
+                    drawImageButton = false;
+                    drawPhotoImage = true;
+                    if (linkPreviewHeight != 0) {
+                        linkPreviewHeight += dp(2);
+                        totalHeight += dp(2);
+                    }
+                    totalHeight += size + dp(12);
+                    linkPreviewHeight += size;
+                    maxChildWidth = Math.max(maxChildWidth, size + additinalWidth);
+                    photoImage.setImageCoords(0, 0, size, size);
+                    currentPhotoFilter = "220_220";
+                    currentPhotoFilterThumb = "220_220_b";
+
+                    StarGiftSheet.StarGiftDrawableIcon starGiftDrawableIcon = new StarGiftSheet.StarGiftDrawableIcon(this, stargift, 220, 1.0f).setRounding(dp(12)).setPatternsType(StarGiftPatterns.TYPE_LINK_PREVIEW);
+                    if (starGiftAuction != null) {
+                        starGiftDrawableIcon.setGradient(starGiftAuction.center_color, starGiftAuction.edge_color);
+                        starGiftDrawableIcon.setAuctionStateTextColor(starGiftAuction.text_color);
+                        starGiftDrawableIcon.setCountdownRemainingTime(starGiftAuction.gift.auction_start_date, starGiftAuction.end_date);
+                    }
+
+                    photoImage.setImageBitmap(starGiftDrawableIcon);
+                    clearBlurredImage(blurredPhotoImage);
+                } else if (currentPhotoObject != null || currentPhotoLocation != null || webDocument != null || documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER || documentAttachType == DOCUMENT_ATTACH_TYPE_THEME || (drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty() || emoji_id != 0) {
+                    drawImageButton = photo != null && !smallImage || type != null && (type.equals("photo") || type.equals("document") && documentAttachType != DOCUMENT_ATTACH_TYPE_STICKER || type.equals("gif") || documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER);
+                    if (isSmallImage) {
+                        drawImageButton = false;
+                    }
+                    if (linkPreviewHeight != 0) {
+                        linkPreviewHeight += dp(2);
+                        totalHeight += dp(2);
+                    }
+
+                    if (emoji_id != 0) {
+                        maxPhotoWidth = dp(45);
+                    } else if (imageBackgroundSideColor != 0) {
+                        maxPhotoWidth = dp(208);
+                    } else if (currentPhotoObject instanceof TLRPC.TL_photoSizeEmpty && currentPhotoObject.w != 0) {
+                        maxPhotoWidth = currentPhotoObject.w;
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STICKER || documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER || documentAttachType == DOCUMENT_ATTACH_TYPE_THEME) {
+                        if (AndroidUtilities.isTablet()) {
+                            maxPhotoWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.5f);
+                        } else {
+                            maxPhotoWidth = (int) (getParentWidth() * 0.5f);
+                        }
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND) {
+                        maxPhotoWidth = AndroidUtilities.roundMessageSize;
+                        photoImage.setAllowDecodeSingleFrame(true);
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STORY) {
+                        maxPhotoWidth /= 2;
+                    }
+                    if (hasInvoicePreview && maxPhotoWidth < messageObject.textWidth) {
+                        maxPhotoWidth = messageObject.textWidth + dp(22);
+                    }
+
+                    maxChildWidth = Math.max(maxChildWidth, maxPhotoWidth - (hasInvoicePreview ? dp(12) : 0) + additinalWidth);
+                    if (currentPhotoObject != null) {
+                        currentPhotoObject.size = -1;
+                        if (currentPhotoObjectThumb != null) {
+                            currentPhotoObjectThumb.size = -1;
+                        }
+                    } else if (webDocument != null) {
+                        webDocument.size = -1;
+                    }
+                    if (imageBackgroundSideColor != 0) {
+                        ensureLinkPreview().imageBackgroundSideWidth = maxChildWidth - dp(13);
+                    }
+
+                    int width;
+                    int height;
+                    if (smallImage || documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND) {
+                        width = height = maxPhotoWidth;
+                        photoImage.setInvalidateAll(true);
+                    } else {
+                        if (hasGamePreview || hasInvoicePreview) {
+                            if (hasInvoicePreview) {
+                                width = 640;
+                                height = 360;
+                                for (int a = 0, N = webDocument.attributes.size(); a < N; a++) {
+                                    TLRPC.DocumentAttribute attribute = webDocument.attributes.get(a);
+                                    if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
+                                        width = attribute.w;
+                                        height = attribute.h;
+                                        break;
+                                    }
+                                }
+                            } else {
+                                width = 640;
+                                height = 360;
+                            }
+                            float scale = width / (float) (maxPhotoWidth - dp(2));
+                            width /= scale;
+                            height /= scale;
+                        } else {
+                            if (drawInstantViewType == 7) {
+                                width = 560;
+                                height = 678;
+                            } else if (currentPhotoObject != null) {
+                                width = currentPhotoObject.w;
+                                height = currentPhotoObject.h;
+                            } else {
+                                width = 30;
+                                height = 50;
+                            }
+                            float scale = width / (float) (maxPhotoWidth - dp(2));
+                            width /= scale;
+                            height /= scale;
+                            if (site_name == null || site_name != null && !site_name.toString().toLowerCase().equals("instagram") && documentAttachType == 0) {
+                                if (height > AndroidUtilities.displaySize.y / 3) {
+                                    height = AndroidUtilities.displaySize.y / 3;
+                                }
+                            } else {
+                                if (height > AndroidUtilities.displaySize.y / 2) {
+                                    height = AndroidUtilities.displaySize.y / 2;
+                                }
+                            }
+                            if (imageBackgroundSideColor != 0) {
+                                scale = height / (float) dp(160);
+                                width /= scale;
+                                height /= scale;
+                            }
+                            if (height < dp(60)) {
+                                height = dp(60);
+                            }
+                        }
+                    }
+                    if (isSmallImage) {
+                        if (dp(50) > linkPreviewHeight) {
+                            totalHeight += dp(50) - linkPreviewHeight + dp(8);
+                            linkPreviewHeight = dp(50);
+                        }
+                        linkPreviewHeight -= dp(8);
+                    } else {
+                        totalHeight += height + dp(12);
+                        linkPreviewHeight += height;
+                    }
+
+                    if (documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER && imageBackgroundSideColor == 0) {
+                        photoImage.setImageCoords(0, 0, Math.max(maxChildWidth - dp(13), width), height);
+                    } else {
+                        photoImage.setImageCoords(0, 0, width, height);
+                    }
+
+                    int w = (int) (width / AndroidUtilities.density);
+                    int h = (int) (height / AndroidUtilities.density);
+                    currentPhotoFilter = String.format(Locale.US, "%d_%d", w, h);
+                    currentPhotoFilterThumb = String.format(Locale.US, "%d_%d_b", w, h);
+
+                    if (emoji_id != 0) {
+                        photoImage.setImageBitmap(new AnimatedEmojiDrawable(AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES_LARGE, currentAccount, emoji_id));
+                    } else if ((drawInstantViewType == 23 || drawInstantViewType == 24 || drawInstantViewType == 28) && stickers != null && !stickers.isEmpty()) {
+                        if (stickerSetIcons == null || !stickerSetIcons.equals(stickers)) {
+                            if (stickerSetIcons != null) {
+                                stickerSetIcons.detach(this);
+                            }
+                            stickerSetIcons = new StickerSetLinkIcon(currentAccount, currentMessageObject.isOutOwner(), stickers, stickersTextColor);
+                            if (attachedToWindow) {
+                                stickerSetIcons.attach(this);
+                            }
+                        }
+                        if (stickerSetIcons != null) {
+                            stickerSetIcons.keepAlive();
+                        }
+                        photoImage.setImageBitmap(stickerSetIcons);
+                    } else if (webDocument != null) {
+                        /*TODO*/
+                        photoImage.setImage(ImageLocation.getForWebFile(webDocument), currentPhotoFilter, null, null, webDocument.size, null, messageObject, 1);
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_WALLPAPER) {
+                        if (messageObject.mediaExists) {
+                            photoImage.setImage(ImageLocation.getForDocument(documentAttach), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObject, document), "b1", 0, "jpg", messageObject, 1);
+                        } else {
+                            photoImage.setImage(null, null, ImageLocation.getForDocument(currentPhotoObject, document), "b1", 0, "jpg", messageObject, 1);
+                        }
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_THEME) {
+                        if (document instanceof DocumentObject.ThemeDocument) {
+                            photoImage.setImage(ImageLocation.getForDocument(document), currentPhotoFilter, null, "b1", 0, "jpg", messageObject, 1);
+                        } else {
+                            photoImage.setImage(ImageLocation.getForDocument(currentPhotoObject, document), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), "b1", currentPhotoObjectThumbStripped, 0, "jpg", messageObject, 1);
+                        }
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STORY) {
+                        if (document != null) {
+                            photoImage.setImage(ImageLocation.getForDocument(currentPhotoObject, document), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), "b1", currentPhotoObjectThumbStripped, 0, "jpg", messageObject, 1);
+                        } else if (photo != null) {
+                            photoImage.setImage(ImageLocation.getForPhoto(currentPhotoObject, photo), currentPhotoFilter, ImageLocation.getForPhoto(currentPhotoObjectThumb, photo), "b1", currentPhotoObjectThumbStripped, 0, "jpg", messageObject, 1);
+                        }
+                        if (currentPhotoObject != null && (currentPhotoObject.gradientTopColor != 0 && currentPhotoObject.gradientBottomColor != 0)) {
+                            ensureLinkPreview().gradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { currentPhotoObject.gradientTopColor, currentPhotoObject.gradientBottomColor });
+                        } else if (currentPhotoObjectThumbStripped != null && currentPhotoObjectThumbStripped.getBitmap() != null) {
+                            final int[] colors = DominantColors.getColorsSync(false, currentPhotoObjectThumbStripped.getBitmap(), Theme.isCurrentThemeDark());
+                            ensureLinkPreview().gradientDrawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors);
+                            if (currentPhotoObject != null) {
+                                currentPhotoObject.gradientTopColor = colors[0];
+                                currentPhotoObject.gradientBottomColor = colors[1];
+                            }
+                        }
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_STICKER) {
+                        boolean isWebpSticker = messageObject.isSticker();
+                        if (!SharedConfig.loopStickers() && messageObject.isVideoSticker()) {
+                            photoImage.animatedFileDrawableRepeatMaxCount = 1;
+                        }
+                        if (SharedConfig.loopStickers() || (isWebpSticker && !messageObject.isVideoSticker())) {
+                            photoImage.setAutoRepeat(1);
+                        } else {
+                            currentPhotoFilter = String.format(Locale.US, "%d_%d_nr_messageId=%d", w, h, messageObject.stableId);
+                            photoImage.setAutoRepeat(delegate != null && delegate.shouldRepeatSticker(messageObject) ? 2 : 3);
+                        }
+                        photoImage.setImage(ImageLocation.getForDocument(documentAttach), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObject, documentAttach), "b1", documentAttach.size, "webp", messageObject, 1);
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO) {
+                        photoImage.setNeedsQualityThumb(true);
+                        photoImage.setShouldGenerateQualityThumb(true);
+                        if (!isSmallImage && !currentMessageObject.isHiddenSensitive() && (documentCover == null || currentMessageObject.isLivePhoto()) && SharedConfig.isAutoplayVideo() && !currentMessageObject.isRepostPreview && (!currentMessageObject.hasMediaSpoilers() || currentMessageObject.isMediaSpoilersRevealed || currentMessageObject.revealingMediaSpoilers) && (
+                            (currentMessageObject.mediaExists || currentMessageObject.attachPathExists) ||
+                            messageObject.canStreamVideo() && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject)
+                        )) {
+                            photoImage.setAllowDecodeSingleFrame(true);
+                            photoImage.setAllowStartAnimation(true);
+                            photoImage.startAnimation();
+                            photoImage.setImage(ImageLocation.getForDocument(documentAttach), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, documentAttach), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, documentAttach.size, null, messageObject, 0);
+                            autoPlayingMedia = true;
+                        } else {
+                            if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
+                                photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
+                            } else {
+                                photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || "s".equals(currentPhotoObject.type) ? currentPhotoFilterThumb : currentPhotoFilter, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
+                            }
+                        }
+                    } else if (documentAttachType == DOCUMENT_ATTACH_TYPE_GIF || documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND) {
+                        photoImage.setAllowDecodeSingleFrame(true);
+                        boolean autoDownload = false;
+                        if (MessageObject.isRoundVideoDocument(document)) {
+                            photoImage.setRoundRadius(AndroidUtilities.roundMessageSize / 2);
+                            canChangeRadius = false;
+                            autoDownload = DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject);
+                        } else if (MessageObject.isGifDocument(document, messageObject.hasValidGroupId())) {
+                            autoDownload = DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject);
+                        }
+                        if (currentMessageObject.isHiddenSensitive()) {
+                            autoDownload = false;
+                        }
+                        String filter = currentPhotoObject instanceof TLRPC.TL_photoStrippedSize || "s".equals(currentPhotoObject.type) ? currentPhotoFilterThumb : currentPhotoFilter;
+                        if ((messageObject.mediaExists || autoDownload) && !currentMessageObject.isRepostPreview) {
+                            autoPlayingMedia = true;
+                            TLRPC.VideoSize videoSize = MessageObject.getDocumentVideoThumb(document);
+                            if (!messageObject.mediaExists && videoSize != null && (currentPhotoObject == null || currentPhotoObjectThumb == null)) {
+                                photoImage.setImage(ImageLocation.getForDocument(document), document.size < 1024 * 32 ? null : ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(videoSize, documentAttach), null, ImageLocation.getForDocument(currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb, documentAttach), currentPhotoObject != null ? filter : currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
+                            } else {
+                                photoImage.setImage(ImageLocation.getForDocument(document), document.size < 1024 * 32 ? null : ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(currentPhotoObject, documentAttach), filter, ImageLocation.getForDocument(currentPhotoObjectThumb, documentAttach), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
+                            }
+                        } else {
+                            photoImage.setImage(null, null, ImageLocation.getForDocument(currentPhotoObject, documentAttach), filter, 0, null, currentMessageObject, 0);
+                        }
+                    } else {
+                        boolean photoExist = messageObject.mediaExists;
+                        String fileName = FileLoader.getAttachFileName(currentPhotoObject);
+                        if (hasGamePreview || photoExist || DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || currentMessageObject.isSponsored()) {
+                            photoNotSet = false;
+                            if (currentPhotoLocation != null) {
+                                photoImage.setImage(currentPhotoLocation, currentPhotoFilter, currentPhotoThumbLocation, currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
+                            } else {
+                                photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
+                            }
+                        } else {
+                            photoNotSet = true;
+                            if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
+                                photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), String.format(Locale.US, "%d_%d_b", w, h), currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
+                            } else {
+                                photoImage.setImageBitmap((Drawable) null);
+                            }
+                        }
+                    }
+                    clearBlurredImage(blurredPhotoImage);
+                    if (photoImage.getBitmap() != null && !photoImage.getBitmap().isRecycled() && (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.isMediaSpoilersRevealed || fitPhotoImage)) {
+                        blurredPhotoImage.setImageBitmap(Utilities.stackBlurBitmapMax(photoImage.getBitmap(), currentMessageObject.isRoundVideo()));
+                        blurredPhotoImage.setColorFilter(getFancyBlurFilter());
+                    }
+                    drawPhotoImage = true;
+
+                    if ((type != null && type.equals("video") || documentAttachType == DOCUMENT_ATTACH_TYPE_STORY) && duration != 0) {
+                        String str = AndroidUtilities.formatShortDuration(duration);
+                        durationWidth = (int) Math.ceil(Theme.chat_durationPaint.measureText(str));
+                        videoInfoLayout = new StaticLayout(str, Theme.chat_durationPaint, durationWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                    } else if (hasGamePreview) {
+                        boolean showGameOverlay = true;
+                        try {
+                            long bot_id = messageObject.messageOwner.via_bot_id != 0 ? messageObject.messageOwner.via_bot_id : messageObject.messageOwner.from_id.user_id;
+                            if (bot_id != 0) {
+                                TLRPC.User botUser = MessagesController.getInstance(currentAccount).getUser(bot_id);
+                                if (botUser != null && botUser.username != null && botUser.username.equals("donate")) {
+                                    showGameOverlay = false;
+                                }
+                            }
+                        } catch (Exception e) {
+                        }
+                        if (showGameOverlay) {
+                            String str = getString(R.string.AttachGame).toUpperCase();
+                            durationWidth = (int) Math.ceil(Theme.chat_gamePaint.measureText(str));
+                            videoInfoLayout = new StaticLayout(str, Theme.chat_gamePaint, durationWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                        }
+                    }
+                } else {
+                    photoImage.setImageBitmap((Drawable) null);
+                    clearBlurredImage(blurredPhotoImage);
+                    linkPreviewHeight -= dp(4);
+                    totalHeight += dp(4);
+                }
+                if (hasInvoicePreview && hasInvoicePrice) {
+                    CharSequence str;
+                    if ((MessageObject.getMedia(messageObject.messageOwner).flags & 4) != 0) {
+                        str = getString(R.string.PaymentReceipt).toUpperCase();
+                    } else {
+                        str = getString(MessageObject.getMedia(messageObject.messageOwner).test ? R.string.PaymentTestInvoice : R.string.PaymentInvoice).toUpperCase();
+                    }
+                    String price = LocaleController.getInstance().formatCurrencyString(MessageObject.getMedia(messageObject.messageOwner).total_amount, MessageObject.getMedia(messageObject.messageOwner).currency);
+                    SpannableStringBuilder stringBuilder = new SpannableStringBuilder(price + " " + str);
+                    stringBuilder = StarsIntroActivity.replaceStars(stringBuilder);
+                    stringBuilder.setSpan(new TypefaceSpan(AndroidUtilities.bold()), 0, price.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    videoInfoLayout = new StaticLayout(stringBuilder, Theme.chat_shipmentPaint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+                    durationWidth = (int) (videoInfoLayout.getLineCount() > 0 ? videoInfoLayout.getLineWidth(0) : 0);
+                    if (!drawPhotoImage) {
+                        totalHeight += dp(6);
+                        int timeWidthTotal = timeWidth + dp(14 + (messageObject.isOutOwner() ? 20 : 0));
+                        if (durationWidth + timeWidthTotal > maxWidth) {
+                            maxChildWidth = Math.max(durationWidth, maxChildWidth);
+                            totalHeight += dp(12);
+                        } else {
+                            maxChildWidth = Math.max(durationWidth + timeWidthTotal, maxChildWidth);
+                        }
+                    }
+                }
+                if (hasGamePreview && messageObject.textHeight(transitionParams) != 0) {
+                    linkPreviewHeight += messageObject.textHeight(transitionParams) + dp(6);
+                    totalHeight += dp(4);
+                }
+                calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
+            }
+
+            if (!hasInvoicePreview && !currentMessageObject.isGiveawayOrGiveawayResults()) {
+                linkPreviewHeight += dp(6);
+                totalHeight += dp(6);
+            }
+            if (!hasInvoicePreview && !currentMessageObject.isGiveawayOrGiveawayResults() && (
+                    currentPhotoObject != null || documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO
+            ) && (ensureLinkPreview().authorLayout != null || descriptionLayout != null || titleLayout != null || siteNameLayout != null)) {
+                linkPreviewHeight += dp(2.66f);
+            }
+
+            totalHeight += dp(2 + (!drawInstantView ? 4 : 0));
+
+            createInstantViewButton();
+        } else {
+            photoImage.setImageBitmap((Drawable) null);
+            calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
+            clearBlurredImage(blurredPhotoImage);
+            if (messageObject.isUnsupported()) {
+                createInstantViewButton();
+            }
+        }
+        totalHeight += layoutFactCheck(maxWidth - dp(30));
+        if (hasFactCheck()) {
+            maxChildWidth = Math.max(maxChildWidth, factCheck.contentWidth);
+            calcBackgroundWidth(maxWidth, timeMore, maxChildWidth);
+        }
+        return canChangeRadius;
+    }
+
+    private int setupMediaMessageContent(MessageObject messageObject, boolean drawAvatar, boolean messageChanged, boolean messageIdChanged, boolean canChangeRadius, int captionNewLine) {
+        drawForwardedName = (messageObject.messageOwner.fwd_from != null && !(messageObject.isAnyKindOfSticker() && messageObject.isDice())) || messageObject.type == MessageObject.TYPE_STORY;
+        if (!messageObject.isAnyKindOfSticker() && messageObject.type != MessageObject.TYPE_ROUND_VIDEO) {
+            // compact mode has no side avatar to tell senders apart, so wherever it would be, the name shows
+            drawName = (isSavedChat && !messageObject.isOutOwner() && (messageObject.getSavedDialogId() < 0 || messageObject.getSavedDialogId() == UserObject.ANONYMOUS) || messageObject.isFromGroup() && messageObject.isSupergroup() || hasCompactNameAvatar() || messageObject.isRepostPreview || messageObject.isImportedForward() && messageObject.messageOwner.fwd_from.from_id == null || isSideMenuEnabled && !messageObject.isOutOwner() && (isMonoForum && isAllChats || isForum)) && (currentPosition == null || (currentPosition.flags & MessageObject.POSITION_FLAG_TOP) != 0);
+        }
+        mediaBackground = isMedia = messageObject.type != MessageObject.TYPE_FILE;
+        drawImageButton = true;
+        drawPhotoImage = true;
+
+        int photoWidth = 0;
+        int photoHeight = 0;
+        int additionHeight = 0;
+
+        if (messageObject.gifState != 2 && !(SharedConfig.isAutoplayGifs() && !messageObject.isRepostPreview) && (messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO)) {
+            messageObject.gifState = 1;
+        }
+
+        photoImage.setAllowDecodeSingleFrame(true);
+        if (messageObject.isVideo()) {
+            photoImage.setAllowStartAnimation(true);
+        } else if (messageObject.isRoundVideo()) {
+            MessageObject playingMessage = MediaController.getInstance().getPlayingMessageObject();
+            photoImage.setAllowStartAnimation(playingMessage == null || !playingMessage.isRoundVideo());
+        } else {
+            photoImage.setAllowStartAnimation(messageObject.gifState == 0);
+        }
+
+        photoImage.setForcePreview(messageObject.needDrawBluredPreview());
+        if (messageObject.type == MessageObject.TYPE_FILE) {
+            if (currentPosition == null) {
+                backgroundWidth = messageObject.getMaxMessageTextWidth();
+            } else {
+                if (AndroidUtilities.isTablet()) {
+                    backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(300));
+                } else {
+                    backgroundWidth = Math.min(getParentWidth() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(300));
+                }
+                if (checkNeedDrawShareButton(messageObject)) {
+                    backgroundWidth -= dp(20);
+                }
+            }
+            int maxTextWidth = 0;
+            int maxWidth = backgroundWidth - dp(86 + (currentPosition == null ? 0 : 52));
+            if (currentPosition == null) {
+                captionFullWidth = backgroundWidth - getExtraTextX() * 2;
+                currentCaption = messageObject.caption;
+                if (!TextUtils.isEmpty(currentCaption)) {
+                    try {
+                        captionLayout = new MessageObject.TextLayoutBlocks(getPrimaryMessageObject(), currentCaption, Theme.chat_msgTextPaint, captionFullWidth);
+                        captionLayout.bounceFrom(prevCaptionLayout);
+                        updateSeekBarWaveformWidth(null);
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                }
+                if (captionLayout != null) {
+                    maxTextWidth = Math.max(captionLayout.textWidth, maxTextWidth);
+                }
+                if (maxWidth > maxTextWidth) {
+                    maxWidth = Math.max(maxTextWidth, backgroundWidth - dp(86 + 52));
+                }
+            }
+            createDocumentLayout(maxWidth, messageObject);
+            if (currentPosition != null) {
+                captionFullWidth = backgroundWidth - dp(41);
+            }
+
+            if (docTitleLayout != null) {
+                for (int a = 0, N = docTitleLayout.getLineCount(); a < N; a++) {
+                    maxTextWidth = Math.max(maxTextWidth, (int) Math.ceil(docTitleLayout.getLineWidth(a) + docTitleLayout.getLineLeft(a)) + dp(86 + (drawPhotoImage ? 52 : 22)));
+                }
+            }
+            if (infoLayout != null) {
+                for (int a = 0, N = infoLayout.getLineCount(); a < N; a++) {
+                    maxTextWidth = Math.max(maxTextWidth, infoWidth + dp(86 + (drawPhotoImage ? 52 : 22)));
+                }
+            }
+            if (captionLayout != null) {
+                maxTextWidth = Math.max(captionLayout.textWidth + getExtraTextX() * 2 + dp(31), maxTextWidth);
+            }
+            if (!reactionsLayoutInBubble.isSmall) {
+                reactionsLayoutInBubble.measure(captionFullWidth, Gravity.LEFT);
+                if (!reactionsLayoutInBubble.isEmpty) {
+                    maxTextWidth = Math.max(maxTextWidth, reactionsLayoutInBubble.width + dp(31));
+                }
+            }
+            if (maxTextWidth > backgroundWidth && currentPosition == null) {
+                backgroundWidth = maxTextWidth;
+                maxWidth = maxTextWidth - dp(31);
+            }
+            availableTimeWidth = maxWidth;
+            if (drawPhotoImage) {
+                photoWidth = dp(86);
+                photoHeight = dp(86);
+                availableTimeWidth -= photoWidth;
+            } else {
+                photoWidth = dp(56);
+                photoHeight = dp(56);
+                if (docTitleLayout != null && docTitleLayout.getLineCount() > 1) {
+                    photoHeight += (docTitleLayout.getLineCount() - 1) * dp(16);
+                }
+                if (TextUtils.isEmpty(messageObject.caption) && infoLayout != null) {
+                    int lineCount = infoLayout.getLineCount();
+                    measureTime(messageObject);
+                    int timeLeft = backgroundWidth - dp(40 + 18 + 56 + 8) - infoWidth;
+                    if (reactionsLayoutInBubble.isSmall || reactionsLayoutInBubble.isEmpty) {
+                        if (timeLeft < timeWidth) {
+                            photoHeight += dp(12);
+                        } else if (lineCount == 1) {
+                            photoHeight += dp(4);
+                        }
+                    }
+                }
+            }
+            if (!reactionsLayoutInBubble.isSmall && !reactionsLayoutInBubble.isEmpty) {
+                if (!drawPhotoImage) {
+                    reactionsLayoutInBubble.positionOffsetY += dp(2);
+                }
+                reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(!drawPhotoImage || captionLayout == null ? 8 : 0);
+                measureTime(messageObject);
+
+                if (drawPhotoImage && captionLayout == null) {
+                    reactionsLayoutInBubble.totalHeight += dp(8);
+                }
+
+                int timeLeft = backgroundWidth - reactionsLayoutInBubble.lastLineX - dp(42);
+
+                if (timeLeft < timeWidth) {
+                    reactionsLayoutInBubble.totalHeight += dp(captionLayout == null ? 15 : 12);
+                    reactionsLayoutInBubble.positionOffsetY -= dp(15);
+                }
+                additionHeight += reactionsLayoutInBubble.totalHeight;
+            }
+        } else if (messageObject.type == MessageObject.TYPE_GEO) {
+            ensureLocation();
+            TLRPC.GeoPoint point = MessageObject.getMedia(messageObject.messageOwner).geo;
+            double lat = point.lat;
+            double lon = point._long;
+
+            int provider;
+            if ((int) messageObject.getDialogId() == 0) {
+                if (SharedConfig.mapPreviewType == 0) {
+                    provider = -1;
+                } else if (SharedConfig.mapPreviewType == 1) {
+                    provider = 4;
+                } else if (SharedConfig.mapPreviewType == 3) {
+                    provider = 1;
+                } else {
+                    provider = -1;
+                }
+            } else {
+                provider = -1;
+            }
+
+            if (MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaGeoLive) {
+                if (AndroidUtilities.isTablet()) {
+                    backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
+                } else {
+                    backgroundWidth = Math.min(getParentWidth() - dp(59 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
+                }
+                backgroundWidth -= dp(4);
+                if (checkNeedDrawShareButton(messageObject)) {
+                    backgroundWidth -= dp(20);
+                }
+                int maxWidth = backgroundWidth - dp(37);
+                availableTimeWidth = maxWidth;
+                maxWidth -= dp(54);
+
+                photoWidth = backgroundWidth - dp(17);
+                photoHeight = dp(195);
+
+                int offset = 268435456;
+                double rad = offset / Math.PI;
+                double y = Math.round(offset - rad * Math.log((1 + Math.sin(lat * Math.PI / 180.0)) / (1 - Math.sin(lat * Math.PI / 180.0))) / 2) - (dp(10.3f) << (21 - 15));
+                lat = (Math.PI / 2.0 - 2 * Math.atan(Math.exp((y - offset) / rad))) * 180.0 / Math.PI;
+                location.currentUrl = AndroidUtilities.formapMapUrl(currentAccount, lat, lon, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), false, 15, provider);
+                location.lastWebFile = location.currentWebFile;
+                location.currentWebFile = WebFile.createWithGeoPoint(lat, lon, point.access_hash, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)));
+
+                photoImage.setCrossfadeWithOldImage(true);
+                if (!(locationExpired = isCurrentLocationTimeExpired(messageObject))) {
+                    mediaBackground = false;
+                    additionHeight = dp(56);
+                    AndroidUtilities.runOnUIThread(invalidateRunnable, 1000);
+                    scheduledInvalidate = true;
+                } else {
+                    backgroundWidth -= dp(9);
+                }
+                docTitleLayout = new StaticLayout(TextUtils.ellipsize(getString("AttachLiveLocation", R.string.AttachLiveLocation), Theme.chat_locationTitlePaint, maxWidth, TextUtils.TruncateAt.END), Theme.chat_locationTitlePaint, maxWidth + dp(2), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+
+                updateCurrentUserAndChat();
+                if (currentUser != null) {
+                    contactAvatarDrawable.setInfo(currentAccount, currentUser);
+                    locationImageReceiver.setForUserOrChat(currentUser, contactAvatarDrawable);
+                } else if (currentChat != null) {
+                    if (currentChat.photo != null) {
+                        currentPhoto = currentChat.photo.photo_small;
+                    }
+                    contactAvatarDrawable.setInfo(currentAccount, currentChat);
+                    locationImageReceiver.setForUserOrChat(currentChat, contactAvatarDrawable);
+                } else {
+                    locationImageReceiver.setImage(null, null, contactAvatarDrawable, null, null, 0);
+                }
+                infoLayout = new StaticLayout(TextUtils.ellipsize(LocaleController.formatLocationUpdateDate(messageObject.messageOwner.edit_date != 0 ? messageObject.messageOwner.edit_date : messageObject.messageOwner.date), Theme.chat_locationAddressPaint, maxWidth + dp(2), TextUtils.TruncateAt.END), Theme.chat_locationAddressPaint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
+            } else if (!TextUtils.isEmpty(MessageObject.getMedia(messageObject.messageOwner).title)) {
+                if (AndroidUtilities.isTablet()) {
+                    backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
+                } else {
+                    backgroundWidth = Math.min(getParentWidth() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
+                }
+                backgroundWidth -= dp(4);
+                if (checkNeedDrawShareButton(messageObject)) {
+                    backgroundWidth -= dp(20);
+                }
+                int maxWidth = backgroundWidth - dp(34);
+                availableTimeWidth = maxWidth;
+
+                photoWidth = backgroundWidth - dp(17);
+                photoHeight = dp(195);
+
+                mediaBackground = false;
+                location.currentUrl = AndroidUtilities.formapMapUrl(currentAccount, lat, lon, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), true, 15, provider);
+                location.currentWebFile = WebFile.createWithGeoPoint(point, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)));
+
+                docTitleLayout = StaticLayoutEx.createStaticLayout(MessageObject.getMedia(messageObject.messageOwner).title, Theme.chat_locationTitlePaint, maxWidth + dp(4), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false, TextUtils.TruncateAt.END, maxWidth, 1);
+                additionHeight += dp(50);
+                int lineCount = docTitleLayout.getLineCount();
+                if (!TextUtils.isEmpty(MessageObject.getMedia(messageObject.messageOwner).address)) {
+                    infoLayout = StaticLayoutEx.createStaticLayout(MessageObject.getMedia(messageObject.messageOwner).address, Theme.chat_locationAddressPaint, maxWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false, TextUtils.TruncateAt.END, maxWidth, 1);
+                    measureTime(messageObject);
+                    int timeLeft = backgroundWidth - (int) Math.ceil(infoLayout.getLineWidth(0)) - dp(24);
+                    boolean isRtl = infoLayout.getLineLeft(0) > 0;
+                    if (isRtl || timeLeft < timeWidth + dp(20 + (messageObject.isOutOwner() ? 20 : 0))) {
+                        additionHeight += dp(isRtl ? 10 : 8);
+                    }
+                } else {
+                    infoLayout = null;
+                }
+            } else {
+                if (AndroidUtilities.isTablet()) {
+                    backgroundWidth = Math.min(AndroidUtilities.getMinTabletSide() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
+                } else {
+                    backgroundWidth = Math.min(getParentWidth() - dp(50 + (isSideMenued ? ChatActivity.SIDE_MENU_WIDTH : drawAvatar ? 52 : 0)), dp(252 + 37));
+                }
+                backgroundWidth -= dp(4);
+                if (checkNeedDrawShareButton(messageObject)) {
+                    backgroundWidth -= dp(20);
+                }
+                availableTimeWidth = backgroundWidth - dp(34);
+
+                photoWidth = backgroundWidth - dp(8);
+                photoHeight = dp(195);
+
+                location.currentUrl = AndroidUtilities.formapMapUrl(currentAccount, lat, lon, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), true, 15, provider);
+                location.currentWebFile = WebFile.createWithGeoPoint(point, (int) (photoWidth / AndroidUtilities.density), (int) (photoHeight / AndroidUtilities.density), 15, Math.min(2, (int) Math.ceil(AndroidUtilities.density)));
+            }
+            if ((int) messageObject.getDialogId() == 0) {
+                if (SharedConfig.mapPreviewType == 0) {
+                    location.currentMapProvider = 2;
+                } else if (SharedConfig.mapPreviewType == 1) {
+                    location.currentMapProvider = 1;
+                } else if (SharedConfig.mapPreviewType == 3) {
+                    location.currentMapProvider = 1;
+                } else {
+                    location.currentMapProvider = -1;
+                }
+            } else {
+                location.currentMapProvider = MessagesController.getInstance(messageObject.currentAccount).mapProvider;
+            }
+            if (location.loadingThumb == null) {
+                SvgHelper.SvgDrawable svgThumb = DocumentObject.getSvgThumb(R.raw.map_placeholder, Theme.key_chat_outLocationIcon, (Theme.isCurrentThemeDark() ? 3 : 6) * .12f);
+                svgThumb.setAspectCenter(true);
+                location.loadingThumb = new ClipRoundedDrawable(svgThumb);
+            }
+            if (location.loadingThumb instanceof ClipRoundedDrawable && ((ClipRoundedDrawable) location.loadingThumb).getDrawable() instanceof SvgHelper.SvgDrawable) {
+                SvgHelper.SvgDrawable drawable = (SvgHelper.SvgDrawable) ((ClipRoundedDrawable) location.loadingThumb).getDrawable();
+                drawable.setColorKey(messageObject.isOutOwner() ? Theme.key_chat_outLocationIcon : Theme.key_chat_inLocationIcon, resourcesProvider);
+            }
+            photoImage.setCrossfadeDuration(2 * ImageReceiver.DEFAULT_CROSSFADE_DURATION);
+            photoImage.setCrossfadeByScale(.05f);
+            if (location.currentMapProvider == -1) {
+                photoImage.setImage(null, null, null, null, messageObject, 0);
+            } else if (location.currentMapProvider == 2) {
+                if (location.currentWebFile != null) {
+                    ImageLocation lastLocation;
+                    if (messageObject.lastGeoWebFileLoaded instanceof ImageLocation) {
+                        lastLocation = (ImageLocation) messageObject.lastGeoWebFileLoaded;
+                    } else {
+                        lastLocation = null;
+                    }
+                    messageObject.lastGeoWebFileSet = ImageLocation.getForWebFile(location.currentWebFile);
+                    photoImage.setImage(ImageLocation.getForWebFile(location.currentWebFile), null, lastLocation, null, location.loadingThumb, messageObject, 0);
+                }
+            } else {
+                if (location.currentMapProvider == 3 || location.currentMapProvider == 4) {
+                    ImageLoader.getInstance().addTestWebFile(location.currentUrl, location.currentWebFile);
+                    addedForTest = true;
+                }
+                if (location.currentUrl != null) {
+                    photoImage.setImage(location.currentUrl, null, location.loadingThumb, null, 0);
+                }
+            }
+            if (!reactionsLayoutInBubble.isSmall && !reactionsLayoutInBubble.isEmpty) {
+                reactionsLayoutInBubble.measure(backgroundWidth - dp(16), Gravity.LEFT);
+                reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(14);
+                measureTime(messageObject);
+                if (reactionsLayoutInBubble.lastLineX + timeWidth + dp(24) > backgroundWidth) {
+                    reactionsLayoutInBubble.totalHeight += dp(12);
+                    reactionsLayoutInBubble.positionOffsetY -= dp(12);
+                }
+                additionHeight += reactionsLayoutInBubble.totalHeight;
+            }
+        } else if (messageObject.type == MessageObject.TYPE_EMOJIS) {
+            drawBackground = false;
+            photoWidth = (int) messageObject.textWidth;
+            photoHeight = (int) messageObject.textHeight(transitionParams) + dp(32);
+            backgroundWidth = photoWidth + dp(14);
+            availableTimeWidth = photoWidth - dp(12);
+            int maxWidth;
+            if (AndroidUtilities.isTablet()) {
+                maxWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.4f);
+            } else {
+                maxWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f);
+            }
+            maxWidth = Math.max(backgroundWidth, maxWidth);
+            if (!reactionsLayoutInBubble.isSmall) {
+                reactionsLayoutInBubble.measure(maxWidth, currentMessageObject.isOutOwner() ? Gravity.RIGHT : Gravity.LEFT);
+                reactionsLayoutInBubble.drawServiceShaderBackground = 1f;
+                reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height;// + dp(8);
+                additionHeight += reactionsLayoutInBubble.totalHeight + dp(8);
+                reactionsLayoutInBubble.positionOffsetY += dp(8);
+            }
+            additionHeight -= dp(17);
+        } else if (messageObject.isAnyKindOfSticker()) {
+
+            drawBackground = false;
+            boolean isWebpSticker = messageObject.type == MessageObject.TYPE_STICKER;
+            TLRPC.Document stickerDocument = messageObject.getDocument();
+            if (stickerDocument != null) {
+                for (int a = 0; a < stickerDocument.attributes.size(); a++) {
+                    TLRPC.DocumentAttribute attribute = stickerDocument.attributes.get(a);
+                    if (attribute instanceof TLRPC.TL_documentAttributeImageSize) {
+                        photoWidth = attribute.w;
+                        photoHeight = attribute.h;
+                        break;
+                    }
+                    if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
+                        photoWidth = attribute.w;
+                        photoHeight = attribute.h;
+                        break;
+                    }
+                }
+            }
+            if ((messageObject.isAnimatedSticker() || messageObject.isVideoSticker()) && photoWidth == 0 && photoHeight == 0) {
+                photoWidth = photoHeight = 512;
+            }
+            if (messageObject.isAnimatedAnimatedEmoji()) {
+                photoWidth = Math.max(512, photoWidth);
+                photoHeight = Math.max(512, photoHeight);
+                if (MessageObject.isTextColorEmoji(messageObject.getDocument())) {
+                    photoImage.setColorFilter(getAdaptiveEmojiColorFilter(0, getThemedColor(Theme.key_windowBackgroundWhiteBlackText)));
+                }
+            }
+            float maxHeight;
+            int maxWidth;
+            if (AndroidUtilities.isTablet()) {
+                maxHeight = maxWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.4f);
+            } else {
+                maxHeight = maxWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f);
+            }
+            String filter;
+            if (messageObject.isAnimatedEmoji() || messageObject.isDice()) {
+                float zoom = MessagesController.getInstance(currentAccount).animatedEmojisZoom;
+                photoWidth = (int) ((photoWidth / 512.0f) * maxWidth * zoom);
+                photoHeight = (int) ((photoHeight / 512.0f) * maxHeight * zoom);
+            } else {
+                if (photoWidth == 0) {
+                    photoHeight = (int) maxHeight;
+                    photoWidth = photoHeight + dp(100);
+                }
+                photoHeight *= maxWidth / (float) photoWidth;
+                photoWidth = (int) maxWidth;
+                if (photoHeight > maxHeight) {
+                    photoWidth *= maxHeight / photoHeight;
+                    photoHeight = (int) maxHeight;
+                }
+            }
+
+            float modifier = CherrygramMessagesConfig.INSTANCE.getSlider_stickerAmplifier() / 100f;
+            photoWidth = (int) (photoWidth * modifier);
+            photoHeight = (int) (photoHeight * modifier);
+            maxWidth = (int) (maxWidth * modifier);
+            maxHeight = (int) (maxHeight * modifier);
+
+            Object parentObject = messageObject;
+            int w = (int) (photoWidth / AndroidUtilities.density);
+            int h = (int) (photoHeight / AndroidUtilities.density);
+            boolean shouldRepeatSticker = delegate != null && delegate.shouldRepeatSticker(messageObject);
+            if (currentMessageObject.strippedThumb == null) {
+                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
+            } else {
+                currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+            }
+            photoParentObject = messageObject.photoThumbsObject;
+            Drawable thumb = null;
+            if (messageObject.isDice()) {
+                filter = String.format(Locale.US, "%d_%d_dice_%s_%s", w, h, messageObject.getDiceEmoji(), messageObject.toString());
+                photoImage.setAutoRepeat(2);
+                String emoji = currentMessageObject.getDiceEmoji();
+                TLRPC.TL_messages_stickerSet stickerSet = MediaDataController.getInstance(currentAccount).getStickerSetByEmojiOrName(emoji);
+                if (stickerSet != null) {
+                    if (stickerSet.documents.size() > 0) {
+                        int value = currentMessageObject.getDiceValue();
+                        if (value <= 0) {
+                            TLRPC.Document document = stickerSet.documents.get(0);
+                            if ("\uD83C\uDFB0".equals(emoji)) {
+                                currentPhotoObjectThumb = null;
+                            } else {
+                                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 40);
+                            }
+                            photoParentObject = document;
+                        }
+                    }
+                }
+            } else if (messageObject.isAnimatedEmoji()) {
+                if (!LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_CHAT)) {
+                    filter = String.format(Locale.US, "%d_%d_nr_messageId=%d" + messageObject.emojiAnimatedStickerColor, w, h, messageObject.stableId);
+                    thumb = DocumentObject.getCircleThumb(.4f, Theme.key_chat_serviceBackground, resourcesProvider, 0.65f);
+                    photoImage.setAutoRepeat(3);
+                    messageObject.loadAnimatedEmojiDocument();
+                } else if (messageObject.emojiAnimatedSticker == null && messageObject.emojiAnimatedStickerId != null) {
+                    filter = String.format(Locale.US, "%d_%d_nr_messageId=%d" + messageObject.emojiAnimatedStickerColor, w, h, messageObject.stableId);
+                    thumb = DocumentObject.getCircleThumb(.4f, Theme.key_chat_serviceBackground, resourcesProvider, 0.65f);
+                    photoImage.setAutoRepeat(1);
+                    messageObject.loadAnimatedEmojiDocument();
+                } else {
+                    filter = String.format(Locale.US, "%d_%d_nr_messageId=%d" + messageObject.emojiAnimatedStickerColor, w, h, messageObject.stableId);
+                    if (MessageObject.isAnimatedEmoji(messageObject.emojiAnimatedSticker)) {
+                        photoImage.setAutoRepeat(1);
+                    } else {
+                        photoImage.setAutoRepeat(shouldRepeatSticker ? 2 : 3);
+                    }
+                    parentObject = MessageObject.getInputStickerSet(messageObject.emojiAnimatedSticker);
+                    if (messageObject.emojiAnimatedStickerId != null) {
+                        photoImage.setCrossfadeWithOldImage(true);
+                    }
+                }
+            } else if (SharedConfig.loopStickers() || (isWebpSticker && !messageObject.isVideoSticker())) {
+                filter = String.format(Locale.US, "%d_%d", w, h);
+                photoImage.setAutoRepeat(1);
+            } else {
+                filter = String.format(Locale.US, "%d_%d_nr_messageId=%d", w, h, messageObject.stableId);
+                photoImage.setAutoRepeat(shouldRepeatSticker ? 2 : 3);
+            }
+            documentAttachType = DOCUMENT_ATTACH_TYPE_STICKER;
+            availableTimeWidth = photoWidth - dp(14);
+            backgroundWidth = photoWidth + dp(12);
+
+            photoImage.setRoundRadius(0);
+            canChangeRadius = false;
+            if (!messageObject.isOutOwner() && MessageObject.isPremiumSticker(messageObject.getDocument())) {
+                flipImage = true;
+            }
+            if (messageObject.getDocument() != null) {
+                if (messageObject.isVideoSticker()) {
+                    photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), ImageLoader.AUTOPLAY_FILTER,
+                            ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1",
+                            messageObject.pathThumb,
+                            messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
+                    if (!loopStickers()) {
+                        photoImage.animatedFileDrawableRepeatMaxCount = 1;
+                    }
+                } else if (messageObject.pathThumb != null) {
+                    photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), filter,
+                            messageObject.pathThumb,
+                            messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
+                } else if (messageObject.attachPathExists) {
+                    photoImage.setImage(ImageLocation.getForPath(messageObject.messageOwner.attachPath), filter,
+                            ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1", thumb != null ? thumb : currentPhotoObjectThumbStripped,
+                            messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
+                } else if (messageObject.getDocument().id != 0) {
+                    photoImage.setImage(ImageLocation.getForDocument(messageObject.getDocument()), filter,
+                            ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1", thumb != null ? thumb : currentPhotoObjectThumbStripped,
+                            messageObject.getDocument().size, isWebpSticker ? "webp" : null, parentObject, 1);
+                } else {
+                    photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), "b1", thumb, 0, null, messageObject, 0);
+                }
+            } else {
+                photoImage.setImage(null, null, thumb, null, messageObject, 0);
+            }
+            if (!reactionsLayoutInBubble.isSmall) {
+                reactionsLayoutInBubble.measure(maxWidth + dp(36), currentMessageObject.isOutOwner() && (currentMessageObject.isAnimatedEmoji() || currentMessageObject.isAnyKindOfSticker()) ? Gravity.RIGHT : Gravity.LEFT);
+                reactionsLayoutInBubble.drawServiceShaderBackground = 1f;
+                reactionsLayoutInBubble.totalHeight = reactionsLayoutInBubble.height + dp(8);
+                additionHeight += reactionsLayoutInBubble.totalHeight;
+                if (!currentMessageObject.isAnimatedEmoji()) {
+                    reactionsLayoutInBubble.positionOffsetY += dp(4);
+                }
+            }
+
+            clearBlurredImage(blurredPhotoImage);
+            if (photoImage.getBitmap() != null && !photoImage.getBitmap().isRecycled() && (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.isMediaSpoilersRevealed || fitPhotoImage)) {
+                blurredPhotoImage.setImageBitmap(Utilities.stackBlurBitmapMax(photoImage.getBitmap(), currentMessageObject.isRoundVideo()));
+                blurredPhotoImage.setColorFilter(getFancyBlurFilter());
+            }
+        } else {
+            currentPhotoObject = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, AndroidUtilities.getPhotoSize(true));
+            photoParentObject = messageObject.photoThumbsObject;
+            boolean useFullWidth = false;
+            if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                documentAttach = messageObject.getDocument();
+                documentAttachType = DOCUMENT_ATTACH_TYPE_ROUND;
+            } else {
+                if (AndroidUtilities.isTablet()) {
+                    photoWidth = (int) (AndroidUtilities.getMinTabletSide() * 0.7f);
+                } else {
+                    if (
+                        currentPhotoObject != null && (
+                            messageObject.type == MessageObject.TYPE_PHOTO ||
+                            messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW ||
+                            messageObject.type == MessageObject.TYPE_VIDEO ||
+                            messageObject.type == MessageObject.TYPE_GIF
+                        ) && currentPhotoObject.w >= currentPhotoObject.h
+                    ) {
+                        photoWidth = Math.min(getParentWidth(), AndroidUtilities.displaySize.y) - dp(64 + (checkNeedDrawShareButton(messageObject) ? 10 : 0));
+                        useFullWidth = true;
+                    } else {
+                        photoWidth = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.7f);
+                    }
+                }
+            }
+            photoHeight = photoWidth + dp(100);
+            if (!useFullWidth) {
+                if (messageObject.type != MessageObject.TYPE_ROUND_VIDEO && checkNeedDrawShareButton(messageObject)) {
+                    photoWidth -= dp(20);
+                }
+                if (photoWidth > AndroidUtilities.getPhotoSize()) {
+                    photoWidth = AndroidUtilities.getPhotoSize();
+                }
+                if (photoHeight > AndroidUtilities.getPhotoSize()) {
+                    photoHeight = AndroidUtilities.getPhotoSize();
+                }
+            } else if (currentMessageObject != null && !currentMessageObject.isOutOwner() && isSideMenuPossibleLeftMargin()) {
+                photoWidth -= dp(ChatActivity.SIDE_MENU_WIDTH);
+            } else if (isSideMenuEnabled) {
+                photoWidth -= dp(ChatActivity.SIDE_MENU_WIDTH);
+            } else if (drawAvatar) {
+                photoWidth -= dp(52);
+            }
+            if (useFullWidth && isCompactLayout()) {
+                photoWidth = getCompactContentWidth();
+                photoHeight = photoWidth + dp(100);
+            }
+
+            float modifier;
+            if (messageObject.type == MessageObject.TYPE_GIF) {
+                modifier = CherrygramMessagesConfig.INSTANCE.getSlider_gifsAmplifier() / 100f;
+            } else {
+                modifier = CherrygramMessagesConfig.INSTANCE.getSlider_mediaAmplifier() / 100f;
+            }
+            photoWidth = (int) (photoWidth * modifier);
+            photoHeight = (int) (photoHeight * modifier);
+
+            boolean needQualityPreview = false;
+
+            if (messageObject.type == MessageObject.TYPE_PHOTO || messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) { // photo
+                updateSecretTimeText(messageObject);
+                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
+            } else if (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.type == MessageObject.TYPE_GIF) {
+                createDocumentLayout(0, messageObject);
+                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
+                updateSecretTimeText(messageObject);
+                needQualityPreview = true;
+            } else if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                currentPhotoObjectThumb = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, 40);
+                needQualityPreview = true;
+            }
+            if (currentMessageObject.strippedThumb != null) {
+                currentPhotoObjectThumb = null;
+                currentPhotoObjectThumbStripped = currentMessageObject.strippedThumb;
+            }
+            int w;
+            int h;
+            if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                if (isPlayingRound && !messageObject.isVoiceTranscriptionOpen()) {
+                    w = h = AndroidUtilities.roundPlayingMessageSize(isSideMenued, isCompactMode());
+                } else {
+                    w = h = AndroidUtilities.roundMessageSize;
+                }
+            } else {
+                TLRPC.PhotoSize size = currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb;
+                int imageW = 0;
+                int imageH = 0;
+                if (messageObject.hasExtendedMediaPreview()) {
+                    TLRPC.TL_messageExtendedMediaPreview preview = (TLRPC.TL_messageExtendedMediaPreview) messageObject.messageOwner.media.extended_media.get(0);
+                    if (preview.w != 0 && preview.h != 0) {
+                        imageW = preview.w;
+                        imageH = preview.h;
+                    } else if (preview.thumb != null) {
+                        imageW = preview.thumb.w;
+                        imageH = preview.thumb.h;
+                    }
+                } else if (size != null && !(size instanceof TLRPC.TL_photoStrippedSize)) {
+                    imageW = size.w;
+                    imageH = size.h;
+                } else if (documentAttach != null) {
+                    for (int a = 0, N = documentAttach.attributes.size(); a < N; a++) {
+                        TLRPC.DocumentAttribute attribute = documentAttach.attributes.get(a);
+                        if (attribute instanceof TLRPC.TL_documentAttributeVideo) {
+                            imageW = attribute.w;
+                            imageH = attribute.h;
+                        }
+                    }
+                }
+                PointF point = getMessageSize(imageW, imageH, photoWidth, photoHeight);
+                w = (int) point.x;
+                h = (int) point.y;
+            }
+            if (currentPhotoObject != null && "s".equals(currentPhotoObject.type)) {
+                currentPhotoObject = null;
+            }
+
+            if (currentPhotoObject != null && currentPhotoObject == currentPhotoObjectThumb) {
+                if (messageObject.type == MessageObject.TYPE_PHOTO || messageObject.hasVideoCover() && !messageObject.isLivePhoto() || messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) {
+                    currentPhotoObjectThumb = null;
+                    currentPhotoObjectThumbStripped = null;
+                } else {
+                    currentPhotoObject = null;
+                }
+            }
+
+            if (needQualityPreview) {
+                if (!messageObject.needDrawBluredPreview() && (currentPhotoObject == null || currentPhotoObject == currentPhotoObjectThumb) && (currentPhotoObjectThumb == null || !"m".equals(currentPhotoObjectThumb.type))) {
+                    photoImage.setNeedsQualityThumb(true);
+                    photoImage.setShouldGenerateQualityThumb(true);
+                }
+            }
+
+            if (currentMessagesGroup == null && messageObject.caption != null && !captionAbove) {
+                mediaBackground = false;
+            }
+
+            if ((w == 0 || h == 0) && messageObject.type == MessageObject.TYPE_GIF) {
+                TLRPC.Document document = messageObject.getDocument();
+                if (document != null) {
+                    for (int a = 0; a < document.attributes.size(); a++) {
+                        TLRPC.DocumentAttribute attribute = document.attributes.get(a);
+                        if (attribute instanceof TLRPC.TL_documentAttributeImageSize || attribute instanceof TLRPC.TL_documentAttributeVideo) {
+                            float scale = (float) attribute.w / (float) photoWidth;
+                            w = (int) (attribute.w / scale);
+                            h = (int) (attribute.h / scale);
+                            if (h > photoHeight) {
+                                float scale2 = h;
+                                h = photoHeight;
+                                scale2 /= h;
+                                w = (int) (w / scale2);
+                            } else if (h < dp(120)) {
+                                h = dp(120);
+                                float hScale = (float) attribute.h / h;
+                                if (attribute.w / hScale < photoWidth) {
+                                    w = (int) (attribute.w / hScale);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (w == 0 || h == 0) {
+                w = h = dp(150);
+            }
+            if (messageObject.type == MessageObject.TYPE_VIDEO) {
+                if (w < infoWidth + dp(16 + 24)) {
+                    w = infoWidth + dp(16 + 24);
+                }
+            }
+            if (messageObject.type == MessageObject.TYPE_STORY || messageObject.type == MessageObject.TYPE_STORY_MENTION) {
+                w = (int) Math.min(AndroidUtilities.displaySize.x * 0.53, dp(300));
+                h = (int) (w * 16f / 9f);
+            }
+            if (commentLayout != null && drawSideButton != 3 && w < totalCommentWidth + dp(10)) {
+                w = totalCommentWidth + dp(10);
+            }
+
+            if (currentMessagesGroup != null) {
+                int firstLineWidth = 0;
+                int dWidth = getGroupPhotosWidth();
+                for (int a = 0; a < currentMessagesGroup.posArray.size(); a++) {
+                    MessageObject.GroupedMessagePosition position = currentMessagesGroup.posArray.get(a);
+                    if (position.minY == 0) {
+                        firstLineWidth += Math.ceil((position.pw + position.leftSpanOffset) / 1000.0f * dWidth);
+                    } else {
+                        break;
+                    }
+                }
+                availableTimeWidth = firstLineWidth - dp(35);
+            } else {
+                availableTimeWidth = photoWidth - dp(14);
+            }
+
+            if (messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                availableTimeWidth = (int) (AndroidUtilities.roundMessageSize - Math.ceil(Theme.chat_audioTimePaint.measureText("00:00")) - dp(46));
+            }
+            measureTime(messageObject);
+            int timeWidthTotal = timeWidth + dp((SharedConfig.bubbleRadius >= 10 ? 22 : 18) + (messageObject.isOutOwner() ? 20 : 0));
+            if (w < timeWidthTotal) {
+                w = timeWidthTotal;
+            }
+
+            if (messageObject.isRoundVideo()) {
+                w = h = Math.min(w, h);
+                drawBackground = messageObject.isVoiceTranscriptionOpen();
+                mediaBackground = !drawBackground;
+                if (drawBackground) {
+                    h = 0;
+                }
+                photoImage.setRoundRadius(w / 2);
+                canChangeRadius = false;
+            } else if (messageObject.needDrawBluredPreview() && !messageObject.hasExtendedMediaPreview()) {
+                if (AndroidUtilities.isTablet()) {
+                    w = (int) (AndroidUtilities.getMinTabletSide() * 0.6f);
+                } else {
+                    w = (int) (Math.min(getParentWidth(), AndroidUtilities.displaySize.y) * 0.6f);
+                }
+                h = (int) (0.61f * w);
+            }
+
+            int widthForCaption = 0;
+            int widthCaptionMin = -1;
+            boolean fixPhotoWidth = false;
+            if (currentMessagesGroup != null) {
+                float maxHeight = Math.max(getParentWidth(), AndroidUtilities.displaySize.y) * 0.5f;
+                int dWidth = getGroupPhotosWidth();
+                w = (int) Math.ceil(currentPosition.pw / 1000.0f * dWidth);
+                if (currentPosition.minY != 0 && (messageObject.isOutOwner() && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 || !messageObject.isOutOwner() && (currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0)) {
+                    int firstLineWidth = 0;
+                    int currentLineWidth = 0;
+                    for (int a = 0; a < currentMessagesGroup.posArray.size(); a++) {
+                        MessageObject.GroupedMessagePosition position = currentMessagesGroup.posArray.get(a);
+                        if (position.minY == 0) {
+                            firstLineWidth += Math.ceil(position.pw / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
+                        } else if (position.minY == currentPosition.minY) {
+                            currentLineWidth += Math.ceil((position.pw) / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
+                        } else if (position.minY > currentPosition.minY) {
+                            break;
+                        }
+                    }
+                    w += firstLineWidth - currentLineWidth;
+                }
+                w -= dp(9);
+                if (currentMessageObject != null && !currentMessageObject.isOutOwner() && isSideMenuPossibleLeftMargin()) {
+                    w -= dp(ChatActivity.SIDE_MENU_WIDTH);
+                } else if (isAvatarVisible) {
+                    w -= dp(48);
+                }
+                if (currentPosition.siblingHeights != null) {
+                    h = 0;
+                    for (int a = 0; a < currentPosition.siblingHeights.length; a++) {
+                        h += (int) Math.ceil(maxHeight * currentPosition.siblingHeights[a]);
+                    }
+                    h += (currentPosition.maxY - currentPosition.minY) * Math.round(7 * AndroidUtilities.density); //TODO fix
+                } else {
+                    h = (int) Math.ceil(maxHeight * currentPosition.ph);
+                }
+                backgroundWidth = w;
+                if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0) {
+                    w -= dp(8);
+                } else if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) == 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0) {
+                    w -= dp(11);
+                } else if ((currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0) {
+                    w -= dp(10);
+                } else {
+                    w -= dp(9);
+                }
+                photoWidth = w;
+                if (!currentPosition.edge) {
+                    photoWidth += dp(10);
+                }
+                photoHeight = h;
+                if (isCompactAlbum()) {
+                    layoutCompactAlbumItem(h, dWidth);
+                    photoWidth = backgroundWidth = compactAlbumWidth;
+                    photoHeight = compactAlbumHeight;
+                }
+                if (currentPosition == null || (currentPosition.flags & captionFlag()) != 0) {
+                    widthForCaption += photoWidth - dp(15);
+                }
+                boolean checkCaption = true;
+                if ((currentPosition.flags & captionFlag()) != 0 || captionAbove || currentMessagesGroup.hasSibling && (currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
+
+                    if (currentPosition == null || (currentPosition.flags & captionFlag()) != 0) {
+                        widthForCaption += getAdditionalWidthForPosition(currentPosition);
+                    }
+                    int count = Math.min(currentMessagesGroup.posArray.size(), currentMessagesGroup.messages.size());
+                    for (int i = 0; i < count; i++) {
+                        MessageObject m = currentMessagesGroup.messages.get(i);
+                        MessageObject.GroupedMessagePosition rowPosition = currentMessagesGroup.posArray.get(i);
+                        if (rowPosition != currentPosition && (rowPosition.flags & captionFlag()) != 0) {
+                            w = (int) Math.ceil(rowPosition.pw / 1000.0f * dWidth);
+                            if (rowPosition.minY != 0 && (messageObject.isOutOwner() && (rowPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 || !messageObject.isOutOwner() && (rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0)) {
+                                int firstLineWidth = 0;
+                                int currentLineWidth = 0;
+                                for (int a = 0; a < currentMessagesGroup.posArray.size(); a++) {
+                                    MessageObject.GroupedMessagePosition position = currentMessagesGroup.posArray.get(a);
+                                    if (position.minY == 0) {
+                                        firstLineWidth += Math.ceil(position.pw / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
+                                    } else if (position.minY == rowPosition.minY) {
+                                        currentLineWidth += Math.ceil((position.pw) / 1000.0f * dWidth) + (position.leftSpanOffset != 0 ? Math.ceil(position.leftSpanOffset / 1000.0f * dWidth) : 0);
+                                    } else if (position.minY > rowPosition.minY) {
+                                        break;
+                                    }
+                                }
+                                w += firstLineWidth - currentLineWidth;
+                            }
+                            w -= dp(9);
+                            if ((rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0 && (rowPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0) {
+                                w -= dp(8);
+                            } else if ((rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) == 0 && (rowPosition.flags & MessageObject.POSITION_FLAG_LEFT) == 0) {
+                                w -= dp(11);
+                            } else if ((rowPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0) {
+                                w -= dp(10);
+                            } else {
+                                w -= dp(9);
+                            }
+                            if (((isChat || m.isRepostPreview) && !isThreadPost && !m.isOutOwner() || m.forceAvatar || m.messageOwner.guestchat_via_from != null || m.getDialogId() == UserObject.VERIFY) && m.needDrawAvatar() && (rowPosition == null || rowPosition.edge)) {
+                                w -= dp(48);
+                            }
+                            w += getAdditionalWidthForPosition(rowPosition);
+                            if (!rowPosition.edge) {
+                                w += dp(10);
+                            }
+                            widthForCaption += w;
+                            if (rowPosition.minX < currentPosition.minX || currentMessagesGroup.hasSibling && rowPosition.minY != rowPosition.maxY) {
+                                captionOffsetX -= w;
+                            }
+                        }
+                        if (checkCaption) {
+                            if (m.caption != null) {
+                                if (currentCaption != null) {
+                                    currentCaption = null;
+                                    checkCaption = false;
+                                } else {
+                                    currentCaption = m.caption;
+                                }
+                            }
+                        }
+                    }
+                    if ((currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 && currentCaption != null) {
+                        currentMessagesGroup.cachedWidthForCaption = widthForCaption;
+                    } else if (currentMessagesGroup.cachedWidthForCaption > 0) {
+                        widthForCaption = currentMessagesGroup.cachedWidthForCaption;
+                    }
+                }
+            } else {
+                photoHeight = h;
+                photoWidth = w;
+                currentCaption = messageObject.caption;
+
+                int minCaptionWidth = currentMessageObject.getMaxMessageTextWidth();
+                if (!messageObject.needDrawBluredPreview() && (currentCaption != null || (!reactionsLayoutInBubble.isEmpty && !reactionsLayoutInBubble.isSmall)) && photoWidth < minCaptionWidth) {
+                    widthForCaption = minCaptionWidth;
+                    fixPhotoWidth = true;
+                } else {
+                    widthForCaption = photoWidth - dp(10);
+                }
+
+                backgroundWidth = photoWidth + dp(8);
+                if (!mediaBackground) {
+                    backgroundWidth += dp(9);
+                }
+            }
+
+            if (isCompactLayout()) {
+                // compact mode: no bubble to widen for a caption or reactions, the media keeps its own size
+                if (currentCaption != null) {
+                    widthForCaption = getCompactContentWidth() + getExtraTextX() * 2;
+                }
+                fixPhotoWidth = false;
+            }
+            if (currentCaption != null) {
+                try {
+                    captionFullWidth = widthForCaption;
+                    widthForCaption -= getExtraTextX() * 2;
+                    captionLayout = new MessageObject.TextLayoutBlocks(getPrimaryMessageObject(), currentCaption, Theme.chat_msgTextPaint, widthForCaption);
+                    captionLayout.bounceFrom(prevCaptionLayout);
+                    if (fixPhotoWidth) {
+                        captionWidth = captionLayout.textWidth;
+                        // feature: blur on sides, instead of cropping photo
+//                                if (!currentMessageObject.isVideo() && !currentMessageObject.isGif() && captionWidth > photoWidth - dp(10)) {
+//                                    fitPhotoImage = true;
+//                                    photoImage.setAspectFit(true);
+//                                    photoImage.setRoundRadiusEnabled(false);
+//                                }
+                        if (captionWidth > widthForCaption) {
+                            captionWidth = widthForCaption;
+                        }
+                    } else {
+                        captionWidth = widthForCaption;
+                    }
+                    if (widthCaptionMin > 0 && captionWidth > widthCaptionMin) {
+                        photoWidth += captionWidth - widthCaptionMin;
+                        backgroundWidth += captionWidth - widthCaptionMin;
+                    }
+                    captionHeight = captionLayout.textHeight();
+                    addedCaptionHeight = captionHeight + dp(9);
+                    if (!captionAbove && (captionLayout.hasCodeAtBottom || captionLayout.hasQuoteAtBottom)) {
+                        captionHeight += dp(14);
+                        addedCaptionHeight += dp(14);
+                    }
+                    if (currentPosition == null || (currentPosition.flags & captionFlag()) != 0) {
+                        additionHeight += addedCaptionHeight;
+                        int widthToCheck = Math.max(captionWidth, photoWidth - dp(10));
+                        if ((reactionsLayoutInBubble.isEmpty || reactionsLayoutInBubble.isSmall) && !shouldDrawTimeOnMedia() && widthToCheck + dp(2) - captionLayout.lastLineWidth < timeWidthTotal + getExtraTimeX() && !hasFactCheck()) {
+                            additionHeight += dp(14);
+                            addedCaptionHeight += dp(14);
+                            captionNewLine = 1;
+                        }
+                    } else {
+                        captionLayout = null;
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
+                }
+            }
+            int addedFactCheckHeight = layoutFactCheck(widthForCaption - dp(30));
+            if (currentPosition == null && hasFactCheck()) {
+                additionHeight += dp(12) + addedFactCheckHeight;
+            }
+            if (highlightCaptionToSetStart >= 0 && captionLayout != null) {
+                highlight(highlightCaptionToSetStart, highlightCaptionToSetEnd, captionLayout.textLayoutBlocks);
+            }
+            highlightCaptionToSetStart = highlightCaptionToSetEnd = -1;
+            if (!reactionsLayoutInBubble.isSmall) {
+                boolean useBackgroundWidth = backgroundWidth - dp(24) > widthForCaption;
+                int maxWidth = Math.max(backgroundWidth - dp(36), widthForCaption);
+                reactionsLayoutInBubble.measure(maxWidth, Gravity.LEFT);
+                if (!reactionsLayoutInBubble.isEmpty) {
+                    if (isRoundVideo) {
+                        reactionsLayoutInBubble.drawServiceShaderBackground = 1f - getVideoTranscriptionProgress();
+                    } else if (shouldDrawTimeOnMedia()) {
+                        reactionsLayoutInBubble.drawServiceShaderBackground = 1f;
+                    }
+                    int heightLocal = reactionsLayoutInBubble.height;
+                    if (captionLayout == null) {
+                        heightLocal += dp(12);
+                        heightLocal += dp(4);
+                    } else {
+                        heightLocal += dp(12);
+                        reactionsLayoutInBubble.positionOffsetY += dp(12);
+                    }
+                    reactionsLayoutInBubble.totalHeight = heightLocal;
+                    additionHeight += reactionsLayoutInBubble.totalHeight;
+
+                    if (isRoundVideo && currentMessageObject != null && currentMessageObject.isVoiceTranscriptionOpen()) {
+                        reactionsLayoutInBubble.positionOffsetY += dp(8);
+                    }
+
+                    if (!shouldDrawTimeOnMedia()) {
+                        int widthToCheck = Math.min(maxWidth, reactionsLayoutInBubble.width + timeWidthTotal + getExtraTimeX() + dp(2));
+                        float lastLineWidth = reactionsLayoutInBubble.lastLineX;
+                        if (!shouldDrawTimeOnMedia() && widthToCheck - lastLineWidth < timeWidthTotal + getExtraTimeX()) {
+                            additionHeight += dp(14);
+                            reactionsLayoutInBubble.totalHeight += dp(14);
+                            reactionsLayoutInBubble.positionOffsetY -= dp(14);
+                            captionNewLine = 1;
+                            if (!useBackgroundWidth && captionWidth < reactionsLayoutInBubble.width) {
+                                captionWidth = reactionsLayoutInBubble.width;
+                            }
+                        } else if (!useBackgroundWidth) {
+                            if (reactionsLayoutInBubble.lastLineX + timeWidthTotal > captionWidth) {
+                                captionWidth = reactionsLayoutInBubble.lastLineX + timeWidthTotal;
+                            }
+                            if (reactionsLayoutInBubble.width > captionWidth) {
+                                captionWidth = reactionsLayoutInBubble.width;
+                            }
+                        }
+                    }
+                }
+            }
+
+            int minWidth = (int) (Theme.chat_infoPaint.measureText("100%") + dp(100/*48*/)/* + timeWidth*/);
+            if (currentMessagesGroup == null && (documentAttachType == DOCUMENT_ATTACH_TYPE_VIDEO || documentAttachType == DOCUMENT_ATTACH_TYPE_GIF) && photoWidth < minWidth) {
+                photoWidth = minWidth;
+                backgroundWidth = photoWidth + dp(8);
+                if (!mediaBackground) {
+                    backgroundWidth += dp(9);
+                }
+            }
+
+            if (fixPhotoWidth && photoWidth < captionWidth + dp(10)) {
+                photoWidth = captionWidth + dp(10);
+                backgroundWidth = photoWidth + dp(8);
+                if (!mediaBackground) {
+                    backgroundWidth += dp(9);
+                }
+            }
+            if (messageChanged || messageIdChanged || dataChanged) {
+                currentPhotoFilter = currentPhotoFilterThumb = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density));
+                if (
+                    messageObject.photoThumbs != null && messageObject.photoThumbs.size() > 1 ||
+                    messageObject.type == MessageObject.TYPE_VIDEO ||
+                    messageObject.type == MessageObject.TYPE_GIF ||
+                    messageObject.type == MessageObject.TYPE_ROUND_VIDEO
+                ) {
+                    if (messageObject.needDrawBluredPreview()) {
+                        photoImage.setColorFilter(getFancyBlurFilter());
+                        if (!messageObject.isRoundOnce()) {
+                            currentPhotoFilter += "_b2";
+                        }
+                        if (messageObject.isRoundOnce()) {
+                            currentPhotoFilterThumb += "_b2r";
+                        } else {
+                            currentPhotoFilterThumb += "_b2";
+                        }
+                    } else {
+                        currentPhotoFilterThumb += "_b";
+                    }
+                }
+            } else {
+                String filterNew = String.format(Locale.US, "%d_%d", (int) (w / AndroidUtilities.density), (int) (h / AndroidUtilities.density));
+                if (!messageObject.needDrawBluredPreview() && !filterNew.equals(currentPhotoFilter)) {
+                    ImageLocation location = ImageLocation.getForObject(currentPhotoObject, photoParentObject);
+                    if (location != null) {
+                        String key = location.getKey(photoParentObject, null, false) + "@" + currentPhotoFilter;
+                        if (ImageLoader.getInstance().isInMemCache(key, false)) {
+                            currentPhotoObjectThumb = currentPhotoObject;
+                            currentPhotoFilterThumb = currentPhotoFilter;
+                            currentPhotoFilter = filterNew;
+                        }
+                    }
+                } else if (messageObject.needDrawBluredPreview()) {
+                    photoImage.setColorFilter(getFancyBlurFilter());
+                }
+            }
+
+            boolean noSize = false;
+            if (messageObject.type == MessageObject.TYPE_VIDEO || messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                noSize = true;
+            }
+            if (currentPhotoObject != null && !noSize && currentPhotoObject.size == 0) {
+                currentPhotoObject.size = -1;
+            }
+            if (currentPhotoObjectThumb != null && !noSize && currentPhotoObjectThumb.size == 0) {
+                currentPhotoObjectThumb.size = -1;
+            }
+
+            if (!currentMessageObject.isHiddenSensitive() && SharedConfig.isAutoplayVideo() && (!currentMessageObject.hasVideoCover() || currentMessageObject.isLivePhoto()) && !currentMessageObject.isRepostPreview && (!currentMessageObject.hasMediaSpoilers() || currentMessageObject.isMediaSpoilersRevealed || currentMessageObject.revealingMediaSpoilers) && (messageObject.type == MessageObject.TYPE_VIDEO /*|| messageObject.type == MessageObject.TYPE_STORY && messageObject.getDocument() != null*/) && !messageObject.needDrawBluredPreview() &&
+                    ((currentMessageObject.mediaExists || currentMessageObject.attachPathExists) || messageObject.canStreamVideo() && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject))
+            ) {
+                if (currentPosition != null) {
+                    autoPlayingMedia = (currentPosition.flags & MessageObject.POSITION_FLAG_LEFT) != 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_RIGHT) != 0;
+                } else {
+                    autoPlayingMedia = true;
+                }
+            }
+
+            final int cacheType = currentMessageObject.shouldEncryptPhotoOrVideo() ? ImageLoader.CACHE_TYPE_ENCRYPTED : ImageLoader.CACHE_TYPE_NONE;
+            if (currentMessageObject.sendPreviewEntry != null) {
+                photoImage.setCrossfadeWithOldImage(false);
+                if (currentMessageObject.sendPreviewEntry.thumbPath != null) {
+                    photoImage.setImage(ImageLocation.getForPath(currentMessageObject.sendPreviewEntry.thumbPath), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
+                } else if (currentMessageObject.sendPreviewEntry.path != null) {
+                    if (currentMessageObject.sendPreviewEntry.isVideo && !currentMessageObject.sendPreviewEntry.isLivePhoto()) {
+                        photoImage.setImage(ImageLocation.getForPath("vthumb://" + currentMessageObject.sendPreviewEntry.imageId + ":" + currentMessageObject.sendPreviewEntry.path), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
+                    } else {
+                        photoImage.setOrientation(currentMessageObject.sendPreviewEntry.orientation, currentMessageObject.sendPreviewEntry.invert, true);
+                        photoImage.setImage(ImageLocation.getForPath("thumb://" + currentMessageObject.sendPreviewEntry.imageId + ":" + currentMessageObject.sendPreviewEntry.path), null, null, null, null, null, currentMessageObject.sendPreviewEntry.thumb, 0, null, messageObject, 0);
+                    }
+                }
+            } else if (autoPlayingMedia) {
+                photoImage.setAllowStartAnimation(true);
+                photoImage.startAnimation();
+                TLRPC.Document document = messageObject.getDocument();
+                if (messageObject.hasVideoQualities() && messageObject.thumbQuality != null) {
+                    document = messageObject.thumbQuality.document;
+                }
+
+                final String filter = currentMessageObject.isLivePhoto() ? ImageLoader.AUTOPLAY_FILTER_NONLOOP : ImageLoader.AUTOPLAY_FILTER;
+                if (currentMessageObject.videoEditedInfo != null && currentMessageObject.videoEditedInfo.canAutoPlaySourceVideo() && document != null) {
+                    photoImage.setImage(ImageLocation.getForPath(currentMessageObject.videoEditedInfo.originalPath), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, 0);
+                    photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
+                } else if (messageObject.cachedQuality != null) {
+                    if (!messageIdChanged && !dataChanged) {
+                        photoImage.setCrossfadeWithOldImage(true);
+                    }
+                    photoImage.setImage(ImageLocation.getForVideoPath(messageObject.cachedQuality.uri.getPath()), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, messageObject.getDocument().size, null, messageObject, 0);
+                } else if (document != null) {
+                    if (!messageIdChanged && !dataChanged) {
+                        photoImage.setCrossfadeWithOldImage(true);
+                    }
+                    photoImage.setImage(ImageLocation.getForDocument(document), filter, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForDocument(currentPhotoObjectThumb, document), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, messageObject.getDocument().size, null, messageObject, 0);
+                }
+            } else if (messageObject.type == MessageObject.TYPE_STORY || messageObject.type == MessageObject.TYPE_STORY_MENTION) {
+                TL_stories.StoryItem storyItem = messageObject.messageOwner.media.storyItem;
+                if (storyItem != null) {
+                    if (storyItem instanceof TL_stories.TL_storyItemDeleted) {
+                        photoImage.setImageBitmap(StoriesUtilities.getExpiredStoryDrawable());
+                    } else {
+                        StoriesUtilities.setImage(photoImage, storyItem);
+                    }
+                } else {
+                    photoImage.clearImage();
+                }
+            } else if (messageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) {
+                photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
+            } else if (messageObject.type == MessageObject.TYPE_PHOTO) {
+                if (messageObject.useCustomPhoto) {
+                    photoImage.setImageBitmap(getResources().getDrawable(R.drawable.theme_preview_image));
+                } else {
+                    if (currentPhotoObject != null) {
+                        boolean photoExist = true;
+                        String fileName = FileLoader.getAttachFileName(currentPhotoObject);
+                        if (messageObject.mediaExists) {
+                            DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
+                        } else {
+                            photoExist = false;
+                        }
+                        if (photoExist || !currentMessageObject.loadingCancelled && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
+                            photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, currentPhotoObject.size, null, currentMessageObject, cacheType);
+                        } else {
+                            photoNotSet = true;
+                            if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
+                                photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
+                            } else {
+                                photoImage.setImageBitmap((Drawable) null);
+                            }
+                        }
+                    } else {
+                        photoImage.setImageBitmap((Drawable) null);
+                    }
+                }
+            } else if (messageObject.type == MessageObject.TYPE_GIF || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                String fileName = FileLoader.getAttachFileName(messageObject.getDocument());
+                int localFile = 0;
+                if (messageObject.attachPathExists) {
+                    DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
+                    localFile = 1;
+                } else if (messageObject.mediaExists) {
+                    localFile = 2;
+                }
+                boolean autoDownload = false;
+                TLRPC.Document document = messageObject.getDocument();
+                if (MessageObject.isGifDocument(document, messageObject.hasValidGroupId()) || messageObject.type == MessageObject.TYPE_ROUND_VIDEO) {
+                    autoDownload = DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject);
+                }
+                if (messageObject.isHiddenSensitive()) {
+                    autoDownload = false;
+                }
+                TLRPC.VideoSize videoSize = MessageObject.getDocumentVideoThumb(document);
+                if (((MessageObject.isGifDocument(document, messageObject.hasValidGroupId()) && messageObject.videoEditedInfo == null) || (!messageObject.isSending() && !messageObject.isEditing())) && (localFile != 0 || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || autoDownload)) {
+                    if (localFile != 1 && !messageObject.needDrawBluredPreview() && (localFile != 0 || messageObject.canStreamVideo() && autoDownload)) {
+                        autoPlayingMedia = true;
+                        if (!messageIdChanged) {
+                            photoImage.setCrossfadeWithOldImage(true);
+                            photoImage.setCrossfadeDuration(250);
+                        }
+                        if (localFile == 0 && videoSize != null && (currentPhotoObject == null || currentPhotoObjectThumb == null)) {
+                            photoImage.setImage(ImageLocation.getForDocument(document), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForDocument(videoSize, documentAttach), null, ImageLocation.getForDocument(currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb, documentAttach), currentPhotoObject != null ? currentPhotoFilter : currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, cacheType);
+                        } else {
+                            if (isRoundVideo && !messageIdChanged && photoImage.hasStaticThumb()) {
+                                photoImage.setImage(ImageLocation.getForDocument(document), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, null, null, photoImage.getStaticThumb(), document.size, null, messageObject, messageObject.isRoundOnce() ? cacheType : 0);
+                            } else {
+                                photoImage.setImage(ImageLocation.getForDocument(document), ImageLoader.AUTOPLAY_FILTER, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, cacheType);
+                            }
+                        }
+                    } else if (localFile == 1) {
+                        photoImage.setImage(ImageLocation.getForPath(messageObject.isSendError() ? null : messageObject.messageOwner.attachPath), null, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
+                    } else {
+                        if (videoSize != null && (currentPhotoObject == null || currentPhotoObjectThumb == null)) {
+                            photoImage.setImage(ImageLocation.getForDocument(document), null, ImageLocation.getForDocument(videoSize, documentAttach), null, ImageLocation.getForDocument(currentPhotoObject != null ? currentPhotoObject : currentPhotoObjectThumb, documentAttach), currentPhotoObject != null ? currentPhotoFilter : currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, cacheType);
+                        } else {
+                            photoImage.setImage(ImageLocation.getForDocument(document), null, ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, document.size, null, messageObject, messageObject.isRoundOnce() ? cacheType : 0);
+                        }
+                    }
+                } else {
+                    if (messageObject.videoEditedInfo != null && messageObject.type == MessageObject.TYPE_ROUND_VIDEO && !currentMessageObject.needDrawBluredPreview()) {
+                        photoImage.setImage(ImageLocation.getForPath(messageObject.videoEditedInfo.originalPath), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, 0);
+                        photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
+                    } else {
+                        if (!messageIdChanged && !currentMessageObject.needDrawBluredPreview()) {
+                            photoImage.setCrossfadeWithOldImage(true);
+                            photoImage.setCrossfadeDuration(250);
+                        }
+                        photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
+                    }
+                }
+            } else {
+                if (messageObject.videoEditedInfo != null && messageObject.type == MessageObject.TYPE_ROUND_VIDEO && !currentMessageObject.needDrawBluredPreview()) {
+                    photoImage.setImage(ImageLocation.getForPath(messageObject.videoEditedInfo.originalPath), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
+                    photoImage.setMediaStartEndTime(currentMessageObject.videoEditedInfo.startTime / 1000, currentMessageObject.videoEditedInfo.endTime / 1000);
+                } else {
+                    if (!messageIdChanged && !currentMessageObject.needDrawBluredPreview()) {
+                        photoImage.setCrossfadeWithOldImage(true);
+                        photoImage.setCrossfadeDuration(250);
+                    }
+                    photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, messageObject, cacheType);
+                }
+            }
+        }
+        clearBlurredImage(blurredPhotoImage);
+        if (photoImage.getBitmap() != null && !photoImage.getBitmap().isRecycled() && (currentMessageObject.hasMediaSpoilers() && !currentMessageObject.isMediaSpoilersRevealed || fitPhotoImage)) {
+            blurredPhotoImage.setImageBitmap(Utilities.stackBlurBitmapMax(photoImage.getBitmap(), currentMessageObject.isRoundVideo()));
+            blurredPhotoImage.setColorFilter(getFancyBlurFilter());
+        }
+        setMessageObjectInternal(messageObject);
+
+        if (drawForwardedName && messageObject.needDrawForwarded() && (currentPosition == null || currentPosition.minY == 0)) {
+            if (messageObject.type != MessageObject.TYPE_ROUND_VIDEO) {
+                namesOffset += dp(5);
+            }
+        } else if (drawNameLayout && (messageObject.getReplyMsgId() == 0 || isThreadChat && messageObject.getReplyTopMsgId() == 0 || isCompactLayout())) {
+            // compact mode puts the reply above the name, so the name always needs the gap to the media
+            namesOffset += dp(7);
+        }
+        totalHeight = photoHeight + dp(14) + namesOffset + additionHeight;
+        if (messageObject.isVoiceTranscriptionOpen()) {
+            totalHeight += dp(70 - 14);
+        }
+        if (currentPosition != null && (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0 && !currentMessageObject.isDocument() && currentMessageObject.type != MessageObject.TYPE_EMOJIS) {
+            totalHeight -= dp(3);
+        }
+        if (currentMessageObject.isDice()) {
+            totalHeight += dp(21);
+            additionalTimeOffsetY = dp(21);
+        }
+
+        int additionalTop = 0;
+        if (currentPosition != null && !currentMessageObject.isDocument()) {
+            if (!isCompactAlbum()) {
+                photoWidth += getAdditionalWidthForPosition(currentPosition);
+            }
+            if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
+                photoHeight += dp(4);
+                additionalTop -= dp(4);
+            }
+            if ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0) {
+                photoHeight += dp(1);
+            }
+        } else if (currentPosition != null && currentMessageObject.isDocument()) {
+            if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0 && (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) != 0 && !messageObject.isOutOwner() && !drawPhotoImage) {
+                totalHeight -= dp(2);
+            }
+        }
+        if (captionLayout != null && captionAbove && (currentPosition == null || (currentPosition.flags & captionFlag()) != 0)) {
+            additionalTop = captionLayout.textHeight() + dp(8);
+        }
+
+        int y = 0;
+        if (currentMessageObject.type != MessageObject.TYPE_EMOJIS) {
+            if (drawPinnedTop) {
+                namesOffset -= dp(documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT ? 2 : 1);
+            }
+            if (drawPinnedTop && !messageObject.isOutOwner()) {
+                totalHeight += dp(documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT ? 2 : 0);
+            }
+//                    if (drawPinnedBottom && !messageObject.isOutOwner()) {
+//                        totalHeight += dp(documentAttachType == DOCUMENT_ATTACH_TYPE_DOCUMENT ? 1 : 0);
+//                    }
+            if (namesOffset > 0) {
+                y = dp(7);
+                totalHeight -= dp(2);
+            } else {
+                y = dp(5);
+                totalHeight -= dp(4);
+            }
+        }
+        if (currentPosition != null && currentMessagesGroup.isDocuments && currentMessagesGroup.messages.size() > 1) {
+            if ((currentPosition.flags & MessageObject.POSITION_FLAG_TOP) == 0) {
+                totalHeight -= dp(drawPhotoImage ? 3 : 6);
+                mediaOffsetY -= dp(drawPhotoImage ? 3 : 6);
+                y -= dp(drawPhotoImage ? 3 : 6);
+            }
+            if ((currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0) {
+                totalHeight -= dp(drawPhotoImage ? 3 : 6);
+            }
+        }
+        if (messageObject.isRoundVideo() && messageObject.isVoiceTranscriptionOpen()) {
+            photoImage.setImageCoords(0, dp(13), dp(44), dp(44));
+        } else {
+            photoImage.setImageCoords(0, y + namesOffset + additionalTop, photoWidth, photoHeight);
+        }
+        if (messageObject.hasMediaSpoilers() && SpoilerEffect2.supports()) {
+            if (mediaSpoilerEffect2 == null && attachedToWindow) {
+                mediaSpoilerEffect2 = makeSpoilerEffect();
+                if (mediaSpoilerEffect2Index != null) {
+                    mediaSpoilerEffect2.reassignAttach(this, mediaSpoilerEffect2Index);
+                }
+            }
+        } else {
+            if (mediaSpoilerEffect2 != null) {
+                mediaSpoilerEffect2.detach(this);
+                mediaSpoilerEffect2 = null;
+            }
+        }
+        invalidate();
+        return (canChangeRadius ? 1 : 0) | (captionNewLine << 1);
     }
 
     public void checkPollFileState() {
