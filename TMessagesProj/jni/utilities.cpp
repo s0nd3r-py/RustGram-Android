@@ -15,7 +15,6 @@ bool dumpCallback(const google_breakpad::MinidumpDescriptor &descriptor,
 }
 
 extern "C" {
-int registerNativeTgNetFunctions(JavaVM *vm, JNIEnv *env);
 int videoOnJNILoad(JavaVM *vm, JNIEnv *env);
 int tgvoipOnJNILoad(JavaVM *vm, JNIEnv *env);
 int ffmpegOnJNILoad(JavaVM *vm, JNIEnv *env);
@@ -26,9 +25,6 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *) {
         return -1;
     }
     if (videoOnJNILoad(vm, env) != JNI_TRUE) {
-        return -1;
-    }
-    if (registerNativeTgNetFunctions(vm, env) != JNI_TRUE) {
         return -1;
     }
     if (ffmpegOnJNILoad(vm, env) != JNI_TRUE) {

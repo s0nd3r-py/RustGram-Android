@@ -103,41 +103,6 @@ add_subdirectory(
         ${CMAKE_CURRENT_BINARY_DIR}/prisma
         EXCLUDE_FROM_ALL)
 
-#tgnet
-add_library(tgnet STATIC
-        openssl/aes_ige.c
-        tgnet/ApiScheme.cpp
-        tgnet/BuffersStorage.cpp
-        tgnet/ByteArray.cpp
-        tgnet/ByteStream.cpp
-        tgnet/Connection.cpp
-        tgnet/ConnectionSession.cpp
-        tgnet/ConnectionsManager.cpp
-        tgnet/TLSHello.cpp
-        tgnet/ConnectionSocket.cpp
-        tgnet/Datacenter.cpp
-        tgnet/EventObject.cpp
-        tgnet/FileLog.cpp
-        tgnet/MTProtoScheme.cpp
-        tgnet/NativeByteBuffer.cpp
-        tgnet/Request.cpp
-        tgnet/Timer.cpp
-        tgnet/TLObject.cpp
-        tgnet/ProxyCheckInfo.cpp
-        tgnet/Handshake.cpp
-        tgnet/Config.cpp)
-target_compile_options(tgnet PUBLIC
-        -Wall -frtti -finline-functions -ffast-math -Oz)
-set_target_properties(tgnet PROPERTIES
-        ANDROID_ARM_MODE arm)
-target_compile_definitions(tgnet PUBLIC
-        HAVE_PTHREAD)
-target_include_directories(tgnet PUBLIC
-        third_party/boringssl/include
-        openssl/include)
-target_link_libraries(tgnet
-        crypto)
-
 # tlottie (prebuilt Rust static library)
 add_library(tlottie STATIC IMPORTED)
 set_target_properties(tlottie PROPERTIES
@@ -166,16 +131,6 @@ add_library(wallet_engine_jni OBJECT wallet/WalletEngineBridge.cpp wallet/GramWa
 target_compile_features(wallet_engine_jni PRIVATE cxx_std_20)
 set_target_properties(wallet_engine_jni PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(wallet_engine_jni PRIVATE wallet_engine_cpp)
-
-#sqlite
-add_library(sqlite STATIC
-        sqlite/sqlite3.c)
-target_compile_options(sqlite PUBLIC
-        -fno-strict-aliasing -Oz)
-set_target_properties(sqlite PROPERTIES
-        ANDROID_ARM_MODE arm)
-target_compile_definitions(sqlite PUBLIC
-        NULL=0 SOCKLEN_T=socklen_t LOCALE_NOT_USED ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE HAVE_STRCHRNUL=0 ANDROID_ARMV6_IDCT)
 
 #breakpad
 add_library(breakpad STATIC
@@ -217,14 +172,11 @@ set(NATIVE_LIB "tmessages.49")
 add_library(${NATIVE_LIB} SHARED
         audio.c
         webm_encoder.c
-        SqliteWrapper.cpp
         utilities.cpp
         gifvideo.cpp
         lottie.cpp
-        TgNetWrapper.cpp
         ffmpeg_jni.cc
         tde2e/bridge.cpp
-        tests.cpp
 )
 
 # HTML widgets are libtwidget.so, apart from the client library: the isolated engine process loads only it
@@ -299,12 +251,10 @@ target_link_libraries(${NATIVE_LIB}
         tgcalls
         wasm
         tgcalls_tp
-        tgnet
         prisma
         tlottie
         wallet_engine_jni
         wallet_engine_cpp
-        sqlite
         swscale
         avformat
         avcodec
