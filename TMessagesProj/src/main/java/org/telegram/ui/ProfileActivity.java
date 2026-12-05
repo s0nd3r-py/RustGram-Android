@@ -361,8 +361,6 @@ import me.vkryl.core.reference.ReferenceList;
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
-import uz.unnarsx.cherrygram.profile.CGProfileAvatarEffectsLayout;
-import uz.unnarsx.cherrygram.profile.CGProfileGiftsView;
 import uz.unnarsx.cherrygram.Extra;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
@@ -1429,7 +1427,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         canvas.clipRect(0, 0, getMeasuredWidth(), y1);
                         float atop = actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0;
                         float maxExpand = getHeaderOnlyExtraHeight() + atop + (actionBar.getHeight() - atop) / 2f;
-                        if (avatarContainer2 != null) avatarContainer2.applyPatternPulse(canvas, this);
                         StarGiftPatterns.drawProfileAnimatedPattern(canvas, emoji, getMeasuredWidth(), maxExpand, calculateHeaderExtraDiff(), avatarContainer, 1.0f);
                         canvas.restore();
                     }
@@ -3074,9 +3071,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     return sharedMediaLayout.dispatchFastScrollEvent(ev);
                 }
                 if (sharedMediaLayout != null && sharedMediaLayout.checkPinchToZoom(ev)) {
-                    return true;
-                }
-                if (avatarContainer2 != null && avatarContainer2.dispatchGiftTouch(ev)) {
                     return true;
                 }
                 return super.dispatchTouchEvent(ev);
@@ -5343,7 +5337,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 updateGooey();
             }
         };
-        avatarContainer2 = new CGProfileAvatarEffectsLayout(context) {
+        avatarContainer2 = new FrameLayout(context) {
 
             CanvasButton canvasButton;
 
@@ -5765,14 +5759,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             avatarImage.setHasStories(needInsetForStories());
         }
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        if (CherrygramAppearanceConfig.INSTANCE.getNewProfileDesign()) {
-            CGProfileGiftsView cgGiftsView = new CGProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
-            avatarContainer2.setGiftsView(currentAccount, cgGiftsView, avatarGooey, avatarContainer, storyView, topView, this::cgOnMusicPlaying);
-            giftsView = cgGiftsView;
-        } else {
-            giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
-        }
-        avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        giftsView = null;
         updateProfileData(true);
 
         writeButton = new RLottieImageView(context);
@@ -10091,9 +10078,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
-        if (event != null && giftsView instanceof CGProfileGiftsView && ((CGProfileGiftsView) giftsView).isInCarouselZoneOnScreen(event.getRawX(), event.getRawY())) {
-            return false;
-        }
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {
             avatarsViewPager.getHitRect(rect);
             if (event != null && rect.contains((int) event.getX(), (int) event.getY() - actionBar.getMeasuredHeight())) {
@@ -18238,9 +18222,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         peerResourcesProvider.setMusicDim(dim);
         if (topView != null) {
             topView.setBackgroundColorId(peerColor, false);
-        }
-        if (avatarContainer2 != null) {
-            avatarContainer2.setStoryRingDim(dim);
         }
         updateNewProfileDesignColors(rebind);
     }

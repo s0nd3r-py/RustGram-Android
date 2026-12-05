@@ -83,8 +83,8 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
 
     /** Deleted Gifts start */
     var showDeletedGifts by sharedPreferences.boolean("CG_ShowDeletedGifts", false)
-    var deletedGiftsConfigURL by sharedPreferences.string("CG_DeletedGiftsConfigURL", "https://gitlab.com/arsLan4k1390/Cherrygram-IDS/-/raw/main/gift_list.json?inline=false")
-    var deletedGiftsStickerPackName by sharedPreferences.string("CG_DeletedGiftsStickerPackLink", "Cherrygram_HiddenGifts")
+    var deletedGiftsConfigURL by sharedPreferences.string("CG_DeletedGiftsConfigURL", "")
+    var deletedGiftsStickerPackName by sharedPreferences.string("CG_DeletedGiftsStickerPackLink", "RustGram_HiddenGifts")
     var deletedGiftsStickerPackOffset by sharedPreferences.int("CG_DeletedGiftsStickerpackOffset", 0)
     /** Deleted Gifts finish */
 
@@ -92,7 +92,7 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
         launch {
             FirebaseApp.initializeApp(ApplicationLoader.applicationContext)
             FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = true
-            Firebase.analytics.setUserProperty("cherrygram_version", CGResourcesHelper.getCherryVersion())
+            Firebase.analytics.setUserProperty("rustgram_version", CGResourcesHelper.getCherryVersion())
             Firebase.analytics.setUserProperty("code_version", CGResourcesHelper.getCodeVersion())
             Firebase.analytics.setUserProperty("source_code_version", CGResourcesHelper.getSourceCodeVersion())
             /*FirebaseRemoteConfigHelper_deprecated.init()
