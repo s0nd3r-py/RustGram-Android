@@ -949,6 +949,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
 
     private boolean glassMode;
     public void setGlassMode() {
+        avatarSizeInDp = 38;
+        if (avatarImageView != null) {
+            avatarImageView.setRoundRadius(dp(19));
+        }
         if (titleTextView != null) {
             titleTextView.setTextSizePx(dp(17.5f));
         }
@@ -1000,7 +1004,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             }
         } else {
             l = leftPadding + (avatarImageView.getVisibility() == VISIBLE
-                    ? dp(glassMode ? 49.66f : 55)
+                    ? dp(glassMode ? 45.66f : 55)
                     : dp(glassMode ? 13 : 1))
                     + rightAvatarPadding;
         }

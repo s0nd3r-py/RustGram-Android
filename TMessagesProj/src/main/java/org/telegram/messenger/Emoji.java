@@ -344,8 +344,11 @@ public class Emoji {
                 String emoji = fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
                 android.graphics.Typeface customTf = useCustomPack ? me.s0nd3r.rustgram.core.RustEmojiManager.getActiveEmojiTypeface() : null;
                 textPaint.setTypeface(customTf != null ? customTf : FontHelper.getSystemEmojiTypeface());
-                textPaint.setTextSize(b.height() * 0.8f);
-                canvas.drawText(emoji, 0, emoji.length(), b.left, b.bottom - b.height() * 0.225f, textPaint);
+                textPaint.setTextAlign(Paint.Align.CENTER);
+                textPaint.setTextSize(b.height() * 0.78f);
+                Paint.FontMetrics fm = textPaint.getFontMetrics();
+                float baseY = b.centerY() - (fm.ascent + fm.descent) * 0.5f;
+                canvas.drawText(emoji, 0, emoji.length(), b.centerX(), baseY, textPaint);
                 return;
             }
 

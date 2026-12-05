@@ -716,6 +716,10 @@ public class ApplicationLoader extends Application {
         return false;
     }
 
+    public boolean openApkInstallFile(Activity activity, File file) {
+        return false;
+    }
+
     public boolean showUpdateAppPopup(Context context, TLRPC.TL_help_appUpdate update, int account) {
         return false;
     }

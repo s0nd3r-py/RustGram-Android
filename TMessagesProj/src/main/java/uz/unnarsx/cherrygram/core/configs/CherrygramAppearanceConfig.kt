@@ -32,7 +32,7 @@ object CherrygramAppearanceConfig {
     /** Header start */
     var centerTitle by sharedPreferences.boolean("AP_CenterTitle", true)
     var hideSearchFiled by sharedPreferences.boolean("AP_HideSearchField", true)
-    var drawSnowInActionBar by sharedPreferences.boolean("AP_DrawSnowInActionBar", false && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE)
+    var drawSnowInActionBar by sharedPreferences.boolean("AP_DrawSnowInActionBar_v2", true)
     /** Header finish */
 
     /** Appearance start */
@@ -49,8 +49,8 @@ object CherrygramAppearanceConfig {
         }
     }
 
-    var oneUI_SwitchStyle by sharedPreferences.boolean("AP_OneUI_SwitchStyle", true)
-    var disableDividers by sharedPreferences.boolean("AP_DisableDividers", true)
+    var oneUI_SwitchStyle by sharedPreferences.boolean("AP_OneUI_SwitchStyle_v2", false)
+    var disableDividers by sharedPreferences.boolean("AP_DisableDividers_v2", false)
 
     const val GLARE_EFFECTS_DISABLE = 0
     const val GLARE_EFFECTS_DEFAULT = 1
@@ -60,11 +60,11 @@ object CherrygramAppearanceConfig {
     const val UI_STYLE_DEFAULT = 0
     const val UI_STYLE_MUIUX = 1
     const val UI_STYLE_AIOS = 2
-    var uiStyle by sharedPreferences.int("RG_UiStyle", UI_STYLE_DEFAULT)
-    var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId", "")
-    var customFont by sharedPreferences.int("RG_CustomFont", 0)
+    var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
+    var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId_v2", "rust_auto")
+    var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
-    var avatarShape by sharedPreferences.int("RG_AvatarShape", 0)
+    var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
     var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
     var motionBlurIntensity by sharedPreferences.int("RG_MotionBlurIntensity", 45)
     /** Appearance finish */

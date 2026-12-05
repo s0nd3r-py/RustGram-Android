@@ -5,23 +5,15 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.app.Activity;
-import android.content.IntentSender;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
-
-import com.google.android.play.core.appupdate.AppUpdateManager;
-import com.google.android.play.core.appupdate.AppUpdateManagerFactory;
-import com.google.android.play.core.appupdate.AppUpdateOptions;
-import com.google.android.play.core.install.InstallStateUpdatedListener;
-import com.google.android.play.core.install.model.AppUpdateType;
-import com.google.android.play.core.install.model.InstallStatus;
-import com.google.android.play.core.install.model.UpdateAvailability;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -31,12 +23,11 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.IUpdateLayout;
 
-import uz.unnarsx.cherrygram.core.CherrygramLogger;
-import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
+import java.io.File;
 
-public class UpdateLayout extends IUpdateLayout {
+import uz.unnarsx.cherrygram.core.updater.UpdateHelper;
 
-    private static final int PLAY_UPDATE_REQUEST_CODE = 1001;
+public class UpdateLayout extends IUpdateLayout implements UpdateHelper.DownloadListener {
 
     private FrameLayout updateLayout;
     private RadialProgress2 updateLayoutIcon;
@@ -48,8 +39,7 @@ public class UpdateLayout extends IUpdateLayout {
 
     private int currentAccount;
 
-    private AppUpdateManager appUpdateManager;
-    private InstallStateUpdatedListener installStateUpdatedListener;
+    private File downloadedApkFile = null;
     private boolean gpUpdateDownloaded = false;
     private boolean gpUpdateDownloading = false;
     private int gpDownloadProgress = 0;
@@ -72,10 +62,10 @@ public class UpdateLayout extends IUpdateLayout {
         updateLayout.setBackground(Theme.getSelectorDrawable(0x40ffffff, false));
         sideMenuContainer.addView(updateLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.LEFT | Gravity.BOTTOM));
         updateLayout.setOnClickListener(v -> {
-            if (gpUpdateDownloaded) {
-                completeGooglePlayUpdate();
-            } else if (!gpUpdateDownloading) {
-                startGooglePlayUpdate();
+            if (gpUpdateDownloaded && downloadedApkFile != null) {
+                completeOtaUpdate();
+            } else if (!gpUpdateDownloading && SharedConfig.pendingAppUpdate != null) {
+                startOtaUpdate();
             }
         });
 
@@ -118,7 +108,7 @@ public class UpdateLayout extends IUpdateLayout {
         updateSizeTextView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         updateSizeTextView.setTextColor(0xccffffff);
 
-        registerGooglePlayUpdateListener();
+        registerOtaListener();
     }
 
     public void updateAppUpdateViews(int currentAccount, boolean animated) {
@@ -174,101 +164,52 @@ public class UpdateLayout extends IUpdateLayout {
         }
     }
 
-    private void registerGooglePlayUpdateListener() {
-        if (appUpdateManager != null) {
-            return;
-        }
-        appUpdateManager = AppUpdateManagerFactory.create(activity);
-
-        installStateUpdatedListener = state -> {
-            switch (state.installStatus()) {
-                case InstallStatus.DOWNLOADING:
-                    gpUpdateDownloading = true;
-                    gpUpdateDownloaded = false;
-                    gpDownloadProgress = state.totalBytesToDownload() > 0
-                            ? (int) (state.bytesDownloaded() * 100L / state.totalBytesToDownload())
-                            : 0;
-                    updateAppUpdateViews(currentAccount, true);
-                    break;
-
-                case InstallStatus.DOWNLOADED:
-                    gpUpdateDownloading = false;
-                    gpUpdateDownloaded = true;
-                    updateAppUpdateViews(currentAccount, true);
-                    break;
-
-                case InstallStatus.INSTALLED:
-                    gpUpdateDownloading = false;
-                    gpUpdateDownloaded = false;
-                    unregisterGooglePlayUpdateListener();
-                    break;
-
-                case InstallStatus.FAILED:
-                case InstallStatus.CANCELED:
-                    gpUpdateDownloading = false;
-                    gpUpdateDownloaded = false;
-                    updateAppUpdateViews(currentAccount, true);
-                    break;
-
-                case InstallStatus.PENDING:
-                case InstallStatus.INSTALLING:
-                case InstallStatus.REQUIRES_UI_INTENT:
-                case InstallStatus.UNKNOWN:
-                default:
-                    break;
-            }
-        };
-        appUpdateManager.registerListener(installStateUpdatedListener);
-
-        appUpdateManager.getAppUpdateInfo().addOnSuccessListener(appUpdateInfo -> {
-            gpUpdateDownloaded = appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED;
-            gpUpdateDownloading = appUpdateInfo.installStatus() == InstallStatus.DOWNLOADING;
-            updateAppUpdateViews(currentAccount, true);
-        });
+    private void registerOtaListener() {
+        UpdateHelper helper = UpdateHelper.getInstance();
+        helper.addDownloadListener(this);
+        downloadedApkFile = helper.getDownloadedUpdateFile(SharedConfig.pendingAppUpdate);
+        gpUpdateDownloaded = downloadedApkFile != null;
+        gpUpdateDownloading = helper.isDownloading();
+        gpDownloadProgress = helper.getDownloadProgress();
+        updateAppUpdateViews(currentAccount, true);
     }
 
-    private void startGooglePlayUpdate() {
-        if (appUpdateManager == null) {
-            return;
+    @Override
+    public void onDownloadStateChanged(boolean downloading, int progress, File downloadedFile, String error) {
+        gpUpdateDownloading = downloading;
+        gpDownloadProgress = progress;
+        if (downloadedFile != null) {
+            downloadedApkFile = downloadedFile;
+            gpUpdateDownloaded = true;
         }
-        appUpdateManager.getAppUpdateInfo().addOnSuccessListener(appUpdateInfo -> {
-            if (appUpdateInfo.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE) {
-                return;
-            }
-            if (!appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)) {
-                return;
-            }
-            try {
-                appUpdateManager.startUpdateFlowForResult(
-                        appUpdateInfo,
-                        activity,
-                        AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build(),
-                        PLAY_UPDATE_REQUEST_CODE
-                );
-            } catch (IntentSender.SendIntentException e) {
-                CherrygramLogger.e(e);
-            }
-        }).addOnFailureListener(CherrygramLogger::e);
+        updateAppUpdateViews(currentAccount, true);
     }
 
-    private void completeGooglePlayUpdate() {
-        if (appUpdateManager != null) {
-            appUpdateManager.completeUpdate();
+    private void startOtaUpdate() {
+        if (SharedConfig.pendingAppUpdate == null || TextUtils.isEmpty(SharedConfig.pendingAppUpdate.url)) {
+            return;
+        }
+        if (SharedConfig.pendingAppUpdate.url.endsWith(".apk")) {
+            UpdateHelper.getInstance().downloadUpdateApk(SharedConfig.pendingAppUpdate);
         } else {
-            AppRestartHelper.restartApp(ApplicationLoader.applicationContext);
+            org.telegram.messenger.browser.Browser.openUrl(activity, SharedConfig.pendingAppUpdate.url);
         }
     }
 
-    private void unregisterGooglePlayUpdateListener() {
-        if (appUpdateManager != null && installStateUpdatedListener != null) {
-            appUpdateManager.unregisterListener(installStateUpdatedListener);
-            installStateUpdatedListener = null;
+    private void completeOtaUpdate() {
+        if (downloadedApkFile == null) {
+            downloadedApkFile = UpdateHelper.getInstance().getDownloadedUpdateFile(SharedConfig.pendingAppUpdate);
+        }
+        if (downloadedApkFile != null && ApplicationLoader.applicationLoaderInstance != null) {
+            if (!ApplicationLoader.applicationLoaderInstance.checkApkInstallPermissions(activity)) {
+                return;
+            }
+            ApplicationLoader.applicationLoaderInstance.openApkInstallFile(activity, downloadedApkFile);
         }
     }
 
     public void destroy() {
-        unregisterGooglePlayUpdateListener();
-        appUpdateManager = null;
+        UpdateHelper.getInstance().removeDownloadListener(this);
     }
 
     private void setUpdateText(String text, boolean animate) {

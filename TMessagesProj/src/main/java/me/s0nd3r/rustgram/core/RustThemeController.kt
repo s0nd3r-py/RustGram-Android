@@ -20,6 +20,7 @@ object RustThemeController {
     const val UI_STYLE_DEFAULT = CherrygramAppearanceConfig.UI_STYLE_DEFAULT
     const val UI_STYLE_MUIUX = CherrygramAppearanceConfig.UI_STYLE_MUIUX
     const val UI_STYLE_AIOS = CherrygramAppearanceConfig.UI_STYLE_AIOS
+    const val SCHEME_AUTO_RUST = "rust_auto"
 
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
@@ -42,6 +43,9 @@ object RustThemeController {
     @JvmStatic
     fun getActiveSchemeName(): String {
         val id = CherrygramAppearanceConfig.colorSchemeId
+        if (id == SCHEME_AUTO_RUST) {
+            return if (Theme.isCurrentThemeDark()) "OLED Black (Rust)" else "Catppuccin Latte (Auto)"
+        }
         if (id.isEmpty()) {
             return getString(R.string.Default)
         }
@@ -107,7 +111,14 @@ object RustThemeController {
     @JvmStatic
     fun applyColorScheme(presetId: String, fragment: BaseFragment?) {
         CherrygramAppearanceConfig.colorSchemeId = presetId
-        if (presetId.isNotEmpty()) {
+        if (presetId == SCHEME_AUTO_RUST) {
+            Theme.selectedAutoNightType = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                Theme.AUTO_NIGHT_TYPE_SYSTEM
+            } else {
+                Theme.AUTO_NIGHT_TYPE_NONE
+            }
+            Theme.saveAutoNightThemeConfig()
+        } else if (presetId.isNotEmpty()) {
             val preset = RustEventDispatcher.themePreset(presetId)
             if (preset != null) {
                 Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
@@ -146,9 +157,11 @@ object RustThemeController {
         val context = fragment.context ?: return
         val titles = ArrayList<String>().apply {
             add(getString(R.string.Default))
+            add("Rust Auto (OLED Black / Latte)")
         }
         val ids = ArrayList<String>().apply {
             add("")
+            add(SCHEME_AUTO_RUST)
         }
         for (preset in getAvailablePresets()) {
             titles.add((if (preset.dark) "[Dark] " else "[Light] ") + preset.name)
@@ -177,15 +190,20 @@ object RustThemeController {
 
     @JvmStatic
     fun applyActiveColorSchemeToSparseArray(colors: SparseIntArray) {
-        val presetId = CherrygramAppearanceConfig.colorSchemeId
+        val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
         val uiStyle = CherrygramAppearanceConfig.uiStyle
+        val currentDark = Theme.isCurrentThemeDark()
+        val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
+            if (currentDark) "oled_black" else "catppuccin_latte"
+        } else {
+            rawPresetId
+        }
         if (presetId.isEmpty() && uiStyle == UI_STYLE_DEFAULT) {
             return
         }
-        if (!RustEventDispatcher.isReady()) {
+        if (!RustEventDispatcher.ensureInitialized()) {
             return
         }
-        val currentDark = Theme.isCurrentThemeDark()
         val sheet = RustEventDispatcher.compileStyleSheet(
             uiStyle,
             currentDark,
@@ -345,28 +363,33 @@ object RustThemeController {
         colors.put(Theme.key_chat_inBubbleSelected, Theme.multAlpha(accent, 0.24f))
         colors.put(Theme.key_chat_inBubbleShadow, divider)
         colors.put(Theme.key_chat_outBubble, bubbleOut)
+        colors.put(Theme.key_chat_outBubbleGradient1, bubbleOut)
+        colors.put(Theme.key_chat_outBubbleGradient2, bubbleOut)
+        colors.put(Theme.key_chat_outBubbleGradient3, 0)
+        colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
         colors.put(Theme.key_chat_outBubbleSelected, Theme.multAlpha(accent, 0.36f))
+        colors.put(Theme.key_chat_outBubbleGradientSelectedOverlay, Theme.multAlpha(accent, 0.24f))
         colors.put(Theme.key_chat_outBubbleShadow, divider)
         colors.put(Theme.key_chat_messageTextIn, textPrimary)
-        colors.put(Theme.key_chat_messageTextOut, textPrimary)
+        colors.put(Theme.key_chat_messageTextOut, if (sheet.dark) 0xFFFFFFFF.toInt() else textPrimary)
         colors.put(Theme.key_chat_messageLinkIn, accent)
-        colors.put(Theme.key_chat_messageLinkOut, accent)
+        colors.put(Theme.key_chat_messageLinkOut, if (sheet.dark) 0xFFFFD0B0.toInt() else accent)
         colors.put(Theme.key_chat_inTimeText, textSecondary)
-        colors.put(Theme.key_chat_outTimeText, textSecondary)
+        colors.put(Theme.key_chat_outTimeText, if (sheet.dark) 0xCCFFFFFF.toInt() else textSecondary)
         colors.put(Theme.key_chat_inTimeSelectedText, textPrimary)
-        colors.put(Theme.key_chat_outTimeSelectedText, textPrimary)
+        colors.put(Theme.key_chat_outTimeSelectedText, if (sheet.dark) 0xFFFFFFFF.toInt() else textPrimary)
         colors.put(Theme.key_chat_inReplyLine, accent)
         colors.put(Theme.key_chat_outReplyLine, accent)
         colors.put(Theme.key_chat_inReplyNameText, accent)
-        colors.put(Theme.key_chat_outReplyNameText, accent)
+        colors.put(Theme.key_chat_outReplyNameText, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_inReplyMessageText, textPrimary)
-        colors.put(Theme.key_chat_outReplyMessageText, textPrimary)
+        colors.put(Theme.key_chat_outReplyMessageText, if (sheet.dark) 0xFFE6E6E6.toInt() else textPrimary)
         colors.put(Theme.key_chat_inPreviewLine, accent)
         colors.put(Theme.key_chat_outPreviewLine, accent)
-        colors.put(Theme.key_chat_outSentCheck, accent)
-        colors.put(Theme.key_chat_outSentCheckSelected, accent)
+        colors.put(Theme.key_chat_outSentCheck, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outSentCheckSelected, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
         colors.put(Theme.key_chat_inSiteNameText, accent)
-        colors.put(Theme.key_chat_outSiteNameText, accent)
+        colors.put(Theme.key_chat_outSiteNameText, if (sheet.dark) 0xFFFFD0B0.toInt() else accent)
 
         colors.put(Theme.key_dialogBackground, surface)
         colors.put(Theme.key_dialogBackgroundGray, canvas)

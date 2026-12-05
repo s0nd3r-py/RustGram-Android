@@ -65,7 +65,7 @@ object RustAvatarShapeHelper {
             return
         }
         val minDim = minOf(rect.width(), rect.height())
-        if (minDim <= 0f || radius < minDim * 0.43f) {
+        if (minDim <= 0f || radius < minDim * 0.40f) {
             canvas.drawRoundRect(rect, radius, radius, paint)
             return
         }
@@ -145,7 +145,7 @@ object RustAvatarShapeHelper {
             SHAPE_SQUIRCLE -> {
                 val rx = w * 0.5f
                 val ry = h * 0.5f
-                val steps = 48
+                val steps = 96
                 for (i in 0 until steps) {
                     val t = (2.0 * PI * i) / steps
                     val ct = cos(t)
