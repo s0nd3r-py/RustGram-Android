@@ -72,6 +72,7 @@ pub struct AccountStorage {
     dialogs_l1: DashMap<i64, CachedDialog>,
     messages_l1: Cache<i64, Arc<RwLock<VecDeque<CachedMessage>>>>,
     users_l1: Cache<i64, Vec<u8>>,
+    user_status_l1: DashMap<i64, i32>,
     chats_l1: Cache<i64, Vec<u8>>,
     readers: Vec<Arc<Mutex<Connection>>>,
     reader_rr: AtomicUsize,
@@ -311,6 +312,7 @@ impl AccountStorage {
             dialogs_l1,
             messages_l1: Cache::builder().max_capacity(256).build(),
             users_l1: Cache::builder().max_capacity(8192).build(),
+            user_status_l1: DashMap::with_capacity(2048),
             chats_l1: Cache::builder().max_capacity(4096).build(),
             readers,
             reader_rr: AtomicUsize::new(0),
@@ -473,6 +475,28 @@ impl AccountStorage {
             .map_err(|e| RustGramError::Storage {
                 reason: e.to_string(),
             })
+    }
+
+    pub fn put_user_with_status(&self, user: CachedEntity, status_expires: i32) -> RustResult<()> {
+        self.user_status_l1.insert(user.id, status_expires);
+        self.put_user(user)
+    }
+
+    pub fn update_user_status(&self, user_id: i64, status_expires: i32) {
+        self.user_status_l1.insert(user_id, status_expires);
+    }
+
+    pub fn get_user_with_status(&self, user_id: i64) -> Option<(Vec<u8>, i32)> {
+        let raw = self.users_l1.get(&user_id)?;
+        let status = self.user_status_l1.get(&user_id).map(|v| *v.value()).unwrap_or(0);
+        self.l1_hits.fetch_add(1, Ordering::Relaxed);
+        Some((raw, status))
+    }
+
+    pub fn get_chat_l1(&self, chat_id: i64) -> Option<Vec<u8>> {
+        let raw = self.chats_l1.get(&chat_id)?;
+        self.l1_hits.fetch_add(1, Ordering::Relaxed);
+        Some(raw)
     }
 
     pub fn get_user(&self, user_id: i64) -> RustResult<Option<Vec<u8>>> {

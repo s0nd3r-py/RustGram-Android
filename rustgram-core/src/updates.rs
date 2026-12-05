@@ -106,6 +106,72 @@ impl UpdateGapResolver {
         };
     }
 
+    /// Evaluates Telegram's `isValidUpdate` semantics for `seq` (`type == 0`), `pts` (`type == 1`),
+    /// `qts` (`type == 2`), or channel `pts` (`channel_id != 0`).
+    /// Returns: `0` = valid/apply, `1` = future/gap, `2` = duplicate/old.
+    pub fn validate_update_state(
+        &self,
+        channel_id: i64,
+        update_type: i32,
+        seq_val: i32,
+        pts_val: i32,
+        pts_count: i32,
+        update_count: i32,
+    ) -> i32 {
+        if channel_id != 0 {
+            let entry = self
+                .channels
+                .entry(channel_id)
+                .or_insert_with(|| Mutex::new(ChannelTracker::new(0)));
+            if let Ok(tracker) = entry.lock() {
+                if tracker.pts <= 0 {
+                    return 0;
+                }
+                if pts_val <= tracker.pts {
+                    return 2;
+                }
+                if tracker.pts + pts_count == pts_val {
+                    return 0;
+                }
+                return 1;
+            }
+            return 0;
+        }
+        match update_type {
+            0 => {
+                let last_seq = self.seq.load(Ordering::SeqCst);
+                if last_seq + 1 == seq_val || last_seq == seq_val {
+                    0
+                } else if last_seq < seq_val {
+                    1
+                } else {
+                    2
+                }
+            }
+            1 => {
+                let last_pts = self.pts.load(Ordering::SeqCst);
+                if pts_val <= last_pts {
+                    2
+                } else if last_pts + pts_count == pts_val {
+                    0
+                } else {
+                    1
+                }
+            }
+            2 => {
+                let last_qts = self.qts.load(Ordering::SeqCst);
+                if pts_val <= last_qts {
+                    2
+                } else if last_qts + update_count == pts_val {
+                    0
+                } else {
+                    1
+                }
+            }
+            _ => 0,
+        }
+    }
+
     pub fn process_update(&self, update: UpdateEnvelope) -> GapResolutionResult {
         if update.date > self.date.load(Ordering::Relaxed) {
             self.date.store(update.date, Ordering::Relaxed);
@@ -361,5 +427,32 @@ impl UpdateGapResolver {
             buffered_common,
             tracked_channels: self.channels.len() as u32,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_seq_pts_qts_and_channel_pts() {
+        let r = UpdateGapResolver::new(0, 100, 50, 10, 1000);
+        // type 0: seq
+        assert_eq!(r.validate_update_state(0, 0, 11, 0, 0, 0), 0);
+        assert_eq!(r.validate_update_state(0, 0, 12, 0, 0, 0), 1);
+        assert_eq!(r.validate_update_state(0, 0, 9, 0, 0, 0), 2);
+        // type 1: pts
+        assert_eq!(r.validate_update_state(0, 1, 0, 101, 1, 0), 0);
+        assert_eq!(r.validate_update_state(0, 1, 0, 105, 1, 0), 1);
+        assert_eq!(r.validate_update_state(0, 1, 0, 99, 1, 0), 2);
+        // type 2: qts
+        assert_eq!(r.validate_update_state(0, 2, 0, 52, 0, 2), 0);
+        assert_eq!(r.validate_update_state(0, 2, 0, 55, 0, 1), 1);
+        assert_eq!(r.validate_update_state(0, 2, 0, 50, 0, 1), 2);
+        // channel
+        r.set_channel_pts(777, 200);
+        assert_eq!(r.validate_update_state(777, 1, 0, 202, 2, 0), 0);
+        assert_eq!(r.validate_update_state(777, 1, 0, 205, 1, 0), 1);
+        assert_eq!(r.validate_update_state(777, 1, 0, 199, 1, 0), 2);
     }
 }

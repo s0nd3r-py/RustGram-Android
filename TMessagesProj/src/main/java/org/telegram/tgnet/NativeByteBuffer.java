@@ -16,6 +16,10 @@ public class NativeByteBuffer extends AbstractSerializedData {
     private int len;
     public boolean reused = true;
 
+    public long getAddress() {
+        return address;
+    }
+
     private static final ThreadLocal<LinkedList<NativeByteBuffer>> addressWrappers = new ThreadLocal<LinkedList<NativeByteBuffer>>() {
         @Override
         protected LinkedList<NativeByteBuffer> initialValue() {

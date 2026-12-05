@@ -11050,6 +11050,7 @@ public class MessagesStorage extends BaseController {
             user.serializeToStream(data);
             state.bindLong(1, user.id);
             state.bindString(2, formatUserSearchName(user));
+            int statusExpires = 0;
             if (user.status != null) {
                 if (user.status instanceof TLRPC.TL_userStatusRecently) {
                     user.status.expires = user.status.by_me ? -1000 : -100;
@@ -11058,12 +11059,14 @@ public class MessagesStorage extends BaseController {
                 } else if (user.status instanceof TLRPC.TL_userStatusLastMonth) {
                     user.status.expires = user.status.by_me ? -1002 : -102;
                 }
-                state.bindInteger(3, user.status.expires);
+                statusExpires = user.status.expires;
+                state.bindInteger(3, statusExpires);
             } else {
                 state.bindInteger(3, 0);
             }
             state.bindByteBuffer(4, data);
             state.step();
+            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheUserBuffer(currentAccount, user.id, data.getAddress(), statusExpires);
             data.reuse();
 
             isForumCacheInvalidate(user.id);
@@ -11196,11 +11199,35 @@ public class MessagesStorage extends BaseController {
             }
             state.bindByteBuffer(3, data);
             state.step();
+            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheChatBuffer(currentAccount, chat.id, data.getAddress());
             data.reuse();
 
             isForumCacheInvalidate(-chat.id);
         }
         state.dispose();
+    }
+
+    private TLRPC.User loadCachedUserFromRust(long uid, int[] rustStatus) {
+        long addr = me.s0nd3r.rustgram.core.RustEventDispatcher.getCachedUserBuffer(currentAccount, uid, rustStatus);
+        if (addr == 0) {
+            return null;
+        }
+        try {
+            NativeByteBuffer cached = NativeByteBuffer.wrap(addr);
+            if (cached != null) {
+                TLRPC.User user = TLRPC.User.TLdeserialize(cached, cached.readInt32(false), false);
+                cached.reuse();
+                if (user != null) {
+                    if (user.status != null) {
+                        user.status.expires = rustStatus[0];
+                    }
+                    return user;
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        return null;
     }
 
     public void getUsersInternal(ArrayList<Long> userIds, ArrayList<TLRPC.User> result) throws Exception {
@@ -11211,12 +11238,27 @@ public class MessagesStorage extends BaseController {
         if (userIds == null || userIds.isEmpty() || result == null) {
             return;
         }
-        if (userIds.size() > 50) {
+        boolean largeBatch = userIds.size() > 50;
+        if (largeBatch) {
             for (int i = 0; i < userIds.size(); ++i) {
                 long userId = userIds.get(i);
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (user != null) {
                     result.add(user);
+                    userIds.remove(i);
+                    i--;
+                }
+            }
+        }
+        if (!userIds.isEmpty() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            int[] rustStatus = new int[1];
+            for (int i = 0; i < userIds.size(); ++i) {
+                TLRPC.User user = loadCachedUserFromRust(userIds.get(i), rustStatus);
+                if (user != null) {
+                    result.add(user);
+                    if (largeBatch && putUnknown) {
+                        getMessagesController().putUser(user, true, false);
+                    }
                     userIds.remove(i);
                     i--;
                 }
@@ -11235,7 +11277,7 @@ public class MessagesStorage extends BaseController {
                                 user.status.expires = cursor.intValue(1);
                             }
                             result.add(user);
-                            if (userIds.size() > 50 && putUnknown) {
+                            if (largeBatch && putUnknown) {
                                 getMessagesController().putUser(user, true, false);
                             }
                         }
@@ -11260,6 +11302,17 @@ public class MessagesStorage extends BaseController {
                 if (user != null) {
                     result.add(user);
                     iterator.remove();
+                }
+            }
+        }
+        if (!userIds.isEmpty() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            int[] rustStatus = new int[1];
+            Iterator<Long> rustIter = userIds.iterator();
+            while (rustIter.hasNext()) {
+                TLRPC.User user = loadCachedUserFromRust(rustIter.next(), rustStatus);
+                if (user != null) {
+                    result.add(user);
+                    rustIter.remove();
                 }
             }
         }
@@ -11295,34 +11348,77 @@ public class MessagesStorage extends BaseController {
             return;
         }
         ArrayList<Long> loadMore = null;
-        SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM chats WHERE uid IN(%s)", chatsToLoad));
-        while (cursor.next()) {
-            try {
-                NativeByteBuffer data = cursor.byteBufferValue(0);
-                if (data != null) {
-                    TLRPC.Chat chat = TLRPC.Chat.TLdeserialize(data, data.readInt32(false), false, parseFullData);
-                    data.reuse();
-                    if (chat != null) {
-                        result.add(chat);
-                        if (chat.linked_monoforum_id != 0) {
-                            if (loadMore == null) {
-                                loadMore = new ArrayList<>();
+        if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+            String[] tokens = chatsToLoad.split(",");
+            StringBuilder misses = null;
+            for (int i = 0; i < tokens.length; i++) {
+                String tok = tokens[i].trim();
+                if (tok.isEmpty()) {
+                    continue;
+                }
+                long cid = Utilities.parseLong(tok);
+                long addr = cid != 0 ? me.s0nd3r.rustgram.core.RustEventDispatcher.getCachedChatBuffer(currentAccount, cid) : 0;
+                if (addr != 0) {
+                    try {
+                        NativeByteBuffer cached = NativeByteBuffer.wrap(addr);
+                        if (cached != null) {
+                            TLRPC.Chat chat = TLRPC.Chat.TLdeserialize(cached, cached.readInt32(false), false, parseFullData);
+                            cached.reuse();
+                            if (chat != null) {
+                                result.add(chat);
+                                if (chat.linked_monoforum_id != 0) {
+                                    if (loadMore == null) loadMore = new ArrayList<>();
+                                    loadMore.add(chat.linked_monoforum_id);
+                                }
+                                if (chat.linked_community_id != 0) {
+                                    if (loadMore == null) loadMore = new ArrayList<>();
+                                    loadMore.add(chat.linked_community_id);
+                                }
+                                continue;
                             }
-                            loadMore.add(chat.linked_monoforum_id);
                         }
-                        if (chat.linked_community_id != 0) {
-                            if (loadMore == null) {
-                                loadMore = new ArrayList<>();
-                            }
-                            loadMore.add(chat.linked_community_id);
-                        }
+                    } catch (Exception e) {
+                        FileLog.e(e);
                     }
                 }
-            } catch (Exception e) {
-                checkSQLException(e);
+                if (misses == null) {
+                    misses = new StringBuilder(tok);
+                } else {
+                    misses.append(',').append(tok);
+                }
             }
+            chatsToLoad = misses != null ? misses.toString() : "";
         }
-        cursor.dispose();
+        if (!chatsToLoad.isEmpty()) {
+            SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM chats WHERE uid IN(%s)", chatsToLoad));
+            while (cursor.next()) {
+                try {
+                    NativeByteBuffer data = cursor.byteBufferValue(0);
+                    if (data != null) {
+                        TLRPC.Chat chat = TLRPC.Chat.TLdeserialize(data, data.readInt32(false), false, parseFullData);
+                        data.reuse();
+                        if (chat != null) {
+                            result.add(chat);
+                            if (chat.linked_monoforum_id != 0) {
+                                if (loadMore == null) {
+                                    loadMore = new ArrayList<>();
+                                }
+                                loadMore.add(chat.linked_monoforum_id);
+                            }
+                            if (chat.linked_community_id != 0) {
+                                if (loadMore == null) {
+                                    loadMore = new ArrayList<>();
+                                }
+                                loadMore.add(chat.linked_community_id);
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    checkSQLException(e);
+                }
+            }
+            cursor.dispose();
+        }
         if (loadMore != null) {
             cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM chats WHERE uid IN(%s)", TextUtils.join(", ", loadMore)));
             while (cursor.next()) {
@@ -11396,36 +11492,6 @@ public class MessagesStorage extends BaseController {
             }
             putUsersInternal(users);
             putChatsInternal(chats);
-            if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-                if (users != null) {
-                    for (int a = 0, n = users.size(); a < n; a++) {
-                        TLRPC.User u = users.get(a);
-                        if (u != null) {
-                            NativeByteBuffer buf = new NativeByteBuffer(u.getObjectSize());
-                            u.serializeToStream(buf);
-                            byte[] raw = new byte[buf.limit()];
-                            buf.rewind();
-                            buf.readBytes(raw, false);
-                            buf.reuse();
-                            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheUser(currentAccount, u.id, raw);
-                        }
-                    }
-                }
-                if (chats != null) {
-                    for (int a = 0, n = chats.size(); a < n; a++) {
-                        TLRPC.Chat c = chats.get(a);
-                        if (c != null) {
-                            NativeByteBuffer buf = new NativeByteBuffer(c.getObjectSize());
-                            c.serializeToStream(buf);
-                            byte[] raw = new byte[buf.limit()];
-                            buf.rewind();
-                            buf.readBytes(raw, false);
-                            buf.reuse();
-                            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheChat(currentAccount, c.id, raw);
-                        }
-                    }
-                }
-            }
         } catch (Exception e) {
             checkSQLException(e);
         } finally {
@@ -14477,14 +14543,12 @@ public class MessagesStorage extends BaseController {
                 state = database.executeFast("UPDATE users SET status = ? WHERE uid = ?");
                 for (int a = 0, N = users.size(); a < N; a++) {
                     TLRPC.User user = users.get(a);
+                    int st = user.status != null ? user.status.expires : 0;
                     state.requery();
-                    if (user.status != null) {
-                        state.bindInteger(1, user.status.expires);
-                    } else {
-                        state.bindInteger(1, 0);
-                    }
+                    state.bindInteger(1, st);
                     state.bindLong(2, user.id);
                     state.step();
+                    me.s0nd3r.rustgram.core.RustEventDispatcher.updateUserStatusL1(currentAccount, user.id, st);
                 }
                 state.dispose();
                 state = null;
