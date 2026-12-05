@@ -196,8 +196,7 @@ public class DownscaleScrollableNoiseSuppressor {
             hash = MediaDataController.calcHash(hash, originalWidth);
             hash = MediaDataController.calcHash(hash, originalHeight);
 
-            boolean ignoreHashCheck = !renderNodeOriginalWithOffset.hasDisplayList()
-                || !renderNodeDownsampled[0].hasDisplayList();
+            boolean ignoreHashCheck = false;
 
             for (int a = 0; a < renderNodeDownsampled.length; a++) {
                 ignoreHashCheck |= !renderNodeDownsampled[a].hasDisplayList();
@@ -211,17 +210,6 @@ public class DownscaleScrollableNoiseSuppressor {
             }
             lastHash = hash;
 
-            renderNodeOriginalWithOffset.setPosition(0, 0, originalWidth, originalHeight);
-            canvas = renderNodeOriginalWithOffset.beginRecording(originalWidth, originalHeight);
-            canvas.drawRenderNode(renderNode);
-            renderNodeOriginalWithOffset.endRecording();
-
-            renderNodeDownsampled[0].setPosition(0, 0, downsampledWidth, downsampledHeight);
-            canvas = renderNodeDownsampled[0].beginRecording(downsampledWidth, downsampledHeight);
-            canvas.scale(scaleX, scaleY);
-            canvas.drawRenderNode(renderNodeOriginalWithOffset);
-            renderNodeDownsampled[0].endRecording();
-
             for (int a = 0; a < renderNodeDownsampled.length; a++) {
                 renderNodeDownsampled[a].setPosition(0, 0, downsampledWidth, downsampledHeight);
                 canvas = renderNodeDownsampled[a].beginRecording(downsampledWidth, downsampledHeight);
@@ -229,7 +217,7 @@ public class DownscaleScrollableNoiseSuppressor {
                     canvas.drawRenderNode(renderNodeDownsampled[0]);
                 } else {
                     canvas.scale(scaleX, scaleY);
-                    canvas.drawRenderNode(renderNodeOriginalWithOffset);
+                    canvas.drawRenderNode(renderNode);
                 }
                 renderNodeDownsampled[a].endRecording();
 

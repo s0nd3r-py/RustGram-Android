@@ -2932,18 +2932,31 @@ public class AndroidUtilities {
                     display.getSize(displaySize);
                     screenRefreshRate = display.getRefreshRate();
                     screenMaxRefreshRate = screenRefreshRate;
-                    float[] rates = display.getSupportedRefreshRates();
-                    if (rates != null) {
-                        for (int i = 0; i < rates.length; ++i) {
-                            if (rates[i] > screenMaxRefreshRate) {
-                                screenMaxRefreshRate = rates[i];
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        android.view.Display.Mode currentMode = display.getMode();
+                        android.view.Display.Mode[] modes = display.getSupportedModes();
+                        if (currentMode != null && modes != null) {
+                            for (android.view.Display.Mode mode : modes) {
+                                if (mode.getPhysicalWidth() == currentMode.getPhysicalWidth()
+                                        && mode.getPhysicalHeight() == currentMode.getPhysicalHeight()
+                                        && mode.getRefreshRate() > screenMaxRefreshRate) {
+                                    screenMaxRefreshRate = mode.getRefreshRate();
+                                }
+                            }
+                        }
+                    } else {
+                        float[] rates = display.getSupportedRefreshRates();
+                        if (rates != null) {
+                            for (int i = 0; i < rates.length; ++i) {
+                                if (rates[i] > screenMaxRefreshRate) {
+                                    screenMaxRefreshRate = rates[i];
+                                }
                             }
                         }
                     }
-                    if (uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getHighRefreshRateUnlock() && screenMaxRefreshRate > screenRefreshRate) {
-                        screenRefreshRate = screenMaxRefreshRate;
-                    }
-                    screenRefreshTime = 1000 / screenRefreshRate;
+                    // Keep timing cadence (screenRefreshRate/screenRefreshTime) synced with actual compositor rate
+                    // instead of over-reporting unsupported upper modes (e.g. 144Hz clamped to 120Hz by HyperOS).
+                    screenRefreshTime = 1000 / Math.max(1f, screenRefreshRate);
                 }
             }
             if (configuration.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {

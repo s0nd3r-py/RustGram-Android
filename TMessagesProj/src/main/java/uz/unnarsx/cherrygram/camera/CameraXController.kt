@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Range
 import android.view.Surface
 import androidx.annotation.IntDef
@@ -62,29 +64,43 @@ class CameraXController(
 
     class CameraLifecycle : LifecycleOwner {
         private val registry = LifecycleRegistry(this)
+        private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile
         var isDestroyed: Boolean = false
             private set
 
         init {
-            registry.currentState = Lifecycle.State.CREATED
-            registry.currentState = Lifecycle.State.STARTED
+            setState(Lifecycle.State.CREATED)
+            setState(Lifecycle.State.STARTED)
+        }
+
+        private fun setState(state: Lifecycle.State) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                registry.currentState = state
+            } else {
+                mainHandler.post {
+                    if (!isDestroyed || state == Lifecycle.State.DESTROYED) {
+                        registry.currentState = state
+                    }
+                }
+            }
         }
 
         fun start() {
             if (!isDestroyed) {
-                registry.currentState = Lifecycle.State.RESUMED
+                setState(Lifecycle.State.RESUMED)
             }
         }
 
         fun pause() {
             if (!isDestroyed) {
-                registry.currentState = Lifecycle.State.STARTED
+                setState(Lifecycle.State.STARTED)
             }
         }
 
         fun destroy() {
             isDestroyed = true
-            registry.currentState = Lifecycle.State.DESTROYED
+            setState(Lifecycle.State.DESTROYED)
         }
 
         override val lifecycle: Lifecycle
