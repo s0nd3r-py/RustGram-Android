@@ -1,0 +1,5345 @@
+//! Core async `ConnectionsManager` engine mirrored from
+//! `TMessagesProj/jni/tgnet/ConnectionsManager.cpp` (4,070 lines).
+//!
+//! Each account (`0..MAX_ACCOUNT_COUNT`) owns a single-writer actor task inside
+//! `tgnet_runtime()`, while fast read getters (`getCurrentTime*`, `getConnectionState`,
+//! `getCurrentDatacenterId`, `getCurrentAuthKeyId`, `isTestBackend`) read lock-free atomics.
+
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use rand::RngCore;
+use tokio::sync::mpsc;
+
+use super::api_scheme::{
+    AuthAuthorization, TlAccountRegisterDevice, TlAuthExportAuthorization,
+    TlAuthExportedAuthorization, TlAuthImportAuthorization, TlBool, TlCdnConfig, TlConfig,
+};
+use super::buffers::{BuffersStorage, NativeByteBuffer, PooledBuffer, TlObject};
+use super::config::Config;
+use super::connection::{
+    tgnet_runtime, ConnectParams, ConnectionEvent, ProxyConfig, TcpConnectionState,
+};
+use super::datacenter::{decode_simple_config, Datacenter};
+use super::defines::{
+    char2int, request_flag, tcp_address_flag, ConnectionState, ConnectionType,
+    DownloadRequestBudget, HandshakeType, TcpAddress, CONNECTION_BACKGROUND_KEEP_TIME,
+    DC_UPDATE_TIME, DEFAULT_DATACENTER_ID, MAX_ACCOUNT_COUNT, NETWORK_TYPE_WIFI, PFS_ENABLED,
+    PROXY_CONNECTIONS_COUNT, USE_IPV4_IPV6_RANDOM, USE_IPV4_ONLY,
+    USE_IPV6_ONLY,
+};
+use super::handshake::{
+    CdnKeyStore, HandshakeStage, HandshakeStateMachine, HandshakeStepAction,
+};
+use super::mtproto_scheme::{
+    deserialize_server_message, BadMsgNotification, IpPort, MsgDetailedInfo,
+    ParsedMtprotoObject, TlDestroySession, TlError, TlFutureSalt, TlGetFutureSalts,
+    TlGzipPacked, TlInputClientProxy, TlJsonObjectValue, TlMessageHeader, TlMsgResendReq,
+    TlMsgsAck, TlPing, TlPingDelayDisconnect, TlResPq, TlRpcDropAnswer,
+    JsonValue, ServerDhParams, SetClientDhParamsAnswer,
+};
+use super::request::{
+    InternalRequestKind, ProxyCheckInfo, Request, RequestCallback, RpcPayload,
+};
+use super::TgNetError;
+
+const CONFIG_VERSION: u32 = 5;
+const MAX_CAPTCHA_CHECKS: i32 = 5;
+const MAX_GENERAL_REQUESTS: usize = 60 * 8;
+const MAX_DOWNLOAD_REQUESTS_CANCELS: usize = 24 * 2;
+const MAX_DOWNLOAD_REQUESTS_PREMIUM: usize = 32 * 2;
+const MAX_DOWNLOAD_REQUESTS: usize = 16 * 2;
+const MAX_UPLOAD_REQUESTS: usize = 10 * 3;
+
+/// Delegate interface bridging `ConnectionsManager` events out to Android JNI (or test mocks).
+pub trait ConnectionsManagerDelegate: Send + Sync {
+    fn on_update(&self, instance_num: i32);
+    fn on_session_created(&self, instance_num: i32);
+    fn on_connection_state_changed(&self, state: ConnectionState, instance_num: i32);
+    fn on_unparsed_message_received(
+        &self,
+        req_message_id: i64,
+        buffer: PooledBuffer,
+        connection_type: u32,
+        instance_num: i32,
+    );
+    fn on_logout(&self, instance_num: i32);
+    fn on_update_config(&self, config: &TlConfig, instance_num: i32);
+    fn on_internal_push_received(&self, instance_num: i32);
+    fn on_bytes_sent(&self, amount: i32, network_type: i32, instance_num: i32);
+    fn on_bytes_received(&self, amount: i32, network_type: i32, instance_num: i32);
+    fn on_request_new_server_ip_and_port(&self, second: i32, instance_num: i32);
+    fn on_proxy_error(&self, instance_num: i32);
+    fn get_host_by_name(&self, domain: &str, instance_num: i32, address_token: i64);
+    fn get_init_flags(&self, instance_num: i32) -> i32;
+    fn on_premium_flood_wait(&self, instance_num: i32, request_token: i32, is_upload: bool);
+    fn on_integrity_check_classic(
+        &self,
+        instance_num: i32,
+        request_token: i32,
+        project: &str,
+        nonce: &str,
+    );
+    fn on_captcha_check(
+        &self,
+        instance_num: i32,
+        request_token: i32,
+        generation: i32,
+        action: &str,
+        key_id: &str,
+    );
+    fn on_request_complete(
+        &self,
+        instance_num: i32,
+        token: i32,
+        response: Option<PooledBuffer>,
+        error_code: i32,
+        error_text: Option<&str>,
+        network_type: i32,
+        timestamp: i64,
+        request_msg_id: i64,
+        dc_id: i32,
+    );
+    fn on_request_quick_ack(&self, instance_num: i32, token: i32);
+    fn on_request_write_to_socket(&self, instance_num: i32, token: i32);
+    fn on_request_clear(&self, instance_num: i32, token: i32, time: bool);
+    fn on_proxy_check_result(&self, callback_id: u64, request_time: i64);
+}
+
+pub struct AtomicManagerSnapshot {
+    pub test_backend: AtomicBool,
+    pub time_difference: AtomicI32,
+    pub current_ping_time_live: AtomicI32,
+    pub current_datacenter_id: AtomicU32,
+    pub current_auth_key_id: AtomicI64,
+    pub connection_state: AtomicI32,
+    pub start_monotonic: Instant,
+}
+
+impl Default for AtomicManagerSnapshot {
+    fn default() -> Self {
+        Self {
+            test_backend: AtomicBool::new(false),
+            time_difference: AtomicI32::new(0),
+            current_ping_time_live: AtomicI32::new(0),
+            current_datacenter_id: AtomicU32::new(DEFAULT_DATACENTER_ID),
+            current_auth_key_id: AtomicI64::new(0),
+            connection_state: AtomicI32::new(ConnectionState::Connecting as i32),
+            start_monotonic: Instant::now(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct InitParams {
+    pub version: u32,
+    pub layer: i32,
+    pub api_id: i32,
+    pub device_model: String,
+    pub system_version: String,
+    pub app_version: String,
+    pub lang_code: String,
+    pub system_lang_code: String,
+    pub config_path: String,
+    pub log_path: String,
+    pub reg_id: String,
+    pub cert_fingerprint: String,
+    pub installer_id: String,
+    pub package_id: String,
+    pub timezone_offset: i32,
+    pub user_id: i64,
+    pub user_premium: bool,
+    pub is_paused: bool,
+    pub enable_push_connection: bool,
+    pub has_network: bool,
+    pub network_type: i32,
+    pub performance_class: i32,
+}
+
+enum ManagerCmd {
+    SetDelegate(Arc<dyn ConnectionsManagerDelegate>),
+    Init(InitParams),
+    SendJavaRequest {
+        object_bytes: Vec<u8>,
+        flags: u32,
+        datacenter_id: u32,
+        connection_type_raw: u32,
+        immediate: bool,
+        request_token: i32,
+        download_size: u32,
+    },
+    CancelRequest {
+        token: i32,
+        notify_server: bool,
+    },
+    CleanUp {
+        reset_keys: bool,
+        datacenter_id: i32,
+    },
+    CancelRequestsForGuid(i32),
+    BindRequestToGuid {
+        request_token: i32,
+        guid: i32,
+    },
+    ApplyDatacenterAddress {
+        datacenter_id: u32,
+        ip: String,
+        port: i32,
+    },
+    SetProxySettings {
+        address: String,
+        port: u16,
+        username: String,
+        password: String,
+        secret: String,
+    },
+    SetUserId(i64),
+    SetUserPremium(bool),
+    SwitchBackend(bool),
+    PauseNetwork,
+    ResumeNetwork(bool),
+    UpdateDcSettings(u32, bool, bool),
+    MoveToDatacenter(u32),
+    SetIpStrategy(u8),
+    SetNetworkAvailable {
+        available: bool,
+        network_type: i32,
+        slow: bool,
+    },
+    SetPushConnectionEnabled(bool),
+    SetLangCode(String),
+    SetRegId(String),
+    SetSystemLangCode(String),
+    ApplyDnsConfig {
+        data: Vec<u8>,
+        phone: String,
+        date: i32,
+    },
+    CheckProxy {
+        address: String,
+        port: u16,
+        username: String,
+        password: String,
+        secret: String,
+        ping_id: i64,
+        callback_id: u64,
+    },
+    OnHostNameResolved {
+        host: String,
+        token: i64,
+        ip: String,
+    },
+    DiscardConnection {
+        dc_id: u32,
+        connection_type: u32,
+    },
+    FailNotRunningRequest(i32),
+    ReceivedIntegrityCheckClassic {
+        request_token: i32,
+        nonce: String,
+        token: String,
+    },
+    ReceivedCaptchaResult {
+        request_token: i32,
+        generation: i32,
+        token: String,
+    },
+}
+
+struct TaggedSocketEvent {
+    dc_id: u32,
+    conn_type: ConnectionType,
+    conn_num: u8,
+    event: ConnectionEvent,
+}
+
+/// Public thread-safe handle to a per-account async `ConnectionsManager` actor.
+pub struct ConnectionsManagerHandle {
+    pub instance_num: i32,
+    pub snapshot: Arc<AtomicManagerSnapshot>,
+    last_request_token: AtomicI32,
+    last_ping_proxy_id: AtomicI32,
+    cmd_tx: mpsc::UnboundedSender<ManagerCmd>,
+}
+
+static INSTANCES: OnceLock<[OnceLock<Arc<ConnectionsManagerHandle>>; MAX_ACCOUNT_COUNT]> =
+    OnceLock::new();
+
+pub fn get_instance(mut instance_num: i32) -> Arc<ConnectionsManagerHandle> {
+    if instance_num < 0 {
+        instance_num = 0;
+    } else if instance_num >= MAX_ACCOUNT_COUNT as i32 {
+        instance_num = (MAX_ACCOUNT_COUNT - 1) as i32;
+    }
+    let table = INSTANCES.get_or_init(|| std::array::from_fn(|_| OnceLock::new()));
+    let slot = &table[instance_num as usize];
+    Arc::clone(slot.get_or_init(|| ConnectionsManagerHandle::spawn(instance_num)))
+}
+
+impl ConnectionsManagerHandle {
+    pub fn spawn(instance_num: i32) -> Arc<Self> {
+        let snapshot = Arc::new(AtomicManagerSnapshot::default());
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (sock_tx, sock_rx) = mpsc::unbounded_channel();
+        let actor_snap = Arc::clone(&snapshot);
+
+        tgnet_runtime().spawn(async move {
+            let mut actor = ConnectionsManagerActor::new(instance_num, actor_snap, sock_tx);
+            actor.run(cmd_rx, sock_rx).await;
+        });
+
+        Arc::new(Self {
+            instance_num,
+            snapshot,
+            last_request_token: AtomicI32::new(50_000_000),
+            last_ping_proxy_id: AtomicI32::new(2_000_000),
+            cmd_tx,
+        })
+    }
+
+    pub fn current_time_millis(&self) -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+
+    pub fn current_time_monotonic_millis(&self) -> i64 {
+        self.snapshot.start_monotonic.elapsed().as_millis() as i64
+    }
+
+    pub fn current_time(&self) -> i32 {
+        (self.current_time_millis() / 1000) as i32
+            + self.snapshot.time_difference.load(Ordering::Relaxed)
+    }
+
+    pub fn current_ping_time(&self) -> i32 {
+        self.snapshot.current_ping_time_live.load(Ordering::Relaxed)
+    }
+
+    pub fn current_datacenter_id(&self) -> u32 {
+        self.snapshot.current_datacenter_id.load(Ordering::Relaxed)
+    }
+
+    pub fn current_auth_key_id(&self) -> i64 {
+        self.snapshot.current_auth_key_id.load(Ordering::Relaxed)
+    }
+
+    pub fn is_test_backend(&self) -> bool {
+        self.snapshot.test_backend.load(Ordering::Relaxed)
+    }
+
+    pub fn time_difference(&self) -> i32 {
+        self.snapshot.time_difference.load(Ordering::Relaxed)
+    }
+
+    pub fn connection_state(&self) -> i32 {
+        self.snapshot.connection_state.load(Ordering::Relaxed)
+    }
+
+    pub fn set_delegate(&self, delegate: Arc<dyn ConnectionsManagerDelegate>) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetDelegate(delegate));
+    }
+
+    pub fn init(&self, params: InitParams) {
+        let _ = self.cmd_tx.send(ManagerCmd::Init(params));
+    }
+
+    pub fn send_java_request(
+        &self,
+        object_bytes: Vec<u8>,
+        flags: u32,
+        datacenter_id: u32,
+        connection_type_raw: u32,
+        immediate: bool,
+        mut request_token: i32,
+        download_size: u32,
+    ) -> i32 {
+        if request_token == 0 {
+            request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
+        }
+        let _ = self.cmd_tx.send(ManagerCmd::SendJavaRequest {
+            object_bytes,
+            flags,
+            datacenter_id,
+            connection_type_raw,
+            immediate,
+            request_token,
+            download_size,
+        });
+        request_token
+    }
+
+    pub fn cancel_request(&self, token: i32, notify_server: bool) {
+        if token != 0 {
+            let _ = self.cmd_tx.send(ManagerCmd::CancelRequest {
+                token,
+                notify_server,
+            });
+        }
+    }
+
+    pub fn clean_up(&self, reset_keys: bool, datacenter_id: i32) {
+        let _ = self.cmd_tx.send(ManagerCmd::CleanUp {
+            reset_keys,
+            datacenter_id,
+        });
+    }
+
+    pub fn cancel_requests_for_guid(&self, guid: i32) {
+        let _ = self.cmd_tx.send(ManagerCmd::CancelRequestsForGuid(guid));
+    }
+
+    pub fn bind_request_to_guid(&self, request_token: i32, guid: i32) {
+        let _ = self.cmd_tx.send(ManagerCmd::BindRequestToGuid {
+            request_token,
+            guid,
+        });
+    }
+
+    pub fn apply_datacenter_address(&self, datacenter_id: u32, ip: String, port: i32) {
+        let _ = self.cmd_tx.send(ManagerCmd::ApplyDatacenterAddress {
+            datacenter_id,
+            ip,
+            port,
+        });
+    }
+
+    pub fn set_proxy_settings(
+        &self,
+        address: String,
+        port: u16,
+        username: String,
+        password: String,
+        secret: String,
+    ) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetProxySettings {
+            address,
+            port,
+            username,
+            password,
+            secret,
+        });
+    }
+
+    pub fn set_user_id(&self, user_id: i64) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetUserId(user_id));
+    }
+
+    pub fn set_user_premium(&self, premium: bool) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetUserPremium(premium));
+    }
+
+    pub fn switch_backend(&self, restart: bool) {
+        let _ = self.cmd_tx.send(ManagerCmd::SwitchBackend(restart));
+    }
+
+    pub fn pause_network(&self) {
+        let _ = self.cmd_tx.send(ManagerCmd::PauseNetwork);
+    }
+
+    pub fn resume_network(&self, partial: bool) {
+        let _ = self.cmd_tx.send(ManagerCmd::ResumeNetwork(partial));
+    }
+
+    pub fn update_dc_settings(&self, dc_id: u32, workaround: bool, if_loading_try_again: bool) {
+        let _ = self.cmd_tx.send(ManagerCmd::UpdateDcSettings(
+            dc_id,
+            workaround,
+            if_loading_try_again,
+        ));
+    }
+
+    pub fn move_to_datacenter(&self, dc_id: u32) {
+        let _ = self.cmd_tx.send(ManagerCmd::MoveToDatacenter(dc_id));
+    }
+
+    pub fn set_ip_strategy(&self, strategy: u8) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetIpStrategy(strategy));
+    }
+
+    pub fn set_network_available(&self, available: bool, network_type: i32, slow: bool) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetNetworkAvailable {
+            available,
+            network_type,
+            slow,
+        });
+    }
+
+    pub fn set_push_connection_enabled(&self, enabled: bool) {
+        let _ = self
+            .cmd_tx
+            .send(ManagerCmd::SetPushConnectionEnabled(enabled));
+    }
+
+    pub fn set_lang_code(&self, lang_code: String) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetLangCode(lang_code));
+    }
+
+    pub fn set_reg_id(&self, reg_id: String) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetRegId(reg_id));
+    }
+
+    pub fn set_system_lang_code(&self, lang_code: String) {
+        let _ = self.cmd_tx.send(ManagerCmd::SetSystemLangCode(lang_code));
+    }
+
+    pub fn apply_dns_config(&self, data: Vec<u8>, phone: String, date: i32) {
+        let _ = self
+            .cmd_tx
+            .send(ManagerCmd::ApplyDnsConfig { data, phone, date });
+    }
+
+    pub fn check_proxy(
+        &self,
+        address: String,
+        port: u16,
+        username: String,
+        password: String,
+        secret: String,
+        callback_id: u64,
+    ) -> i64 {
+        let ping_id = i64::from(self.last_ping_proxy_id.fetch_add(1, Ordering::Relaxed) + 1);
+        let _ = self.cmd_tx.send(ManagerCmd::CheckProxy {
+            address,
+            port,
+            username,
+            password,
+            secret,
+            ping_id,
+            callback_id,
+        });
+        ping_id
+    }
+
+    pub fn on_host_name_resolved(&self, host: String, token: i64, ip: String) {
+        let _ = self
+            .cmd_tx
+            .send(ManagerCmd::OnHostNameResolved { host, token, ip });
+    }
+
+    pub fn discard_connection(&self, dc_id: u32, connection_type: u32) {
+        let _ = self.cmd_tx.send(ManagerCmd::DiscardConnection {
+            dc_id,
+            connection_type,
+        });
+    }
+
+    pub fn fail_not_running_request(&self, token: i32) {
+        if token != 0 {
+            let _ = self.cmd_tx.send(ManagerCmd::FailNotRunningRequest(token));
+        }
+    }
+
+    pub fn received_integrity_check_classic(
+        &self,
+        request_token: i32,
+        nonce: String,
+        token: String,
+    ) {
+        let _ = self.cmd_tx.send(ManagerCmd::ReceivedIntegrityCheckClassic {
+            request_token,
+            nonce,
+            token,
+        });
+    }
+
+    pub fn received_captcha_result(&self, request_token: i32, generation: i32, token: String) {
+        let _ = self.cmd_tx.send(ManagerCmd::ReceivedCaptchaResult {
+            request_token,
+            generation,
+            token,
+        });
+    }
+}
+
+struct ConnectionsManagerActor {
+    instance_num: i32,
+    snapshot: Arc<AtomicManagerSnapshot>,
+    sock_tx: mpsc::UnboundedSender<TaggedSocketEvent>,
+    delegate: Option<Arc<dyn ConnectionsManagerDelegate>>,
+
+    initialized: bool,
+    config_path: String,
+    cdn_keys: CdnKeyStore,
+    datacenters: BTreeMap<u32, Datacenter>,
+    quick_ack_to_req_ids: HashMap<i32, Vec<i32>>,
+
+    ping_time: i32,
+    ping_time_ms: i64,
+    test_backend: bool,
+    client_blocked: bool,
+    last_init_system_langcode: String,
+    next_internal_token: i32,
+    current_datacenter_id: u32,
+    moving_to_datacenter_id: u32,
+    push_session_id: i64,
+    current_ping_time: i32,
+    current_ping_time_live: i32,
+    registering_for_push: bool,
+    last_push_ping_time: i64,
+    next_ping_time_offset: i64,
+    sending_push_ping_time: i64,
+    sending_push_ping: bool,
+    sending_ping: bool,
+    updating_dc_settings: bool,
+    updating_dc_settings_again: bool,
+    updating_dc_settings_workaround: bool,
+    disconnect_timeout_amount: i32,
+    requesting_second_address_by_tls_mismatch: bool,
+    requesting_second_address: i32,
+    updating_dc_start_time: i32,
+    last_dc_update_time: i32,
+    last_ping_time: i64,
+    network_paused: bool,
+    next_sleep_timeout: i64,
+    last_pause_time: i64,
+    last_monotonic_pause_time: i64,
+    last_system_pause_time: i32,
+    connection_state: ConnectionState,
+    moving_authorization: Option<Vec<u8>>,
+    sessions_to_destroy: Vec<i64>,
+    last_destroy_session_request_time: i32,
+
+    requests_by_guids: HashMap<i32, Vec<i32>>,
+    guids_by_requests: HashMap<i32, i32>,
+    resend_requests: HashMap<i64, i64>,
+    requesting_salts_for_dc: Vec<u32>,
+    tokens_to_be_cancelled: HashSet<i32>,
+    waiting_login_requests: Vec<Request>,
+    requests_queue: Vec<Request>,
+    running_requests: Vec<Request>,
+
+    proxy_user: String,
+    proxy_password: String,
+    proxy_address: String,
+    proxy_secret: Vec<u8>,
+    proxy_port: u16,
+    proxy_check_queue: VecDeque<ProxyCheckInfo>,
+    proxy_active_checks: Vec<ProxyCheckInfo>,
+
+    pending_host_resolves: HashMap<i64, (String, tokio::sync::oneshot::Sender<Option<String>>)>,
+    next_host_resolve_token: i64,
+
+    time_difference: i32,
+    last_outgoing_message_id: i64,
+    network_available: bool,
+    network_slow: bool,
+    ip_strategy: i32,
+    last_protocol_is_ipv6: bool,
+    last_protocol_useful_data: bool,
+    last_ping_id: i64,
+    last_invoke_after_message_id: i64,
+
+    current_network_type: i32,
+    current_version: u32,
+    current_layer: i32,
+    current_api_id: i32,
+    current_device_model: String,
+    current_system_version: String,
+    current_app_version: String,
+    current_lang_code: String,
+    current_reg_id: String,
+    cert_fingerprint: String,
+    installer: String,
+    package: String,
+    current_device_timezone: i32,
+    current_system_lang_code: String,
+    current_user_id: i64,
+    current_user_premium: bool,
+    registered_for_internal_push: bool,
+    push_connection_enabled: bool,
+    current_performance_class: i32,
+    loading_cdn_keys: bool,
+    cdn_waiting_dcs: Vec<u32>,
+}
+
+impl ConnectionsManagerActor {
+    fn new(
+        instance_num: i32,
+        snapshot: Arc<AtomicManagerSnapshot>,
+        sock_tx: mpsc::UnboundedSender<TaggedSocketEvent>,
+    ) -> Self {
+        Self {
+            instance_num,
+            snapshot,
+            sock_tx,
+            delegate: None,
+            initialized: false,
+            config_path: String::new(),
+            cdn_keys: CdnKeyStore::default(),
+            datacenters: BTreeMap::new(),
+            quick_ack_to_req_ids: HashMap::new(),
+            ping_time: 0,
+            ping_time_ms: 0,
+            test_backend: false,
+            client_blocked: true,
+            last_init_system_langcode: String::new(),
+            next_internal_token: 100_000_000,
+            current_datacenter_id: 0,
+            moving_to_datacenter_id: DEFAULT_DATACENTER_ID,
+            push_session_id: 0,
+            current_ping_time: 0,
+            current_ping_time_live: 0,
+            registering_for_push: false,
+            last_push_ping_time: 0,
+            next_ping_time_offset: 60_000 * 3,
+            sending_push_ping_time: 0,
+            sending_push_ping: false,
+            sending_ping: false,
+            updating_dc_settings: false,
+            updating_dc_settings_again: false,
+            updating_dc_settings_workaround: false,
+            disconnect_timeout_amount: 0,
+            requesting_second_address_by_tls_mismatch: false,
+            requesting_second_address: 0,
+            updating_dc_start_time: 0,
+            last_dc_update_time: 0,
+            last_ping_time: 0,
+            network_paused: false,
+            next_sleep_timeout: CONNECTION_BACKGROUND_KEEP_TIME,
+            last_pause_time: 0,
+            last_monotonic_pause_time: 0,
+            last_system_pause_time: 0,
+            connection_state: ConnectionState::Connecting,
+            moving_authorization: None,
+            sessions_to_destroy: Vec::new(),
+            last_destroy_session_request_time: 0,
+            requests_by_guids: HashMap::new(),
+            guids_by_requests: HashMap::new(),
+            resend_requests: HashMap::new(),
+            requesting_salts_for_dc: Vec::new(),
+            tokens_to_be_cancelled: HashSet::new(),
+            waiting_login_requests: Vec::new(),
+            requests_queue: Vec::new(),
+            running_requests: Vec::new(),
+            proxy_user: String::new(),
+            proxy_password: String::new(),
+            proxy_address: String::new(),
+            proxy_secret: Vec::new(),
+            proxy_port: 1080,
+            proxy_check_queue: VecDeque::new(),
+            proxy_active_checks: Vec::new(),
+            pending_host_resolves: HashMap::new(),
+            next_host_resolve_token: 1,
+            time_difference: 0,
+            last_outgoing_message_id: 0,
+            network_available: true,
+            network_slow: false,
+            ip_strategy: USE_IPV4_ONLY,
+            last_protocol_is_ipv6: false,
+            last_protocol_useful_data: false,
+            last_ping_id: 0,
+            last_invoke_after_message_id: 0,
+            current_network_type: NETWORK_TYPE_WIFI,
+            current_version: 1,
+            current_layer: 34,
+            current_api_id: 6,
+            current_device_model: String::new(),
+            current_system_version: String::new(),
+            current_app_version: String::new(),
+            current_lang_code: String::new(),
+            current_reg_id: String::new(),
+            cert_fingerprint: String::new(),
+            installer: String::new(),
+            package: String::new(),
+            current_device_timezone: 0,
+            current_system_lang_code: String::new(),
+            current_user_id: 0,
+            current_user_premium: false,
+            registered_for_internal_push: false,
+            push_connection_enabled: true,
+            current_performance_class: -1,
+            loading_cdn_keys: false,
+            cdn_waiting_dcs: Vec::new(),
+        }
+    }
+
+    async fn run(
+        &mut self,
+        mut cmd_rx: mpsc::UnboundedReceiver<ManagerCmd>,
+        mut sock_rx: mpsc::UnboundedReceiver<TaggedSocketEvent>,
+    ) {
+        let mut tick = tokio::time::interval(Duration::from_millis(1000));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        loop {
+            tokio::select! {
+                maybe_cmd = cmd_rx.recv() => {
+                    let Some(cmd) = maybe_cmd else { break; };
+                    self.handle_cmd(cmd);
+                    while let Ok(more) = cmd_rx.try_recv() {
+                        self.handle_cmd(more);
+                    }
+                    self.sync_snapshot();
+                }
+                maybe_sock = sock_rx.recv() => {
+                    let Some(ev) = maybe_sock else { continue; };
+                    self.handle_socket_event(ev);
+                    while let Ok(more) = sock_rx.try_recv() {
+                        self.handle_socket_event(more);
+                    }
+                    self.sync_snapshot();
+                }
+                _ = tick.tick() => {
+                    if self.initialized {
+                        self.on_periodic_tick();
+                        self.sync_snapshot();
+                    }
+                }
+            }
+        }
+    }
+
+    fn sync_snapshot(&self) {
+        self.snapshot.test_backend.store(self.test_backend, Ordering::Relaxed);
+        self.snapshot.time_difference.store(self.time_difference, Ordering::Relaxed);
+        self.snapshot
+            .current_ping_time_live
+            .store(self.current_ping_time_live, Ordering::Relaxed);
+        self.snapshot
+            .connection_state
+            .store(self.connection_state as i32, Ordering::Relaxed);
+        let dc_id = if self.current_datacenter_id != 0 {
+            self.current_datacenter_id
+        } else {
+            DEFAULT_DATACENTER_ID
+        };
+        let key_id = self
+            .datacenters
+            .get(&self.current_datacenter_id)
+            .map_or(0, |dc| dc.auth_key_perm_id);
+        self.snapshot.current_datacenter_id.store(dc_id, Ordering::Relaxed);
+        self.snapshot.current_auth_key_id.store(key_id, Ordering::Relaxed);
+    }
+
+    fn now_millis(&self) -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+
+    fn now_monotonic_millis(&self) -> i64 {
+        self.snapshot.start_monotonic.elapsed().as_millis() as i64
+    }
+
+    fn current_time(&self) -> i32 {
+        (self.now_millis() / 1000) as i32 + self.time_difference
+    }
+
+    fn generate_message_id(&mut self) -> i64 {
+        let mut msg_id = (((self.now_millis() as f64) + (self.time_difference as f64) * 1000.0)
+            * 4_294_967_296.0
+            / 1000.0) as i64;
+        if msg_id <= self.last_outgoing_message_id {
+            msg_id = self.last_outgoing_message_id + 1;
+        }
+        while msg_id % 4 != 0 {
+            msg_id += 1;
+        }
+        self.last_outgoing_message_id = msg_id;
+        msg_id
+    }
+
+    fn alloc_internal_token(&mut self) -> i32 {
+        self.next_internal_token += 1;
+        self.next_internal_token
+    }
+
+    fn handle_cmd(&mut self, cmd: ManagerCmd) {
+        match cmd {
+            ManagerCmd::SetDelegate(d) => self.delegate = Some(d),
+            ManagerCmd::Init(p) => self.init(p),
+            ManagerCmd::SendJavaRequest {
+                object_bytes,
+                flags,
+                datacenter_id,
+                connection_type_raw,
+                immediate,
+                request_token,
+                download_size,
+            } => {
+                self.enqueue_request(
+                    RpcPayload::ApiRaw(object_bytes),
+                    RequestCallback::Java {
+                        on_complete: true,
+                        on_quick_ack: (flags & request_flag::NEED_QUICK_ACK) != 0,
+                        on_write_to_socket: true,
+                    },
+                    flags,
+                    datacenter_id,
+                    connection_type_raw,
+                    immediate,
+                    request_token,
+                    download_size,
+                    None,
+                );
+            }
+            ManagerCmd::CancelRequest {
+                token,
+                notify_server,
+            } => {
+                self.cancel_request_internal(token, 0, notify_server, true);
+            }
+            ManagerCmd::CleanUp {
+                reset_keys,
+                datacenter_id,
+            } => self.clean_up(reset_keys, datacenter_id),
+            ManagerCmd::CancelRequestsForGuid(guid) => self.cancel_requests_for_guid(guid),
+            ManagerCmd::BindRequestToGuid {
+                request_token,
+                guid,
+            } => {
+                self.requests_by_guids
+                    .entry(guid)
+                    .or_default()
+                    .push(request_token);
+                self.guids_by_requests.insert(request_token, guid);
+            }
+            ManagerCmd::ApplyDatacenterAddress {
+                datacenter_id,
+                ip,
+                port,
+            } => {
+                let mut save = false;
+                let mut is_hs = false;
+                if let Some(dc) = self.datacenters.get_mut(&datacenter_id) {
+                    dc.connections.iter_all_mut().for_each(|c| c.suspend(false));
+                    dc.replace_addresses(vec![TcpAddress::new(ip, port, 0, "")], 0);
+                    dc.reset_address_and_port_num();
+                    is_hs = dc.is_handshaking_any();
+                    save = true;
+                }
+                if save {
+                    self.save_config();
+                    if is_hs {
+                        self.begin_handshake(datacenter_id, HandshakeType::Current, true);
+                    }
+                    self.update_dc_settings(datacenter_id, false, false);
+                }
+            }
+            ManagerCmd::SetProxySettings {
+                address,
+                port,
+                username,
+                password,
+                secret,
+            } => self.set_proxy_settings(address, port, username, password, &secret),
+            ManagerCmd::SetUserId(user_id) => self.set_user_id(user_id),
+            ManagerCmd::SetUserPremium(premium) => self.current_user_premium = premium,
+            ManagerCmd::SwitchBackend(restart) => {
+                self.current_datacenter_id = 1;
+                self.test_backend = !self.test_backend;
+                self.datacenters.clear();
+                self.init_datacenters();
+                self.save_config();
+                if restart {
+                    std::process::exit(1);
+                }
+            }
+            ManagerCmd::PauseNetwork => {
+                if self.last_pause_time == 0 {
+                    let mono = self.now_monotonic_millis();
+                    self.last_monotonic_pause_time = mono;
+                    self.last_pause_time = mono;
+                    self.last_system_pause_time = self.current_time();
+                    self.save_config();
+                }
+            }
+            ManagerCmd::ResumeNetwork(partial) => self.resume_network(partial),
+            ManagerCmd::UpdateDcSettings(dc_id, workaround, if_loading) => {
+                self.update_dc_settings(dc_id, workaround, if_loading);
+            }
+            ManagerCmd::MoveToDatacenter(dc_id) => self.move_to_datacenter(dc_id),
+            ManagerCmd::SetIpStrategy(val) => {
+                self.last_protocol_useful_data = false;
+                self.ip_strategy = i32::from(val);
+            }
+            ManagerCmd::SetNetworkAvailable {
+                available,
+                network_type,
+                slow,
+            } => self.set_network_available(available, network_type, slow),
+            ManagerCmd::SetPushConnectionEnabled(enabled) => {
+                self.push_connection_enabled = enabled;
+                if !enabled {
+                    if let Some(dc) = self.datacenters.get_mut(&self.current_datacenter_id) {
+                        if let Some(c) = dc.connections.push.as_mut() {
+                            c.suspend(false);
+                        }
+                    }
+                } else if let Some(dc) = self.datacenters.get_mut(&self.current_datacenter_id) {
+                    if let Some(c) = dc.connections.get_or_create(self.current_datacenter_id, ConnectionType::Push, 0) {
+                        c.session.set_session_id(self.push_session_id);
+                    }
+                    self.send_ping(self.current_datacenter_id, true);
+                }
+            }
+            ManagerCmd::SetLangCode(lang) => {
+                if self.current_lang_code != lang {
+                    self.current_lang_code = lang;
+                    for dc in self.datacenters.values_mut() {
+                        dc.last_init_version = 0;
+                        dc.last_init_media_version = 0;
+                    }
+                    self.save_config();
+                }
+            }
+            ManagerCmd::SetRegId(reg_id) => {
+                if self.current_reg_id != reg_id {
+                    self.current_reg_id = reg_id;
+                    for dc in self.datacenters.values_mut() {
+                        dc.last_init_version = 0;
+                        dc.last_init_media_version = 0;
+                    }
+                    self.update_dc_settings(0, false, true);
+                    self.save_config();
+                }
+            }
+            ManagerCmd::SetSystemLangCode(lang) => {
+                if self.current_system_lang_code != lang {
+                    self.last_init_system_langcode = lang.clone();
+                    self.current_system_lang_code = lang;
+                    for dc in self.datacenters.values_mut() {
+                        dc.last_init_version = 0;
+                        dc.last_init_media_version = 0;
+                    }
+                    self.save_config();
+                    self.update_dc_settings(0, false, false);
+                }
+            }
+            ManagerCmd::ApplyDnsConfig { data, phone, date } => {
+                self.apply_dns_config(&data, &phone, date);
+            }
+            ManagerCmd::CheckProxy {
+                address,
+                port,
+                username,
+                password,
+                secret,
+                ping_id,
+                callback_id,
+            } => {
+                let info = ProxyCheckInfo {
+                    connection_num: 0,
+                    request_token: 0,
+                    address,
+                    port,
+                    username,
+                    password,
+                    secret: decode_secret(&secret),
+                    ping_id,
+                    instance_num: self.instance_num,
+                    callback_id,
+                };
+                self.check_proxy_internal(info);
+            }
+            ManagerCmd::OnHostNameResolved { host, token, ip } => {
+                if let Some((expected_host, reply)) = self.pending_host_resolves.remove(&token) {
+                    if expected_host == host {
+                        let _ = reply.send(if ip.is_empty() { None } else { Some(ip) });
+                    }
+                }
+            }
+            ManagerCmd::DiscardConnection {
+                dc_id,
+                connection_type,
+            } => {
+                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                    if let Some(base) = ConnectionType::base_type(connection_type) {
+                        let num = ((connection_type >> 16) & 0xff) as u8;
+                        if let Some(c) = dc.connections.get_mut(base, num) {
+                            c.suspend(true);
+                        }
+                    }
+                }
+            }
+            ManagerCmd::FailNotRunningRequest(token) => self.fail_not_running_request(token),
+            ManagerCmd::ReceivedIntegrityCheckClassic {
+                request_token,
+                nonce,
+                token,
+            } => {
+                for req in &mut self.running_requests {
+                    if req.request_token == request_token {
+                        let prev = std::mem::replace(&mut req.payload, RpcPayload::HelpGetConfig);
+                        req.payload = RpcPayload::InvokeWithGooglePlayIntegrity {
+                            nonce,
+                            token,
+                            query: Box::new(prev),
+                        };
+                        req.serialized_length = req.payload.get_object_size().unwrap_or(0);
+                        req.awaiting_integrity_check = false;
+                        req.request_flags &= !request_flag::FAIL_ON_SERVER_ERRORS;
+                        let ct = req.connection_type_raw;
+                        let dc = req.datacenter_id;
+                        self.process_request_queue(ct, dc, None);
+                        break;
+                    }
+                }
+            }
+            ManagerCmd::ReceivedCaptchaResult {
+                request_token,
+                generation,
+                token,
+            } => {
+                for req in &mut self.running_requests {
+                    if req.request_token == request_token
+                        && !req.cancelled
+                        && !req.completed
+                        && req.awaiting_captcha_check
+                        && req.captcha_check_generation == generation
+                    {
+                        let prev = std::mem::replace(&mut req.payload, RpcPayload::HelpGetConfig);
+                        let cleaned = prev.remove_captcha_wrappers();
+                        req.payload = RpcPayload::InvokeWithReCaptcha {
+                            token,
+                            query: Box::new(cleaned),
+                        };
+                        req.serialized_length = req.payload.get_object_size().unwrap_or(0);
+                        req.awaiting_captcha_check = false;
+                        req.request_flags &= !request_flag::FAIL_ON_SERVER_ERRORS;
+                        let ct = req.connection_type_raw;
+                        let dc = req.datacenter_id;
+                        self.process_request_queue(ct, dc, None);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    fn init(&mut self, params: InitParams) {
+        self.current_version = params.version;
+        self.current_layer = params.layer;
+        self.current_api_id = params.api_id;
+        self.config_path = if !params.config_path.is_empty() && !params.config_path.ends_with('/') {
+            format!("{}/", params.config_path)
+        } else {
+            params.config_path
+        };
+        self.current_device_model = params.device_model;
+        self.current_system_version = params.system_version;
+        self.current_app_version = params.app_version;
+        self.current_lang_code = params.lang_code;
+        self.current_reg_id = params.reg_id;
+        self.cert_fingerprint = params.cert_fingerprint;
+        self.installer = params.installer_id;
+        self.package = params.package_id;
+        self.current_device_timezone = params.timezone_offset;
+        self.current_system_lang_code = params.system_lang_code.clone();
+        self.current_user_id = params.user_id;
+        self.current_user_premium = params.user_premium;
+        self.push_connection_enabled = params.enable_push_connection;
+        self.current_network_type = params.network_type;
+        self.network_available = params.has_network;
+        self.current_performance_class = params.performance_class;
+        if params.is_paused {
+            self.last_pause_time = self.now_monotonic_millis();
+        }
+        self.last_ping_time = self.now_monotonic_millis();
+
+        self.load_config();
+
+        let mut need_load_config = false;
+        if params.system_lang_code != self.last_init_system_langcode {
+            self.last_init_system_langcode = params.system_lang_code;
+            for dc in self.datacenters.values_mut() {
+                dc.last_init_version = 0;
+                dc.last_init_media_version = 0;
+            }
+            need_load_config = true;
+            self.save_config();
+        }
+        if !need_load_config && self.current_user_id != 0 {
+            if let Some(dc) = self.datacenters.get(&self.current_datacenter_id) {
+                if dc.last_init_version != self.current_version {
+                    need_load_config = true;
+                }
+            }
+        }
+
+        if self.current_user_id != 0 && self.push_connection_enabled {
+            let push_sid = self.push_session_id;
+            if let Some(dc) = self.datacenters.get_mut(&self.current_datacenter_id) {
+                if let Some(c) = dc.connections.get_or_create(self.current_datacenter_id, ConnectionType::Push, 0) {
+                    c.session.set_session_id(push_sid);
+                }
+            }
+            self.send_ping(self.current_datacenter_id, true);
+        }
+
+        self.initialized = true;
+        if need_load_config {
+            self.update_dc_settings(0, false, false);
+        }
+    }
+
+    fn init_datacenters(&mut self) {
+        let mut insert_dc = |id: u32, ip4: &str, ip4_2: Option<&str>, ip6: &str| {
+            self.datacenters.entry(id).or_insert_with(|| {
+                let mut dc = Datacenter::new(self.instance_num, id, &self.config_path);
+                dc.add_address_and_port(ip4, 443, 0, "");
+                if let Some(alt) = ip4_2 {
+                    dc.add_address_and_port(alt, 443, 0, "");
+                }
+                dc.add_address_and_port(ip6, 443, tcp_address_flag::IPV6, "");
+                dc
+            });
+        };
+
+        if !self.test_backend {
+            insert_dc(1, "149.154.175.50", None, "2001:b28:f23d:f001:0000:0000:0000:000a");
+            insert_dc(2, "149.154.167.51", Some("95.161.76.100"), "2001:67c:4e8:f002:0000:0000:0000:000a");
+            insert_dc(3, "149.154.175.100", None, "2001:b28:f23d:f003:0000:0000:0000:000a");
+            insert_dc(4, "149.154.167.91", None, "2001:67c:4e8:f004:0000:0000:0000:000a");
+            insert_dc(5, "149.154.171.5", None, "2001:b28:f23f:f005:0000:0000:0000:000a");
+        } else {
+            insert_dc(1, "149.154.175.40", None, "2001:b28:f23d:f001:0000:0000:0000:000e");
+            insert_dc(2, "149.154.167.40", None, "2001:67c:4e8:f002:0000:0000:0000:000e");
+            insert_dc(3, "149.154.175.117", None, "2001:b28:f23d:f003:0000:0000:0000:000e");
+        }
+    }
+
+    fn load_config(&mut self) {
+        if self.config_path.is_empty() {
+            self.init_datacenters();
+            return;
+        }
+        let cfg = Config::new(&self.config_path, "tgnet.dat");
+        if let Some(mut buf) = cfg.read_config() {
+            let version = buf.read_uint32().unwrap_or(u32::MAX);
+            if version <= CONFIG_VERSION {
+                self.test_backend = buf.read_bool().unwrap_or(false);
+                if version >= 3 {
+                    self.client_blocked = buf.read_bool().unwrap_or(true);
+                }
+                if version >= 4 {
+                    self.last_init_system_langcode = buf.read_string().unwrap_or_default();
+                }
+                if buf.read_bool().unwrap_or(false) {
+                    self.current_datacenter_id = buf.read_uint32().unwrap_or(0);
+                    self.time_difference = buf.read_int32().unwrap_or(0);
+                    self.last_dc_update_time = buf.read_int32().unwrap_or(0);
+                    self.push_session_id = buf.read_int64().unwrap_or(0);
+                    if version >= 2 {
+                        self.registered_for_internal_push = buf.read_bool().unwrap_or(false);
+                    }
+                    if version >= 5 {
+                        let last_server_time = buf.read_int32().unwrap_or(0);
+                        let cur_time = self.current_time();
+                        if cur_time > self.time_difference && cur_time < last_server_time {
+                            self.time_difference += last_server_time - cur_time;
+                        }
+                    }
+                    let sess_count = buf.read_uint32().unwrap_or(0) as usize;
+                    for _ in 0..sess_count.min(256) {
+                        if let Ok(sid) = buf.read_int64() {
+                            self.sessions_to_destroy.push(sid);
+                        }
+                    }
+                    let dc_count = buf.read_uint32().unwrap_or(0) as usize;
+                    for _ in 0..dc_count.min(32) {
+                        if let Ok(mut dc) = Datacenter::from_stream(self.instance_num, &self.config_path, &mut buf) {
+                            if dc.is_cdn_datacenter && !dc.has_permanent_auth_key() {
+                                dc.clear_auth_key(HandshakeType::Perm);
+                            }
+                            self.datacenters.insert(dc.datacenter_id, dc);
+                        }
+                    }
+                }
+            }
+        }
+
+        if self.current_datacenter_id != 0 && self.current_user_id != 0 {
+            let valid = self
+                .datacenters
+                .get(&self.current_datacenter_id)
+                .map_or(false, |dc| dc.has_permanent_auth_key());
+            if !valid {
+                self.current_datacenter_id = 0;
+                self.datacenters.clear();
+                if let Some(ref d) = self.delegate {
+                    d.on_logout(self.instance_num);
+                }
+            }
+        }
+
+        self.init_datacenters();
+        if (!self.datacenters.is_empty() && self.current_datacenter_id == 0) || self.push_session_id == 0 {
+            if self.push_session_id == 0 {
+                let mut r = [0u8; 8];
+                rand::thread_rng().fill_bytes(&mut r);
+                self.push_session_id = i64::from_le_bytes(r);
+            }
+            if self.current_datacenter_id == 0 {
+                self.current_datacenter_id = 2;
+            }
+            self.save_config();
+        }
+        self.moving_to_datacenter_id = DEFAULT_DATACENTER_ID;
+    }
+
+    fn save_config(&self) {
+        if self.config_path.is_empty() {
+            return;
+        }
+        let cfg = Config::new(&self.config_path, "tgnet.dat");
+        let mut calc = NativeByteBuffer::new_size_calculator();
+        let _ = self.serialize_config_into(&mut calc);
+        let mut buf = BuffersStorage::global().get_free_buffer(calc.capacity());
+        if self.serialize_config_into(&mut buf).is_ok() {
+            cfg.write_buffer(&buf);
+        }
+    }
+
+    fn serialize_config_into(&self, buf: &mut NativeByteBuffer) -> Result<(), TgNetError> {
+        buf.write_uint32(CONFIG_VERSION)?;
+        buf.write_bool(self.test_backend)?;
+        buf.write_bool(self.client_blocked)?;
+        buf.write_string(&self.last_init_system_langcode)?;
+        let cur_dc = self.datacenters.get(&self.current_datacenter_id);
+        buf.write_bool(cur_dc.is_some())?;
+        if let Some(dc) = cur_dc {
+            buf.write_uint32(self.current_datacenter_id)?;
+            buf.write_int32(self.time_difference)?;
+            buf.write_int32(self.last_dc_update_time)?;
+            buf.write_int64(self.push_session_id)?;
+            buf.write_bool(self.registered_for_internal_push)?;
+            buf.write_int32(self.current_time())?;
+            let sessions: Vec<i64> = dc.connections.iter_all().map(|c| c.session.get_session_id()).collect();
+            buf.write_int32(sessions.len() as i32)?;
+            for s in sessions {
+                buf.write_int64(s)?;
+            }
+            buf.write_int32(self.datacenters.len() as i32)?;
+            for d in self.datacenters.values() {
+                d.serialize_to_stream(buf)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn on_periodic_tick(&mut self) {
+        let now = self.now_monotonic_millis();
+
+        // Check reconnect timers & handshake resends across DCs.
+        let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
+        for dc_id in dc_ids {
+            let mut to_connect = Vec::new();
+            if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                for conn in dc.connections.iter_all_mut() {
+                    if conn.wait_for_reconnect_timer {
+                        if let Some(at) = conn.reconnect_at_ms {
+                            if now >= at {
+                                conn.wait_for_reconnect_timer = false;
+                                conn.reconnect_at_ms = None;
+                                to_connect.push((conn.connection_type, conn.connection_num));
+                            }
+                        }
+                    }
+                }
+            }
+            for (ct, cn) in to_connect {
+                self.connect_slot(dc_id, ct, cn);
+            }
+        }
+
+        if self.push_connection_enabled {
+            if (self.sending_push_ping && (now - self.last_push_ping_time).abs() >= 30_000)
+                || (now - self.last_push_ping_time).abs() >= self.next_ping_time_offset + 10_000
+            {
+                self.last_push_ping_time = 0;
+                self.sending_push_ping = false;
+                if let Some(dc) = self.datacenters.get_mut(&self.current_datacenter_id) {
+                    if let Some(c) = dc.connections.push.as_mut() {
+                        c.suspend(false);
+                    }
+                }
+            }
+            if (now - self.last_push_ping_time).abs() >= self.next_ping_time_offset {
+                self.last_push_ping_time = now;
+                let mut offset = [0u8; 1];
+                rand::thread_rng().fill_bytes(&mut offset);
+                self.next_ping_time_offset = 60_000 * 3 + i64::from(offset[0] % 40) - 20;
+                self.send_ping(self.current_datacenter_id, true);
+            }
+        }
+
+        if self.last_pause_time != 0 && (now - self.last_pause_time).abs() >= self.next_sleep_timeout {
+            let dont_sleep = !self.requesting_salts_for_dc.is_empty()
+                || self.running_requests.iter().any(|r| {
+                    matches!(
+                        r.base_connection_type(),
+                        ConnectionType::Download | ConnectionType::Upload
+                    )
+                })
+                || self.requests_queue.iter().any(|r| {
+                    matches!(
+                        r.base_connection_type(),
+                        ConnectionType::Download | ConnectionType::Upload
+                    )
+                });
+            if !dont_sleep {
+                if !self.network_paused {
+                    for dc in self.datacenters.values_mut() {
+                        dc.connections.generic.iter_mut().for_each(|c| c.suspend(false));
+                        dc.connections.generic_media.iter_mut().for_each(|c| c.suspend(false));
+                        dc.connections.temp.iter_mut().for_each(|c| c.suspend(false));
+                        dc.connections.upload.iter_mut().flatten().for_each(|c| c.suspend(false));
+                        dc.connections.download.iter_mut().flatten().for_each(|c| c.suspend(false));
+                    }
+                }
+                self.network_paused = true;
+                return;
+            } else {
+                self.last_pause_time = now;
+            }
+        }
+
+        if self.network_paused {
+            self.network_paused = false;
+            self.connect_handshaking_datacenters();
+        }
+
+        if let Some(ref d) = self.delegate {
+            d.on_update(self.instance_num);
+        }
+
+        let cur_dc_id = self.current_datacenter_id;
+        let has_key = self
+            .datacenters
+            .get(&cur_dc_id)
+            .map_or(false, |dc| dc.has_auth_key(ConnectionType::Generic, 1, self.ip_strategy));
+        let is_hs_any = self
+            .datacenters
+            .get(&cur_dc_id)
+            .map_or(false, |dc| dc.is_handshaking_any());
+
+        if has_key {
+            let ping_interval = if self.test_backend { 2000 } else { 19000 };
+            if (now - self.last_ping_time).abs() >= ping_interval {
+                self.last_ping_time = now;
+                self.send_ping(cur_dc_id, false);
+            }
+            if ((now / 1000) as i32 - self.last_dc_update_time).abs() >= DC_UPDATE_TIME {
+                self.update_dc_settings(0, false, false);
+            }
+            self.process_request_queue(0, 0, None);
+        } else if !is_hs_any && self.datacenters.contains_key(&cur_dc_id) {
+            self.begin_handshake(cur_dc_id, HandshakeType::All, true);
+        }
+    }
+
+    fn resolve_dc_id(&self, dc_id: u32) -> u32 {
+        if dc_id == DEFAULT_DATACENTER_ID {
+            self.current_datacenter_id
+        } else {
+            dc_id
+        }
+    }
+
+    fn active_proxy_config(&self) -> Option<ProxyConfig> {
+        if self.proxy_address.is_empty() {
+            return None;
+        }
+        Some(ProxyConfig {
+            address: self.proxy_address.clone(),
+            port: self.proxy_port,
+            username: self.proxy_user.clone(),
+            password: self.proxy_password.clone(),
+            secret: self.proxy_secret.clone(),
+        })
+    }
+
+    fn connect_handshaking_datacenters(&mut self) {
+        let targets: Vec<(u32, ConnectionType)> = self
+            .datacenters
+            .iter()
+            .filter_map(|(&dc_id, dc)| {
+                if dc.is_handshaking(false) {
+                    Some((dc_id, ConnectionType::Generic))
+                } else if dc.is_handshaking(true) {
+                    Some((dc_id, ConnectionType::GenericMedia))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (dc_id, ct) in targets {
+            self.connect_slot(dc_id, ct, 0);
+        }
+    }
+
+    fn connect_slot(&mut self, dc_id: u32, conn_type: ConnectionType, conn_num: u8) {
+        let proxy = self.active_proxy_config();
+        let ip_strategy = self.ip_strategy;
+        let test_backend = self.test_backend;
+        let network_type = self.current_network_type;
+        let current_time_sec = self.current_time();
+        let network_available = self.network_available;
+        let network_slow = self.network_slow;
+
+        let Some(dc) = self.datacenters.get_mut(&dc_id) else {
+            return;
+        };
+
+        let Some(conn_ro) = dc.connections.get(conn_type, conn_num) else {
+            dc.connections.get_or_create(dc_id, conn_type, conn_num);
+            return self.connect_slot(dc_id, conn_type, conn_num);
+        };
+        if conn_ro.wait_for_reconnect_timer {
+            return;
+        }
+        if !network_available {
+            return;
+        }
+        if conn_ro.state == TcpConnectionState::Connected
+            || conn_ro.state == TcpConnectionState::Connecting
+        {
+            return;
+        }
+        let proxy = conn_ro.override_proxy.clone().or(proxy);
+
+        let ipv6 = if ip_strategy == USE_IPV6_ONLY {
+            tcp_address_flag::IPV6
+        } else if ip_strategy == USE_IPV4_IPV6_RANDOM {
+            if self.last_protocol_useful_data {
+                if self.last_protocol_is_ipv6 {
+                    tcp_address_flag::IPV6
+                } else {
+                    0
+                }
+            } else {
+                let mut val = [0u8; 1];
+                rand::thread_rng().fill_bytes(&mut val);
+                let flag = if val[0] % 3 == 0 {
+                    tcp_address_flag::IPV6
+                } else {
+                    0
+                };
+                self.last_protocol_is_ipv6 = flag != 0;
+                flag
+            }
+        } else {
+            0
+        };
+        if ip_strategy == USE_IPV4_IPV6_RANDOM && conn_type == ConnectionType::Generic {
+            self.last_protocol_useful_data = false;
+        }
+
+        let is_static = if conn_type == ConnectionType::Proxy || !self.proxy_address.is_empty() {
+            tcp_address_flag::STATIC
+        } else {
+            0
+        };
+
+        let mut is_media_conn = false;
+        let mut cur_flags;
+        let mut tcp_addr = if matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download) {
+            cur_flags = tcp_address_flag::DOWNLOAD | is_static;
+            let mut a = dc.get_current_address(cur_flags | ipv6);
+            if a.is_none() {
+                cur_flags = is_static;
+                a = dc.get_current_address(cur_flags | ipv6);
+            } else {
+                is_media_conn = true;
+            }
+            if a.is_none() && ipv6 != 0 {
+                cur_flags = tcp_address_flag::DOWNLOAD | is_static;
+                a = dc.get_current_address(cur_flags);
+                if a.is_none() {
+                    cur_flags = is_static;
+                    a = dc.get_current_address(cur_flags);
+                } else {
+                    is_media_conn = true;
+                }
+            }
+            a
+        } else if conn_type == ConnectionType::Temp {
+            cur_flags = tcp_address_flag::TEMP;
+            dc.get_current_address(cur_flags)
+        } else {
+            cur_flags = is_static;
+            let mut a = dc.get_current_address(cur_flags | ipv6);
+            if a.is_none() && ipv6 != 0 {
+                a = dc.get_current_address(cur_flags);
+            }
+            a
+        };
+
+        let target_port = if is_static != 0 {
+            tcp_addr.as_ref().map_or(443, |a| a.port) as u16
+        } else {
+            dc.get_current_port(cur_flags) as u16
+        };
+        let (target_ip, dc_secret) = match tcp_addr.take() {
+            Some(a) => (a.address, a.secret.into_bytes()),
+            None => (String::new(), Vec::new()),
+        };
+
+        let conn = dc.connections.get_or_create(dc_id, conn_type, conn_num).unwrap();
+        conn.state = TcpConnectionState::Connecting;
+        conn.is_media_connection = is_media_conn;
+        conn.current_address_flags = cur_flags as u32;
+        conn.host_address = target_ip.clone();
+        conn.host_port = target_port;
+        conn.secret = dc_secret.clone();
+        conn.generation = conn.generation.wrapping_add(1);
+        conn.first_packet_sent = false;
+        conn.was_connected = false;
+        conn.has_some_data_since_last_connect = false;
+
+        let timeout_secs: u64 = match conn_type {
+            ConnectionType::Proxy => 5,
+            ConnectionType::Push => {
+                if conn.is_trying_next_port { 20 } else { 30 }
+            }
+            ConnectionType::Upload => {
+                if network_slow { 40 } else { 25 }
+            }
+            _ => {
+                if conn.is_trying_next_port { 8 } else { 12 }
+            }
+        };
+
+        let params = ConnectParams {
+            dc_id,
+            connection_type: conn_type,
+            connection_num: conn_num,
+            generation: conn.generation,
+            target_ip,
+            target_port,
+            dc_secret,
+            test_backend,
+            network_type,
+            current_time_sec,
+            timeout_secs,
+            proxy,
+        };
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let parent_tx = self.sock_tx.clone();
+        tgnet_runtime().spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                if parent_tx
+                    .send(TaggedSocketEvent {
+                        dc_id,
+                        conn_type,
+                        conn_num,
+                        event: ev,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        conn.spawn_socket(params, tx);
+    }
+
+    fn begin_handshake(&mut self, dc_id: u32, htype: HandshakeType, reconnect: bool) {
+        let test_backend = self.test_backend;
+        let msg_id = self.generate_message_id();
+        let ip_strategy = self.ip_strategy;
+
+        let Some(dc) = self.datacenters.get_mut(&dc_id) else {
+            return;
+        };
+
+        let mut packets_to_send: Vec<(ConnectionType, PooledBuffer)> = Vec::new();
+        if htype == HandshakeType::Current {
+            for hs in &mut dc.handshakes {
+                if let Ok(pkt) = hs.begin(msg_id) {
+                    let ct = if hs.handshake_type == HandshakeType::MediaTemp {
+                        ConnectionType::GenericMedia
+                    } else {
+                        ConnectionType::Generic
+                    };
+                    packets_to_send.push((ct, pkt));
+                }
+            }
+        } else if dc.auth_key_perm.is_none() {
+            if !dc.is_handshaking_type(HandshakeType::Perm) {
+                let mut hs = HandshakeStateMachine::new(dc_id, HandshakeType::Perm, test_backend, dc.is_cdn_datacenter);
+                if let Ok(pkt) = hs.begin(msg_id) {
+                    dc.handshakes.push(hs);
+                    packets_to_send.push((ConnectionType::Generic, pkt));
+                }
+            }
+        } else if PFS_ENABLED {
+            if (htype == HandshakeType::All || htype == HandshakeType::Temp)
+                && !dc.is_handshaking_type(HandshakeType::Temp)
+            {
+                let mut hs = HandshakeStateMachine::new(dc_id, HandshakeType::Temp, test_backend, dc.is_cdn_datacenter);
+                if let Ok(pkt) = hs.begin(msg_id) {
+                    dc.handshakes.push(hs);
+                    packets_to_send.push((ConnectionType::Generic, pkt));
+                }
+            }
+            if (htype == HandshakeType::All || htype == HandshakeType::MediaTemp)
+                && dc.has_media_address(ip_strategy)
+                && !dc.is_handshaking_type(HandshakeType::MediaTemp)
+            {
+                let mut hs = HandshakeStateMachine::new(dc_id, HandshakeType::MediaTemp, test_backend, dc.is_cdn_datacenter);
+                if let Ok(pkt) = hs.begin(msg_id) {
+                    dc.handshakes.push(hs);
+                    packets_to_send.push((ConnectionType::GenericMedia, pkt));
+                }
+            }
+        }
+
+        for (ct, pkt) in packets_to_send {
+            if reconnect {
+                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                    if let Some(c) = dc.connections.get_mut(ct, 0) {
+                        c.suspend(false);
+                    }
+                }
+                self.connect_slot(dc_id, ct, 0);
+            } else {
+                let disconnected = self
+                    .datacenters
+                    .get(&dc_id)
+                    .and_then(|d| d.connections.get(ct, 0))
+                    .map_or(true, |c| c.is_disconnected());
+                if disconnected {
+                    self.connect_slot(dc_id, ct, 0);
+                }
+            }
+            if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                if let Some(c) = dc.connections.get_mut(ct, 0) {
+                    c.send_packet(pkt, false, false);
+                }
+            }
+        }
+    }
+
+    fn handle_socket_event(&mut self, tagged: TaggedSocketEvent) {
+        let TaggedSocketEvent {
+            dc_id,
+            conn_type,
+            conn_num,
+            event,
+        } = tagged;
+
+        let current_gen = self
+            .datacenters
+            .get(&dc_id)
+            .and_then(|dc| dc.connections.get(conn_type, conn_num))
+            .map(|c| c.generation);
+        let Some(cur_gen) = current_gen else {
+            return;
+        };
+
+        match event {
+            ConnectionEvent::BytesSent {
+                amount,
+                network_type,
+            } => {
+                if let Some(ref d) = self.delegate {
+                    d.on_bytes_sent(amount, network_type, self.instance_num);
+                }
+            }
+            ConnectionEvent::BytesReceived {
+                amount,
+                network_type,
+            } => {
+                if let Some(ref d) = self.delegate {
+                    d.on_bytes_received(amount, network_type, self.instance_num);
+                }
+            }
+            ConnectionEvent::NeedHostResolve {
+                generation,
+                host,
+                reply,
+            } => {
+                if generation != cur_gen {
+                    return;
+                }
+                let token = self.next_host_resolve_token;
+                self.next_host_resolve_token += 1;
+                self.pending_host_resolves.insert(token, (host.clone(), reply));
+                if let Some(ref d) = self.delegate {
+                    d.get_host_by_name(&host, self.instance_num, token);
+                }
+            }
+            ConnectionEvent::Connected { generation, token } => {
+                if generation != cur_gen {
+                    return;
+                }
+                self.on_connection_connected(dc_id, conn_type, conn_num, token);
+            }
+            ConnectionEvent::QuickAck { generation, ack_id } => {
+                if generation != cur_gen {
+                    return;
+                }
+                self.on_connection_quick_ack_received(ack_id);
+            }
+            ConnectionEvent::Packet { generation, buffer } => {
+                if generation != cur_gen {
+                    return;
+                }
+                self.on_connection_data_received(dc_id, conn_type, conn_num, buffer);
+            }
+            ConnectionEvent::Disconnected {
+                generation,
+                reason,
+                error,
+                tls_hash_mismatch,
+            } => {
+                if generation != cur_gen {
+                    return;
+                }
+                self.on_connection_disconnected(
+                    dc_id,
+                    conn_type,
+                    conn_num,
+                    reason,
+                    error,
+                    tls_hash_mismatch,
+                );
+            }
+        }
+    }
+
+    fn on_connection_connected(
+        &mut self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        token: u32,
+    ) {
+        let mut notify_hs = false;
+        let mut is_media = false;
+        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+            if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                conn.state = TcpConnectionState::Connected;
+                conn.connection_token = token;
+                conn.was_connected = true;
+                is_media = conn.is_media_connection;
+            }
+            if matches!(conn_type, ConnectionType::Generic | ConnectionType::GenericMedia)
+                && dc.is_handshaking_any()
+            {
+                for hs in &mut dc.handshakes {
+                    if (is_media && hs.handshake_type == HandshakeType::MediaTemp)
+                        || (!is_media && hs.handshake_type != HandshakeType::MediaTemp)
+                    {
+                        if hs.stage != HandshakeStage::Idle && hs.need_resend_on_connect {
+                            notify_hs = true;
+                        }
+                    }
+                }
+            }
+        }
+        if notify_hs {
+            self.begin_handshake(
+                dc_id,
+                if is_media { HandshakeType::MediaTemp } else { HandshakeType::Current },
+                false,
+            );
+            return;
+        }
+        let has_key = self
+            .datacenters
+            .get(&dc_id)
+            .map_or(false, |dc| dc.has_auth_key(conn_type, 1, self.ip_strategy));
+        if has_key {
+            if conn_type == ConnectionType::Push {
+                self.sending_push_ping = false;
+                self.last_push_ping_time = self.now_monotonic_millis();
+                self.send_ping(dc_id, true);
+            } else {
+                if conn_type == ConnectionType::Generic && dc_id == self.current_datacenter_id {
+                    self.sending_ping = false;
+                }
+                if self.network_paused && self.last_pause_time != 0 {
+                    self.last_pause_time = self.now_monotonic_millis();
+                }
+                self.process_request_queue(
+                    conn_type as u32,
+                    dc_id,
+                    if conn_type == ConnectionType::Download { Some(conn_num) } else { None },
+                );
+            }
+        }
+    }
+
+    fn on_connection_disconnected(
+        &mut self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        reason: i32,
+        error: i32,
+        tls_hash_mismatch: bool,
+    ) {
+        if reason == 1 {
+            self.last_protocol_useful_data = false;
+        }
+        let now = self.now_monotonic_millis();
+        let mut conn_token = 0u32;
+        let mut should_reconnect_immediate = false;
+
+        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+            let cur_addr_flags = dc
+                .connections
+                .get(conn_type, conn_num)
+                .map_or(0, |c| c.current_address_flags as i32);
+            let switch_to_next_port = (reason == 2
+                && dc.connections.get(conn_type, conn_num).map_or(false, |c| {
+                    c.was_connected && (!c.has_some_data_since_last_connect || dc.is_custom_port(cur_addr_flags))
+                }))
+                || dc.connections.get(conn_type, conn_num).map_or(false, |c| c.force_next_port);
+
+            if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                conn_token = conn.connection_token;
+                conn.drop_socket();
+                conn.generation = conn.generation.wrapping_add(1);
+                conn.first_packet_sent = false;
+                conn.received_data_amount = 0;
+
+                if matches!(
+                    conn_type,
+                    ConnectionType::Generic | ConnectionType::Temp | ConnectionType::GenericMedia
+                ) && conn.was_connected
+                    && reason == 2
+                    && conn.current_timeout_secs < 16
+                {
+                    conn.current_timeout_secs += 2;
+                }
+
+                if !conn.is_suspended()
+                    && (self.proxy_address.is_empty() || tls_hash_mismatch)
+                    && conn_type == ConnectionType::Generic
+                    && dc_id == self.current_datacenter_id
+                {
+                    if reason == 2 {
+                        self.disconnect_timeout_amount += conn.current_timeout_secs as i32;
+                    } else {
+                        self.disconnect_timeout_amount += 4;
+                    }
+                    let max_t = if self.client_blocked { 5 } else { 20 };
+                    if self.disconnect_timeout_amount >= max_t {
+                        if !conn.has_useful_data(now) {
+                            self.requesting_second_address_by_tls_mismatch = tls_hash_mismatch;
+                            self.requesting_second_address = if tls_hash_mismatch { 1 } else { 0 };
+                            if let Some(ref d) = self.delegate {
+                                d.on_request_new_server_ip_and_port(
+                                    self.requesting_second_address,
+                                    self.instance_num,
+                                );
+                            }
+                        }
+                        self.disconnect_timeout_amount = 0;
+                    }
+                }
+
+                conn.was_connected = false;
+                conn.connection_token = 0;
+                if conn.state != TcpConnectionState::Suspended && conn.state != TcpConnectionState::Idle {
+                    conn.state = TcpConnectionState::Idle;
+                }
+                if conn.state == TcpConnectionState::Idle {
+                    conn.state = TcpConnectionState::Reconnecting;
+                    conn.failed_connection_count += 1;
+                    if conn.failed_connection_count == 1 {
+                        conn.will_retry_connect_count = if conn.has_useful_data(now) { 3 } else { 1 };
+                    }
+                }
+                conn.useful_data = false;
+            }
+
+            if self.network_available && conn_type != ConnectionType::Proxy {
+                let rotate = dc.connections.get(conn_type, conn_num).map_or(false, |c| {
+                    c.failed_connection_count as u32 > c.will_retry_connect_count || switch_to_next_port
+                });
+                if let Some(c) = dc.connections.get_mut(conn_type, conn_num) {
+                    c.is_trying_next_port = true;
+                }
+                if rotate {
+                    dc.next_address_or_port(cur_addr_flags);
+                    if dc.repeat_checking_addresses {
+                        dc.repeat_checking_addresses = false;
+                        if self.ip_strategy == USE_IPV4_ONLY || self.ip_strategy == USE_IPV6_ONLY {
+                            self.ip_strategy = USE_IPV4_IPV6_RANDOM;
+                        }
+                    }
+                    if let Some(c) = dc.connections.get_mut(conn_type, conn_num) {
+                        c.failed_connection_count = 0;
+                    }
+                }
+            }
+
+            let media_conn = conn_type == ConnectionType::GenericMedia;
+            let dc_hs = dc.is_handshaking(media_conn);
+            if matches!(conn_type, ConnectionType::Generic | ConnectionType::GenericMedia) && dc.is_handshaking_any() {
+                for hs in &mut dc.handshakes {
+                    if (media_conn && hs.handshake_type == HandshakeType::MediaTemp)
+                        || (!media_conn && hs.handshake_type != HandshakeType::MediaTemp)
+                    {
+                        if hs.stage != HandshakeStage::Idle {
+                            hs.need_resend_on_connect = true;
+                        }
+                    }
+                }
+            }
+
+            if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                if error == 0x68 || error == 0x71 {
+                    if conn_type != ConnectionType::Proxy {
+                        conn.wait_for_reconnect_timer = true;
+                        conn.reconnect_at_ms = Some(now + i64::from(conn.last_reconnect_timeout_ms));
+                        conn.last_reconnect_timeout_ms = (conn.last_reconnect_timeout_ms * 2).min(400);
+                    }
+                } else if (conn_type == ConnectionType::GenericMedia && dc_hs)
+                    || (conn_type == ConnectionType::Generic
+                        && (dc_hs
+                            || dc_id == self.current_datacenter_id
+                            || dc_id == self.moving_to_datacenter_id))
+                {
+                    conn.wait_for_reconnect_timer = true;
+                    conn.reconnect_at_ms = Some(now + 1000);
+                }
+                if conn.force_next_port {
+                    conn.force_next_port = false;
+                    should_reconnect_immediate = true;
+                }
+            }
+        }
+
+        if conn_type == ConnectionType::Generic && dc_id == self.current_datacenter_id {
+            self.sending_ping = false;
+            let new_state = if !self.network_available {
+                ConnectionState::WaitingForNetwork
+            } else if self.proxy_address.is_empty() {
+                ConnectionState::Connecting
+            } else {
+                ConnectionState::ConnectingViaProxy
+            };
+            if self.connection_state != new_state {
+                self.connection_state = new_state;
+                if let Some(ref d) = self.delegate {
+                    d.on_connection_state_changed(new_state, self.instance_num);
+                }
+            }
+        } else if conn_type == ConnectionType::Push {
+            self.sending_push_ping = false;
+            self.last_push_ping_time = now - self.next_ping_time_offset + 4000;
+        } else if conn_type == ConnectionType::Proxy {
+            if let Some(pos) = self
+                .proxy_active_checks
+                .iter()
+                .position(|p| p.connection_num == usize::from(conn_num))
+            {
+                let info = self.proxy_active_checks.remove(pos);
+                self.running_requests.retain(|r| {
+                    !(r.connection_token == conn_token
+                        && r.request_token == info.request_token
+                        && r.base_connection_type() == ConnectionType::Proxy)
+                });
+                if let Some(ref d) = self.delegate {
+                    d.on_proxy_check_result(info.callback_id, -1);
+                }
+                if let Some(next_info) = self.proxy_check_queue.pop_front() {
+                    self.check_proxy_internal(next_info);
+                }
+            }
+        }
+
+        if should_reconnect_immediate {
+            self.connect_slot(dc_id, conn_type, conn_num);
+        }
+    }
+
+    fn on_connection_quick_ack_received(&mut self, ack: i32) {
+        let Some(tokens) = self.quick_ack_to_req_ids.remove(&ack) else {
+            return;
+        };
+        for req in &self.running_requests {
+            if tokens.contains(&req.request_token) {
+                if let RequestCallback::Java { on_quick_ack: true, .. } = req.callback {
+                    if let Some(ref d) = self.delegate {
+                        d.on_request_quick_ack(self.instance_num, req.request_token);
+                    }
+                }
+            }
+        }
+    }
+
+    fn on_connection_data_received(
+        &mut self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        mut buffer: PooledBuffer,
+    ) {
+        let length = buffer.limit();
+        let now_mono = self.now_monotonic_millis();
+
+        // Update useful-data stats & adaptive timeouts.
+        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+            let has_some = dc
+                .connections
+                .get(conn_type, conn_num)
+                .map_or(false, |c| c.has_some_data_since_last_connect);
+            if !has_some {
+                dc.store_current_address_and_port_num();
+            }
+            if let Some(c) = dc.connections.get_mut(conn_type, conn_num) {
+                c.failed_connection_count = 0;
+                c.has_some_data_since_last_connect = true;
+                c.is_trying_next_port = false;
+                if matches!(
+                    conn_type,
+                    ConnectionType::Generic | ConnectionType::Temp | ConnectionType::GenericMedia
+                ) {
+                    c.received_data_amount += length;
+                    if c.received_data_amount >= 512 * 1024 {
+                        if c.current_timeout_secs > 4 {
+                            c.current_timeout_secs -= 2;
+                        }
+                        c.received_data_amount = 0;
+                    }
+                }
+            }
+        }
+
+        if length <= 24 + 32 {
+            let Ok(code) = buffer.read_int32() else {
+                return;
+            };
+            if code == 0 {
+                return;
+            } else if code == -1 {
+                if let Ok(ack_id) = buffer.read_int32() {
+                    self.on_connection_quick_ack_received(ack_id & !(1 << 31));
+                }
+                return;
+            }
+            let is_cdn = self.datacenters.get(&dc_id).map_or(false, |dc| dc.is_cdn_datacenter);
+            let is_media = matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download);
+            if code == -444
+                && conn_type == ConnectionType::Generic
+                && !self.proxy_address.is_empty()
+                && !self.proxy_secret.is_empty()
+            {
+                if let Some(ref d) = self.delegate {
+                    d.on_proxy_error(self.instance_num);
+                }
+            } else if code == -404 && (is_cdn || PFS_ENABLED) {
+                let hs_type = if is_media {
+                    HandshakeType::MediaTemp
+                } else {
+                    HandshakeType::Temp
+                };
+                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                    if !dc.is_handshaking(is_media) || dc.is_cdn_datacenter {
+                        dc.clear_auth_key(hs_type);
+                        self.begin_handshake(dc_id, hs_type, true);
+                    }
+                }
+            } else {
+                self.reconnect_slot(dc_id, conn_type, conn_num);
+            }
+            return;
+        }
+
+        let Ok(key_id) = buffer.read_int64() else {
+            self.reconnect_slot(dc_id, conn_type, conn_num);
+            return;
+        };
+
+        if self.connection_state != ConnectionState::Connected
+            && conn_type == ConnectionType::Generic
+            && dc_id == self.current_datacenter_id
+        {
+            self.connection_state = ConnectionState::Connected;
+            if let Some(ref d) = self.delegate {
+                d.on_connection_state_changed(ConnectionState::Connected, self.instance_num);
+            }
+        }
+
+        if key_id == 0 {
+            let Ok(message_id) = buffer.read_int64() else {
+                self.reconnect_slot(dc_id, conn_type, conn_num);
+                return;
+            };
+            let already = self
+                .datacenters
+                .get(&dc_id)
+                .and_then(|dc| dc.connections.get(conn_type, conn_num))
+                .map_or(false, |c| c.session.is_message_id_processed(message_id) != 0);
+            if already {
+                return;
+            }
+            let Ok(msg_len) = buffer.read_uint32() else {
+                self.reconnect_slot(dc_id, conn_type, conn_num);
+                return;
+            };
+            let allows_pad = self
+                .datacenters
+                .get(&dc_id)
+                .and_then(|dc| dc.connections.get(conn_type, conn_num))
+                .map_or(false, |c| c.allows_custom_padding());
+            if !allows_pad && msg_len as usize != buffer.remaining() {
+                self.reconnect_slot(dc_id, conn_type, conn_num);
+                return;
+            }
+            self.process_unencrypted_handshake_response(dc_id, conn_type, conn_num, message_id, &mut buffer, now_mono);
+            return;
+        }
+
+        // Encrypted MTProto packet.
+        let mut enc_len = length;
+        let allows_pad = self
+            .datacenters
+            .get(&dc_id)
+            .and_then(|dc| dc.connections.get(conn_type, conn_num))
+            .map_or(false, |c| c.allows_custom_padding());
+        if allows_pad {
+            let padding = (enc_len - 24) % 16;
+            if padding != 0 {
+                enc_len -= padding;
+            }
+        }
+        if enc_len < 24 + 32 || (!allows_pad && (enc_len - 24) % 16 != 0) {
+            self.reconnect_slot(dc_id, conn_type, conn_num);
+            return;
+        }
+
+        let mut msg_key = [0u8; 16];
+        msg_key.copy_from_slice(&buffer.as_full_bytes()[8..24]);
+        let decrypt_ok = if let Some(dc) = self.datacenters.get(&dc_id) {
+            if let Some((auth_key, expected_key_id)) = dc.get_auth_key(conn_type, false, 1, self.ip_strategy) {
+                dc.decrypt_server_response(
+                    auth_key,
+                    expected_key_id,
+                    key_id,
+                    &msg_key,
+                    &mut buffer.as_full_bytes_mut()[24..enc_len],
+                )
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if !decrypt_ok {
+            self.reconnect_slot(dc_id, conn_type, conn_num);
+            return;
+        }
+
+        buffer.set_limit(enc_len);
+        buffer.set_position(24);
+        let Ok(message_salt) = buffer.read_int64() else { return; };
+        let Ok(message_session_id) = buffer.read_int64() else { return; };
+        let expected_sid = self
+            .datacenters
+            .get(&dc_id)
+            .and_then(|dc| dc.connections.get(conn_type, conn_num))
+            .map_or(0, |c| c.session.get_session_id());
+        if message_session_id != expected_sid {
+            return;
+        }
+        let Ok(message_id) = buffer.read_int64() else { return; };
+        let Ok(message_seq_no) = buffer.read_int32() else { return; };
+        let Ok(message_len) = buffer.read_uint32() else { return; };
+
+        let processed_status = {
+            let Some(dc) = self.datacenters.get_mut(&dc_id) else { return; };
+            let Some(conn) = dc.connections.get_mut(conn_type, conn_num) else { return; };
+            if message_seq_no % 2 != 0 {
+                conn.session.add_message_to_confirm(message_id);
+            }
+            conn.session.is_message_id_processed(message_id)
+        };
+
+        if processed_status != 0 {
+            if processed_status == 2 {
+                let parsed = deserialize_server_message(&mut buffer, message_len as usize, 0);
+                if matches!(parsed, Err(_) | Ok(ParsedMtprotoObject::Unparsed(_))) {
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.session.recreate_session();
+                        }
+                    }
+                    self.reconnect_slot(dc_id, conn_type, conn_num);
+                    return;
+                }
+            }
+            self.send_ack_only_if_needed(dc_id, conn_type, conn_num);
+            return;
+        }
+
+        match deserialize_server_message(&mut buffer, message_len as usize, 0) {
+            Ok(ParsedMtprotoObject::Unparsed(raw)) => {
+                if let Some(ref d) = self.delegate {
+                    d.on_unparsed_message_received(message_id, raw, conn_type as u32, self.instance_num);
+                }
+            }
+            Ok(parsed) => {
+                self.last_protocol_useful_data = true;
+                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                    if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                        conn.set_has_useful_data(now_mono);
+                        conn.session.add_processed_message_id(message_id);
+                    }
+                }
+                self.process_parsed_server_object(
+                    parsed,
+                    dc_id,
+                    conn_type,
+                    conn_num,
+                    message_id,
+                    message_seq_no,
+                    message_salt,
+                    0,
+                    0,
+                );
+                if conn_type == ConnectionType::Push {
+                    self.send_ack_only_if_needed(dc_id, conn_type, conn_num);
+                }
+            }
+            Err(_) => {
+                self.reconnect_slot(dc_id, conn_type, conn_num);
+            }
+        }
+    }
+
+    fn process_unencrypted_handshake_response(
+        &mut self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        message_id: i64,
+        buffer: &mut NativeByteBuffer,
+        now_mono: i64,
+    ) {
+        let Ok(ctor) = buffer.read_uint32() else {
+            return;
+        };
+        let is_media = conn_type == ConnectionType::GenericMedia;
+        let now_millis = self.now_millis();
+        let now_sec = self.current_time();
+        let next_msg_id = self.generate_message_id();
+
+        let action = {
+            let Some(dc) = self.datacenters.get_mut(&dc_id) else {
+                return;
+            };
+            let perm_key = dc.auth_key_perm.clone();
+            let perm_key_id = dc.auth_key_perm_id;
+            let temp_sid = dc
+                .connections
+                .get(conn_type, conn_num)
+                .map_or(0, |c| c.session.get_session_id());
+            let Some(hs) = dc.handshakes.iter_mut().find(|h| {
+                (is_media && h.handshake_type == HandshakeType::MediaTemp)
+                    || (!is_media && h.handshake_type != HandshakeType::MediaTemp)
+            }) else {
+                return;
+            };
+            let res = match ctor {
+                TlResPq::CONSTRUCTOR => TlResPq::deserialize(buffer, ctor).and_then(|msg| {
+                    hs.on_res_pq(&msg, message_id, next_msg_id, &self.cdn_keys)
+                }),
+                ServerDhParams::OK_CONSTRUCTOR | ServerDhParams::FAIL_CONSTRUCTOR => {
+                    ServerDhParams::deserialize(buffer, ctor).and_then(|msg| {
+                        hs.on_server_dh_params(&msg, message_id, next_msg_id, now_millis)
+                    })
+                }
+                SetClientDhParamsAnswer::OK_CONSTRUCTOR
+                | SetClientDhParamsAnswer::RETRY_CONSTRUCTOR
+                | SetClientDhParamsAnswer::FAIL_CONSTRUCTOR => {
+                    SetClientDhParamsAnswer::deserialize(buffer, ctor).and_then(|msg| {
+                        let perm_slice = perm_key.as_deref();
+                        hs.on_server_dh_answer(
+                            &msg,
+                            message_id,
+                            next_msg_id,
+                            perm_key_id,
+                            temp_sid,
+                            now_sec,
+                            |inner, temp_key, temp_key_id| {
+                                let inner_len = inner.get_object_size()?;
+                                let mut ibuf = BuffersStorage::global().get_free_buffer(inner_len);
+                                inner.serialize_to_stream(&mut ibuf)?;
+                                let _ = (perm_slice, temp_key_id);
+                                // Encrypt inner bind message under perm key? Actually MTProto binds using permanent key!
+                                let perm_k = perm_slice.unwrap_or(temp_key);
+                                // Handshake encrypt helper via dummy encrypt_packet (MTProto v1):
+                                let dc_ro = Datacenter::new(0, dc_id, "");
+                                let (enc_buf, _) = dc_ro.encrypt_packet(
+                                    perm_k,
+                                    perm_key_id,
+                                    0,
+                                    0,
+                                    next_msg_id,
+                                    0,
+                                    ibuf.as_written_slice(),
+                                    true,
+                                )?;
+                                Ok(enc_buf.as_bytes().to_vec())
+                            },
+                        )
+                    })
+                }
+                _ => return,
+            };
+            let Ok(act) = res else { return; };
+            if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                conn.set_has_useful_data(now_mono);
+            }
+            act
+        };
+        self.last_protocol_useful_data = true;
+
+        match action {
+            HandshakeStepAction::None => {}
+            HandshakeStepAction::Restart => {
+                self.begin_handshake(
+                    dc_id,
+                    if is_media { HandshakeType::MediaTemp } else { HandshakeType::Current },
+                    false,
+                );
+            }
+            HandshakeStepAction::NeedCdnConfig => self.load_cdn_config(dc_id),
+            HandshakeStepAction::SendUnencrypted { ack_msg_id, packet } => {
+                if let Some(ack_id) = ack_msg_id {
+                    let ack_msg_id_gen = self.generate_message_id();
+                    if let Ok(ack_pkt) = super::handshake::encode_unencrypted_handshake_packet(
+                        &TlMsgsAck { msg_ids: vec![ack_id] },
+                        ack_msg_id_gen,
+                    ) {
+                        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                            if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                                conn.send_packet(ack_pkt, false, false);
+                            }
+                        }
+                    }
+                }
+                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                    if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                        conn.send_packet(packet, false, false);
+                    }
+                }
+            }
+            HandshakeStepAction::Completed { ack_msg_id, completed } => {
+                let ack_msg_id_gen = self.generate_message_id();
+                if let Ok(ack_pkt) = super::handshake::encode_unencrypted_handshake_packet(
+                    &TlMsgsAck { msg_ids: vec![ack_msg_id] },
+                    ack_msg_id_gen,
+                ) {
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.send_packet(ack_pkt, false, false);
+                        }
+                    }
+                }
+                self.finish_handshake(dc_id, completed);
+            }
+            HandshakeStepAction::StartBindTempKey {
+                ack_msg_id,
+                completed,
+                bind_request,
+                bind_msg_id,
+            } => {
+                let ack_msg_id_gen = self.generate_message_id();
+                if let Ok(ack_pkt) = super::handshake::encode_unencrypted_handshake_packet(
+                    &TlMsgsAck { msg_ids: vec![ack_msg_id] },
+                    ack_msg_id_gen,
+                ) {
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        dc.clear_server_salts(is_media);
+                        dc.add_server_salt(completed.initial_salt, is_media);
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.send_packet(ack_pkt, false, false);
+                        }
+                    }
+                }
+                let tok = self.alloc_internal_token();
+                // Dispatch bind request through standard internal queue; handled cleanly in `handle_internal_rpc_success`.
+                let mut req = Request::new(
+                    self.instance_num,
+                    tok,
+                    conn_type as u32,
+                    request_flag::WITHOUT_LOGIN
+                        | request_flag::ENABLE_UNAUTHORIZED
+                        | request_flag::USE_UNBOUND_KEY,
+                    dc_id,
+                    0,
+                    RpcPayload::AuthBindTempAuthKey(bind_request),
+                    RequestCallback::None,
+                );
+                req.message_id = bind_msg_id;
+                self.requests_queue.push(req);
+                self.process_request_queue(0, 0, None);
+            }
+        }
+    }
+
+    fn finish_handshake(&mut self, dc_id: u32, completed: super::handshake::HandshakeCompleted) {
+        let hs_type = completed.handshake_type;
+        let time_diff = completed.time_difference;
+        let salt = completed.initial_salt;
+        let media = hs_type == HandshakeType::MediaTemp;
+        let mut start_pfs = false;
+
+        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+            dc.clear_server_salts(media);
+            dc.add_server_salt(salt, media);
+            let is_cdn = dc.is_cdn_datacenter;
+            dc.on_handshake_complete(completed);
+            if hs_type == HandshakeType::Perm && !is_cdn && PFS_ENABLED {
+                start_pfs = true;
+            }
+        }
+        if start_pfs {
+            self.begin_handshake(dc_id, HandshakeType::All, false);
+        }
+        self.save_config();
+        if dc_id == self.current_datacenter_id
+            || dc_id == self.moving_to_datacenter_id
+            || self.updating_dc_settings_workaround
+            || self.updating_dc_settings
+        {
+            self.time_difference = time_diff;
+            self.recreate_dc_sessions(dc_id, hs_type);
+            self.clear_requests_for_datacenter(dc_id, hs_type);
+        }
+        self.process_request_queue(ConnectionType::ALL_CONNECTION_TYPES, dc_id, None);
+        if hs_type == HandshakeType::Temp {
+            if let Some(info) = self.proxy_check_queue.pop_front() {
+                self.check_proxy_internal(info);
+            }
+        }
+    }
+
+    fn recreate_dc_sessions(&mut self, dc_id: u32, htype: HandshakeType) {
+        let Some(dc) = self.datacenters.get_mut(&dc_id) else { return; };
+        if matches!(htype, HandshakeType::All | HandshakeType::Temp | HandshakeType::Perm) {
+            dc.connections.generic.iter_mut().for_each(|c| c.session.recreate_session());
+            dc.connections.temp.iter_mut().for_each(|c| c.session.recreate_session());
+            dc.connections.upload.iter_mut().flatten().for_each(|c| c.session.recreate_session());
+            dc.connections.proxy.iter_mut().flatten().for_each(|c| c.session.recreate_session());
+        }
+        if matches!(htype, HandshakeType::All | HandshakeType::MediaTemp | HandshakeType::Perm) {
+            dc.connections.download.iter_mut().flatten().for_each(|c| c.session.recreate_session());
+            dc.connections.generic_media.iter_mut().for_each(|c| c.session.recreate_session());
+        }
+    }
+
+    fn process_parsed_server_object(
+        &mut self,
+        obj: ParsedMtprotoObject,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        message_id: i64,
+        message_seq_no: i32,
+        message_salt: i64,
+        inner_msg_id: i64,
+        container_msg_id: i64,
+    ) {
+        let effective_mid = if message_id != 0 { message_id } else { inner_msg_id };
+        let time_message = ((effective_mid as f64) / 4_294_967_296.0 * 1000.0) as i64;
+
+        match obj {
+            ParsedMtprotoObject::MsgsAck(_) => {}
+            ParsedMtprotoObject::NewSessionCreated(created) => {
+                let processed = self
+                    .datacenters
+                    .get(&dc_id)
+                    .and_then(|dc| dc.connections.get(conn_type, conn_num))
+                    .map_or(false, |c| c.session.is_session_processed(created.unique_id));
+                if !processed {
+                    let cur_time = self.current_time();
+                    let salt = TlFutureSalt {
+                        valid_since: cur_time,
+                        valid_until: cur_time + 30 * 60,
+                        salt: created.server_salt,
+                    };
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        dc.add_server_salt(salt, conn_type.is_media());
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.session.add_processed_session(created.unique_id);
+                        }
+                    }
+                    let cur_dc = self.current_datacenter_id;
+                    for req in &mut self.running_requests {
+                        let req_dc = if req.datacenter_id == DEFAULT_DATACENTER_ID {
+                            cur_dc
+                        } else {
+                            req.datacenter_id
+                        };
+                        let same_dl = conn_type != ConnectionType::Download
+                            || req.connection_num() == conn_num;
+                        if same_dl
+                            && req.message_id < created.first_msg_id
+                            && (req.connection_type_raw & (conn_type as u32)) != 0
+                            && req_dc == dc_id
+                        {
+                            req.clear(true);
+                        }
+                    }
+                    self.save_config();
+                    if dc_id == self.current_datacenter_id && self.current_user_id != 0 {
+                        if conn_type == ConnectionType::Push {
+                            self.register_for_internal_push_updates();
+                        } else if conn_type == ConnectionType::Generic {
+                            if let Some(ref d) = self.delegate {
+                                d.on_session_created(self.instance_num);
+                            }
+                        }
+                    }
+                }
+            }
+            ParsedMtprotoObject::MsgContainer(messages) => {
+                for inner in messages {
+                    let inner_mid = inner.msg_id;
+                    let status = {
+                        let Some(dc) = self.datacenters.get_mut(&dc_id) else { break; };
+                        let Some(conn) = dc.connections.get_mut(conn_type, conn_num) else { break; };
+                        if inner.seqno % 2 != 0 {
+                            conn.session.add_message_to_confirm(inner_mid);
+                        }
+                        conn.session.is_message_id_processed(inner_mid)
+                    };
+                    if status == 2 {
+                        if matches!(inner.body, ParsedMtprotoObject::Unparsed(_)) {
+                            if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                                if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                                    conn.session.recreate_session();
+                                }
+                            }
+                            self.reconnect_slot(dc_id, conn_type, conn_num);
+                            return;
+                        }
+                    } else if status != 0 {
+                        continue;
+                    }
+                    match inner.body {
+                        ParsedMtprotoObject::Unparsed(raw) => {
+                            if let Some(ref d) = self.delegate {
+                                d.on_unparsed_message_received(
+                                    inner_mid,
+                                    raw,
+                                    conn_type as u32,
+                                    self.instance_num,
+                                );
+                            }
+                        }
+                        other => {
+                            self.process_parsed_server_object(
+                                other,
+                                dc_id,
+                                conn_type,
+                                conn_num,
+                                0,
+                                inner.seqno,
+                                message_salt,
+                                inner_mid,
+                                message_id,
+                            );
+                        }
+                    }
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.session.add_processed_message_id(inner_mid);
+                        }
+                    }
+                }
+            }
+            ParsedMtprotoObject::Pong(pong) => {
+                if conn_type == ConnectionType::Push {
+                    if !self.registered_for_internal_push {
+                        self.register_for_internal_push_updates();
+                    }
+                    let diff = (self.now_monotonic_millis() - self.sending_push_ping_time) as i32;
+                    self.current_ping_time_live = (diff + self.current_ping_time_live) / 2;
+                    self.sending_push_ping = false;
+                } else if pong.ping_id >= 2_000_000 {
+                    if let Some(pos) = self.proxy_active_checks.iter().position(|p| p.ping_id == pong.ping_id) {
+                        let info = self.proxy_active_checks.remove(pos);
+                        if let Some(rpos) = self.running_requests.iter().position(|r| r.request_token == info.request_token) {
+                            let req = self.running_requests.remove(rpos);
+                            let ping = (self.now_monotonic_millis() - req.start_time_millis).abs();
+                            if let Some(ref d) = self.delegate {
+                                d.on_proxy_check_result(info.callback_id, ping);
+                            }
+                        }
+                        if let Some(next_info) = self.proxy_check_queue.pop_front() {
+                            self.check_proxy_internal(next_info);
+                        }
+                    }
+                } else if pong.ping_id == self.last_ping_id {
+                    let now_mono = self.now_monotonic_millis();
+                    let diff = (now_mono / 1000) as i32 - self.ping_time;
+                    self.current_ping_time_live =
+                        ((now_mono - self.ping_time_ms) as i32 + self.current_ping_time_live) / 2;
+                    if diff.abs() < 10 {
+                        self.current_ping_time = (diff + self.current_ping_time) / 2;
+                        if message_id != 0 {
+                            self.time_difference = ((time_message - self.now_millis()) / 1000) as i32
+                                - self.current_ping_time / 2;
+                        }
+                    }
+                    self.sending_ping = false;
+                }
+            }
+            ParsedMtprotoObject::FutureSalts(salts) => {
+                let req_mid = salts.req_msg_id;
+                if let Some(pos) = self.running_requests.iter().position(|r| r.responds_to_message_id(req_mid)) {
+                    let req = self.running_requests.remove(pos);
+                    let media = matches!(req.base_connection_type(), ConnectionType::GenericMedia | ConnectionType::Download);
+                    let now_sec = self.current_time();
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        dc.merge_server_salts(&salts, media, now_sec);
+                    }
+                    self.save_config();
+                    self.requesting_salts_for_dc.retain(|&id| (id & 0x3fff_ffff) != dc_id);
+                }
+            }
+            ParsedMtprotoObject::DestroySessionRes(_) => {}
+            ParsedMtprotoObject::BadMsgNotification(notif) => match notif {
+                BadMsgNotification::Notification {
+                    bad_msg_id,
+                    error_code,
+                    ..
+                } => {
+                    if matches!(error_code, 16 | 17 | 19 | 32 | 33 | 64) {
+                        let real_id = if message_id != 0 {
+                            message_id
+                        } else if container_msg_id != 0 {
+                            container_msg_id
+                        } else {
+                            inner_msg_id
+                        };
+                        if real_id != 0 {
+                            let t = ((message_id as f64) / 4_294_967_296.0 * 1000.0) as i64;
+                            self.time_difference =
+                                ((t - self.now_millis()) / 1000) as i32 - self.current_ping_time / 2;
+                        }
+                        self.recreate_dc_sessions(dc_id, HandshakeType::All);
+                        self.save_config();
+                        self.last_outgoing_message_id = 0;
+                        self.clear_requests_for_datacenter(dc_id, HandshakeType::All);
+                    } else if error_code == 20 {
+                        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                            if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                                conn.session.add_message_to_confirm(bad_msg_id);
+                            }
+                        }
+                        if let Some(req) = self
+                            .running_requests
+                            .iter_mut()
+                            .find(|r| r.responds_to_message_id(bad_msg_id) && !r.completed)
+                        {
+                            req.clear(true);
+                        }
+                    }
+                }
+                BadMsgNotification::BadServerSalt { bad_msg_id, .. } => {
+                    let media = conn_type.is_media();
+                    self.request_salts_for_datacenter(dc_id, media, conn_type == ConnectionType::Temp);
+                    if message_id != 0 {
+                        let t = ((message_id as f64) / 4_294_967_296.0 * 1000.0) as i64;
+                        self.time_difference =
+                            ((t - self.now_millis()) / 1000) as i32 - self.current_ping_time / 2;
+                        if message_id > self.last_outgoing_message_id {
+                            self.last_outgoing_message_id = message_id;
+                        }
+                    }
+                    let contains = self
+                        .datacenters
+                        .get(&dc_id)
+                        .map_or(false, |dc| dc.contains_server_salt(message_salt, media));
+                    if (conn_type as u32 & ConnectionType::Download as u32) == 0 || !contains {
+                        if bad_msg_id != 0 {
+                            let mut re_hs = false;
+                            let cur_dc = self.current_datacenter_id;
+                            for req in &mut self.running_requests {
+                                if !re_hs
+                                    && req.datacenter_id == dc_id
+                                    && req.internal_kind == Some(InternalRequestKind::AuthBindTempAuthKey)
+                                    && req.responds_to_message_id(bad_msg_id)
+                                {
+                                    re_hs = true;
+                                }
+                                let req_dc = if req.datacenter_id == DEFAULT_DATACENTER_ID {
+                                    cur_dc
+                                } else {
+                                    req.datacenter_id
+                                };
+                                if (req.connection_type_raw & ConnectionType::Download as u32) != 0
+                                    && req_dc == dc_id
+                                {
+                                    req.retry_count = 0;
+                                    req.failed_by_salt = true;
+                                }
+                            }
+                            if re_hs {
+                                self.begin_handshake(dc_id, HandshakeType::Current, false);
+                            }
+                        }
+                        let cur_time = self.current_time();
+                        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                            dc.clear_server_salts(media);
+                            dc.add_server_salt(
+                                TlFutureSalt {
+                                    valid_since: cur_time,
+                                    valid_until: cur_time + 30 * 60,
+                                    salt: message_salt,
+                                },
+                                media,
+                            );
+                        }
+                        self.save_config();
+                        if self
+                            .datacenters
+                            .get(&dc_id)
+                            .map_or(false, |dc| dc.has_auth_key(ConnectionType::Generic, 1, self.ip_strategy))
+                        {
+                            self.process_request_queue(ConnectionType::ALL_CONNECTION_TYPES, dc_id, None);
+                        }
+                    }
+                }
+            },
+            ParsedMtprotoObject::MsgsStateInfo(info) => {
+                if let Some(orig_id) = self.resend_requests.remove(&info.req_msg_id) {
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.session.add_message_to_confirm(orig_id);
+                        }
+                    }
+                    if let Some(req) = self
+                        .running_requests
+                        .iter_mut()
+                        .find(|r| r.responds_to_message_id(orig_id) && !r.completed)
+                    {
+                        req.clear(true);
+                    }
+                }
+            }
+            ParsedMtprotoObject::MsgDetailedInfo(info) => {
+                let (answer_msg_id, request_resend, confirm) = match info {
+                    MsgDetailedInfo::DetailedInfo {
+                        msg_id,
+                        answer_msg_id,
+                        ..
+                    } => {
+                        let now_sec = (self.now_monotonic_millis() / 1000) as i32;
+                        let mut do_resend = false;
+                        let mut do_confirm = true;
+                        if let Some(req) = self
+                            .running_requests
+                            .iter_mut()
+                            .find(|r| r.responds_to_message_id(msg_id) && !r.completed)
+                        {
+                            if !req.cancelled
+                                && (req.last_resend_time == 0
+                                    || (now_sec - req.last_resend_time).abs() >= 60)
+                            {
+                                req.last_resend_time = now_sec;
+                                do_resend = true;
+                            } else {
+                                do_confirm = false;
+                            }
+                        }
+                        (answer_msg_id, do_resend, do_confirm)
+                    }
+                    MsgDetailedInfo::NewDetailedInfo { answer_msg_id, .. } => {
+                        let processed = self
+                            .datacenters
+                            .get(&dc_id)
+                            .and_then(|dc| dc.connections.get(conn_type, conn_num))
+                            .map_or(false, |c| c.session.is_message_id_processed(message_id) != 0);
+                        (answer_msg_id, !processed, true)
+                    }
+                };
+                if request_resend {
+                    let resend = TlMsgResendReq {
+                        msg_ids: vec![answer_msg_id],
+                    };
+                    let mid = self.generate_message_id();
+                    self.resend_requests.insert(mid, answer_msg_id);
+                    if let Ok(len) = resend.get_object_size() {
+                        let mut body = BuffersStorage::global().get_free_buffer(len);
+                        if resend.serialize_to_stream(&mut body).is_ok() {
+                            body.flip();
+                            self.send_raw_single_control_message(dc_id, conn_type, conn_num, mid, body.as_bytes());
+                        }
+                    }
+                } else if confirm {
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.session.add_message_to_confirm(answer_msg_id);
+                        }
+                    }
+                }
+            }
+            ParsedMtprotoObject::GzipPacked(packed) => {
+                if let Ok(decompressed) = TlGzipPacked::decompress(packed.as_bytes(), 16 * 1024 * 1024) {
+                    let mut dec_buf = BuffersStorage::global().get_free_buffer(decompressed.len());
+                    dec_buf.as_bytes_mut()[..decompressed.len()].copy_from_slice(&decompressed);
+                    let len = dec_buf.limit();
+                    match deserialize_server_message(&mut dec_buf, len, 0) {
+                        Ok(ParsedMtprotoObject::Unparsed(raw)) => {
+                            if let Some(ref d) = self.delegate {
+                                d.on_unparsed_message_received(
+                                    message_id,
+                                    raw,
+                                    conn_type as u32,
+                                    self.instance_num,
+                                );
+                            }
+                        }
+                        Ok(inner) => {
+                            self.process_parsed_server_object(
+                                inner,
+                                dc_id,
+                                conn_type,
+                                conn_num,
+                                message_id,
+                                message_seq_no,
+                                message_salt,
+                                inner_msg_id,
+                                container_msg_id,
+                            );
+                        }
+                        Err(_) => {}
+                    }
+                }
+            }
+            ParsedMtprotoObject::UpdatesTooLong(_) => {
+                if conn_type == ConnectionType::Push {
+                    if self.network_paused || self.last_pause_time != 0 {
+                        self.last_pause_time = self.now_monotonic_millis();
+                    }
+                    if let Some(ref d) = self.delegate {
+                        d.on_internal_push_received(self.instance_num);
+                    }
+                } else if let Some(ref d) = self.delegate {
+                    let mut b = BuffersStorage::global().get_free_buffer(4);
+                    let _ = b.write_uint32(0xe317af7e);
+                    b.set_position(0);
+                    d.on_unparsed_message_received(message_id, b, conn_type as u32, self.instance_num);
+                }
+            }
+            ParsedMtprotoObject::Error(err) => {
+                let _ = err;
+            }
+            ParsedMtprotoObject::RpcError(err) => {
+                let _ = err;
+            }
+            ParsedMtprotoObject::RpcResult {
+                req_msg_id,
+                mut raw_payload,
+                ..
+            } => {
+                self.handle_rpc_result(dc_id, conn_type, req_msg_id, time_message, &mut raw_payload);
+            }
+            ParsedMtprotoObject::Unparsed(_) => {}
+        }
+    }
+
+    fn handle_rpc_result(
+        &mut self,
+        dc_id: u32,
+        _conn_type: ConnectionType,
+        req_msg_id: i64,
+        time_message: i64,
+        raw_payload: &mut NativeByteBuffer,
+    ) {
+        if req_msg_id == self.last_invoke_after_message_id {
+            self.last_invoke_after_message_id = 0;
+        }
+
+        // Unpack gzipped rpc_result if wrapped in TL_gzip_packed.
+        let mut unpacked_opt: Option<PooledBuffer> = None;
+        raw_payload.set_position(0);
+        if raw_payload.remaining() >= 4 {
+            let ctor = raw_payload.read_uint32().unwrap_or(0);
+            if ctor == TlGzipPacked::CONSTRUCTOR {
+                if let Ok(compressed) = TlGzipPacked::read_packed(raw_payload) {
+                    if let Ok(bytes) = TlGzipPacked::decompress(compressed.as_bytes(), 16 * 1024 * 1024) {
+                        let mut b = BuffersStorage::global().get_free_buffer(bytes.len());
+                        b.as_bytes_mut()[..bytes.len()].copy_from_slice(&bytes);
+                        b.set_position(0);
+                        unpacked_opt = Some(b);
+                    }
+                }
+            } else {
+                raw_payload.set_position(0);
+            }
+        }
+        let payload_buf: &mut NativeByteBuffer = match unpacked_opt.as_deref_mut() {
+            Some(b) => b,
+            None => raw_payload,
+        };
+
+        payload_buf.set_position(0);
+        let top_ctor = payload_buf.read_uint32().unwrap_or(0);
+
+        // Check if this is TL_rpc_error / TL_rpc_req_error / TL_error.
+        let rpc_err: Option<(i32, String)> = match top_ctor {
+            c if c == super::mtproto_scheme::TlRpcError::CONSTRUCTOR => {
+                super::mtproto_scheme::TlRpcError::read_rpc_error(payload_buf)
+                    .ok()
+                    .map(|e| (e.error_code, e.error_message))
+            }
+            c if c == super::mtproto_scheme::TlRpcError::REQ_CONSTRUCTOR => {
+                super::mtproto_scheme::TlRpcError::read_rpc_req_error(payload_buf)
+                    .ok()
+                    .map(|e| (e.error_code, e.error_message))
+            }
+            c if c == TlError::CONSTRUCTOR => TlError::deserialize(payload_buf, c)
+                .ok()
+                .map(|e| (e.code, e.text)),
+            _ => None,
+        };
+
+        if let Some((code, ref msg)) = rpc_err {
+            if code == 303 {
+                for prefix in ["NETWORK_MIGRATE_", "PHONE_MIGRATE_", "USER_MIGRATE_"] {
+                    if let Some(idx) = msg.find(prefix) {
+                        if let Ok(target_dc) = msg[idx + prefix.len()..].parse::<u32>() {
+                            self.move_to_datacenter(target_dc);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        let Some(pos) = self
+            .running_requests
+            .iter()
+            .position(|r| r.responds_to_message_id(req_msg_id))
+        else {
+            return;
+        };
+
+        let mut discard_response = false;
+        let mut is_error = false;
+        let mut allow_init_connection = true;
+        let mut need_logout = false;
+        let mut cleanup_target: Option<(bool, i32)> = None;
+        let mut rehandshake: Option<HandshakeType> = None;
+        let mut retry_requests_from_dc: Option<(u32, u32)> = None;
+
+        let now_mono = self.now_monotonic_millis();
+        let (is_bind_temp, req_token, raw_dc_id, req_message_id, req_flags, req_internal_kind, cb_on_complete) = {
+            let req = &self.running_requests[pos];
+            (
+                req.internal_kind == Some(InternalRequestKind::AuthBindTempAuthKey),
+                req.request_token,
+                req.datacenter_id,
+                req.message_id,
+                req.request_flags,
+                req.internal_kind.clone(),
+                matches!(req.callback, RequestCallback::Java { on_complete: true, .. }),
+            )
+        };
+        let req_dc = self.resolve_dc_id(raw_dc_id);
+        let req = &mut self.running_requests[pos];
+
+        if let Some((code, ref err_text)) = rpc_err {
+            allow_init_connection = false;
+            if code == 401 && err_text.contains("AUTH_KEY_PERM_EMPTY") {
+                discard_response = true;
+                req.min_start_time = (now_mono / 1000) as i32 + 1;
+                req.start_time = 0;
+                let media = req.is_media_request();
+                rehandshake = Some(if media { HandshakeType::MediaTemp } else { HandshakeType::Temp });
+            } else if code == 403 && err_text.contains("INTEGRITY_CHECK_CLASSIC_") {
+                discard_response = true;
+                let rest = &err_text["INTEGRITY_CHECK_CLASSIC_".len()..];
+                if let Some(us) = rest.find('_') {
+                    let project = &rest[..us];
+                    let nonce = &rest[us + 1..];
+                    req.awaiting_integrity_check = true;
+                    req.awaiting_captcha_check = false;
+                    req.start_time = 0;
+                    req.start_time_millis = 0;
+                    if let Some(ref d) = self.delegate {
+                        d.on_integrity_check_classic(self.instance_num, req_token, project, nonce);
+                    }
+                }
+            } else if code == 403
+                && err_text.contains("RECAPTCHA_CHECK_")
+                && req.captcha_check_generation < MAX_CAPTCHA_CHECKS
+                && self.delegate.is_some()
+            {
+                discard_response = true;
+                let rest = &err_text["RECAPTCHA_CHECK_".len()..];
+                if let Some(us) = rest.find('_') {
+                    let action = &rest[..us];
+                    let key_id = rest.get(us + 2..).unwrap_or("");
+                    req.awaiting_integrity_check = false;
+                    req.awaiting_captcha_check = true;
+                    req.captcha_check_generation += 1;
+                    req.start_time = 0;
+                    req.start_time_millis = 0;
+                    let gen = req.captcha_check_generation;
+                    if let Some(ref d) = self.delegate {
+                        d.on_captcha_check(self.instance_num, req_token, gen, action, key_id);
+                    }
+                }
+            } else {
+                let process_even_failed = code == 500 && err_text.contains("AUTH_RESTART");
+                let is_worker_busy = code == 500 && err_text.contains("WORKER_BUSY_TOO_LONG_RETRY");
+                let fail_server_errors =
+                    (req.request_flags & request_flag::FAIL_ON_SERVER_ERRORS) == 0 || process_even_failed;
+                let except_flood_wait =
+                    (req.request_flags & request_flag::FAIL_ON_SERVER_ERRORS_EXCEPT_FLOOD_WAIT) != 0;
+
+                if fail_server_errors && (code == 500 || code < 0) {
+                    if err_text.contains("MSG_WAIT_FAILED") {
+                        req.start_time = 0;
+                        req.start_time_millis = 0;
+                        req.request_flags |= request_flag::RESEND_AFTER;
+                    } else {
+                        req.min_start_time = if is_worker_busy {
+                            0
+                        } else {
+                            req.start_time + req.server_failure_count.min(10) as i32
+                        };
+                        req.server_failure_count += 1;
+                    }
+                    discard_response = true;
+                } else if fail_server_errors && code == -504 {
+                    discard_response = (req.request_flags & request_flag::IGNORE_FLOOD_WAIT) == 0;
+                    req.failed_by_flood_wait = 2;
+                    req.start_time = 0;
+                    req.start_time_millis = 0;
+                    req.min_start_time = (now_mono / 1000) as i32 + 2;
+                } else if (fail_server_errors || except_flood_wait)
+                    && code == 420
+                    && (req.request_flags & request_flag::IGNORE_FLOOD_WAIT) == 0
+                    && !err_text.contains("STORY_SEND_FLOOD")
+                {
+                    let mut wait_time = 2;
+                    let mut is_premium_fw = false;
+                    discard_response = true;
+                    if let Some(idx) = err_text.find("FLOOD_PREMIUM_WAIT_") {
+                        is_premium_fw = true;
+                        wait_time = err_text[idx + "FLOOD_PREMIUM_WAIT_".len()..].parse::<i32>().unwrap_or(2).max(2);
+                    } else if let Some(idx) = err_text.find("FLOOD_WAIT_") {
+                        wait_time = err_text[idx + "FLOOD_WAIT_".len()..].parse::<i32>().unwrap_or(2).max(2);
+                    } else if let Some(idx) = err_text.find("SLOWMODE_WAIT_") {
+                        wait_time = err_text[idx + "SLOWMODE_WAIT_".len()..].parse::<i32>().unwrap_or(2).max(2);
+                        discard_response = false;
+                    }
+                    req.premium_flood_wait = is_premium_fw;
+                    req.failed_by_flood_wait = wait_time;
+                    req.start_time = 0;
+                    req.start_time_millis = 0;
+                    req.min_start_time = (now_mono / 1000) as i32 + wait_time;
+                    if is_premium_fw {
+                        let is_up = (req.connection_type_raw & ConnectionType::Upload as u32) != 0;
+                        if let Some(ref d) = self.delegate {
+                            d.on_premium_flood_wait(self.instance_num, req_token, is_up);
+                        }
+                    }
+                } else if fail_server_errors && code == 400 {
+                    if err_text.contains("MSG_WAIT_TIMEOUT") || err_text.contains("MSG_WAIT_FAILED") {
+                        discard_response = true;
+                        req.start_time = 0;
+                        req.start_time_millis = 0;
+                        req.request_flags |= request_flag::RESEND_AFTER;
+                    } else if err_text.contains("ENCRYPTED_MESSAGE_INVALID") && is_bind_temp {
+                        let is_default_dc = dc_id == self.current_datacenter_id;
+                        need_logout = is_default_dc;
+                        cleanup_target = Some((true, if is_default_dc { -1 } else { dc_id as i32 }));
+                    }
+                }
+            }
+
+            if !discard_response {
+                is_error = true;
+                if let RequestCallback::Java { on_complete: true, .. } = req.callback {
+                    if let Some(ref d) = self.delegate {
+                        d.on_request_complete(
+                            self.instance_num,
+                            req_token,
+                            None,
+                            code,
+                            Some(err_text),
+                            self.current_network_type,
+                            time_message,
+                            req.message_id,
+                            req_dc as i32,
+                        );
+                    }
+                }
+                req.completed_sent = true;
+
+                if code == 401 {
+                    if err_text.contains("SESSION_PASSWORD_NEEDED") {
+                        // ignored
+                    } else if dc_id == self.current_datacenter_id || dc_id == self.moving_to_datacenter_id {
+                        if (req.connection_type_raw & ConnectionType::Generic as u32) != 0
+                            && self.current_user_id != 0
+                        {
+                            self.current_user_id = 0;
+                            self.current_user_premium = false;
+                            need_logout = true;
+                            cleanup_target = Some((false, -1));
+                        }
+                    } else {
+                        discard_response = true;
+                        if (req.connection_type_raw & (ConnectionType::Download as u32 | ConnectionType::Upload as u32)) != 0 {
+                            retry_requests_from_dc = Some((req.connection_type_raw, dc_id));
+                        }
+                        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                            dc.authorized = false;
+                        }
+                        self.save_config();
+                    }
+                } else if self.current_user_id == 0 && code == 406 && err_text.contains("AUTH_KEY_DUPLICATED") {
+                    cleanup_target = Some((true, dc_id as i32));
+                }
+            }
+        } else {
+            // Non-error RPC payload.
+            let drop_orig_mid = if top_ctor == super::mtproto_scheme::RpcDropAnswer::DROPPED_RUNNING_CONSTRUCTOR
+                && req_internal_kind == Some(InternalRequestKind::RpcDropAnswer)
+            {
+                match self.running_requests[pos].payload {
+                    RpcPayload::RpcDropAnswer(ref drop_ans) => Some(drop_ans.req_msg_id),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if let Some(orig_mid) = drop_orig_mid {
+                for r2 in &mut self.running_requests {
+                    if r2.message_id == orig_mid
+                        && (r2.request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0
+                    {
+                        r2.disable_clear_callback = false;
+                        r2.do_not_clear_on_drop = true;
+                        r2.clear_after = (now_mono / 1000) as i32 + 25;
+                        break;
+                    }
+                }
+            }
+
+            if !discard_response {
+                if let Some(kind) = req_internal_kind {
+                    payload_buf.set_position(4);
+                    self.handle_internal_rpc_success(dc_id, kind, top_ctor, payload_buf);
+                } else if cb_on_complete {
+                    let total_len = payload_buf.limit();
+                    let mut resp_buf = BuffersStorage::global().get_free_buffer(total_len);
+                    resp_buf.as_bytes_mut()[..total_len].copy_from_slice(payload_buf.as_bytes());
+                    resp_buf.set_position(0);
+                    resp_buf.set_limit(total_len);
+                    if let Some(ref d) = self.delegate {
+                        d.on_request_complete(
+                            self.instance_num,
+                            req_token,
+                            Some(resp_buf),
+                            0,
+                            None,
+                            self.current_network_type,
+                            time_message,
+                            req_message_id,
+                            req_dc as i32,
+                        );
+                    }
+                }
+                self.running_requests[pos].completed_sent = true;
+            }
+        }
+
+        let _ = req_flags;
+        if let Some(hs_t) = rehandshake {
+            let is_cur_hs = self.datacenters.get(&dc_id).map_or(false, |d| {
+                d.is_handshaking(hs_t == HandshakeType::MediaTemp)
+            });
+            if !is_cur_hs {
+                if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                    d.clear_auth_key(hs_t);
+                }
+                self.save_config();
+                self.begin_handshake(dc_id, hs_t, false);
+            }
+        }
+
+        if !discard_response {
+            if allow_init_connection && !is_error {
+                let (is_init_req, is_init_media_req) = {
+                    let req_ro = &self.running_requests[pos];
+                    (req_ro.is_init_request, req_ro.is_init_media_request)
+                };
+                let mut save = false;
+                if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                    if is_init_req && d.last_init_version != self.current_version {
+                        d.last_init_version = self.current_version;
+                        save = true;
+                    } else if is_init_media_req && d.last_init_media_version != self.current_version {
+                        d.last_init_media_version = self.current_version;
+                        save = true;
+                    }
+                }
+                if save {
+                    self.save_config();
+                }
+            }
+            self.running_requests[pos].completed = true;
+            let token_done = self.running_requests[pos].request_token;
+            self.running_requests.remove(pos);
+            self.remove_request_from_guid(token_done);
+        } else {
+            let req_mut = &mut self.running_requests[pos];
+            req_mut.message_id = 0;
+            req_mut.message_seq_no = 0;
+            req_mut.connection_token = 0;
+        }
+
+        if need_logout {
+            if let Some(ref d) = self.delegate {
+                d.on_logout(self.instance_num);
+            }
+        }
+        if let Some((reset, tid)) = cleanup_target {
+            self.clean_up(reset, tid);
+        }
+
+        if let Some((ct, target_dc)) = retry_requests_from_dc {
+            self.process_request_queue(ct, target_dc, None);
+        } else {
+            self.process_request_queue(0, 0, None);
+        }
+    }
+
+    fn handle_internal_rpc_success(
+        &mut self,
+        dc_id: u32,
+        kind: InternalRequestKind,
+        ctor: u32,
+        stream: &mut NativeByteBuffer,
+    ) {
+        match kind {
+            InternalRequestKind::HelpGetConfig => {
+                let workaround = self.updating_dc_settings_workaround;
+                if self.updating_dc_settings_again && !workaround {
+                    self.updating_dc_settings = false;
+                    self.updating_dc_settings_again = false;
+                    for d in self.datacenters.values_mut() {
+                        d.last_init_version = 0;
+                        d.last_init_media_version = 0;
+                    }
+                    self.update_dc_settings(0, false, false);
+                    return;
+                }
+                if let Ok(cfg) = TlConfig::deserialize(stream, ctor) {
+                    self.apply_tl_config(&cfg, workaround);
+                    if let Some(ref d) = self.delegate {
+                        d.on_update_config(&cfg, self.instance_num);
+                    }
+                }
+                if workaround {
+                    self.updating_dc_settings_workaround = false;
+                } else {
+                    self.updating_dc_settings = false;
+                }
+            }
+            InternalRequestKind::HelpGetCdnConfig => {
+                if let Ok(cfg) = TlCdnConfig::deserialize(stream, ctor) {
+                    self.cdn_keys.apply_cdn_config(&cfg);
+                    self.cdn_keys.save(&self.config_path);
+                    let dcs = std::mem::take(&mut self.cdn_waiting_dcs);
+                    for wait_dc in dcs {
+                        self.begin_handshake(wait_dc, HandshakeType::Current, false);
+                    }
+                }
+                self.loading_cdn_keys = false;
+            }
+            InternalRequestKind::AccountRegisterDevice => {
+                self.registered_for_internal_push = ctor == TlBool::TRUE_CONSTRUCTOR;
+                self.save_config();
+                self.registering_for_push = false;
+            }
+            InternalRequestKind::AuthExportAuthorization => {
+                if let Ok(res) = TlAuthExportedAuthorization::deserialize(stream, ctor) {
+                    let imp = TlAuthImportAuthorization {
+                        id: res.id,
+                        bytes: res.bytes,
+                    };
+                    let tok = self.alloc_internal_token();
+                    self.enqueue_request(
+                        RpcPayload::AuthImportAuthorization(imp),
+                        RequestCallback::None,
+                        request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN,
+                        dc_id,
+                        ConnectionType::Generic as u32,
+                        true,
+                        tok,
+                        0,
+                        None,
+                    );
+                } else if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                    d.exporting_authorization = false;
+                }
+            }
+            InternalRequestKind::AuthImportAuthorization => {
+                if let Ok(_auth) = AuthAuthorization::deserialize(stream, ctor) {
+                    if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                        d.authorized = true;
+                        d.exporting_authorization = false;
+                    }
+                    self.save_config();
+                    self.process_request_queue(ConnectionType::ALL_CONNECTION_TYPES, dc_id, None);
+                } else if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                    d.exporting_authorization = false;
+                }
+                if self.moving_to_datacenter_id == dc_id {
+                    self.moving_authorization = None;
+                    self.current_datacenter_id = dc_id;
+                    self.moving_to_datacenter_id = DEFAULT_DATACENTER_ID;
+                    self.save_config();
+                    self.process_request_queue(0, 0, None);
+                }
+            }
+            InternalRequestKind::AuthBindTempAuthKey => {
+                if ctor == TlBool::TRUE_CONSTRUCTOR {
+                    let completed = self.datacenters.get_mut(&dc_id).and_then(|d| {
+                        let hs = d.handshakes.iter_mut().find(|h| h.stage == HandshakeStage::BindingTempKey)?;
+                        let key = hs.temp_pending_key?;
+                        let key_id = hs.temp_pending_key_id;
+                        let ht = hs.handshake_type;
+                        let td = hs.time_difference;
+                        let salt = hs.initial_salt.unwrap_or(TlFutureSalt {
+                            valid_since: 0,
+                            valid_until: 0,
+                            salt: 0,
+                        });
+                        Some(super::handshake::HandshakeCompleted {
+                            handshake_type: ht,
+                            key_id,
+                            auth_key: key,
+                            time_difference: td,
+                            initial_salt: salt,
+                        })
+                    });
+                    if let Some(c) = completed {
+                        self.finish_handshake(dc_id, c);
+                    }
+                } else {
+                    self.begin_handshake(dc_id, HandshakeType::Current, true);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_tl_config(&mut self, cfg: &TlConfig, workaround: bool) {
+        self.client_blocked = (cfg.flags & 256) != 0;
+        if !workaround {
+            let mut update_in = cfg.expires - self.current_time();
+            if update_in <= 0 {
+                update_in = 120;
+            }
+            self.last_dc_update_time =
+                (self.now_monotonic_millis() / 1000) as i32 - DC_UPDATE_TIME + update_in;
+        }
+
+        #[derive(Default)]
+        struct Acc {
+            v4: Vec<TcpAddress>,
+            v6: Vec<TcpAddress>,
+            v4_dl: Vec<TcpAddress>,
+            v6_dl: Vec<TcpAddress>,
+            is_cdn: bool,
+        }
+        let mut by_dc: BTreeMap<u32, Acc> = BTreeMap::new();
+        for opt in &cfg.dc_options {
+            let entry = by_dc.entry(opt.id as u32).or_default();
+            if opt.cdn {
+                entry.is_cdn = true;
+            }
+            let list = match (opt.media_only, opt.ipv6) {
+                (true, true) => &mut entry.v6_dl,
+                (true, false) => &mut entry.v4_dl,
+                (false, true) => &mut entry.v6,
+                (false, false) => &mut entry.v4,
+            };
+            if !list.iter().any(|a| a.address == opt.ip_address && a.port == opt.port) {
+                let secret = opt
+                    .secret
+                    .as_deref()
+                    .map(|s| String::from_utf8_lossy(s).into_owned())
+                    .unwrap_or_default();
+                let addr = TcpAddress::new(opt.ip_address.clone(), opt.port, opt.flags, secret);
+                if opt.this_port_only {
+                    list.insert(0, addr);
+                } else {
+                    list.push(addr);
+                }
+            }
+        }
+        if !by_dc.is_empty() {
+            for (dc_id, acc) in by_dc {
+                let cdn_bit = if acc.is_cdn { tcp_address_flag::CDN } else { 0 };
+                let dc = self.datacenters.entry(dc_id).or_insert_with(|| {
+                    Datacenter::new(self.instance_num, dc_id, &self.config_path)
+                });
+                dc.replace_addresses(acc.v4, cdn_bit);
+                dc.replace_addresses(acc.v6, cdn_bit | tcp_address_flag::IPV6);
+                dc.replace_addresses(acc.v4_dl, cdn_bit | tcp_address_flag::DOWNLOAD);
+                dc.replace_addresses(acc.v6_dl, cdn_bit | tcp_address_flag::DOWNLOAD | tcp_address_flag::IPV6);
+                if dc_id == self.moving_to_datacenter_id {
+                    self.moving_to_datacenter_id = DEFAULT_DATACENTER_ID;
+                    self.move_to_datacenter(dc_id);
+                }
+            }
+            self.save_config();
+            self.process_request_queue(ConnectionType::ALL_CONNECTION_TYPES, 0, None);
+        }
+    }
+
+    fn enqueue_request(
+        &mut self,
+        raw_payload: RpcPayload,
+        callback: RequestCallback,
+        flags: u32,
+        datacenter_id: u32,
+        connection_type_raw: u32,
+        immediate: bool,
+        request_token: i32,
+        download_size: u32,
+        _on_cancel: Option<()>,
+    ) {
+        if self.tokens_to_be_cancelled.remove(&request_token) {
+            return;
+        }
+        let mut req = Request::new(
+            self.instance_num,
+            request_token,
+            connection_type_raw,
+            flags,
+            datacenter_id,
+            download_size,
+            raw_payload,
+            callback,
+        );
+        self.wrap_request_in_layer(&mut req);
+        if self.current_user_id == 0 && (flags & request_flag::WITHOUT_LOGIN) == 0 {
+            self.waiting_login_requests.push(req);
+        } else {
+            self.requests_queue.push(req);
+            if immediate {
+                self.process_request_queue(0, 0, None);
+            }
+        }
+    }
+
+    fn wrap_request_in_layer(&mut self, req: &mut Request) {
+        if !req.payload.is_need_layer() {
+            return;
+        }
+        let dc_id = self.resolve_dc_id(req.datacenter_id);
+        let (has_media, last_init, last_init_media, is_cdn) = match self.datacenters.get(&dc_id) {
+            Some(dc) => (
+                dc.has_media_address(self.ip_strategy),
+                dc.last_init_version,
+                dc.last_init_media_version,
+                dc.is_cdn_datacenter,
+            ),
+            None => (false, 0, 0, false),
+        };
+        if !self.datacenters.contains_key(&dc_id)
+            || req.need_init_request(has_media, last_init, last_init_media, self.current_version)
+        {
+            if self.datacenters.contains_key(&dc_id) && dc_id == self.current_datacenter_id {
+                self.register_for_internal_push_updates();
+            }
+            let media = PFS_ENABLED && self.datacenters.contains_key(&dc_id) && req.is_media_request() && has_media;
+            if media {
+                req.is_init_media_request = true;
+            } else {
+                req.is_init_request = true;
+            }
+            let mut flags = self
+                .delegate
+                .as_ref()
+                .map_or(0, |d| d.get_init_flags(self.instance_num));
+            flags |= 2;
+            let mut proxy = None;
+            if !self.proxy_address.is_empty() && !self.proxy_secret.is_empty() {
+                flags |= 1;
+                proxy = Some(TlInputClientProxy {
+                    address: self.proxy_address.clone(),
+                    port: i32::from(self.proxy_port),
+                });
+            }
+
+            let mut params = Vec::new();
+            if !self.current_reg_id.is_empty() {
+                params.push(TlJsonObjectValue {
+                    key: "device_token".to_string(),
+                    value: JsonValue::String(self.current_reg_id.clone()),
+                });
+            }
+            if !self.cert_fingerprint.is_empty() {
+                params.push(TlJsonObjectValue {
+                    key: "data".to_string(),
+                    value: JsonValue::String(self.cert_fingerprint.clone()),
+                });
+            }
+            params.push(TlJsonObjectValue {
+                key: "installer".to_string(),
+                value: JsonValue::String(self.installer.clone()),
+            });
+            params.push(TlJsonObjectValue {
+                key: "package_id".to_string(),
+                value: JsonValue::String(self.package.clone()),
+            });
+            params.push(TlJsonObjectValue {
+                key: "tz_offset".to_string(),
+                value: JsonValue::Number(f64::from(self.current_device_timezone)),
+            });
+            if self.current_performance_class != -1 {
+                params.push(TlJsonObjectValue {
+                    key: "perf_cat".to_string(),
+                    value: JsonValue::Number(f64::from(self.current_performance_class + 1)),
+                });
+            }
+
+            let device_model = if !self.datacenters.contains_key(&dc_id) || is_cdn || self.current_device_model.is_empty() {
+                "n/a".to_string()
+            } else {
+                self.current_device_model.clone()
+            };
+            let system_version = if !self.datacenters.contains_key(&dc_id) || is_cdn || self.current_system_version.is_empty() {
+                "n/a".to_string()
+            } else {
+                self.current_system_version.clone()
+            };
+            let lang_code = if self.current_lang_code.is_empty() {
+                "en".to_string()
+            } else {
+                self.current_lang_code.clone()
+            };
+            let app_version = if self.current_app_version.is_empty() {
+                "n/a".to_string()
+            } else {
+                self.current_app_version.clone()
+            };
+
+            let inner = std::mem::replace(&mut req.payload, RpcPayload::HelpGetConfig);
+            let init_conn = RpcPayload::InitConnection {
+                flags,
+                api_id: self.current_api_id,
+                device_model,
+                system_version,
+                app_version,
+                system_lang_code: self.current_system_lang_code.clone(),
+                lang_pack: "android".to_string(),
+                lang_code,
+                proxy,
+                params,
+                query: Box::new(inner),
+            };
+            req.payload = RpcPayload::InvokeWithLayer {
+                layer: self.current_layer,
+                query: Box::new(init_conn),
+            };
+        }
+    }
+
+    fn process_request_queue(
+        &mut self,
+        connection_types: u32,
+        target_dc: u32,
+        connected_download_num: Option<u8>,
+    ) {
+        let now_millis = self.now_monotonic_millis();
+        let current_time = (now_millis / 1000) as i32;
+
+        let mut generic_running_count = 0usize;
+        let mut upload_running_count = 0usize;
+        let mut dl_running_count: HashMap<u32, usize> = HashMap::new();
+        let mut dl_cancel_count: HashMap<u32, usize> = HashMap::new();
+        let mut has_invoke_after_message = false;
+        let mut has_invoke_wait_message = false;
+
+        let mut generic_batches: BTreeMap<u32, Vec<(i64, i32, i32, bool, bool, bool, PooledBuffer)>> =
+            BTreeMap::new();
+        let mut media_batches: BTreeMap<u32, Vec<(i64, i32, i32, bool, bool, bool, PooledBuffer)>> =
+            BTreeMap::new();
+        let mut temp_batches: BTreeMap<u32, Vec<(i64, i32, i32, bool, bool, bool, PooledBuffer)>> =
+            BTreeMap::new();
+        let mut direct_sends: Vec<(u32, ConnectionType, u8, i64, i32, i32, bool, PooledBuffer, bool)> =
+            Vec::new();
+        let mut unknown_dcs: Vec<u32> = Vec::new();
+        let mut needed_dcs: Vec<(u32, ConnectionType)> = Vec::new();
+        let mut unauth_dcs: Vec<u32> = Vec::new();
+
+        // 1. Scan runningRequests for retries / timeouts / budget accounting.
+        let mut requeue_indices = Vec::new();
+        let mut drop_indices = Vec::new();
+        for idx in 0..self.running_requests.len() {
+            let (
+                cancelled,
+                do_not_clear_on_drop,
+                clear_after,
+                raw_dc_id,
+                req_flags,
+                base_ct,
+                cnum,
+                failed_by_flood_wait,
+                is_cancel,
+                req_start_time,
+                req_internal_kind,
+                need_init_res,
+                has_init_flag,
+                is_need_layer,
+            ) = {
+                let req = &self.running_requests[idx];
+                let dc_id_preview = if req.datacenter_id == DEFAULT_DATACENTER_ID {
+                    self.current_datacenter_id
+                } else {
+                    req.datacenter_id
+                };
+                let (has_media, last_iv, last_imv) = self
+                    .datacenters
+                    .get(&dc_id_preview)
+                    .map_or((false, 0, 0), |d| {
+                        (
+                            d.has_media_address(self.ip_strategy),
+                            d.last_init_version,
+                            d.last_init_media_version,
+                        )
+                    });
+                (
+                    req.cancelled,
+                    req.do_not_clear_on_drop,
+                    req.clear_after,
+                    req.datacenter_id,
+                    req.request_flags,
+                    req.base_connection_type(),
+                    req.connection_num(),
+                    req.failed_by_flood_wait,
+                    req.is_cancel_request(),
+                    req.start_time,
+                    req.internal_kind.clone(),
+                    req.need_init_request(has_media, last_iv, last_imv, self.current_version),
+                    req.has_init_flag(),
+                    req.payload.is_need_layer(),
+                )
+            };
+
+            if cancelled {
+                if do_not_clear_on_drop && current_time > clear_after {
+                    drop_indices.push(idx);
+                }
+                continue;
+            }
+            let dc_id = if raw_dc_id == DEFAULT_DATACENTER_ID {
+                if self.moving_to_datacenter_id != DEFAULT_DATACENTER_ID {
+                    continue;
+                }
+                self.current_datacenter_id
+            } else {
+                raw_dc_id
+            };
+            if (req_flags & request_flag::RESEND_AFTER) != 0 {
+                has_invoke_wait_message = true;
+                if has_invoke_after_message {
+                    continue;
+                }
+            }
+            if !has_invoke_after_message && (req_flags & request_flag::INVOKE_AFTER) != 0 {
+                has_invoke_after_message = true;
+            }
+            match base_ct {
+                ConnectionType::Generic => {
+                    if failed_by_flood_wait == 0 {
+                        generic_running_count += 1;
+                    }
+                }
+                ConnectionType::Download => {
+                    let map = if is_cancel {
+                        &mut dl_cancel_count
+                    } else {
+                        &mut dl_running_count
+                    };
+                    *map.entry(dc_id).or_insert(0) += 1;
+                }
+                ConnectionType::Upload => upload_running_count += 1,
+                _ => {}
+            }
+
+            if (req_flags & request_flag::TRY_DIFFERENT_DC) != 0 {
+                let mut req_start = req_start_time;
+                let timeout = if self.updating_dc_settings
+                    && req_internal_kind == Some(InternalRequestKind::HelpGetConfig)
+                {
+                    req_start = self.updating_dc_start_time;
+                    self.updating_dc_start_time = current_time;
+                    60
+                } else {
+                    30
+                };
+                if req_start_time != 0 && (current_time - req_start).abs() >= timeout {
+                    requeue_indices.push(idx);
+                    continue;
+                }
+            }
+
+            let allow_unbound = if (req_flags & request_flag::USE_UNBOUND_KEY) != 0 { 1 } else { 0 };
+            let Some((is_cdn, has_key, authorized, has_slot)) = self.datacenters.get(&dc_id).map(|dc| {
+                (
+                    dc.is_cdn_datacenter,
+                    dc.has_auth_key(base_ct, allow_unbound, self.ip_strategy),
+                    dc.authorized,
+                    dc.connections.get(base_ct, cnum).is_some(),
+                )
+            }) else {
+                if !unknown_dcs.contains(&dc_id) {
+                    unknown_dcs.push(dc_id);
+                }
+                continue;
+            };
+            if is_cdn {
+                self.running_requests[idx].request_flags |= request_flag::ENABLE_UNAUTHORIZED;
+            }
+            let effective_flags = self.running_requests[idx].request_flags;
+            if need_init_res && !has_init_flag && is_need_layer {
+                requeue_indices.push(idx);
+                continue;
+            }
+            if !has_key {
+                if !needed_dcs.contains(&(dc_id, base_ct)) {
+                    needed_dcs.push((dc_id, base_ct));
+                }
+                continue;
+            } else if (effective_flags & request_flag::ENABLE_UNAUTHORIZED) == 0
+                && !authorized
+                && raw_dc_id != DEFAULT_DATACENTER_ID
+                && raw_dc_id != self.current_datacenter_id
+            {
+                if !unauth_dcs.contains(&dc_id) {
+                    unauth_dcs.push(dc_id);
+                }
+                continue;
+            }
+
+            if !has_slot {
+                self.connect_slot(dc_id, base_ct, cnum);
+            }
+            let conn_tok = self
+                .datacenters
+                .get(&dc_id)
+                .and_then(|d| d.connections.get(base_ct, cnum))
+                .map_or(0, |c| c.connection_token);
+            if !self.network_available || conn_tok == 0 {
+                continue;
+            }
+
+            let force_this = (connection_types & (base_ct as u32)) != 0
+                && dc_id == target_dc
+                && connected_download_num.map_or(true, |n| n == cnum);
+            if req_internal_kind == Some(InternalRequestKind::GetFutureSalts) {
+                let req = &mut self.running_requests[idx];
+                if req.message_id != 0 {
+                    let prev_id = req.message_id;
+                    req.add_respond_message_id(prev_id);
+                }
+                req.clear(false);
+            }
+
+            let timed_out = {
+                let req = &self.running_requests[idx];
+                let max_timeout = if base_ct == ConnectionType::Generic { 8 } else { 30 };
+                (current_time - req.start_time).abs() > max_timeout
+                    && (current_time >= req.min_start_time
+                        || (req.failed_by_flood_wait != 0
+                            && (req.min_start_time - current_time) > req.failed_by_flood_wait)
+                        || (req.failed_by_flood_wait == 0
+                            && (current_time - req.min_start_time).abs() >= 60))
+            };
+            let awaiting_gate = {
+                let req = &self.running_requests[idx];
+                req.awaiting_integrity_check || req.awaiting_captcha_check
+            };
+            if (force_this || timed_out) && !awaiting_gate {
+                if !force_this
+                    && self.running_requests[idx].connection_token > 0
+                    && self.running_requests[idx].connection_token == conn_tok
+                {
+                    continue;
+                }
+                {
+                    let req = &mut self.running_requests[idx];
+                    if req.connection_token != 0 && req.connection_token != conn_tok {
+                        req.last_resend_time = 0;
+                        req.is_resending = true;
+                    }
+                    req.retry_count += 1;
+                    if !req.failed_by_salt {
+                        if base_ct == ConnectionType::Download && (req.failed_by_flood_wait == 0 || !timed_out) {
+                            let retry_max = if (req.request_flags & request_flag::FORCE_DOWNLOAD) != 0 {
+                                10
+                            } else {
+                                6
+                            };
+                            if req.retry_count >= retry_max && !req.premium_flood_wait {
+                                if let RequestCallback::Java { on_complete: true, .. } = req.callback {
+                                    if let Some(ref d) = self.delegate {
+                                        d.on_request_complete(
+                                            self.instance_num,
+                                            req.request_token,
+                                            None,
+                                            -123,
+                                            Some("RETRY_LIMIT"),
+                                            self.current_network_type,
+                                            0,
+                                            req.message_id,
+                                            dc_id as i32,
+                                        );
+                                    }
+                                }
+                                drop_indices.push(idx);
+                                continue;
+                            }
+                        }
+                    } else {
+                        req.failed_by_salt = false;
+                    }
+                }
+
+                if self.running_requests[idx].message_seq_no == 0 {
+                    let is_not_proxy = (self.running_requests[idx].connection_type_raw
+                        & ConnectionType::Proxy as u32)
+                        == 0;
+                    let seq = self
+                        .datacenters
+                        .get_mut(&dc_id)
+                        .and_then(|d| d.connections.get_mut(base_ct, cnum))
+                        .map_or(0, |c| c.session.generate_message_seq_no(is_not_proxy))
+                        as i32;
+                    let mid = self.generate_message_id();
+                    let req = &mut self.running_requests[idx];
+                    req.message_seq_no = seq;
+                    if req.message_id == 0 {
+                        req.message_id = mid;
+                    }
+                }
+                let req = &mut self.running_requests[idx];
+                req.start_time = current_time;
+                req.start_time_millis = now_millis;
+                req.connection_token = conn_tok;
+                if let Ok(body_buf) = req.payload.serialize_with_invoke_after(None) {
+                    req.serialized_length = body_buf.limit();
+                    let invoke_after = (req.request_flags & request_flag::INVOKE_AFTER) != 0
+                        && (req.request_flags & request_flag::RESEND_AFTER) == 0;
+                    let quick_ack = (req.request_flags & request_flag::NEED_QUICK_ACK) != 0;
+                    let item = (
+                        req.message_id,
+                        req.message_seq_no,
+                        req.request_token,
+                        invoke_after,
+                        quick_ack,
+                        req.is_resending,
+                        body_buf,
+                    );
+                    match base_ct {
+                        ConnectionType::Generic => generic_batches.entry(dc_id).or_default().push(item),
+                        ConnectionType::GenericMedia => media_batches.entry(dc_id).or_default().push(item),
+                        ConnectionType::Temp => temp_batches.entry(dc_id).or_default().push(item),
+                        ConnectionType::Proxy | ConnectionType::Download | ConnectionType::Upload => {
+                            let with_conf = base_ct != ConnectionType::Proxy;
+                            direct_sends.push((
+                                dc_id,
+                                base_ct,
+                                cnum,
+                                item.0,
+                                item.1,
+                                item.2,
+                                item.5,
+                                item.6,
+                                with_conf,
+                            ));
+                            if base_ct != ConnectionType::Proxy {
+                                if let RequestCallback::Java {
+                                    on_write_to_socket: true,
+                                    ..
+                                } = req.callback
+                                {
+                                    if let Some(ref d) = self.delegate {
+                                        d.on_request_write_to_socket(self.instance_num, req.request_token);
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        // Remove timed-out/dropped & move retry-requeued entries cleanly in reverse index order.
+        let mut to_remove: Vec<(usize, bool)> = drop_indices
+            .into_iter()
+            .map(|i| (i, false))
+            .chain(requeue_indices.into_iter().map(|i| (i, true)))
+            .collect();
+        to_remove.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        for (idx, do_requeue) in to_remove {
+            let item = self.running_requests.remove(idx);
+            if do_requeue {
+                self.requests_queue.push(item);
+            }
+        }
+
+        // Build fresh download byte budget across remaining running requests.
+        let mut dl_budget = DownloadRequestBudget::new(self.current_user_premium);
+        for req in &self.running_requests {
+            if !req.cancelled && req.base_connection_type() == ConnectionType::Download {
+                let dc_id = self.resolve_dc_id(req.datacenter_id);
+                dl_budget.account(
+                    dc_id,
+                    (req.request_flags & request_flag::SMALL_DOWNLOAD) != 0,
+                    req.download_size,
+                );
+            }
+        }
+
+        // 2. Drain requestsQueue.
+        let old_queue = std::mem::take(&mut self.requests_queue);
+        for mut req in old_queue {
+            if req.cancelled {
+                continue;
+            }
+            if has_invoke_wait_message
+                && (req.request_flags & request_flag::INVOKE_AFTER) != 0
+                && (req.request_flags & request_flag::RESEND_AFTER) == 0
+            {
+                req.request_flags |= request_flag::RESEND_AFTER;
+            }
+            if has_invoke_after_message && (req.request_flags & request_flag::RESEND_AFTER) != 0 {
+                self.requests_queue.push(req);
+                continue;
+            }
+            if !has_invoke_after_message && (req.request_flags & request_flag::INVOKE_AFTER) != 0 {
+                has_invoke_after_message = true;
+            }
+            let mut dc_id = req.datacenter_id;
+            if dc_id == DEFAULT_DATACENTER_ID {
+                if self.moving_to_datacenter_id != DEFAULT_DATACENTER_ID {
+                    self.requests_queue.push(req);
+                    continue;
+                }
+                dc_id = self.current_datacenter_id;
+            }
+
+            if (req.request_flags & request_flag::TRY_DIFFERENT_DC) != 0 {
+                let mut req_start = req.start_time;
+                let timeout = if self.updating_dc_settings
+                    && req.internal_kind == Some(InternalRequestKind::HelpGetConfig)
+                {
+                    req_start = self.updating_dc_start_time;
+                    60
+                } else {
+                    req.start_time = 0;
+                    req.start_time_millis = 0;
+                    30
+                };
+                if req_start != 0 && (current_time - req_start).abs() >= timeout {
+                    let all_dc: Vec<u32> = self
+                        .datacenters
+                        .iter()
+                        .filter(|(&id, d)| id != dc_id && !d.is_cdn_datacenter)
+                        .map(|(&id, _)| id)
+                        .collect();
+                    if !all_dc.is_empty() {
+                        let mut b = [0u8; 1];
+                        rand::thread_rng().fill_bytes(&mut b);
+                        dc_id = all_dc[usize::from(b[0]) % all_dc.len()];
+                        if req.internal_kind == Some(InternalRequestKind::HelpGetConfig) {
+                            self.updating_dc_start_time = current_time;
+                            req.datacenter_id = dc_id;
+                        } else {
+                            self.current_datacenter_id = dc_id;
+                        }
+                    }
+                }
+            }
+
+            let allow_unbound = if (req.request_flags & request_flag::USE_UNBOUND_KEY) != 0 { 1 } else { 0 };
+            if !self.datacenters.contains_key(&dc_id) {
+                if !unknown_dcs.contains(&dc_id) {
+                    unknown_dcs.push(dc_id);
+                }
+                self.requests_queue.push(req);
+                continue;
+            }
+
+            // Re-wrap if initConnection is needed now.
+            self.wrap_request_in_layer(&mut req);
+
+            let base_ct = req.base_connection_type();
+            let cnum = req.connection_num();
+            let (has_key, is_authorized) = {
+                let dc = self.datacenters.get(&dc_id).unwrap();
+                (
+                    dc.has_auth_key(base_ct, allow_unbound, self.ip_strategy),
+                    dc.authorized,
+                )
+            };
+            if !has_key {
+                if !needed_dcs.contains(&(dc_id, base_ct)) {
+                    needed_dcs.push((dc_id, base_ct));
+                }
+                self.requests_queue.push(req);
+                continue;
+            } else if (req.request_flags & request_flag::ENABLE_UNAUTHORIZED) == 0
+                && !is_authorized
+                && req.datacenter_id != DEFAULT_DATACENTER_ID
+                && req.datacenter_id != self.current_datacenter_id
+            {
+                if !unauth_dcs.contains(&dc_id) {
+                    unauth_dcs.push(dc_id);
+                }
+                self.requests_queue.push(req);
+                continue;
+            }
+
+            if self
+                .datacenters
+                .get(&dc_id)
+                .and_then(|d| d.connections.get(base_ct, cnum))
+                .map_or(true, |c| c.is_disconnected())
+            {
+                self.connect_slot(dc_id, base_ct, cnum);
+            }
+            let conn_tok = self
+                .datacenters
+                .get(&dc_id)
+                .and_then(|d| d.connections.get(base_ct, cnum))
+                .map_or(0, |c| c.connection_token);
+
+            if ((req.connection_type_raw & ConnectionType::Generic as u32) != 0 || req.download_size != 0)
+                && conn_tok == 0
+            {
+                self.requests_queue.push(req);
+                continue;
+            }
+
+            match base_ct {
+                ConnectionType::Generic | ConnectionType::GenericMedia => {
+                    if allow_unbound == 0 && generic_running_count >= MAX_GENERAL_REQUESTS {
+                        self.requests_queue.push(req);
+                        continue;
+                    }
+                    generic_running_count += 1;
+                }
+                ConnectionType::Download => {
+                    if !self.network_available {
+                        self.requests_queue.push(req);
+                        continue;
+                    }
+                    if req.download_size != 0 {
+                        if !dl_budget.acquire(
+                            dc_id,
+                            (req.request_flags & request_flag::SMALL_DOWNLOAD) != 0,
+                            req.download_size,
+                        ) {
+                            self.requests_queue.push(req);
+                            continue;
+                        }
+                    } else {
+                        let max = if req.is_cancel_request() {
+                            MAX_DOWNLOAD_REQUESTS_CANCELS
+                        } else if self.current_user_premium {
+                            MAX_DOWNLOAD_REQUESTS_PREMIUM
+                        } else {
+                            MAX_DOWNLOAD_REQUESTS
+                        };
+                        let cur = dl_running_count.get(&dc_id).copied().unwrap_or(0);
+                        if cur >= max {
+                            self.requests_queue.push(req);
+                            continue;
+                        }
+                        dl_running_count.insert(dc_id, cur + 1);
+                    }
+                }
+                ConnectionType::Proxy | ConnectionType::Temp => {
+                    if !self.network_available {
+                        self.requests_queue.push(req);
+                        continue;
+                    }
+                }
+                ConnectionType::Upload => {
+                    if !self.network_available || upload_running_count >= MAX_UPLOAD_REQUESTS {
+                        self.requests_queue.push(req);
+                        continue;
+                    }
+                    upload_running_count += 1;
+                }
+                ConnectionType::Push => {}
+            }
+
+            if req.message_id == 0 {
+                req.message_id = self.generate_message_id();
+            }
+            if (req.request_flags & request_flag::CAN_COMPRESS) != 0 {
+                req.request_flags &= !request_flag::CAN_COMPRESS;
+                let _ = req.payload.try_compress_if_smaller();
+            }
+            req.message_seq_no = self
+                .datacenters
+                .get_mut(&dc_id)
+                .and_then(|d| d.connections.get_mut(base_ct, cnum))
+                .map_or(0, |c| {
+                    c.session
+                        .generate_message_seq_no((req.connection_type_raw & ConnectionType::Proxy as u32) == 0)
+                }) as i32;
+            req.start_time = current_time;
+            req.start_time_millis = now_millis;
+            req.connection_token = conn_tok;
+
+            let invoke_after = (req.request_flags & request_flag::INVOKE_AFTER) != 0
+                && (req.request_flags & request_flag::RESEND_AFTER) == 0;
+            let quick_ack = (req.request_flags & request_flag::NEED_QUICK_ACK) != 0;
+
+            let after_id = if invoke_after && base_ct == ConnectionType::Generic {
+                self.compute_invoke_after_msg_id(&generic_batches, dc_id, req.message_id)
+            } else {
+                None
+            };
+            if invoke_after && base_ct == ConnectionType::Generic {
+                self.last_invoke_after_message_id = req.message_id;
+            }
+            let Ok(body_buf) = req.payload.serialize_with_invoke_after(after_id) else {
+                continue;
+            };
+            req.serialized_length = body_buf.limit();
+
+            let msg_item = (
+                req.message_id,
+                req.message_seq_no,
+                req.request_token,
+                invoke_after,
+                quick_ack,
+                req.is_resending,
+                body_buf,
+            );
+            self.running_requests.push(req);
+
+            match base_ct {
+                ConnectionType::Generic => generic_batches.entry(dc_id).or_default().push(msg_item),
+                ConnectionType::GenericMedia => media_batches.entry(dc_id).or_default().push(msg_item),
+                ConnectionType::Temp => temp_batches.entry(dc_id).or_default().push(msg_item),
+                ConnectionType::Proxy | ConnectionType::Download | ConnectionType::Upload => {
+                    direct_sends.push((
+                        dc_id,
+                        base_ct,
+                        cnum,
+                        msg_item.0,
+                        msg_item.1,
+                        msg_item.2,
+                        msg_item.5,
+                        msg_item.6,
+                        base_ct != ConnectionType::Proxy,
+                    ));
+                }
+                _ => {}
+            }
+        }
+
+        // Destroy stale sessions if generic connection ready.
+        let cur_dc = self.current_datacenter_id;
+        let generic_ready = self
+            .datacenters
+            .get(&cur_dc)
+            .and_then(|d| d.connections.generic.as_ref())
+            .map_or(false, |c| c.connection_token != 0);
+        if generic_ready && !self.sessions_to_destroy.is_empty() && (current_time - self.last_destroy_session_request_time).abs() > 2 {
+            self.last_destroy_session_request_time = current_time;
+            let sid = self.sessions_to_destroy.remove(0);
+            let destroy = TlDestroySession { session_id: sid };
+            if let Ok(len) = destroy.get_object_size() {
+                let mut b = BuffersStorage::global().get_free_buffer(len);
+                if destroy.serialize_to_stream(&mut b).is_ok() {
+                    b.flip();
+                    let mid = self.generate_message_id();
+                    let seq = self
+                        .datacenters
+                        .get_mut(&cur_dc)
+                        .and_then(|d| d.connections.generic.as_mut())
+                        .map_or(0, |c| c.session.generate_message_seq_no(false)) as i32;
+                    generic_batches
+                        .entry(cur_dc)
+                        .or_default()
+                        .push((mid, seq, 0, false, false, false, b));
+                }
+            }
+        }
+
+        // Ensure ack-only slots flush even when no outgoing requests exist.
+        let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
+        for did in dc_ids {
+            if let Some(d) = self.datacenters.get(&did) {
+                if !generic_batches.contains_key(&did)
+                    && d.connections.generic.as_ref().map_or(false, |c| c.connection_token != 0 && c.session.has_messages_to_confirm())
+                {
+                    generic_batches.insert(did, Vec::new());
+                }
+                if !media_batches.contains_key(&did)
+                    && d.connections.generic_media.as_ref().map_or(false, |c| c.connection_token != 0 && c.session.has_messages_to_confirm())
+                {
+                    media_batches.insert(did, Vec::new());
+                }
+                if !temp_batches.contains_key(&did)
+                    && d.connections.temp.as_ref().map_or(false, |c| c.connection_token != 0 && c.session.has_messages_to_confirm())
+                {
+                    temp_batches.insert(did, Vec::new());
+                }
+            }
+        }
+
+        for (did, msgs) in generic_batches {
+            let need_qack = msgs.iter().any(|m| m.4);
+            self.send_batch_to_connection(did, ConnectionType::Generic, 0, msgs, need_qack, true);
+        }
+        for (did, msgs) in temp_batches {
+            self.send_batch_to_connection(did, ConnectionType::Temp, 0, msgs, false, true);
+        }
+        for (did, msgs) in media_batches {
+            self.send_batch_to_connection(did, ConnectionType::GenericMedia, 0, msgs, false, true);
+        }
+        for (did, ct, cnum, mid, seq, rid, fc, buf, with_conf) in direct_sends {
+            self.send_batch_to_connection(
+                did,
+                ct,
+                cnum,
+                vec![(mid, seq, rid, false, false, fc, buf)],
+                false,
+                with_conf,
+            );
+        }
+
+        if !unknown_dcs.is_empty() {
+            self.update_dc_settings(0, false, false);
+        }
+        for (did, ct) in needed_dcs {
+            let is_media = matches!(ct, ConnectionType::GenericMedia | ConnectionType::Download)
+                && self.datacenters.get(&did).map_or(false, |d| d.has_media_address(self.ip_strategy));
+            let hs_type = if is_media { HandshakeType::MediaTemp } else { HandshakeType::Temp };
+            let should_start = did != self.moving_to_datacenter_id
+                && self.datacenters.get(&did).map_or(false, |d| {
+                    !d.is_handshaking(is_media) && !d.has_auth_key(ct, 1, self.ip_strategy)
+                });
+            if should_start {
+                self.begin_handshake(did, hs_type, true);
+            }
+        }
+        if self.current_user_id != 0 {
+            for did in unauth_dcs {
+                if did != self.current_datacenter_id
+                    && did != self.moving_to_datacenter_id
+                    && self.datacenters.get(&did).map_or(false, |d| !d.exporting_authorization)
+                {
+                    self.export_authorization(did);
+                }
+            }
+        }
+    }
+
+    fn compute_invoke_after_msg_id(
+        &self,
+        _batches: &BTreeMap<u32, Vec<(i64, i32, i32, bool, bool, bool, PooledBuffer)>>,
+        _dc_id: u32,
+        current_msg_id: i64,
+    ) -> Option<i64> {
+        let mut max_id = 0i64;
+        if self.last_invoke_after_message_id != 0 {
+            let time_msg = (self.last_invoke_after_message_id as f64 / 4_294_967_296.0) as i32;
+            if self.current_time() - time_msg <= 5 {
+                max_id = self.last_invoke_after_message_id;
+            }
+        }
+        for req in &self.running_requests {
+            if (req.request_flags & request_flag::INVOKE_AFTER) != 0 && req.message_id > max_id {
+                max_id = req.message_id;
+            }
+        }
+        if max_id != 0 && max_id != current_msg_id {
+            Some(max_id)
+        } else {
+            None
+        }
+    }
+
+    fn send_batch_to_connection(
+        &mut self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        mut messages: Vec<(i64, i32, i32, bool, bool, bool, PooledBuffer)>,
+        report_ack: bool,
+        with_confirmation: bool,
+    ) {
+        if with_confirmation {
+            let ack_ids = self
+                .datacenters
+                .get_mut(&dc_id)
+                .and_then(|d| d.connections.get_mut(conn_type, conn_num))
+                .map(|c| c.session.take_messages_to_confirm())
+                .unwrap_or_default();
+            if !ack_ids.is_empty() {
+                let ack = TlMsgsAck { msg_ids: ack_ids };
+                if let Ok(len) = ack.get_object_size() {
+                    let mut b = BuffersStorage::global().get_free_buffer(len);
+                    if ack.serialize_to_stream(&mut b).is_ok() {
+                        b.flip();
+                        let mid = self.generate_message_id();
+                        let seq = self
+                            .datacenters
+                            .get_mut(&dc_id)
+                            .and_then(|d| d.connections.get_mut(conn_type, conn_num))
+                            .map_or(0, |c| c.session.generate_message_seq_no(false)) as i32;
+                        messages.push((mid, seq, 0, false, false, false, b));
+                    }
+                }
+            }
+        }
+
+        if messages.is_empty() {
+            return;
+        }
+        let cur_time_ms = self.now_millis() + i64::from(self.time_difference) * 1000;
+        let ip_strategy = self.ip_strategy;
+        let now_sec = self.current_time();
+
+        // Chunk messages (~3 KB per MTProto frame/container).
+        let mut chunk = Vec::new();
+        let mut chunk_size = 0usize;
+        let total = messages.len();
+        for (idx, item) in messages.into_iter().enumerate() {
+            chunk_size += item.6.limit();
+            chunk.push(item);
+            if chunk_size >= 3 * 1024 || idx == total - 1 {
+                let container_mid = self.generate_message_id();
+                let (container_seq, sid, is_media) = match self.datacenters.get_mut(&dc_id) {
+                    Some(d) => match d.connections.get_mut(conn_type, conn_num) {
+                        Some(c) => (
+                            c.session.generate_message_seq_no(false) as i32,
+                            c.session.get_session_id(),
+                            c.is_media_connection,
+                        ),
+                        None => break,
+                    },
+                    None => break,
+                };
+                let (frame_mid, frame_seq, frame_body) = if chunk.len() == 1 {
+                    let single = chunk.pop().unwrap();
+                    let msg_time = ((single.0 as f64) / 4_294_967_296.0 * 1000.0) as i64;
+                    if single.5 || msg_time < cur_time_ms - 30_000 || msg_time > cur_time_ms + 25_000 {
+                        let wrapped = wrap_single_in_container(&[(single.0, single.1, single.6)]);
+                        (container_mid, container_seq, wrapped)
+                    } else {
+                        (single.0, single.1, single.6)
+                    }
+                } else {
+                    let entries: Vec<(i64, i32, PooledBuffer)> = chunk
+                        .iter()
+                        .map(|m| (m.0, m.1, NativeByteBuffer_clone(&m.6)))
+                        .collect();
+                    let wrapped = wrap_single_in_container(&entries);
+                    (container_mid, container_seq, wrapped)
+                };
+
+                let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
+                let encrypted_res = {
+                    let Some(dc) = self.datacenters.get_mut(&dc_id) else { break; };
+                    let salt = dc.get_server_salt(is_media, now_sec);
+                    let Some((auth_key, auth_key_id)) = dc.get_auth_key(conn_type, false, 1, ip_strategy) else {
+                        break;
+                    };
+                    dc.encrypt_packet(
+                        auth_key,
+                        auth_key_id,
+                        salt,
+                        sid,
+                        frame_mid,
+                        frame_seq,
+                        frame_body.as_bytes(),
+                        false,
+                    )
+                };
+                if let Ok((pkt, quick_ack_id)) = encrypted_res {
+                    if report_ack && quick_ack_id != 0 && !req_ids.is_empty() {
+                        self.quick_ack_to_req_ids
+                            .entry(quick_ack_id)
+                            .or_default()
+                            .extend(req_ids);
+                    }
+                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
+                            conn.send_packet(pkt, report_ack, true);
+                        }
+                    }
+                }
+                chunk.clear();
+                chunk_size = 0;
+            }
+        }
+    }
+
+    fn send_raw_single_control_message(
+        &mut self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        msg_id: i64,
+        body: &[u8],
+    ) {
+        let now_sec = self.current_time();
+        let ip_strategy = self.ip_strategy;
+        let (seq, sid, is_media) = match self.datacenters.get_mut(&dc_id) {
+            Some(d) => match d.connections.get_mut(conn_type, conn_num) {
+                Some(c) => (
+                    c.session.generate_message_seq_no(false) as i32,
+                    c.session.get_session_id(),
+                    c.is_media_connection,
+                ),
+                None => return,
+            },
+            None => return,
+        };
+        let Some(dc) = self.datacenters.get_mut(&dc_id) else { return; };
+        let salt = dc.get_server_salt(is_media, now_sec);
+        let Some((ak, ak_id)) = dc.get_auth_key(conn_type, false, 1, ip_strategy) else { return; };
+        if let Ok((pkt, _)) = dc.encrypt_packet(ak, ak_id, salt, sid, msg_id, seq, body, false) {
+            if let Some(c) = dc.connections.get_mut(conn_type, conn_num) {
+                c.send_packet(pkt, false, true);
+            }
+        }
+    }
+
+    fn send_ack_only_if_needed(&mut self, dc_id: u32, conn_type: ConnectionType, conn_num: u8) {
+        self.send_batch_to_connection(dc_id, conn_type, conn_num, Vec::new(), false, true);
+    }
+
+    fn send_ping(&mut self, dc_id: u32, use_push: bool) {
+        if use_push && self.current_user_id == 0 {
+            return;
+        }
+        let conn_type = if use_push { ConnectionType::Push } else { ConnectionType::Generic };
+        let has_key = self
+            .datacenters
+            .get(&dc_id)
+            .map_or(false, |d| d.has_auth_key(conn_type, 0, self.ip_strategy));
+        if !has_key {
+            return;
+        }
+        if self
+            .datacenters
+            .get(&dc_id)
+            .and_then(|d| d.connections.get(conn_type, 0))
+            .map_or(true, |c| c.is_disconnected())
+        {
+            self.connect_slot(dc_id, conn_type, 0);
+        }
+        let tok = self
+            .datacenters
+            .get(&dc_id)
+            .and_then(|d| d.connections.get(conn_type, 0))
+            .map_or(0, |c| c.connection_token);
+        if !use_push && tok == 0 {
+            return;
+        }
+        self.last_ping_id += 1;
+        let ping_id = self.last_ping_id;
+        let delay = if use_push {
+            self.sending_push_ping_time = self.now_monotonic_millis();
+            self.sending_push_ping = true;
+            60 * 7
+        } else {
+            self.ping_time_ms = self.now_monotonic_millis();
+            self.ping_time = (self.ping_time_ms / 1000) as i32;
+            self.sending_ping = true;
+            if self.test_backend { 10 } else { 35 }
+        };
+        let ping = TlPingDelayDisconnect {
+            ping_id,
+            disconnect_delay: delay,
+        };
+        if let Ok(len) = ping.get_object_size() {
+            let mut b = BuffersStorage::global().get_free_buffer(len);
+            if ping.serialize_to_stream(&mut b).is_ok() {
+                b.flip();
+                let mid = self.generate_message_id();
+                self.send_raw_single_control_message(dc_id, conn_type, 0, mid, b.as_bytes());
+            }
+        }
+    }
+
+    fn request_salts_for_datacenter(&mut self, dc_id: u32, media: bool, use_temp: bool) {
+        let mut key = dc_id;
+        if use_temp {
+            key |= 0x8000_0000;
+        }
+        if media {
+            key |= 0x4000_0000;
+        }
+        if self.requesting_salts_for_dc.contains(&key) {
+            return;
+        }
+        self.requesting_salts_for_dc.push(key);
+        let ct = if media {
+            ConnectionType::GenericMedia
+        } else if use_temp {
+            ConnectionType::Temp
+        } else {
+            ConnectionType::Generic
+        };
+        let tok = self.alloc_internal_token();
+        self.enqueue_request(
+            RpcPayload::GetFutureSalts(TlGetFutureSalts { num: 32 }),
+            RequestCallback::None,
+            request_flag::WITHOUT_LOGIN
+                | request_flag::ENABLE_UNAUTHORIZED
+                | request_flag::USE_UNBOUND_KEY,
+            dc_id,
+            ct as u32,
+            true,
+            tok,
+            0,
+            None,
+        );
+    }
+
+    fn clear_requests_for_datacenter(&mut self, dc_id: u32, htype: HandshakeType) {
+        for i in 0..self.running_requests.len() {
+            let r_dc = self.resolve_dc_id(self.running_requests[i].datacenter_id);
+            if r_dc != dc_id {
+                continue;
+            }
+            let r_media = self.running_requests[i].is_media_request();
+            if matches!(htype, HandshakeType::Perm | HandshakeType::All)
+                || (htype == HandshakeType::MediaTemp && r_media)
+                || (htype == HandshakeType::Temp && !r_media)
+            {
+                self.running_requests[i].clear(true);
+            }
+        }
+    }
+
+    fn register_for_internal_push_updates(&mut self) {
+        if self.registering_for_push || self.current_user_id == 0 {
+            return;
+        }
+        self.registered_for_internal_push = false;
+        self.registering_for_push = true;
+        let tok = self.alloc_internal_token();
+        let reg = TlAccountRegisterDevice {
+            token_type: 7,
+            token: (self.push_session_id as u64).to_string(),
+        };
+        self.enqueue_request(
+            RpcPayload::AccountRegisterDevice(reg),
+            RequestCallback::None,
+            0,
+            DEFAULT_DATACENTER_ID,
+            ConnectionType::Generic as u32,
+            true,
+            tok,
+            0,
+            None,
+        );
+    }
+
+    fn export_authorization(&mut self, target_dc_id: u32) {
+        if let Some(d) = self.datacenters.get_mut(&target_dc_id) {
+            if d.exporting_authorization || d.is_cdn_datacenter {
+                return;
+            }
+            d.exporting_authorization = true;
+        } else {
+            return;
+        }
+        let tok = self.alloc_internal_token();
+        self.enqueue_request(
+            RpcPayload::AuthExportAuthorization(TlAuthExportAuthorization {
+                dc_id: target_dc_id as i32,
+            }),
+            RequestCallback::None,
+            0,
+            DEFAULT_DATACENTER_ID,
+            ConnectionType::Generic as u32,
+            true,
+            tok,
+            0,
+            None,
+        );
+    }
+
+    fn move_to_datacenter(&mut self, dc_id: u32) {
+        if self.moving_to_datacenter_id == dc_id {
+            return;
+        }
+        self.moving_to_datacenter_id = dc_id;
+        self.clear_requests_for_datacenter(self.current_datacenter_id, HandshakeType::All);
+        if !self.datacenters.contains_key(&dc_id) {
+            self.update_dc_settings(0, false, false);
+            return;
+        }
+        self.recreate_dc_sessions(dc_id, HandshakeType::All);
+        self.clear_requests_for_datacenter(dc_id, HandshakeType::All);
+        let need_hs = self.datacenters.get(&dc_id).map_or(false, |d| {
+            !d.has_auth_key(ConnectionType::Generic, 0, self.ip_strategy) && !d.is_handshaking_any()
+        });
+        if need_hs {
+            if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                d.clear_server_salts(false);
+                d.clear_server_salts(true);
+            }
+            self.begin_handshake(dc_id, HandshakeType::All, true);
+        }
+        if let Some(auth_bytes) = self.moving_authorization.take() {
+            let tok = self.alloc_internal_token();
+            self.enqueue_request(
+                RpcPayload::AuthImportAuthorization(TlAuthImportAuthorization {
+                    id: self.current_user_id,
+                    bytes: auth_bytes,
+                }),
+                RequestCallback::None,
+                request_flag::WITHOUT_LOGIN,
+                dc_id,
+                ConnectionType::Generic as u32,
+                true,
+                tok,
+                0,
+                None,
+            );
+        } else {
+            self.current_datacenter_id = dc_id;
+            self.moving_to_datacenter_id = DEFAULT_DATACENTER_ID;
+            self.save_config();
+            self.process_request_queue(0, 0, None);
+        }
+    }
+
+    fn update_dc_settings(&mut self, dc_num: u32, workaround: bool, if_loading_try_again: bool) {
+        if workaround {
+            if self.updating_dc_settings_workaround {
+                return;
+            }
+            self.updating_dc_settings_workaround = true;
+        } else {
+            if self.updating_dc_settings {
+                if if_loading_try_again {
+                    self.updating_dc_settings_again = true;
+                }
+                return;
+            }
+            self.updating_dc_settings = true;
+            self.updating_dc_start_time = (self.now_monotonic_millis() / 1000) as i32;
+        }
+        let tok = self.alloc_internal_token();
+        let dc = if dc_num == 0 { self.current_datacenter_id } else { dc_num };
+        let ct = if workaround { ConnectionType::Temp } else { ConnectionType::Generic };
+        let flags = request_flag::ENABLE_UNAUTHORIZED
+            | request_flag::WITHOUT_LOGIN
+            | request_flag::USE_UNBOUND_KEY
+            | if workaround { 0 } else { request_flag::TRY_DIFFERENT_DC };
+        self.enqueue_request(
+            RpcPayload::HelpGetConfig,
+            RequestCallback::None,
+            flags,
+            dc,
+            ct as u32,
+            true,
+            tok,
+            0,
+            None,
+        );
+    }
+
+    fn load_cdn_config(&mut self, dc_id: u32) {
+        if !self.cdn_waiting_dcs.contains(&dc_id) {
+            self.cdn_waiting_dcs.push(dc_id);
+        }
+        if self.loading_cdn_keys {
+            return;
+        }
+        self.loading_cdn_keys = true;
+        let tok = self.alloc_internal_token();
+        self.enqueue_request(
+            RpcPayload::HelpGetCdnConfig,
+            RequestCallback::None,
+            request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN,
+            DEFAULT_DATACENTER_ID,
+            ConnectionType::Generic as u32,
+            true,
+            tok,
+            0,
+            None,
+        );
+    }
+
+    fn check_proxy_internal(&mut self, mut info: ProxyCheckInfo) {
+        let mut free_slot = None;
+        if self.proxy_active_checks.len() < PROXY_CONNECTIONS_COUNT {
+            for a in 0..PROXY_CONNECTIONS_COUNT {
+                if !self.proxy_active_checks.iter().any(|p| p.connection_num == a) {
+                    free_slot = Some(a);
+                    break;
+                }
+            }
+        }
+        let Some(slot) = free_slot else {
+            self.proxy_check_queue.push_back(info);
+            return;
+        };
+        let cur_dc = self.current_datacenter_id;
+        let has_dc = self.datacenters.contains_key(&cur_dc);
+        let has_key = self
+            .datacenters
+            .get(&cur_dc)
+            .map_or(false, |d| d.has_auth_key(ConnectionType::Proxy, 1, self.ip_strategy));
+        if !has_dc || !has_key {
+            if self.datacenters.get(&cur_dc).map_or(false, |d| !d.is_handshaking(false)) {
+                self.begin_handshake(cur_dc, HandshakeType::Temp, false);
+            }
+            self.proxy_check_queue.push_back(info);
+            return;
+        }
+
+        if let Some(d) = self.datacenters.get_mut(&cur_dc) {
+            if let Some(c) = d.connections.get_or_create(cur_dc, ConnectionType::Proxy, slot as u8) {
+                c.override_proxy = Some(ProxyConfig {
+                    address: info.address.clone(),
+                    port: info.port,
+                    username: info.username.clone(),
+                    password: info.password.clone(),
+                    secret: info.secret.clone(),
+                });
+                c.suspend(false);
+            }
+        }
+        info.connection_num = slot;
+        let tok = self.alloc_internal_token();
+        info.request_token = tok;
+        let ct_raw = (ConnectionType::Proxy as u32) | ((slot as u32) << 16);
+        let ping_id = info.ping_id;
+        self.proxy_active_checks.push(info);
+        self.enqueue_request(
+            RpcPayload::Ping(TlPing { ping_id }),
+            RequestCallback::None,
+            request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN,
+            DEFAULT_DATACENTER_ID,
+            ct_raw,
+            true,
+            tok,
+            0,
+            None,
+        );
+    }
+
+    fn cancel_requests_for_guid(&mut self, guid: i32) {
+        if let Some(tokens) = self.requests_by_guids.remove(&guid) {
+            for tok in tokens {
+                self.cancel_request_internal(tok, 0, true, false);
+                self.guids_by_requests.remove(&tok);
+            }
+        }
+    }
+
+    fn remove_request_from_guid(&mut self, request_token: i32) {
+        if let Some(guid) = self.guids_by_requests.remove(&request_token) {
+            if let Some(list) = self.requests_by_guids.get_mut(&guid) {
+                list.retain(|&t| t != request_token);
+                if list.is_empty() {
+                    self.requests_by_guids.remove(&guid);
+                }
+            }
+        }
+    }
+
+    fn cancel_request_internal(
+        &mut self,
+        token: i32,
+        msg_id: i64,
+        notify_server: bool,
+        remove_guid: bool,
+    ) -> bool {
+        if !self.tokens_to_be_cancelled.is_empty()
+            && (self.connection_state != ConnectionState::WaitingForNetwork
+                || self.tokens_to_be_cancelled.len() > 5000)
+        {
+            self.tokens_to_be_cancelled.clear();
+        }
+        if let Some(pos) = self.requests_queue.iter().position(|r| {
+            (token != 0 && r.request_token == token) || (msg_id != 0 && r.responds_to_message_id(msg_id))
+        }) {
+            self.requests_queue.remove(pos);
+            if remove_guid {
+                self.remove_request_from_guid(token);
+            }
+            return true;
+        }
+        if let Some(pos) = self.waiting_login_requests.iter().position(|r| {
+            (token != 0 && r.request_token == token) || (msg_id != 0 && r.responds_to_message_id(msg_id))
+        }) {
+            self.waiting_login_requests.remove(pos);
+            if remove_guid {
+                self.remove_request_from_guid(token);
+            }
+            return true;
+        }
+        if let Some(pos) = self.running_requests.iter().position(|r| {
+            (token != 0 && r.request_token == token) || (msg_id != 0 && r.responds_to_message_id(msg_id))
+        }) {
+            let listen_after = (self.running_requests[pos].request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0;
+            let req_mid = self.running_requests[pos].message_id;
+            let req_dc = self.running_requests[pos].datacenter_id;
+            let req_ct = self.running_requests[pos].connection_type_raw;
+            self.running_requests[pos].cancelled = true;
+            if !listen_after {
+                self.running_requests.remove(pos);
+            }
+            if notify_server {
+                let tok = self.alloc_internal_token();
+                self.enqueue_request(
+                    RpcPayload::RpcDropAnswer(TlRpcDropAnswer { req_msg_id: req_mid }),
+                    RequestCallback::None,
+                    request_flag::ENABLE_UNAUTHORIZED
+                        | request_flag::WITHOUT_LOGIN
+                        | request_flag::FAIL_ON_SERVER_ERRORS
+                        | request_flag::IS_CANCEL,
+                    req_dc,
+                    req_ct,
+                    true,
+                    tok,
+                    0,
+                    None,
+                );
+            }
+            if remove_guid {
+                self.remove_request_from_guid(token);
+            }
+            return true;
+        }
+        if token != 0 && self.connection_state == ConnectionState::WaitingForNetwork {
+            self.tokens_to_be_cancelled.insert(token);
+        }
+        false
+    }
+
+    fn fail_not_running_request(&mut self, token: i32) {
+        if let Some(pos) = self.requests_queue.iter().position(|r| r.request_token == token) {
+            let req = self.requests_queue.remove(pos);
+            let dc_id = self.resolve_dc_id(req.datacenter_id);
+            if let RequestCallback::Java { on_complete: true, .. } = req.callback {
+                if let Some(ref d) = self.delegate {
+                    d.on_request_complete(
+                        self.instance_num,
+                        token,
+                        None,
+                        -2000,
+                        Some("CANCELLED_REQUEST"),
+                        0,
+                        0,
+                        req.message_id,
+                        dc_id as i32,
+                    );
+                }
+            }
+            self.remove_request_from_guid(token);
+        }
+    }
+
+    fn clean_up(&mut self, reset_keys: bool, target_dc_id: i32) {
+        let mut fail_list = Vec::new();
+        let cur_dc = self.current_datacenter_id;
+        for queue in [&mut self.requests_queue, &mut self.running_requests] {
+            let drained = std::mem::take(queue);
+            for mut r in drained {
+                let dc_id = if r.datacenter_id == DEFAULT_DATACENTER_ID {
+                    cur_dc
+                } else {
+                    r.datacenter_id
+                };
+                if (target_dc_id != -1 && dc_id as i32 != target_dc_id)
+                    || (r.request_flags & request_flag::WITHOUT_LOGIN) != 0
+                {
+                    queue.push(r);
+                } else {
+                    r.completed_sent = true;
+                    fail_list.push((r.request_token, r.message_id, dc_id as i32, r.callback));
+                }
+            }
+        }
+        for (tok, mid, dc_id, cb) in fail_list {
+            if let RequestCallback::Java { on_complete: true, .. } = cb {
+                if let Some(ref d) = self.delegate {
+                    d.on_request_complete(
+                        self.instance_num,
+                        tok,
+                        None,
+                        -1000,
+                        Some(""),
+                        0,
+                        0,
+                        mid,
+                        dc_id,
+                    );
+                }
+            }
+        }
+        self.quick_ack_to_req_ids.clear();
+        let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
+        for id in dc_ids {
+            if target_dc_id != -1 && id as i32 != target_dc_id {
+                continue;
+            }
+            if reset_keys {
+                if let Some(dc) = self.datacenters.get_mut(&id) {
+                    dc.clear_auth_key(HandshakeType::All);
+                }
+            }
+            self.recreate_dc_sessions(id, HandshakeType::All);
+            if let Some(dc) = self.datacenters.get_mut(&id) {
+                dc.authorized = false;
+            }
+        }
+        if target_dc_id == -1 {
+            self.sessions_to_destroy.clear();
+            self.current_user_id = 0;
+            self.current_user_premium = false;
+            self.registered_for_internal_push = false;
+        }
+        self.save_config();
+    }
+
+    fn set_user_id(&mut self, user_id: i64) {
+        let old = self.current_user_id;
+        self.current_user_id = user_id;
+        if old == user_id && user_id != 0 {
+            self.register_for_internal_push_updates();
+        }
+        if old != user_id && user_id != 0 {
+            self.update_dc_settings(0, false, false);
+        }
+        if user_id != 0 && self.push_connection_enabled {
+            let sid = self.push_session_id;
+            let dc_id = self.current_datacenter_id;
+            if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                if let Some(c) = dc.connections.get_or_create(dc_id, ConnectionType::Push, 0) {
+                    c.session.set_session_id(sid);
+                }
+            }
+            self.send_ping(dc_id, true);
+        }
+        if user_id != 0 && !self.waiting_login_requests.is_empty() {
+            let moved = std::mem::take(&mut self.waiting_login_requests);
+            self.requests_queue.extend(moved);
+            self.process_request_queue(0, 0, None);
+        }
+    }
+
+    fn set_proxy_settings(
+        &mut self,
+        address: String,
+        port: u16,
+        username: String,
+        password: String,
+        secret: &str,
+    ) {
+        let new_secret = decode_secret(secret);
+        let secret_changed = self.proxy_secret != new_secret;
+        let reconnect = self.proxy_address != address
+            || self.proxy_port != port
+            || username != self.proxy_user
+            || password != self.proxy_password
+            || secret_changed;
+        self.proxy_address = address;
+        self.proxy_port = port;
+        self.proxy_user = username;
+        self.proxy_password = password;
+        self.proxy_secret = new_secret;
+
+        if !self.proxy_address.is_empty() && self.connection_state == ConnectionState::Connecting {
+            self.connection_state = ConnectionState::ConnectingViaProxy;
+            if let Some(ref d) = self.delegate {
+                d.on_connection_state_changed(self.connection_state, self.instance_num);
+            }
+        } else if self.proxy_address.is_empty()
+            && self.connection_state == ConnectionState::ConnectingViaProxy
+        {
+            self.connection_state = ConnectionState::Connecting;
+            if let Some(ref d) = self.delegate {
+                d.on_connection_state_changed(self.connection_state, self.instance_num);
+            }
+        }
+
+        if secret_changed {
+            if let Some(d) = self.datacenters.get_mut(&self.current_datacenter_id) {
+                d.last_init_version = 0;
+                d.last_init_media_version = 0;
+            }
+        }
+        if reconnect {
+            for d in self.datacenters.values_mut() {
+                d.connections.iter_all_mut().for_each(|c| c.suspend(false));
+            }
+            let cur_dc = self.current_datacenter_id;
+            if self.datacenters.get(&cur_dc).map_or(false, |d| d.is_handshaking_any()) {
+                self.begin_handshake(cur_dc, HandshakeType::Current, true);
+            }
+            self.process_request_queue(0, 0, None);
+        }
+    }
+
+    fn resume_network(&mut self, partial: bool) {
+        if self.last_monotonic_pause_time != 0 {
+            let diff = (self.now_monotonic_millis() - self.last_monotonic_pause_time) / 1000;
+            let sys_diff = i64::from(self.current_time() - self.last_system_pause_time);
+            if sys_diff < 0 || (sys_diff - diff).abs() > 2 {
+                self.time_difference -= (sys_diff - diff) as i32;
+            }
+        }
+        if partial {
+            if self.network_paused || self.last_pause_time != 0 {
+                let m = self.now_monotonic_millis();
+                self.last_monotonic_pause_time = m;
+                self.last_pause_time = m;
+                self.last_system_pause_time = self.current_time();
+                self.network_paused = false;
+            }
+        } else {
+            self.last_pause_time = 0;
+            self.last_monotonic_pause_time = 0;
+            self.last_system_pause_time = 0;
+            self.network_paused = false;
+        }
+        if !self.network_paused {
+            self.connect_handshaking_datacenters();
+        }
+    }
+
+    fn set_network_available(&mut self, available: bool, network_type: i32, slow: bool) {
+        self.network_available = available;
+        self.current_network_type = network_type;
+        self.network_slow = slow;
+        if !available {
+            self.connection_state = ConnectionState::WaitingForNetwork;
+        } else {
+            self.connect_handshaking_datacenters();
+        }
+        if let Some(ref d) = self.delegate {
+            d.on_connection_state_changed(self.connection_state, self.instance_num);
+        }
+    }
+
+    fn apply_dns_config(&mut self, data: &[u8], phone: &str, date: i32) {
+        let mut buf = NativeByteBuffer::from_slice(data);
+        let cfg = decode_simple_config(&mut buf);
+        let current_date = self.current_time();
+        let mut real_date = date;
+        if let Some(ref c) = cfg {
+            if real_date == 0 {
+                real_date = c.date;
+            }
+        }
+        if let Some(cfg) = cfg {
+            if cfg.date <= current_date && current_date <= cfg.expires {
+                if real_date > 0 && self.requesting_second_address_by_tls_mismatch {
+                    self.time_difference += real_date - current_date;
+                    self.requesting_second_address_by_tls_mismatch = false;
+                }
+                for rule in cfg.rules {
+                    if !check_phone_by_prefix_rules(phone, &rule.phone_prefix_rules) {
+                        continue;
+                    }
+                    let mut addresses = Vec::new();
+                    for ip in rule.ips {
+                        match ip {
+                            IpPort::Plain { ipv4, port } => {
+                                addresses.push(TcpAddress::new(ipv4, port as i32, 0, ""));
+                            }
+                            IpPort::Secret { ipv4, port, secret } => {
+                                addresses.push(TcpAddress::new(
+                                    ipv4,
+                                    port as i32,
+                                    0,
+                                    String::from_utf8_lossy(&secret).into_owned(),
+                                ));
+                            }
+                        }
+                    }
+                    if !addresses.is_empty() && self.datacenters.contains_key(&rule.dc_id) {
+                        let hs_any = {
+                            let d = self.datacenters.get_mut(&rule.dc_id).unwrap();
+                            d.replace_addresses(addresses, tcp_address_flag::TEMP);
+                            if let Some(t) = d.connections.temp.as_mut() {
+                                t.suspend(false);
+                            }
+                            d.is_handshaking_any()
+                        };
+                        if hs_any {
+                            self.begin_handshake(rule.dc_id, HandshakeType::Current, true);
+                        }
+                        self.update_dc_settings(rule.dc_id, true, false);
+                    }
+                }
+                return;
+            }
+        }
+
+        if self.requesting_second_address == 1 {
+            self.requesting_second_address = 2;
+            if let Some(ref d) = self.delegate {
+                d.on_request_new_server_ip_and_port(2, self.instance_num);
+            }
+        } else if self.requesting_second_address == 0 {
+            self.requesting_second_address = 1;
+            if let Some(ref d) = self.delegate {
+                d.on_request_new_server_ip_and_port(1, self.instance_num);
+            }
+        } else {
+            self.requesting_second_address = 0;
+        }
+    }
+
+    fn reconnect_slot(&mut self, dc_id: u32, conn_type: ConnectionType, conn_num: u8) {
+        if conn_type == ConnectionType::Proxy {
+            if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                if let Some(c) = d.connections.get_mut(conn_type, conn_num) {
+                    c.suspend(false);
+                }
+            }
+        } else {
+            if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                if let Some(c) = d.connections.get_mut(conn_type, conn_num) {
+                    c.force_next_port = true;
+                    c.suspend(true);
+                }
+            }
+            self.connect_slot(dc_id, conn_type, conn_num);
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+fn NativeByteBuffer_clone(src: &PooledBuffer) -> PooledBuffer {
+    let len = src.limit();
+    let mut dst = BuffersStorage::global().get_free_buffer(len);
+    dst.as_bytes_mut()[..len].copy_from_slice(src.as_bytes());
+    dst.set_position(0);
+    dst.set_limit(len);
+    dst
+}
+
+fn wrap_single_in_container(items: &[(i64, i32, PooledBuffer)]) -> PooledBuffer {
+    let total_inner: usize = items.iter().map(|(_, _, b)| 16 + b.limit()).sum();
+    let mut out = BuffersStorage::global().get_free_buffer(8 + total_inner);
+    let _ = out.write_uint32(TlMessageHeader::MSG_CONTAINER_CONSTRUCTOR);
+    let _ = out.write_int32(items.len() as i32);
+    for (mid, seq, body) in items {
+        let _ = out.write_int64(*mid);
+        let _ = out.write_int32(*seq);
+        let _ = out.write_int32(body.limit() as i32);
+        let _ = out.write_bytes(body.as_bytes());
+    }
+    out.flip();
+    out
+}
+
+pub fn check_phone_by_prefix_rules(phone: &str, rules: &str) -> bool {
+    if rules.is_empty() || phone.is_empty() {
+        return true;
+    }
+    let mut found = false;
+    for prefix in rules.split(',') {
+        if prefix.is_empty() {
+            found = true;
+        } else if let Some(rest) = prefix.strip_prefix('+') {
+            if phone.starts_with(rest) {
+                found = true;
+            }
+        } else if let Some(rest) = prefix.strip_prefix('-') {
+            if phone.starts_with(rest) {
+                return false;
+            }
+        }
+    }
+    found
+}
+
+pub fn decode_secret(secret: &str) -> Vec<u8> {
+    if !secret.is_empty() && secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let b = secret.as_bytes();
+        let mut out = Vec::with_capacity(b.len() / 2);
+        for pair in b.chunks_exact(2) {
+            out.push((char2int(pair[0]) * 16 + char2int(pair[1])) as u8);
+        }
+        return out;
+    }
+    base64_url_decode(secret)
+}
+
+fn base64_url_decode(input: &str) -> Vec<u8> {
+    let trimmed = input.trim_end_matches('=');
+    let pad = input.len() - trimmed.len();
+    if pad >= 3 || (pad > 0 && input.len() % 4 != 0) || (trimmed.len() % 4 == 1) {
+        return Vec::new();
+    }
+    let mut vals = Vec::with_capacity(trimmed.len());
+    for b in trimmed.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return Vec::new(),
+        };
+        vals.push(v);
+    }
+    let mut out = Vec::with_capacity((vals.len() * 3) / 4);
+    for chunk in vals.chunks(4) {
+        match chunk.len() {
+            4 => {
+                let c = ((chunk[0] as u32) << 18)
+                    | ((chunk[1] as u32) << 12)
+                    | ((chunk[2] as u32) << 6)
+                    | (chunk[3] as u32);
+                out.push((c >> 16) as u8);
+                out.push((c >> 8) as u8);
+                out.push(c as u8);
+            }
+            3 => {
+                let c = ((chunk[0] as u32) << 18) | ((chunk[1] as u32) << 12) | ((chunk[2] as u32) << 6);
+                if (c & 0xff) != 0 {
+                    return Vec::new();
+                }
+                out.push((c >> 16) as u8);
+                out.push((c >> 8) as u8);
+            }
+            2 => {
+                let c = ((chunk[0] as u32) << 18) | ((chunk[1] as u32) << 12);
+                if (c & 0xffff) != 0 {
+                    return Vec::new();
+                }
+                out.push((c >> 16) as u8);
+            }
+            _ => return Vec::new(),
+        }
+    }
+    out
+}
