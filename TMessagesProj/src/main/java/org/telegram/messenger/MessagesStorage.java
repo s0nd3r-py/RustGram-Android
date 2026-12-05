@@ -17887,6 +17887,17 @@ public class MessagesStorage extends BaseController {
 
             database.commitTransaction();
             resetAllUnreadCounters(false);
+            if (!dialogs.dialogs.isEmpty() && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+                ArrayList<me.s0nd3r.rustgram.core.CachedDialog> batch = new ArrayList<>(Math.min(dialogs.dialogs.size(), 100));
+                int limit = Math.min(dialogs.dialogs.size(), 100);
+                for (int i = 0; i < limit; i++) {
+                    TLRPC.Dialog d = dialogs.dialogs.get(i);
+                    TLRPC.Message msg = new_dialogMessage.get(d.id);
+                    int date = msg != null ? msg.date : (d instanceof TLRPC.TL_dialogCommunity ? d.last_message_date : 0);
+                    batch.add(new me.s0nd3r.rustgram.core.CachedDialog(d.id, date, d.unread_count, d.top_message, new byte[0]));
+                }
+                me.s0nd3r.rustgram.core.RustEventDispatcher.cacheDialogsBatch(currentAccount, batch);
+            }
         } catch (Exception e) {
             checkSQLException(e);
         } finally {

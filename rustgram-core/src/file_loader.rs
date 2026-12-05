@@ -30,6 +30,13 @@ pub struct FileTransferProgress {
     pub canceled: bool,
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FileChunkPolicy {
+    pub chunk_size: i32,
+    pub max_requests: i32,
+    pub download_connections: i32,
+}
+
 struct ActiveTransfer {
     total_bytes: u64,
     downloaded_bytes: AtomicU64,
@@ -59,6 +66,37 @@ impl ParallelFileLoader {
             .entry(dc_id)
             .or_insert_with(|| Arc::new(Semaphore::new(6)))
             .clone()
+    }
+
+    pub fn recommend_policy(&self, total_bytes: u64, is_stream: bool, is_premium: bool, force_small: bool) -> FileChunkPolicy {
+        if force_small {
+            return FileChunkPolicy {
+                chunk_size: 32 * 1024,
+                max_requests: 4,
+                download_connections: 2,
+            };
+        }
+        let chunk_size = if is_stream {
+            128 * 1024
+        } else if total_bytes >= 10 * 1024 * 1024 {
+            512 * 1024
+        } else {
+            128 * 1024
+        };
+        let connections = if is_premium { 4 } else { 2 };
+        let byte_budget = if is_premium { 16 * 1024 * 1024 } else { 2 * 1024 * 1024 };
+        let max_requests = if is_stream {
+            4
+        } else if total_bytes > 0 {
+            (byte_budget / chunk_size).max(4)
+        } else {
+            4
+        };
+        FileChunkPolicy {
+            chunk_size,
+            max_requests,
+            download_connections: connections,
+        }
     }
 
     pub fn plan_chunks(&self, total_bytes: u64, is_stream: bool) -> Vec<ChunkPlanItem> {

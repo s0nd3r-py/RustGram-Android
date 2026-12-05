@@ -57,6 +57,7 @@ pub struct StorageStats {
 
 enum WriteOp {
     UpsertDialog(CachedDialog),
+    UpsertDialogs(Vec<CachedDialog>),
     UpsertMessages(Vec<CachedMessage>),
     UpsertUser(CachedEntity),
     UpsertChat(CachedEntity),
@@ -139,6 +140,22 @@ fn apply_write_op(conn: &mut Connection, op: WriteOp) -> bool {
                  top_message=excluded.top_message, raw=excluded.raw",
                 params![d.dialog_id, d.date, d.unread_count, d.top_message, d.raw_tl],
             );
+            true
+        }
+        WriteOp::UpsertDialogs(batch) => {
+            if let Ok(tx) = conn.transaction() {
+                for d in batch {
+                    let _ = tx.execute(
+                        "INSERT INTO dialogs_cache (dialog_id, date, unread_count, top_message, raw)
+                         VALUES (?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(dialog_id) DO UPDATE SET
+                         date=excluded.date, unread_count=excluded.unread_count,
+                         top_message=excluded.top_message, raw=excluded.raw",
+                        params![d.dialog_id, d.date, d.unread_count, d.top_message, d.raw_tl],
+                    );
+                }
+                let _ = tx.commit();
+            }
             true
         }
         WriteOp::UpsertMessages(batch) => {
@@ -312,6 +329,20 @@ impl AccountStorage {
         self.dialogs_l1.insert(dialog.dialog_id, dialog.clone());
         self.writer_tx
             .send(WriteOp::UpsertDialog(dialog))
+            .map_err(|e| RustGramError::Storage {
+                reason: e.to_string(),
+            })
+    }
+
+    pub fn put_dialogs(&self, dialogs: Vec<CachedDialog>) -> RustResult<()> {
+        if dialogs.is_empty() {
+            return Ok(());
+        }
+        for d in &dialogs {
+            self.dialogs_l1.insert(d.dialog_id, d.clone());
+        }
+        self.writer_tx
+            .send(WriteOp::UpsertDialogs(dialogs))
             .map_err(|e| RustGramError::Storage {
                 reason: e.to_string(),
             })

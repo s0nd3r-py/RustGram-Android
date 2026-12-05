@@ -1,8 +1,9 @@
 use crate::dsp::encode_telegram_waveform;
 use crate::image_fx::{average_color_rgba_strided, stack_blur_rgba_strided_in_place};
 use crate::mtproto::MtprotoCrypto;
-use jni::objects::{JByteArray, JByteBuffer, JClass, JObject};
-use jni::sys::{jboolean, jint, JNI_FALSE, JNI_TRUE};
+use crate::ui_math::{solve_bubble_metrics, step_spoiler_particles, SPOILER_BUCKETS};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JFloatArray, JIntArray, JObject};
+use jni::sys::{jboolean, jfloat, jint, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 
 #[cfg(target_os = "android")]
@@ -324,4 +325,133 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeEncod
     };
     let wf = encode_telegram_waveform(&raw);
     env.byte_array_from_slice(&wf).unwrap_or_default()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeStepSpoilerParticles(
+    env: JNIEnv,
+    _class: JClass,
+    particles_buf: JByteBuffer,
+    state_arr: JIntArray,
+    max_particles: jint,
+    dt_ms: jfloat,
+    rect_params: JFloatArray,
+    bitmap_size: jfloat,
+    half_strokes: JFloatArray,
+    out_points_buf: JByteBuffer,
+    out_counts: JIntArray,
+    bucket_cap_floats: jint,
+) -> jboolean {
+    if particles_buf.is_null()
+        || state_arr.is_null()
+        || rect_params.is_null()
+        || half_strokes.is_null()
+        || out_points_buf.is_null()
+        || out_counts.is_null()
+        || max_particles <= 0
+        || bucket_cap_floats <= 0
+    {
+        return JNI_FALSE;
+    }
+
+    let mut state = [0i32; 2];
+    if env.get_int_array_region(&state_arr, 0, &mut state).is_err() {
+        return JNI_FALSE;
+    }
+    let mut rects = [0f32; 12];
+    if env.get_float_array_region(&rect_params, 0, &mut rects).is_err() {
+        return JNI_FALSE;
+    }
+    let mut strokes = [0f32; SPOILER_BUCKETS];
+    if env.get_float_array_region(&half_strokes, 0, &mut strokes).is_err() {
+        return JNI_FALSE;
+    }
+
+    let Ok(p_ptr) = env.get_direct_buffer_address(&particles_buf) else {
+        return JNI_FALSE;
+    };
+    let Ok(p_cap) = env.get_direct_buffer_capacity(&particles_buf) else {
+        return JNI_FALSE;
+    };
+    let Ok(o_ptr) = env.get_direct_buffer_address(&out_points_buf) else {
+        return JNI_FALSE;
+    };
+    let Ok(o_cap) = env.get_direct_buffer_capacity(&out_points_buf) else {
+        return JNI_FALSE;
+    };
+
+    let p_floats = p_cap / std::mem::size_of::<f32>();
+    let o_floats = o_cap / std::mem::size_of::<f32>();
+    if p_ptr.is_null()
+        || o_ptr.is_null()
+        || (p_ptr as usize) % std::mem::align_of::<f32>() != 0
+        || (o_ptr as usize) % std::mem::align_of::<f32>() != 0
+    {
+        return JNI_FALSE;
+    }
+
+    let particles = unsafe { std::slice::from_raw_parts_mut(p_ptr.cast::<f32>(), p_floats) };
+    let out_points = unsafe { std::slice::from_raw_parts_mut(o_ptr.cast::<f32>(), o_floats) };
+    let mut active = state[0].max(0) as usize;
+    let mut rng = if state[1] == 0 { 0x6D2B_79F5 } else { state[1] as u32 };
+    let mut counts = [0i32; SPOILER_BUCKETS];
+
+    let next_active = step_spoiler_particles(
+        particles,
+        &mut active,
+        max_particles as usize,
+        &mut rng,
+        dt_ms,
+        [rects[0], rects[1], rects[2], rects[3]],
+        [rects[4], rects[5], rects[6], rects[7]],
+        [rects[8], rects[9], rects[10], rects[11]],
+        bitmap_size,
+        &strokes,
+        out_points,
+        &mut counts,
+        bucket_cap_floats as usize,
+    );
+
+    state[0] = next_active as i32;
+    state[1] = rng as i32;
+    if env.set_int_array_region(&state_arr, 0, &state).is_err() {
+        return JNI_FALSE;
+    }
+    if env.set_int_array_region(&out_counts, 0, &counts).is_err() {
+        return JNI_FALSE;
+    }
+    JNI_TRUE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeSolveBubbleMetrics(
+    env: JNIEnv,
+    _class: JClass,
+    max_bubble_width: jint,
+    content_width: jint,
+    last_line_width: jint,
+    time_width: jint,
+    min_width: jint,
+    h_pad: jint,
+    single_line_allowed: jboolean,
+    extra_line_height: jint,
+    out_metrics: JIntArray,
+) -> jboolean {
+    if out_metrics.is_null() {
+        return JNI_FALSE;
+    }
+    let res = solve_bubble_metrics(
+        max_bubble_width,
+        content_width,
+        last_line_width,
+        time_width,
+        min_width,
+        h_pad,
+        single_line_allowed != 0,
+        extra_line_height,
+    );
+    if env.set_int_array_region(&out_metrics, 0, &res).is_err() {
+        return JNI_FALSE;
+    }
+    JNI_TRUE
 }

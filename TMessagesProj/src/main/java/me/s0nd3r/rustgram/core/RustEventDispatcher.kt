@@ -137,6 +137,30 @@ object RustEventDispatcher : RustCoreEventCallback {
     }
 
     @JvmStatic
+    fun cacheDialogsBatch(account: Int, dialogs: List<CachedDialog>) {
+        if (!initialized.get() || dialogs.isEmpty()) {
+            return
+        }
+        try {
+            putDialogsCache(account, dialogs)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+        }
+    }
+
+    @JvmStatic
+    fun recommendFilePolicy(account: Int, totalBytes: Long, isStream: Boolean, isPremium: Boolean, forceSmall: Boolean): FileChunkPolicy? {
+        if (!initialized.get()) {
+            return null
+        }
+        return try {
+            fileRecommendPolicy(account, totalBytes.coerceAtLeast(0L).toULong(), isStream, isPremium, forceSmall)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
     fun getDialogsFromCache(account: Int, limit: Int, offset: Int): List<CachedDialog> {
         if (!initialized.get()) {
             return emptyList()
