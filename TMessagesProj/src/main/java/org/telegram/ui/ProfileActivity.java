@@ -412,7 +412,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private HintView2 fwdRestrictedHint;
 //    private ProfileMetaballView metaball;
     private FrameLayout avatarContainer;
-    private CGProfileAvatarEffectsLayout avatarContainer2;
+    private FrameLayout avatarContainer2;
     private ProfileActionsView actionsView;
     private MessagesController.SavedMusicList savedMusicList;
     private ProfileMusicView musicView;
