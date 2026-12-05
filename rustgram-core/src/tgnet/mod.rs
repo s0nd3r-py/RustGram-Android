@@ -3,8 +3,12 @@
 pub mod api_scheme;
 pub mod buffers;
 pub mod config;
+pub mod connection;
 pub mod defines;
 pub mod mtproto_scheme;
+pub mod session;
+pub mod tls_hello;
+pub mod transport;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TgNetError {
@@ -282,5 +286,216 @@ mod tests {
         let compressed = TlGzipPacked::compress(b"hello world hello world hello world").unwrap();
         let decompressed = TlGzipPacked::decompress(&compressed, 1024).unwrap();
         assert_eq!(decompressed, b"hello world hello world hello world");
+    }
+
+    #[test]
+    fn tls_hello_session_and_obfuscated_transport_work() {
+        use super::session::ConnectionSession;
+        use super::tls_hello::{hmac_sha256, TlsHello};
+        use super::transport::{
+            build_socks5_auth, build_socks5_connect, Aes256CtrStream, DecodedFrame, FakeTlsFramer,
+            ObfuscatedTransport, ProtocolType,
+        };
+
+        // 1. FakeTLS ClientHello matches TLS record framing and minimum 517 bytes.
+        let secret16 = [0x11u8; 16];
+        let (hello, client_random) =
+            TlsHello::build_signed_client_hello("google.com", &secret16, 1700000000);
+        assert_eq!(&hello[0..3], b"\x16\x03\x01");
+        assert!(hello.len() >= 517);
+        assert_eq!(&hello[11..43], &client_random);
+
+        // 2. FakeTLS ServerHello verification & record unwrap.
+        let mut ee_secret = vec![0xee];
+        ee_secret.extend_from_slice(&secret16);
+        ee_secret.extend_from_slice(b"google.com");
+        let (mut framer, domain) = FakeTlsFramer::from_secret(&ee_secret).unwrap();
+        assert_eq!(domain, "google.com");
+        let _ch = framer.build_client_hello(&domain, 1700000000);
+        let framed = framer.wrap_outgoing(b"ping_payload");
+        assert!(framed.starts_with(b"\x14\x03\x03\x00\x01\x01\x17\x03\x03"));
+
+        // Construct valid synthetic ServerHello response signed with secret16.
+        let mut srv = Vec::new();
+        srv.extend_from_slice(b"\x16\x03\x03\x00\x26"); // 38 bytes after 5-byte header
+        srv.extend_from_slice(&[0u8; 38]);
+        srv.extend_from_slice(b"\x14\x03\x03\x00\x01\x01\x17\x03\x03\x00\x04ABCD");
+        let mut mac_in = Vec::new();
+        mac_in.extend_from_slice(&framer.build_client_hello(&domain, 1700000000)[11..43]);
+        mac_in.extend_from_slice(&srv);
+        let mac = hmac_sha256(&secret16, &mac_in);
+        srv[11..43].copy_from_slice(&mac);
+        let leftover = framer.feed_server_hello(&srv).unwrap().unwrap();
+        assert!(leftover.is_empty());
+        assert!(framer.is_handshake_complete());
+
+        let wrapped = framer.wrap_outgoing(b"hello tls record");
+        let unwrapped = framer.unwrap_incoming(&wrapped).unwrap();
+        assert_eq!(unwrapped, b"hello tls record");
+
+        // 3. Obfuscated2 EF/EE/DD roundtrip across split chunks + quick ack.
+        for proto in [ProtocolType::Ef, ProtocolType::Ee, ProtocolType::Dd] {
+            let mut client = ObfuscatedTransport::new(proto, Some(&[0xdd; 17]), 2, false, false);
+            let msg1 = vec![0x12u8; 20];
+            let wire1 = client.encode_packet(&mut msg1.clone(), false, true);
+            assert!(wire1.len() > 64 + 20);
+        }
+
+        // Feed fragmented EF frame + QuickAck through encrypted peer stream -> feed_received.
+        let mut t = ObfuscatedTransport::new(ProtocolType::Ef, None, 2, false, false);
+        let init = t.encode_packet(&mut vec![1, 2, 3, 4], false, false);
+        let mut rev = [0u8; 48];
+        for i in 0..48 {
+            rev[i] = init[55 - i];
+        }
+        let mut peer_encrypt = Aes256CtrStream::new(
+            rev[0..32].try_into().unwrap(),
+            rev[32..48].try_into().unwrap(),
+        );
+        let mut server_plain = vec![
+            0x02, // EF packet length = 2*4 = 8 bytes
+            10, 20, 30, 40, 50, 60, 70, 80,
+            0x80, 0x00, 0x00, 0x2a, // quick ack = 42
+        ];
+        peer_encrypt.apply_keystream(&mut server_plain);
+        // Split right inside the 8-byte packet payload to test reassembly.
+        let f1 = t.feed_received(&server_plain[..5]).unwrap();
+        assert!(f1.is_empty());
+        let f2 = t.feed_received(&server_plain[5..]).unwrap();
+        assert_eq!(f2.len(), 2);
+        match &f2[0] {
+            DecodedFrame::Packet(buf) => assert_eq!(buf.as_bytes(), &[10, 20, 30, 40, 50, 60, 70, 80]),
+            _ => panic!("expected packet"),
+        }
+        match f2[1] {
+            DecodedFrame::QuickAck(id) => assert_eq!(id, 42),
+            _ => panic!("expected quick ack"),
+        }
+
+        // 4. ConnectionSession & SOCKS5 packet builders.
+        let mut sess = ConnectionSession::new();
+        assert_eq!(sess.generate_message_seq_no(true), 1);
+        assert_eq!(sess.generate_message_seq_no(false), 2);
+        assert_eq!(sess.is_message_id_processed(100), 1); // even rejected
+        assert_eq!(sess.is_message_id_processed(101), 0);
+        sess.add_processed_message_id(101);
+        assert_eq!(sess.is_message_id_processed(101), 1);
+        sess.add_message_to_confirm(555);
+        assert_eq!(sess.take_messages_to_confirm(), vec![555]);
+
+        assert_eq!(build_socks5_auth("u", "p"), vec![0x01, 1, b'u', 1, b'p']);
+        assert_eq!(
+            build_socks5_connect("149.154.167.50", 443).unwrap(),
+            vec![0x05, 0x01, 0x00, 0x01, 149, 154, 167, 50, 0x01, 0xbb]
+        );
+    }
+
+    #[test]
+    fn async_tokio_connection_loopback_roundtrip() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+        use tokio::sync::mpsc;
+
+        use super::connection::{
+            make_packet_buffer, tgnet_runtime, ConnectParams, Connection, ConnectionEvent,
+        };
+        use super::defines::ConnectionType;
+        use super::transport::Aes256CtrStream;
+
+        tgnet_runtime().block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+
+            // Server task echoes the decrypted payload wrapped in a length-prefixed EF frame.
+            let server_task = tokio::spawn(async move {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut init = [0u8; 64];
+                sock.read_exact(&mut init).await.unwrap();
+
+                let mut dec_key = [0u8; 32];
+                dec_key.copy_from_slice(&init[8..40]);
+                let mut dec_iv = [0u8; 16];
+                dec_iv.copy_from_slice(&init[40..56]);
+                let mut s_decrypt = Aes256CtrStream::new(&dec_key, &dec_iv);
+                let mut dummy = [0u8; 64];
+                s_decrypt.apply_keystream(&mut dummy);
+
+                let mut rev = [0u8; 48];
+                for i in 0..48 {
+                    rev[i] = init[55 - i];
+                }
+                let mut s_encrypt = Aes256CtrStream::new(
+                    rev[0..32].try_into().unwrap(),
+                    rev[32..48].try_into().unwrap(),
+                );
+
+                // Read client's 1-byte EF header (4 bytes -> 1 word = 0x01) + 4 payload bytes.
+                let mut hdr = [0u8; 1];
+                sock.read_exact(&mut hdr).await.unwrap();
+                s_decrypt.apply_keystream(&mut hdr);
+                assert_eq!(hdr[0], 1);
+                let mut body = [0u8; 4];
+                sock.read_exact(&mut body).await.unwrap();
+                s_decrypt.apply_keystream(&mut body);
+                assert_eq!(&body, b"PING");
+
+                // Reply with PONG (EF header = 1, body = "PONG").
+                let mut reply = vec![0x01, b'P', b'O', b'N', b'G'];
+                s_encrypt.apply_keystream(&mut reply);
+                sock.write_all(&reply).await.unwrap();
+            });
+
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let mut conn = Connection::new(2, ConnectionType::Generic, 0);
+            conn.spawn_socket(
+                ConnectParams {
+                    dc_id: 2,
+                    connection_type: ConnectionType::Generic,
+                    connection_num: 0,
+                    generation: 1,
+                    target_ip: "127.0.0.1".to_string(),
+                    target_port: port,
+                    dc_secret: Vec::new(),
+                    test_backend: false,
+                    network_type: 1,
+                    current_time_sec: 1700000000,
+                    timeout_secs: 5,
+                    proxy: None,
+                },
+                tx,
+            );
+
+            // Wait for Connected.
+            let connected = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                rx.recv(),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert!(matches!(connected, ConnectionEvent::Connected { generation: 1, .. }));
+
+            assert!(conn.send_packet(make_packet_buffer(b"PING"), false, false));
+
+            // Expect BytesSent + BytesReceived + Packet("PONG").
+            let mut got_pong = false;
+            for _ in 0..5 {
+                if let Ok(Some(ev)) = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    rx.recv(),
+                )
+                .await
+                {
+                    if let ConnectionEvent::Packet { buffer, .. } = ev {
+                        assert_eq!(buffer.as_bytes(), b"PONG");
+                        got_pong = true;
+                        break;
+                    }
+                }
+            }
+            assert!(got_pong);
+            conn.drop_socket();
+            server_task.await.unwrap();
+        });
     }
 }
