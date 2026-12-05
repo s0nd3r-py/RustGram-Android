@@ -1726,6 +1726,8 @@ public class ViewPagerFixed extends FrameLayout {
                 }
             };
             listView.setOverScrollMode(OVER_SCROLL_NEVER);
+            listView.setHorizontalFadingEdgeEnabled(true);
+            listView.setFadingEdgeLength(dp(20));
             if (hasStableIds) {
                 listView.setItemAnimator(null);
             } else {

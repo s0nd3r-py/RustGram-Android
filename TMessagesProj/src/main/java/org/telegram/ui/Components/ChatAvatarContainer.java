@@ -400,7 +400,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 0,
                 dp(12)
         );
-        titleTextView.setScrollNonFitText(isCentered());
+        titleTextView.setScrollNonFitText(false);
         addView(titleTextView);
 
         if (useAnimatedSubtitle()) {
@@ -853,6 +853,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         if (isCentered() && !isPreviewMode()) {
             int avatarLeft = width - leftPadding - (dp(avatarSizeInDp) - 2) - 1;
             textMaxWidth = Math.min(textMaxWidth, avatarLeft - 2 * getCenteredTextGap());
+            if (actionBar != null) {
+                textMaxWidth = Math.min(textMaxWidth, actionBar.getCenteredAvatarContainerMaxTextWidth());
+            }
         }
 
         avatarImageView.measure(MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY));
@@ -1040,12 +1043,20 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             starFgItem.layout(leftPadding + dp(28), viewTop + dp(24), leftPadding + dp(28) + starFgItem.getMeasuredWidth(), viewTop + dp(24) + starFgItem.getMeasuredHeight());
         }
         final int titleCenterX = l + titleTextView.getMeasuredWidth() / 2;
+        final int subRightLimit = (isCentered() ? (avatarLeft - (isPreviewMode() ? dp(16) : getCenteredTextGap())) : getWidth());
+        final int subLeftLimit = (isCentered() ? (isPreviewMode() ? leftPadding : getCenteredTextGap()) : l);
         if (subtitleTextView != null) {
-            final int sl = isCentered() ? titleCenterX - subtitleTextView.getMeasuredWidth() / 2 : l;
-            subtitleTextView.layout(sl, subtitleTop, sl + subtitleTextView.getMeasuredWidth(), subtitleTop + subtitleTextView.getTextHeight());
+            final int subW = subtitleTextView.getMeasuredWidth();
+            final int sl = isCentered()
+                ? Math.max(subLeftLimit, Math.min(titleCenterX - subW / 2, subRightLimit - subW))
+                : l;
+            subtitleTextView.layout(sl, subtitleTop, sl + subW, subtitleTop + subtitleTextView.getTextHeight());
         } else if (animatedSubtitleTextView != null) {
-            final int sl = isCentered() ? titleCenterX - animatedSubtitleTextView.getMeasuredWidth() / 2 : l;
-            animatedSubtitleTextView.layout(sl, subtitleTop, sl + animatedSubtitleTextView.getMeasuredWidth(), subtitleTop + animatedSubtitleTextView.getTextHeight());
+            final int subW = animatedSubtitleTextView.getMeasuredWidth();
+            final int sl = isCentered()
+                ? Math.max(subLeftLimit, Math.min(titleCenterX - subW / 2, subRightLimit - subW))
+                : l;
+            animatedSubtitleTextView.layout(sl, subtitleTop, sl + subW, subtitleTop + animatedSubtitleTextView.getTextHeight());
         }
         SimpleTextView subtitleTextLargerCopyView = this.subtitleTextLargerCopyView.get();
         if (subtitleTextLargerCopyView != null) {

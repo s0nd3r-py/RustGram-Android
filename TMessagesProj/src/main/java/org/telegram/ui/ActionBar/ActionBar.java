@@ -2469,6 +2469,25 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
     }
 
+    public int getCenteredAvatarContainerMaxTextWidth() {
+        final int barWidth = getMeasuredWidth();
+        if (barWidth <= 0) {
+            return Integer.MAX_VALUE;
+        }
+        final int p = dp(6);
+        final int s = dp(46);
+        final boolean hasBackButton = backButtonImageView != null && backButtonImageView.getVisibility() == View.VISIBLE;
+        final int leftDefault = hasBackButton ? Math.max(getBackPillWidth() - p, s + p) : 0;
+        int defaultMenuWidth = Math.max(0, menu != null ? menu.getItemsWidth() - dp(2) : 0);
+        if (chatAvatarContainer == null && menu != null && menu.isCenteredTitle()
+                && (chatAvatarContainer2 == null || chatAvatarContainer2.isAvatarInMenuPill())) {
+            defaultMenuWidth = Math.max(defaultMenuWidth, s);
+        }
+        final int rightDefault = barWidth - (defaultMenuWidth > 0 ? defaultMenuWidth + p : 0);
+        final int pillWidth = Math.max(dp(80), rightDefault - leftDefault);
+        return Math.max(dp(60), pillWidth - dp(48));
+    }
+
     public void checkAvatarContainerWidth(boolean animated) {
         if (getWidth() == 0) {
             return;
