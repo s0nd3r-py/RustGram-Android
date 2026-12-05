@@ -6,6 +6,7 @@ mod image_fx;
 mod jni_image;
 mod jni_intro;
 mod jni_ocr;
+pub mod jni_sqlite;
 mod jni_utilities;
 mod media;
 mod mtproto;
@@ -724,6 +725,25 @@ pub fn cold_start_warmup_ms() -> u64 {
 #[uniffi::export]
 pub fn dsp_encode_waveform(pcm_i16_bytes: Vec<u8>) -> Vec<u8> {
     encode_telegram_waveform(&pcm_i16_bytes)
+}
+
+#[no_mangle]
+pub extern "system" fn JNI_OnLoad(
+    vm: *mut jni::sys::JavaVM,
+    _reserved: *mut std::ffi::c_void,
+) -> jni::sys::jint {
+    let jvm = match unsafe { jni::JavaVM::from_raw(vm) } {
+        Ok(v) => v,
+        Err(_) => return jni::sys::JNI_ERR,
+    };
+    let mut env = match jvm.get_env() {
+        Ok(e) => e,
+        Err(_) => return jni::sys::JNI_ERR,
+    };
+    if !crate::tgnet::jni_bridge::register_tgnet_natives(&jvm, &mut env) {
+        return jni::sys::JNI_ERR;
+    }
+    jni::sys::JNI_VERSION_1_6
 }
 
 #[cfg(test)]
