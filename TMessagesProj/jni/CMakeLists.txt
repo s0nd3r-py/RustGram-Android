@@ -215,7 +215,6 @@ set(NATIVE_LIB "tmessages.49")
 
 #tmessages
 add_library(${NATIVE_LIB} SHARED
-        jni.c
         audio.c
         webm_encoder.c
         intro/IntroRenderer.c

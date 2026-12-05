@@ -5,6 +5,7 @@ mod file_loader;
 mod image_fx;
 mod jni_image;
 mod jni_ocr;
+mod jni_utilities;
 mod media;
 mod mtproto;
 mod ndk_media;
