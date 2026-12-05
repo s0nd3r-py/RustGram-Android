@@ -112,6 +112,7 @@ public class Emoji {
                 loadingEmoji[a][b] = false;
             }
         }
+        SimpleEmojiDrawable.customEmojiBitmapCache.evictAll();
     }
 
     public static void preloadEmoji(CharSequence code) {
@@ -225,6 +226,12 @@ public class Emoji {
             if (code != null) {
                 CompoundEmoji.CompoundEmojiDrawable compoundEmojiDrawable = CompoundEmoji.getCompoundEmojiDrawable(code.toString());
                 if (compoundEmojiDrawable != null) {
+                    if (me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()
+                            || CherrygramCoreConfig.INSTANCE.getSystemEmoji()) {
+                        EmojiDrawable ed = new SimpleEmojiDrawable(code.toString());
+                        ed.setBounds(0, 0, drawImgSize, drawImgSize);
+                        return ed;
+                    }
                     compoundEmojiDrawable.setBounds(0, 0, drawImgSize, drawImgSize);
                     return compoundEmojiDrawable;
                 }
@@ -306,14 +313,20 @@ public class Emoji {
 
     public static class SimpleEmojiDrawable extends EmojiDrawable {
         private DrawableInfo info;
+        private String rawEmoji;
         private static Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
         private static Paint textPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
         private static Rect rect = new Rect();
+        private static final android.util.LruCache<String, Bitmap> customEmojiBitmapCache = new android.util.LruCache<>(384);
         private boolean invert;
 
         public SimpleEmojiDrawable(DrawableInfo i, boolean invert) {
             info = i;
             this.invert = invert;
+        }
+
+        public SimpleEmojiDrawable(String rawEmoji) {
+            this.rawEmoji = rawEmoji;
         }
 
         public DrawableInfo getDrawableInfo() {
@@ -340,15 +353,29 @@ public class Emoji {
             }
 
             boolean useCustomPack = me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack();
-            if (useCustomPack || CherrygramCoreConfig.INSTANCE.getSystemEmoji()) {
-                String emoji = fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
-                android.graphics.Typeface customTf = useCustomPack ? me.s0nd3r.rustgram.core.RustEmojiManager.getActiveEmojiTypeface() : null;
-                textPaint.setTypeface(customTf != null ? customTf : FontHelper.getSystemEmojiTypeface());
-                textPaint.setTextAlign(Paint.Align.CENTER);
-                textPaint.setTextSize(b.height() * 0.78f);
-                Paint.FontMetrics fm = textPaint.getFontMetrics();
-                float baseY = b.centerY() - (fm.ascent + fm.descent) * 0.5f;
-                canvas.drawText(emoji, 0, emoji.length(), b.centerX(), baseY, textPaint);
+            if (rawEmoji != null || useCustomPack || CherrygramCoreConfig.INSTANCE.getSystemEmoji()) {
+                String emoji = rawEmoji != null ? rawEmoji : fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
+                int targetPx = Math.max(16, Math.min(192, ((Math.max(b.width(), b.height()) + 7) / 8) * 8));
+                String packKey = useCustomPack
+                        ? uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getEmojiPack()
+                        : "system";
+                String cacheKey = packKey + "|" + emoji + "|" + targetPx;
+                Bitmap cached = customEmojiBitmapCache.get(cacheKey);
+                if (cached == null) {
+                    android.graphics.Typeface customTf = useCustomPack ? me.s0nd3r.rustgram.core.RustEmojiManager.getActiveEmojiTypeface() : null;
+                    synchronized (textPaint) {
+                        textPaint.setTypeface(customTf != null ? customTf : FontHelper.getSystemEmojiTypeface());
+                        textPaint.setTextAlign(Paint.Align.CENTER);
+                        textPaint.setTextSize(targetPx * 0.78f);
+                        Paint.FontMetrics fm = textPaint.getFontMetrics();
+                        float baseY = targetPx * 0.5f - (fm.ascent + fm.descent) * 0.5f;
+                        cached = Bitmap.createBitmap(targetPx, targetPx, Bitmap.Config.ARGB_8888);
+                        Canvas offscreen = new Canvas(cached);
+                        offscreen.drawText(emoji, 0, emoji.length(), targetPx * 0.5f, baseY, textPaint);
+                    }
+                    customEmojiBitmapCache.put(cacheKey, cached);
+                }
+                canvas.drawBitmap(cached, null, b, paint);
                 return;
             }
 
@@ -389,14 +416,15 @@ public class Emoji {
 
         @Override
         public boolean isLoaded() {
-            return me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()
+            return rawEmoji != null
+                    || me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()
                     || CherrygramCoreConfig.INSTANCE.getSystemEmoji()
-                    || emojiBmp[info.page][info.page2] != null;
+                    || (info != null && emojiBmp[info.page][info.page2] != null);
         }
 
         @Override
         public void preload() {
-            if (!isLoaded()) {
+            if (!isLoaded() && info != null) {
                 loadEmoji(info.page, info.page2);
             }
         }

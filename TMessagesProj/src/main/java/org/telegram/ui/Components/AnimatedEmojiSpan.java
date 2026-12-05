@@ -594,19 +594,24 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
                     if (holder == null) {
                         holder = new AnimatedEmojiHolder(view, invalidateParent);
                         holder.layout = textLayout;
-                        int localCacheType = span.standard ? AnimatedEmojiDrawable.STANDARD_LOTTIE_FRAME : (span.cacheType < 0 ? cacheType : span.cacheType);
-                        if (span.documentAbsolutePath != null) {
-                            holder.drawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, localCacheType, span.getDocumentId(), span.documentAbsolutePath);
-                        } else if (span.document != null) {
-                            holder.drawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, localCacheType, span.document);
-                        } else if (span.documentId != 0) {
-                            holder.drawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, localCacheType, span.documentId, null);
-                        }
-                        if ((span.cacheType == AnimatedEmojiDrawable.CACHE_TYPE_STANDARD_EMOJI || span.cacheType == AnimatedEmojiDrawable.CACHE_TYPE_ALERT_STANDARD_EMOJI) && !TextUtils.isEmpty(span.emoji)) {
-                            if (holder.drawable != null) {
-                                holder.drawable.setupEmojiThumb(span.emoji);
-                            } else {
-                                holder.thumbDrawable = Emoji.getEmojiDrawable(span.emoji);
+                        if (span.standard && me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack() && !TextUtils.isEmpty(span.emoji)) {
+                            holder.drawable = null;
+                            holder.thumbDrawable = Emoji.getEmojiDrawable(span.emoji);
+                        } else {
+                            int localCacheType = span.standard ? AnimatedEmojiDrawable.STANDARD_LOTTIE_FRAME : (span.cacheType < 0 ? cacheType : span.cacheType);
+                            if (span.documentAbsolutePath != null) {
+                                holder.drawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, localCacheType, span.getDocumentId(), span.documentAbsolutePath);
+                            } else if (span.document != null) {
+                                holder.drawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, localCacheType, span.document);
+                            } else if (span.documentId != 0) {
+                                holder.drawable = AnimatedEmojiDrawable.make(UserConfig.selectedAccount, localCacheType, span.documentId, null);
+                            }
+                            if ((span.cacheType == AnimatedEmojiDrawable.CACHE_TYPE_STANDARD_EMOJI || span.cacheType == AnimatedEmojiDrawable.CACHE_TYPE_ALERT_STANDARD_EMOJI) && !TextUtils.isEmpty(span.emoji)) {
+                                if (holder.drawable != null) {
+                                    holder.drawable.setupEmojiThumb(span.emoji);
+                                } else {
+                                    holder.thumbDrawable = Emoji.getEmojiDrawable(span.emoji);
+                                }
                             }
                         }
                         holder.insideSpoiler = isInsideSpoiler(textLayout, spanned.getSpanStart(span), spanned.getSpanEnd(span));
