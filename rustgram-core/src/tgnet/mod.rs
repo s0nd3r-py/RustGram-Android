@@ -7,7 +7,9 @@ pub mod connection;
 pub mod datacenter;
 pub mod defines;
 pub mod handshake;
+pub mod manager;
 pub mod mtproto_scheme;
+pub mod request;
 pub mod session;
 pub mod tls_hello;
 pub mod transport;
@@ -566,6 +568,104 @@ mod tests {
             .unwrap();
         assert!(pkt.limit() >= 24 + 32 + 8 + 12);
         let _ = HandshakeType::Perm;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layer5_requests_and_manager_lifecycle() {
+        use super::api_scheme::TlDataJson;
+        use super::manager::{check_phone_by_prefix_rules, decode_secret, get_instance, InitParams};
+        use super::request::{RpcPayload, RequestCallback, Request};
+        use super::defines::ConnectionType;
+
+        // 1. Secret decoding (hex + base64url).
+        let s_hex = decode_secret("ee000102030405060708090a0b0c0d0e0f10676f6f676c652e636f6d");
+        assert_eq!(s_hex[0], 0xee);
+        assert_eq!(s_hex.len(), 28);
+        let s_b64 = decode_secret("3QABAgMEBQYHCAkKCwwNDg8Q");
+        assert_eq!(s_b64[0], 0xdd);
+
+        // 2. Prefix rules check: (phone, rules).
+        assert!(check_phone_by_prefix_rules("380501234567", "+380,+48"));
+        assert!(!check_phone_by_prefix_rules("48501234567", "+380"));
+        assert!(check_phone_by_prefix_rules("48501234567", "+,-380"));
+        assert!(!check_phone_by_prefix_rules("380501234567", "+,-380"));
+
+        // 3. Captcha wrapper removal & serialization.
+        let inner = vec![0xaa, 0xbb, 0xcc, 0xdd];
+        let wrapped = RpcPayload::InvokeWithReCaptcha {
+            token: "tok123".into(),
+            query: Box::new(RpcPayload::InvokeWithGooglePlayIntegrity {
+                nonce: "n1".into(),
+                token: "t1".into(),
+                query: Box::new(RpcPayload::ApiRaw(inner.clone())),
+            }),
+        };
+        let unwrapped = wrapped.remove_captcha_wrappers();
+        match unwrapped {
+            RpcPayload::InvokeWithGooglePlayIntegrity { query, .. } => match *query {
+                RpcPayload::ApiRaw(v) => assert_eq!(v, inner),
+                _ => panic!("expected ApiRaw"),
+            },
+            _ => panic!("expected stripped InvokeWithReCaptcha"),
+        }
+
+        // 4. Compression threshold behavior on Request payload.
+        let big = vec![0x42u8; 4096];
+        let mut req = Request::new(
+            0,
+            1,
+            ConnectionType::Generic as u32,
+            0,
+            2,
+            0,
+            RpcPayload::ApiRaw(big.clone()),
+            RequestCallback::None,
+        );
+        req.payload.try_compress_if_smaller().unwrap();
+        assert!(req.payload.get_object_size().unwrap() < big.len());
+
+        // 5. ConnectionsManagerHandle singleton init & actor commands on instance 77 (isolated test slot).
+        let dir = std::env::temp_dir().join(format!("rg_mgr_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mgr = get_instance(77);
+        mgr.init(InitParams {
+            version: 1,
+            layer: 200,
+            api_id: 12345,
+            device_model: "Pixel".into(),
+            system_version: "15".into(),
+            app_version: "1.0".into(),
+            system_lang_code: "en".into(),
+            lang_code: "en".into(),
+            config_path: dir.to_string_lossy().to_string(),
+            log_path: "".into(),
+            reg_id: "".into(),
+            cert_fingerprint: "".into(),
+            installer_id: "".into(),
+            package_id: "".into(),
+            timezone_offset: 0,
+            user_id: 42,
+            user_premium: false,
+            enable_push_connection: false,
+            has_network: false,
+            network_type: 0,
+            performance_class: 1,
+            is_paused: true,
+        });
+        mgr.apply_datacenter_address(2, "149.154.167.51".into(), 443);
+        mgr.set_proxy_settings(
+            "127.0.0.1".into(),
+            1080,
+            "".into(),
+            "".into(),
+            "ee000102030405060708090a0b0c0d0e0f6578616d706c652e636f6d".into(),
+        );
+        mgr.send_java_request(vec![1, 2, 3, 4], 0, 2, ConnectionType::Generic as u32, true, 9001, 0);
+        mgr.cancel_request(9001, false);
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        assert_eq!(mgr.current_datacenter_id(), 2);
+        let _ = TlDataJson { data: "{}".into() };
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

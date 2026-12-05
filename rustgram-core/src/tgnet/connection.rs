@@ -154,6 +154,7 @@ pub struct Connection {
     pub last_reconnect_timeout_ms: u32,
     pub current_timeout_secs: u64,
     pub received_data_amount: usize,
+    pub override_proxy: Option<ProxyConfig>,
     outbound_tx: Option<mpsc::UnboundedSender<OutboundPacket>>,
     cancel_tx: Option<watch::Sender<bool>>,
 }
@@ -188,6 +189,7 @@ impl Connection {
             last_reconnect_timeout_ms: 100,
             current_timeout_secs: 4,
             received_data_amount: 0,
+            override_proxy: None,
             outbound_tx: None,
             cancel_tx: None,
         }
