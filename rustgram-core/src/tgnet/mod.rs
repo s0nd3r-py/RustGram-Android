@@ -1,8 +1,10 @@
 //! Pure async Rust replacement for `TMessagesProj/jni/tgnet/`.
 
+pub mod api_scheme;
 pub mod buffers;
 pub mod config;
 pub mod defines;
+pub mod mtproto_scheme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TgNetError {
@@ -175,5 +177,110 @@ mod tests {
         assert!(free_budget.acquire(2, false, 1024 * 1024));
         assert!(!free_budget.acquire(2, false, 1));
         assert!(free_budget.acquire(2, false, 0));
+    }
+
+    #[test]
+    fn api_and_mtproto_schemes_roundtrip() {
+        use super::api_scheme::{
+            Reaction, TlConfig, TlDcOption, TlUser, TlUserData, UserLayer,
+        };
+        use super::mtproto_scheme::{
+            deserialize_server_message, JsonValue, ParsedMtprotoObject, TlGzipPacked,
+            TlJsonObjectValue, TlMsgsAck,
+        };
+
+        let dc = TlDcOption {
+            flags: 1024 | 1 | 4 | 16,
+            ipv6: true,
+            media_only: false,
+            tcpo_only: true,
+            cdn: false,
+            is_static: true,
+            this_port_only: false,
+            force_try_ipv6: false,
+            id: 2,
+            ip_address: "149.154.167.50".to_string(),
+            port: 443,
+            secret: Some(vec![0xaa, 0xbb, 0xcc]),
+        };
+
+        let cfg = TlConfig {
+            flags: 1 | 128 | 4 | 32768 | 65536,
+            date: 1700000000,
+            expires: 1700003600,
+            test_mode: false,
+            this_dc: 2,
+            dc_options: vec![dc.clone()],
+            dc_txt_domain_name: "apv3.stel.com".to_string(),
+            chat_size_max: 200,
+            megagroup_size_max: 200000,
+            forwarded_count_max: 100,
+            tmp_sessions: 1,
+            me_url_prefix: "https://t.me/".to_string(),
+            autoupdate_url_prefix: "https://t.me/dl".to_string(),
+            suggested_lang_code: "ru".to_string(),
+            lang_pack_version: 5,
+            base_lang_pack_version: 3,
+            reactions_default: Some(Reaction::Emoji {
+                emoticon: "👍".to_string(),
+            }),
+            autologin_token: "tok123".to_string(),
+            ..Default::default()
+        };
+
+        let size = cfg.get_object_size().unwrap();
+        let mut buf = BuffersStorage::global().get_free_buffer(size);
+        cfg.serialize_to_stream(&mut buf).unwrap();
+        assert_eq!(buf.position(), size);
+        buf.flip();
+        let ctor = buf.read_uint32().unwrap();
+        let decoded_cfg = TlConfig::deserialize(&mut buf, ctor).unwrap();
+        assert_eq!(decoded_cfg, cfg);
+
+        let user = TlUser {
+            layer: UserLayer::Current,
+            data: TlUserData {
+                id: 777000,
+                flags: 1 | 2,
+                flags2: 2097152,
+                access_hash: 987654321,
+                first_name: "Telegram".to_string(),
+                linked_community_id: 4242,
+                ..Default::default()
+            },
+        };
+        let u_size = user.get_object_size().unwrap();
+        let mut u_buf = BuffersStorage::global().get_free_buffer(u_size);
+        user.serialize_to_stream(&mut u_buf).unwrap();
+        u_buf.flip();
+        let uc = u_buf.read_uint32().unwrap();
+        assert_eq!(TlUser::deserialize(&mut u_buf, uc).unwrap(), user);
+
+        let ack = TlMsgsAck {
+            msg_ids: vec![101, 202, 303],
+        };
+        let mut abuf = BuffersStorage::global().get_free_buffer(64);
+        ack.serialize_to_stream(&mut abuf).unwrap();
+        abuf.flip();
+        let bytes = abuf.limit();
+        match deserialize_server_message(&mut abuf, bytes, 0).unwrap() {
+            ParsedMtprotoObject::MsgsAck(parsed) => assert_eq!(parsed, ack),
+            _ => panic!("expected MsgsAck"),
+        }
+
+        let json = JsonValue::Object(vec![TlJsonObjectValue {
+            key: "ratio".to_string(),
+            value: JsonValue::Number(1.25),
+        }]);
+        let j_size = json.get_object_size().unwrap();
+        let mut jbuf = BuffersStorage::global().get_free_buffer(j_size);
+        json.serialize_to_stream(&mut jbuf).unwrap();
+        jbuf.flip();
+        let jc = jbuf.read_uint32().unwrap();
+        assert_eq!(JsonValue::deserialize(&mut jbuf, jc).unwrap(), json);
+
+        let compressed = TlGzipPacked::compress(b"hello world hello world hello world").unwrap();
+        let decompressed = TlGzipPacked::decompress(&compressed, 1024).unwrap();
+        assert_eq!(decompressed, b"hello world hello world hello world");
     }
 }
