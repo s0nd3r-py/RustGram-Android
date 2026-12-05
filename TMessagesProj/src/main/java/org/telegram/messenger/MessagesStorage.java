@@ -11420,7 +11420,7 @@ public class MessagesStorage extends BaseController {
             cursor.dispose();
         }
         if (loadMore != null) {
-            cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM chats WHERE uid IN(%s)", TextUtils.join(", ", loadMore)));
+            SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM chats WHERE uid IN(%s)", TextUtils.join(", ", loadMore)));
             while (cursor.next()) {
                 try {
                     NativeByteBuffer data = cursor.byteBufferValue(0);

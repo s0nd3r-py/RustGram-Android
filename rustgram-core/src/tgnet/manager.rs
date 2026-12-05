@@ -1863,7 +1863,11 @@ impl ConnectionsManagerActor {
                 self.process_request_queue(
                     conn_type as u32,
                     dc_id,
-                    if conn_type == ConnectionType::Download { Some(conn_num) } else { None },
+                    if matches!(conn_type, ConnectionType::Download | ConnectionType::Upload) {
+                        Some(conn_num)
+                    } else {
+                        None
+                    },
                 );
             }
         }
@@ -3185,6 +3189,7 @@ impl ConnectionsManagerActor {
                         // ignored
                     } else if dc_id == self.current_datacenter_id || dc_id == self.moving_to_datacenter_id {
                         if (req.connection_type_raw & ConnectionType::Generic as u32) != 0
+                            && (req.request_flags & (request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN)) == 0
                             && self.current_user_id != 0
                         {
                             self.current_user_id = 0;
@@ -3368,7 +3373,7 @@ impl ConnectionsManagerActor {
                 self.save_config();
                 self.registering_for_push = false;
             }
-            InternalRequestKind::AuthExportAuthorization => {
+            InternalRequestKind::AuthExportAuthorization(target_dc_id) => {
                 if let Ok(res) = TlAuthExportedAuthorization::deserialize(stream, ctor) {
                     let imp = TlAuthImportAuthorization {
                         id: res.id,
@@ -3379,14 +3384,14 @@ impl ConnectionsManagerActor {
                         RpcPayload::AuthImportAuthorization(imp),
                         RequestCallback::None,
                         request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN,
-                        dc_id,
+                        target_dc_id,
                         ConnectionType::Generic as u32,
                         true,
                         tok,
                         0,
                         None,
                     );
-                } else if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                } else if let Some(d) = self.datacenters.get_mut(&target_dc_id) {
                     d.exporting_authorization = false;
                 }
             }
@@ -4129,7 +4134,9 @@ impl ConnectionsManagerActor {
                 .and_then(|d| d.connections.get(base_ct, cnum))
                 .map_or(0, |c| c.connection_token);
 
-            if ((req.connection_type_raw & ConnectionType::Generic as u32) != 0 || req.download_size != 0)
+            if ((req.connection_type_raw & ConnectionType::Generic as u32) != 0
+                || base_ct == ConnectionType::Upload
+                || req.download_size != 0)
                 && conn_tok == 0
             {
                 self.requests_queue.push(req);
