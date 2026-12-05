@@ -151,3 +151,49 @@ pub fn enhance_voice_pcm(pcm: &[u8], profile: u8) -> Vec<u8> {
     }
     out
 }
+
+pub fn encode_telegram_waveform(pcm_i16_bytes: &[u8]) -> Vec<u8> {
+    let total_samples = pcm_i16_bytes.len() / 2;
+    if total_samples == 0 {
+        return Vec::new();
+    }
+    const BARS: usize = 100;
+    let out_bytes = (BARS * 5 + 7) / 8;
+    let mut peaks = [0u16; BARS];
+    let step = (total_samples as f32 / BARS as f32).max(1.0);
+    let mut max_peak = 1u32;
+
+    for (bar, peak_slot) in peaks.iter_mut().enumerate() {
+        let start = ((bar as f32) * step).floor() as usize;
+        let end = (((bar + 1) as f32) * step).ceil() as usize;
+        let clamped_end = end.min(total_samples).max(start + 1);
+        let mut peak = 0u16;
+        for idx in start..clamped_end {
+            let off = idx * 2;
+            if off + 1 < pcm_i16_bytes.len() {
+                let sample = i16::from_le_bytes([pcm_i16_bytes[off], pcm_i16_bytes[off + 1]]);
+                let mag = sample.unsigned_abs();
+                if mag > peak {
+                    peak = mag;
+                }
+            }
+        }
+        *peak_slot = peak;
+        if u32::from(peak) > max_peak {
+            max_peak = u32::from(peak);
+        }
+    }
+
+    let mut result = vec![0u8; out_bytes];
+    for (i, &peak) in peaks.iter().enumerate() {
+        let level = ((u32::from(peak) * 31) / max_peak).min(31) as u8;
+        let bit_pos = i * 5;
+        let byte_idx = bit_pos / 8;
+        let bit_shift = bit_pos % 8;
+        result[byte_idx] |= level << bit_shift;
+        if bit_shift > 3 && byte_idx + 1 < result.len() {
+            result[byte_idx + 1] |= level >> (8 - bit_shift);
+        }
+    }
+    result
+}

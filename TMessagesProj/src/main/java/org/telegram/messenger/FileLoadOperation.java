@@ -1912,7 +1912,7 @@ public class FileLoadOperation {
                     cdnIv[14] = (byte) ((offset >> 8) & 0xff);
                     cdnIv[13] = (byte) ((offset >> 16) & 0xff);
                     cdnIv[12] = (byte) ((offset >> 24) & 0xff);
-                    Utilities.aesCtrDecryption(bytes.buffer, cdnKey, cdnIv, 0, bytes.limit());
+                    Utilities.aesCtrDecryptionSafe(bytes.buffer, cdnKey, cdnIv, 0, bytes.limit());
                 }
 
                 boolean finishedDownloading;
@@ -1992,7 +1992,7 @@ public class FileLoadOperation {
                         encryptIv[14] = (byte) ((offset >> 8) & 0xff);
                         encryptIv[13] = (byte) ((offset >> 16) & 0xff);
                         encryptIv[12] = (byte) ((offset >> 24) & 0xff);
-                        Utilities.aesCtrDecryption(bytes.buffer, encryptKey, encryptIv, 0, bytes.limit());
+                        Utilities.aesCtrDecryptionSafe(bytes.buffer, encryptKey, encryptIv, 0, bytes.limit());
                     }
 
                     if (notLoadedBytesRanges != null) {

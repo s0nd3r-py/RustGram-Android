@@ -276,37 +276,49 @@ public class ApplicationLoader extends Application {
             KotlinFragmentsManager.INSTANCE.checkConnection(suspendResult);
         }*/
         SharedPrefsHelper.init(applicationContext);
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
-            UserConfig.getInstance(a).loadConfig();
-            MessagesController.getInstance(a);
-            if (a == 0) {
-                SharedConfig.pushStringStatus = "__FIREBASE_GENERATING_SINCE_" + ConnectionsManager.getInstance(a).getCurrentTime() + "__";
-            } else {
+        final int activeAccount = UserConfig.selectedAccount;
+        UserConfig.getInstance(activeAccount).loadConfig();
+        MessagesController.getInstance(activeAccount);
+        ConnectionsManager.getInstance(activeAccount);
+        TLRPC.User activeUser = UserConfig.getInstance(activeAccount).getCurrentUser();
+        if (activeUser != null) {
+            MessagesController.getInstance(activeAccount).putUser(activeUser, true);
+        }
+        SharedConfig.pushStringStatus = "__FIREBASE_GENERATING_SINCE_" + ConnectionsManager.getInstance(activeAccount).getCurrentTime() + "__";
+        MediaController.getInstance();
+        AndroidUtilities.runOnUIThread(ApplicationLoader::runDeferredPostInit, 600);
+    }
+
+    private static volatile boolean deferredPostInitDone = false;
+
+    public static void runDeferredPostInit() {
+        if (deferredPostInitDone || applicationContext == null || !(applicationContext instanceof ApplicationLoader)) {
+            return;
+        }
+        deferredPostInitDone = true;
+        final ApplicationLoader app = (ApplicationLoader) applicationContext;
+        final int activeAccount = UserConfig.selectedAccount;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (a != activeAccount) {
+                UserConfig.getInstance(a).loadConfig();
+                MessagesController.getInstance(a);
                 ConnectionsManager.getInstance(a);
+                TLRPC.User user = UserConfig.getInstance(a).getCurrentUser();
+                if (user != null) {
+                    MessagesController.getInstance(a).putUser(user, true);
+                }
             }
-            TLRPC.User user = UserConfig.getInstance(a).getCurrentUser();
-            if (user != null) {
-                MessagesController.getInstance(a).putUser(user, true);
+            if (UserConfig.getInstance(a).getCurrentUser() != null) {
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
             }
-        }
-
-        ApplicationLoader app = (ApplicationLoader) ApplicationLoader.applicationContext;
-        app.initPushServices();
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("app initied");
-        }
-
-        MediaController.getInstance();
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             ContactsController.getInstance(a).checkAppAccount();
             DownloadController.getInstance(a);
         }
+        app.initPushServices();
         BillingController.getInstance().startConnection();
-        // HTML widgets: the isolated engine's process up front, after the app's own start, so that a widget's first
-        // frame does not wait for it.
+        app.initCG();
         AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 3000);
+                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 2500);
     }
 
     public ApplicationLoader() {
@@ -363,6 +375,10 @@ public class ApplicationLoader extends Application {
         }
 
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
+        try {
+            me.s0nd3r.rustgram.core.RustEventDispatcher.prewarmColdStart(getFilesDirFixed().getAbsolutePath(), UserConfig.selectedAccount);
+        } catch (Throwable ignore) {
+        }
 
         try {
             ConnectionsManager.native_setJava(false);
@@ -394,12 +410,6 @@ public class ApplicationLoader extends Application {
 
         LauncherIconController.tryFixLauncherIconIfNeeded();
         ProxyRotationController.init();
-
-        //if (BuildConfig.DEBUG_PRIVATE_VERSION) {
-        //    Choreographer60FpsContent.getInstance().addFrameCallback(debugEverySecondChecks, 1);
-        //}
-
-        initCG();
     }
 
     private final Runnable debugEverySecondChecks = () -> AndroidUtilities.runOnUIThread(() -> {

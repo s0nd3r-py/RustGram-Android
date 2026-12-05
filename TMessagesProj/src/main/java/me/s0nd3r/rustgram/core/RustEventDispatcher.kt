@@ -597,7 +597,16 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
         val w = bitmap.width
         val h = bitmap.height
-        if (w <= 0 || h <= 0 || w * h > 512 * 512) {
+        if (w <= 0 || h <= 0) {
+            return false
+        }
+        try {
+            if (RustNativeBridge.nativeStackBlurBitmap(bitmap, radius.coerceAtLeast(1))) {
+                return true
+            }
+        } catch (_: Throwable) {
+        }
+        if (w * h > 512 * 512) {
             return false
         }
         return try {
@@ -872,6 +881,54 @@ object RustEventDispatcher : RustCoreEventCallback {
             rgbaToBitmap(blurred, w, h, source.config ?: Bitmap.Config.ARGB_8888)
         } catch (_: Throwable) {
             source
+        }
+    }
+
+    @JvmStatic
+    fun prewarmColdStart(filesDir: String, account: Int) {
+        if (!ensureInitialized() || filesDir.isEmpty()) {
+            return
+        }
+        try {
+            coldStartPrewarm(filesDir, account)
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun getPrewarmedDialogs(account: Int): List<RustCachedDialog> {
+        if (!initialized.get()) {
+            return emptyList()
+        }
+        return try {
+            coldStartGetDialogs(account)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    @JvmStatic
+    fun getColdStartWarmupMs(): Long {
+        if (!initialized.get()) {
+            return 0L
+        }
+        return try {
+            coldStartWarmupMs().toLong()
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    @JvmStatic
+    fun encodeVoiceWaveform(pcm: ByteArray): ByteArray? {
+        if (!initialized.get() || pcm.isEmpty()) {
+            return null
+        }
+        return try {
+            val out = RustNativeBridge.nativeEncodeWaveform(pcm)
+            if (out.isNotEmpty()) out else dspEncodeWaveform(pcm)
+        } catch (_: Throwable) {
+            null
         }
     }
 }

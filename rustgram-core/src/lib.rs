@@ -1,9 +1,11 @@
+mod cold_start;
 mod dsp;
 mod error;
 mod file_loader;
 mod image_fx;
 mod media;
 mod mtproto;
+mod ndk_media;
 mod net_engine;
 mod plugin_vm;
 mod runtime;
@@ -11,11 +13,17 @@ mod storage;
 mod text_engine;
 mod theme_engine;
 mod tl;
+pub mod tl_codec;
 mod updates;
 mod vault;
 
+use crate::cold_start::{
+    get_prewarmed_dialogs, last_cold_start_warmup_ms, prewarm_account_sync,
+    trigger_cold_start_prewarm, RustWarmSnapshot,
+};
 use crate::dsp::{
-    analyze_pcm_beat, enhance_voice_pcm, mix_stereo_pcm16_to_mono, PcmBeatResult, StereoMixResult,
+    analyze_pcm_beat, encode_telegram_waveform, enhance_voice_pcm, mix_stereo_pcm16_to_mono,
+    PcmBeatResult, StereoMixResult,
 };
 use crate::error::{RustGramError, RustResult};
 use crate::file_loader::{ChunkPlanItem, FileTransferProgress, ParallelFileLoader};
@@ -665,6 +673,31 @@ pub fn plugin_run_send_hooks(message: String) -> RustResult<RustPluginHookOutcom
     run_send_message_hooks(&message)
 }
 
+#[uniffi::export]
+pub fn cold_start_prewarm(files_dir: String, account: i32) {
+    trigger_cold_start_prewarm(files_dir, account);
+}
+
+#[uniffi::export]
+pub fn cold_start_prewarm_sync(files_dir: String, account: i32) -> RustWarmSnapshot {
+    prewarm_account_sync(&files_dir, account)
+}
+
+#[uniffi::export]
+pub fn cold_start_get_dialogs(account: i32) -> Vec<CachedDialog> {
+    get_prewarmed_dialogs(account)
+}
+
+#[uniffi::export]
+pub fn cold_start_warmup_ms() -> u64 {
+    last_cold_start_warmup_ms()
+}
+
+#[uniffi::export]
+pub fn dsp_encode_waveform(pcm_i16_bytes: Vec<u8>) -> Vec<u8> {
+    encode_telegram_waveform(&pcm_i16_bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -898,5 +931,40 @@ class ShrugPlugin(BasePlugin):
             assert_eq!(res.text, "hello ¯\\_(ツ)_/¯");
         }
         let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn tl_codec_waveform_and_cold_start_work() {
+        let mut w = tl_codec::TlWriter::with_capacity(64);
+        w.write_u32(0x1234_5678);
+        w.write_i32(-42);
+        w.write_i64(-987_654_321_012);
+        w.write_f64(3.5);
+        w.write_bool(true);
+        w.write_str("RustGram TL");
+        let long_payload = vec![0xABu8; 300];
+        w.write_bytes(&long_payload);
+        let bytes = w.into_vec();
+        let mut r = tl_codec::TlReader::new(&bytes);
+        assert_eq!(r.read_u32().ok(), Some(0x1234_5678));
+        assert_eq!(r.read_i32().ok(), Some(-42));
+        assert_eq!(r.read_i64().ok(), Some(-987_654_321_012));
+        assert_eq!(r.read_f64().ok(), Some(3.5));
+        assert_eq!(r.read_bool().ok(), Some(true));
+        assert_eq!(r.read_str().ok().as_deref(), Some("RustGram TL"));
+        assert_eq!(r.read_bytes().ok(), Some(long_payload.as_slice()));
+
+        let mut pcm = Vec::with_capacity(400);
+        for i in 0..200i16 {
+            pcm.extend_from_slice(&(i.wrapping_mul(120)).to_le_bytes());
+        }
+        let wf = dsp_encode_waveform(pcm);
+        assert_eq!(wf.len(), 63);
+
+        let dir = std::env::temp_dir().join(format!("rg_cold_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let snap = cold_start_prewarm_sync(dir.to_string_lossy().to_string(), 0);
+        assert_eq!(snap.account, 0);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
