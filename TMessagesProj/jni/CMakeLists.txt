@@ -217,7 +217,6 @@ set(NATIVE_LIB "tmessages.49")
 add_library(${NATIVE_LIB} SHARED
         audio.c
         webm_encoder.c
-        intro/IntroRenderer.c
         SqliteWrapper.cpp
         utilities.cpp
         gifvideo.cpp
