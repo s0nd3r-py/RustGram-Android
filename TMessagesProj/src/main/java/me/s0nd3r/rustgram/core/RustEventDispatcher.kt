@@ -932,7 +932,7 @@ object RustEventDispatcher : RustCoreEventCallback {
     }
 
     @JvmStatic
-    fun getPrewarmedDialogs(account: Int): List<RustCachedDialog> {
+    fun getPrewarmedDialogs(account: Int): List<CachedDialog> {
         if (!initialized.get()) {
             return emptyList()
         }
