@@ -84,6 +84,7 @@ public class NativeLoader {
             try {
                 System.load(destLocalFile.getAbsolutePath());
                 nativeLoaded = true;
+                me.s0nd3r.rustgram.core.RustEventDispatcher.ensureInitialized();
             } catch (Error e) {
                 FileLog.e(e);
             }

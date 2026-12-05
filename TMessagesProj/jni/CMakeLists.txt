@@ -218,7 +218,6 @@ add_library(${NATIVE_LIB} SHARED
         jni.c
         audio.c
         webm_encoder.c
-        image.cpp
         intro/IntroRenderer.c
         SqliteWrapper.cpp
         utilities.cpp
@@ -226,9 +225,6 @@ add_library(${NATIVE_LIB} SHARED
         lottie.cpp
         TgNetWrapper.cpp
         ffmpeg_jni.cc
-        fast-edge.cpp
-        genann.c
-        secureid_ocr.cpp
         tde2e/bridge.cpp
         tests.cpp
 )
