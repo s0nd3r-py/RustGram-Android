@@ -23,20 +23,16 @@
                         android:pathData="M0 0H192V192H0z">
                         <aapt:attr name="android:fillColor">
                             <gradient
-                                android:type="linear"
-                                android:startX="192"
-                                android:startY="0"
-                                android:endX="0"
-                                android:endY="192">
+                                android:type="radial"
+                                android:centerX="96"
+                                android:centerY="96"
+                                android:gradientRadius="136">
                                 <item
-                                    android:color="#FFF97316"
-                                    android:offset="0.09"/>
+                                    android:color="#FF121212"
+                                    android:offset="0.0"/>
                                 <item
-                                    android:color="#FFC2410C"
-                                    android:offset="0.45"/>
-                                <item
-                                    android:color="#FF18110E"
-                                    android:offset="0.83"/>
+                                    android:color="#FF000000"
+                                    android:offset="1.0"/>
                             </gradient>
                         </aapt:attr>
                     </path>

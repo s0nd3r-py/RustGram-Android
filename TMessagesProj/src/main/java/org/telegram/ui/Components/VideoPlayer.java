@@ -109,8 +109,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-import uz.unnarsx.cherrygram.profile.CGProfileMusicBeat;
-
 @SuppressLint("NewApi")
 @OptIn(markerClass = UnstableApi.class)
 public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsListener, NotificationCenter.NotificationCenterDelegate {
@@ -1824,7 +1822,6 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
     private class VisualizerBufferSink implements TeeAudioProcessor.AudioBufferSink {
 
-        private final CGProfileMusicBeat cgMusicBeat = new CGProfileMusicBeat();
         private final int BUFFER_SIZE = 1024;
         private final int MAX_BUFFER_SIZE = BUFFER_SIZE * 8;
         FourierTransform.FFT fft = new FourierTransform.FFT(BUFFER_SIZE, 48000);
@@ -1839,7 +1836,6 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
 
         @Override
         public void flush(int sampleRateHz, int channelCount, int encoding) {
-            cgMusicBeat.configure(sampleRateHz, channelCount, encoding);
         }
 
 
@@ -1856,15 +1852,6 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
                     audioVisualizerDelegate.onVisualizerUpdate(false, true, null);
                 }, 80);
                 return;
-            }
-
-            if (CGProfileMusicBeat.hasListeners()) {
-                final float beat = cgMusicBeat.consume(buffer);
-                if (beat >= 0f) {
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (mixedPlayWhenReady) CGProfileMusicBeat.dispatch(beat);
-                    }, CGProfileMusicBeat.DISPATCH_DELAY_MS);
-                }
             }
 
             if (!audioVisualizerDelegate.needUpdate()) {
