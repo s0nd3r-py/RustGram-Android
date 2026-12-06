@@ -226,11 +226,11 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             if (child.currentBackgroundDrawable == null) continue
 
             val cellY = listY + child.y
-            val bLeft = child.x + child.backgroundDrawableLeft.toFloat()
-            val bRight = child.x + child.backgroundDrawableRight.toFloat()
-            val bTop = cellY + child.backgroundDrawableTop.toFloat()
-            val bBottom = cellY + child.backgroundDrawableBottom.toFloat()
-            if (bRight - bLeft < AndroidUtilities.dp(42) || bBottom - bTop < AndroidUtilities.dp(16)) {
+            val bLeft = child.x + child.getBackgroundDrawableLeft().toFloat()
+            val bRight = child.x + child.getBackgroundDrawableRight().toFloat()
+            val bTop = cellY + child.getBackgroundDrawableTop().toFloat()
+            val bBottom = cellY + child.getBackgroundDrawableBottom().toFloat()
+            if (bRight - bLeft < AndroidUtilities.dp(42f) || bBottom - bTop < AndroidUtilities.dp(16f)) {
                 continue
             }
             val base = count * 4
@@ -250,7 +250,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         pendingScrollDy = 0f
 
         val topInset = topInsetProvider?.invoke() ?: 0f
-        val bottomInset = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8).toFloat()
+        val bottomInset = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
         val pixelSize = resolvePixelSize()
         val paletteMode = CherrygramAppearanceConfig.clawdPetColor
         val accent = resolveAccentArgb()
@@ -316,7 +316,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         if (!shouldRender() || lastRectCount <= 0) {
             return false
         }
-        val slop = AndroidUtilities.dp(10).toFloat()
+        val slop = AndroidUtilities.dp(10f).toFloat()
         val x = event.x
         val y = event.y
         val inside = x >= (hitLeft - slop) && x <= (hitRight + slop)
