@@ -7083,6 +7083,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onPause() {
         super.onPause();
+        me.s0nd3r.rustgram.presence.RustPresenceManager.onForegroundPause();
         isResumed = false;
         WidgetMedia.onAppPaused(true);
         PipCoordinator.getInstance().onActivityPause(this);
@@ -7410,6 +7411,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         super.onResume();
+        me.s0nd3r.rustgram.presence.RustPresenceManager.startPolling();
         instance = this;
         WidgetMedia.onAppPaused(false);
         isResumed = true;
