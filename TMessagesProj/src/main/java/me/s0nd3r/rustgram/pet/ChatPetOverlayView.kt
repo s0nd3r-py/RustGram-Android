@@ -7,7 +7,9 @@ import android.graphics.RectF
 import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import me.s0nd3r.rustgram.core.RustNativeBridge
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.ui.ActionBar.Theme
@@ -18,11 +20,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.IntBuffer
+import kotlin.math.abs
 
 /**
  * 120/144Hz Choreographer-driven pixel-art Clawd mascot overlay powered by rustgram-core physics.
- * Uses persistent DirectByteBuffers for zero-allocation frame stepping and strict hit-test
- * transparency so underlying lists and messages remain 100% responsive.
+ * Uses persistent DirectByteBuffers for zero-allocation frame stepping, adaptive idle/fling throttling,
+ * interactive drag-and-throw / double-tap flip gestures, and strict touch pass-through outside Clawd.
  */
 open class ChatPetOverlayView @JvmOverloads constructor(
     context: Context,
@@ -32,12 +35,23 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     companion object {
         private const val MAX_BUBBLES = 64
         private const val MAX_RECTS = 640
+
+        const val EVENT_MESSAGE_SENT = 1
+        const val EVENT_MESSAGE_RECEIVED = 2
+        const val EVENT_DOUBLE_TAP = 3
+
+        private const val IDLE_STEP_INTERVAL_NS = 95_000_000L // ~10.5 Hz when stationary/sleeping
+        private const val FLING_STEP_INTERVAL_NS = 24_000_000L // ~41 Hz while RecyclerView flings
     }
 
     private var nativeHandle: Long = 0L
     private var choreographerRunning: Boolean = false
     private var lastFrameNs: Long = 0L
+    private var lastStepNs: Long = 0L
     private var pendingScrollDy: Float = 0f
+    private var scrollSettling: Boolean = false
+    private var isSettledIdle: Boolean = false
+    private var lastSubmittedHash: Int = 0
 
     private var linkedListView: RecyclerListView? = null
     private var topInsetProvider: (() -> Float)? = null
@@ -50,6 +64,18 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var hitTop: Float = -1000f
     private var hitRight: Float = -1000f
     private var hitBottom: Float = -1000f
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
+    private var velocityTracker: VelocityTracker? = null
+    private var draggingPet: Boolean = false
+    private var trackingTouch: Boolean = false
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var lastTapMs: Long = 0L
+
+    private val listWindowLoc = IntArray(2)
+    private val selfWindowLoc = IntArray(2)
 
     private val pixelPaint = Paint().apply {
         style = Paint.Style.FILL
@@ -95,14 +121,32 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 }
                 return
             }
-            val dt = if (lastFrameNs == 0L) {
+
+            if (!draggingPet && abs(pendingScrollDy) < 0.01f) {
+                val minInterval = when {
+                    scrollSettling -> FLING_STEP_INTERVAL_NS
+                    isSettledIdle -> IDLE_STEP_INTERVAL_NS
+                    else -> 0L
+                }
+                if (minInterval > 0L && lastStepNs != 0L && (frameTimeNanos - lastStepNs) < minInterval) {
+                    Choreographer.getInstance().postFrameCallback(this)
+                    return
+                }
+            }
+
+            val refNs = if (lastStepNs != 0L) lastStepNs else lastFrameNs
+            val dt = if (refNs == 0L) {
                 0.016f
             } else {
-                ((frameTimeNanos - lastFrameNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
+                ((frameTimeNanos - refNs) / 1_000_000_000.0).toFloat().coerceIn(0.001f, 0.05f)
             }
             lastFrameNs = frameTimeNanos
-            stepSimulation(dt)
-            invalidate()
+            lastStepNs = frameTimeNanos
+
+            val needsDraw = stepSimulation(dt)
+            if (needsDraw) {
+                invalidate()
+            }
             Choreographer.getInstance().postFrameCallback(this)
         }
     }
@@ -142,10 +186,35 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         customAccentProvider = provider
     }
 
+    fun setScrollSettling(settling: Boolean) {
+        if (scrollSettling != settling) {
+            scrollSettling = settling
+            if (!settling) {
+                lastStepNs = 0L
+                isSettledIdle = false
+                if (isAttachedToWindow && shouldRender()) {
+                    startTicker()
+                }
+            }
+        }
+    }
+
     fun notifyScroll(dy: Int) {
         if (dy != 0) {
             // RecyclerView dy > 0 moves list contents UP on screen (-dy)
             pendingScrollDy -= dy.toFloat()
+            isSettledIdle = false
+        }
+    }
+
+    fun notifyMessageEvent(eventKind: Int) {
+        if (!shouldRender() || nativeHandle == 0L) return
+        try {
+            RustNativeBridge.nativePetNotifyEvent(nativeHandle, eventKind)
+            isSettledIdle = false
+            lastStepNs = 0L
+            startTicker()
+        } catch (_: Throwable) {
         }
     }
 
@@ -156,6 +225,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             } catch (_: Throwable) {
             }
         }
+        isSettledIdle = false
+        lastStepNs = 0L
         invalidate()
     }
 
@@ -163,6 +234,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         val active = shouldRender()
         visibility = if (active || previewMode) VISIBLE else GONE
         if (active && isAttachedToWindow) {
+            isSettledIdle = false
+            lastStepNs = 0L
             startTicker()
         } else if (!active) {
             stopTicker()
@@ -206,53 +279,59 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             val w = width.toFloat()
             val h = height.toFloat()
             if (w <= 0f || h <= 0f) return 0
-            // Bubble 1 (incoming-style left/mid) & Bubble 2 (outgoing-style right/upper)
-            bubblesFloatBuf.put(0, w * 0.10f)
-            bubblesFloatBuf.put(1, h * 0.66f)
-            bubblesFloatBuf.put(2, w * 0.56f)
-            bubblesFloatBuf.put(3, h * 0.88f)
+            // Exact alignment with ClawdPetPreviewView authentic Telegram bubbles
+            bubblesFloatBuf.put(0, AndroidUtilities.dp(16f).toFloat())
+            bubblesFloatBuf.put(1, h * 0.56f)
+            bubblesFloatBuf.put(2, (w * 0.62f).coerceAtLeast(AndroidUtilities.dp(160f).toFloat()))
+            bubblesFloatBuf.put(3, h * 0.87f)
             bubbleIdsIntBuf.put(0, -1)
 
-            bubblesFloatBuf.put(4, w * 0.48f)
-            bubblesFloatBuf.put(5, h * 0.38f)
-            bubblesFloatBuf.put(6, w * 0.90f)
-            bubblesFloatBuf.put(7, h * 0.58f)
+            bubblesFloatBuf.put(4, (w * 0.42f).coerceAtMost(w - AndroidUtilities.dp(160f).toFloat()))
+            bubblesFloatBuf.put(5, h * 0.25f)
+            bubblesFloatBuf.put(6, w - AndroidUtilities.dp(16f).toFloat())
+            bubblesFloatBuf.put(7, h * 0.50f)
             bubbleIdsIntBuf.put(1, -2)
             return 2
         }
 
         val listView = linkedListView ?: return 0
-        val listY = listView.y
+        listView.getLocationInWindow(listWindowLoc)
+        this.getLocationInWindow(selfWindowLoc)
+        val offsetX = (listWindowLoc[0] - selfWindowLoc[0]).toFloat()
+        val offsetY = (listWindowLoc[1] - selfWindowLoc[1]).toFloat()
+
         val childCount = listView.childCount
         var count = 0
         for (i in 0 until childCount) {
             if (count >= MAX_BUBBLES) break
             val child = listView.getChildAt(i)
             if (child !is ChatMessageCell || child.visibility != VISIBLE) continue
-            val drawable = child.currentBackgroundDrawable ?: continue
             val msgObj = child.messageObject
             if (msgObj != null && (msgObj.shouldDrawWithoutBackground() || msgObj.isDateObject)) {
                 continue
             }
 
-            val cellY = listY + child.y
-            val b = drawable.bounds
             val bLeft: Float
             val bRight: Float
             val bTop: Float
             val bBottom: Float
-            if (b != null && b.width() > AndroidUtilities.dp(36f) && b.height() > AndroidUtilities.dp(14f)) {
-                bLeft = child.x + b.left.toFloat() + AndroidUtilities.dp(4f)
-                bRight = child.x + b.right.toFloat() - AndroidUtilities.dp(4f)
-                // MessageDrawable includes ~2.5dp top shadow inset outside the visible bubble roof
-                bTop = cellY + b.top.toFloat() + AndroidUtilities.dp(2.5f)
-                bBottom = cellY + b.bottom.toFloat() - AndroidUtilities.dp(2f)
+            val childX = offsetX + child.x
+            val childY = offsetY + child.y
+
+            if (child.isPetBubbleValid) {
+                bLeft = childX + child.petBubbleLeft
+                bTop = childY + child.petBubbleTop
+                bRight = childX + child.petBubbleRight
+                bBottom = childY + child.petBubbleBottom
             } else {
-                bLeft = child.x + child.getBackgroundDrawableLeft().toFloat() + AndroidUtilities.dp(4f)
-                bRight = child.x + child.getBackgroundDrawableRight().toFloat() - AndroidUtilities.dp(4f)
-                bTop = cellY + child.getBackgroundDrawableTop().toFloat() + AndroidUtilities.dp(2.5f)
-                bBottom = cellY + child.getBackgroundDrawableBottom().toFloat() - AndroidUtilities.dp(2f)
+                val drawable = child.currentBackgroundDrawable ?: continue
+                bLeft = childX + child.getBackgroundDrawableLeft().toFloat() + AndroidUtilities.dp(4f)
+                bRight = childX + child.getBackgroundDrawableRight().toFloat() - AndroidUtilities.dp(4f)
+                bTop = childY + child.getBackgroundDrawableTop().toFloat() + AndroidUtilities.dp(2.5f)
+                bBottom = childY + child.getBackgroundDrawableBottom().toFloat() - AndroidUtilities.dp(2f)
+                if (drawable.bounds == null) continue
             }
+
             if (bRight - bLeft < AndroidUtilities.dp(40f) || bBottom - bTop < AndroidUtilities.dp(14f)) {
                 continue
             }
@@ -267,8 +346,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         return count
     }
 
-    private fun stepSimulation(dtSec: Float) {
-        if (nativeHandle == 0L || width <= 0 || height <= 0) return
+    private fun stepSimulation(dtSec: Float): Boolean {
+        if (nativeHandle == 0L || width <= 0 || height <= 0) return false
         val bubbleCount = collectBubbles()
         val scrollDy = pendingScrollDy
         pendingScrollDy = 0f
@@ -302,11 +381,25 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             0
         }
 
-        lastRectCount = rects.coerceIn(0, MAX_RECTS)
+        val newCount = rects.coerceIn(0, MAX_RECTS)
         hitLeft = metaFloatBuf.get(0)
         hitTop = metaFloatBuf.get(1)
         hitRight = metaFloatBuf.get(2)
         hitBottom = metaFloatBuf.get(3)
+        isSettledIdle = metaFloatBuf.get(10) > 0.5f
+
+        var hash = newCount * 31 + hitLeft.toBits() + hitTop.toBits() * 7 + metaFloatBuf.get(9).toBits() * 13
+        if (newCount > 0) {
+            hash = hash * 31 + rectsFloatBuf.get(0).toBits() + colorsIntBuf.get(0)
+            val mid = (newCount / 2) * 4
+            hash = hash * 31 + rectsFloatBuf.get(mid).toBits() + colorsIntBuf.get(newCount / 2)
+            val lastIdx = (newCount - 1) * 4
+            hash = hash * 31 + rectsFloatBuf.get(lastIdx + 1).toBits() + colorsIntBuf.get(newCount - 1)
+        }
+        val changed = newCount != lastRectCount || hash != lastSubmittedHash || draggingPet || abs(scrollDy) > 0.01f
+        lastRectCount = newCount
+        lastSubmittedHash = hash
+        return changed
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -341,28 +434,100 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         if (!shouldRender() || lastRectCount <= 0) {
             return false
         }
-        val slop = AndroidUtilities.dp(10f).toFloat()
+        val slopHit = AndroidUtilities.dp(12f).toFloat()
         val x = event.x
         val y = event.y
-        val inside = x >= (hitLeft - slop) && x <= (hitRight + slop)
-                && y >= (hitTop - slop) && y <= (hitBottom + slop)
+        val inside = x >= (hitLeft - slopHit) && x <= (hitRight + slopHit)
+                && y >= (hitTop - slopHit) && y <= (hitBottom + slopHit)
 
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            if (!inside && !previewMode) {
-                return false
-            }
-            if (inside || previewMode) {
-                try {
-                    if (nativeHandle != 0L) {
-                        RustNativeBridge.nativePetTap(nativeHandle)
-                    }
-                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                } catch (_: Throwable) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!inside && !previewMode) {
+                    return false
                 }
+                trackingTouch = true
+                draggingPet = false
+                downX = x
+                downY = y
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().apply {
+                    addMovement(event)
+                }
+                isSettledIdle = false
+                lastStepNs = 0L
                 startTicker()
                 return true
             }
-            return false
+            MotionEvent.ACTION_MOVE -> {
+                if (!trackingTouch) return false
+                velocityTracker?.addMovement(event)
+                if (!draggingPet) {
+                    val dist = kotlin.math.hypot((x - downX).toDouble(), (y - downY).toDouble()).toFloat()
+                    if (dist > touchSlop) {
+                        draggingPet = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        try {
+                            if (nativeHandle != 0L) {
+                                RustNativeBridge.nativePetDragStart(nativeHandle, x, y)
+                            }
+                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                if (draggingPet && nativeHandle != 0L) {
+                    try {
+                        RustNativeBridge.nativePetDragMove(nativeHandle, x, y)
+                    } catch (_: Throwable) {
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!trackingTouch) return false
+                trackingTouch = false
+                parent?.requestDisallowInterceptTouchEvent(false)
+                if (draggingPet) {
+                    draggingPet = false
+                    var vx = 0f
+                    var vy = 0f
+                    velocityTracker?.let { vt ->
+                        vt.addMovement(event)
+                        vt.computeCurrentVelocity(1000, maxFlingVelocity)
+                        vx = vt.xVelocity
+                        vy = vt.yVelocity
+                        vt.recycle()
+                    }
+                    velocityTracker = null
+                    try {
+                        if (nativeHandle != 0L) {
+                            RustNativeBridge.nativePetDragEnd(nativeHandle, vx, vy)
+                        }
+                    } catch (_: Throwable) {
+                    }
+                } else {
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val isDouble = (now - lastTapMs) < 320L
+                    lastTapMs = if (isDouble) 0L else now
+                    try {
+                        if (nativeHandle != 0L) {
+                            if (isDouble) {
+                                RustNativeBridge.nativePetNotifyEvent(nativeHandle, EVENT_DOUBLE_TAP)
+                            } else {
+                                RustNativeBridge.nativePetTap(nativeHandle)
+                            }
+                        }
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    } catch (_: Throwable) {
+                    }
+                }
+                isSettledIdle = false
+                lastStepNs = 0L
+                startTicker()
+                return true
+            }
         }
         return inside
     }
@@ -383,6 +548,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         if (!choreographerRunning) {
             choreographerRunning = true
             lastFrameNs = 0L
+            lastStepNs = 0L
             Choreographer.getInstance().postFrameCallback(frameCallback)
         }
     }
@@ -397,6 +563,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && shouldRender()) {
+            isSettledIdle = false
+            lastStepNs = 0L
             startTicker()
             invalidate()
         }
@@ -412,6 +580,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         stopTicker()
+        velocityTracker?.recycle()
+        velocityTracker = null
         if (nativeHandle != 0L) {
             val h = nativeHandle
             nativeHandle = 0L

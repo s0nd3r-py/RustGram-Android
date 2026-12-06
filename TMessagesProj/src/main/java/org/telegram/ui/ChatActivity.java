@@ -7237,6 +7237,9 @@ public class ChatActivity extends BaseFragment implements
                         contentView.invalidateBlur();
                         contentView.updateBlurContent();
                     }
+                    if (petOverlayView != null) {
+                        petOverlayView.setScrollSettling(false);
+                    }
                     if (pollHintCell != null) {
                         showPollHintForCell(pollHintCell, -1, pollHintX, pollHintY);
                         pollHintCell = null;
@@ -7272,12 +7275,18 @@ public class ChatActivity extends BaseFragment implements
                         if (contentView != null) {
                             contentView.setScrollSettling(true);
                         }
+                        if (petOverlayView != null) {
+                            petOverlayView.setScrollSettling(true);
+                        }
                     } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
                         if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                             scrollableViewNoiseSuppressor.setScrollSettling(false);
                         }
                         if (contentView != null) {
-                            contentView.setScrollSettling(false);
+                            contentView.setScrollSettling(true);
+                        }
+                        if (petOverlayView != null) {
+                            petOverlayView.setScrollSettling(false);
                         }
                         pollHintCell = null;
                         wasManualScroll = true;
@@ -7351,7 +7360,9 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
                 if (dy != 0) {
-                    contentView.invalidateBlur();
+                    if (recyclerView.getScrollState() != RecyclerView.SCROLL_STATE_SETTLING) {
+                        contentView.invalidateBlur();
+                    }
                     hideHints(true);
                 }
                 if (dy != 0 && scrollingFloatingDate && !currentFloatingTopIsNotMessage) {
@@ -23527,6 +23538,18 @@ public class ChatActivity extends BaseFragment implements
                     invalidatePaidMessagesPriceOnIncoming(arr);
                 }
                 processNewMessages(arr);
+                if (petOverlayView != null && arr != null && !arr.isEmpty()) {
+                    boolean hasOutgoing = false;
+                    for (int a = 0, N = arr.size(); a < N; a++) {
+                        if (arr.get(a).isOutOwner()) {
+                            hasOutgoing = true;
+                            break;
+                        }
+                    }
+                    petOverlayView.notifyMessageEvent(hasOutgoing
+                            ? me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_SENT
+                            : me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_RECEIVED);
+                }
             } else if (ChatObject.isChannel(currentChat) && !currentChat.megagroup && chatInfo != null && did == -chatInfo.linked_chat_id) {
                 for (int a = 0, N = arr.size(); a < N; a++) {
                     MessageObject messageObject = arr.get(a);
@@ -26121,6 +26144,18 @@ public class ChatActivity extends BaseFragment implements
                 final int firstMessageGroupHeight = calculateHeightUntilOutOwner(startRow);
                 botDraftHeightController.setPreviousMessageHeight(firstMessageGroupHeight);
                 processNewMessages(arr);
+                if (petOverlayView != null && arr != null && !arr.isEmpty()) {
+                    boolean hasOutgoing = false;
+                    for (int a = 0, N = arr.size(); a < N; a++) {
+                        if (arr.get(a).isOutOwner()) {
+                            hasOutgoing = true;
+                            break;
+                        }
+                    }
+                    petOverlayView.notifyMessageEvent(hasOutgoing
+                            ? me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_SENT
+                            : me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_RECEIVED);
+                }
             }
             botDraftHeightController.setMessageIdToOverride(arg.messageObject.getId(), arg.messageObject.getGroupId());
             checkSendButtonBlockedByTyping(true);

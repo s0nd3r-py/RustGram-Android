@@ -59,6 +59,65 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetRe
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDragStart(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    x: jfloat,
+    y: jfloat,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_drag_start(x, y);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDragMove(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    x: jfloat,
+    y: jfloat,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_drag_move(x, y);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDragEnd(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    vx: jfloat,
+    vy: jfloat,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_drag_end(vx, vy);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetNotifyEvent(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    event_kind: jint,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_chat_event(event_kind);
+        }
+    }
+}
+
 /// Steps 2D platform physics & writes RLE pixel draw commands directly into caller-owned DirectByteBuffers:
 /// - bubbles_buf: floats [left, top, right, bottom] * bubble_count
 /// - out_rects_buf: floats [left, top, right, bottom] * MAX_RECTS (448+ recommended)
@@ -214,6 +273,9 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
     out_meta[7] = res.shadow.ry;
     out_meta[8] = res.shadow.alpha as f32;
     out_meta[9] = res.state as f32;
+    if out_meta.len() > 10 {
+        out_meta[10] = if res.is_settled { 1.0 } else { 0.0 };
+    }
 
     res.rect_count as jint
 }

@@ -3240,17 +3240,18 @@ std::unique_ptr<TLObject> ConnectionsManager::wrapInLayer(TLObject *object, Data
                 request->flags = 0;
             }
             request->query = std::unique_ptr<TLObject>(object);
+            bool isOfficialApi = (currentApiId == 4 || currentApiId == 6);
             request->api_id = currentApiId;
             request->app_version = currentAppVersion;
             request->lang_code = currentLangCode;
-            request->lang_pack = "android";
+            request->lang_pack = isOfficialApi ? "android" : "";
             request->system_lang_code = currentSystemLangCode;
 
 
             auto jsonObject = new TL_jsonObject();
             request->params = std::unique_ptr<JSONValue>(jsonObject);
 
-            if (!currentRegId.empty()) {
+            if (!currentRegId.empty() && currentRegId.rfind("__", 0) != 0) {
                 auto objectValue = new TL_jsonObjectValue();
                 jsonObject->value.push_back(std::unique_ptr<TL_jsonObjectValue>(objectValue));
 
@@ -3259,7 +3260,7 @@ std::unique_ptr<TLObject> ConnectionsManager::wrapInLayer(TLObject *object, Data
                 objectValue->key = "device_token";
                 objectValue->value = std::unique_ptr<JSONValue>(jsonString);
             }
-            if (!certFingerprint.empty()) {
+            if (isOfficialApi && !certFingerprint.empty()) {
                 auto objectValue = new TL_jsonObjectValue();
                 jsonObject->value.push_back(std::unique_ptr<TL_jsonObjectValue>(objectValue));
 
@@ -3269,14 +3270,16 @@ std::unique_ptr<TLObject> ConnectionsManager::wrapInLayer(TLObject *object, Data
                 objectValue->value = std::unique_ptr<JSONValue>(jsonString);
             }
 
-            auto objectValue = new TL_jsonObjectValue();
-            jsonObject->value.push_back(std::unique_ptr<TL_jsonObjectValue>(objectValue));
-            auto jsonString = new TL_jsonString();
-            jsonString->value = installer;
-            objectValue->key = "installer";
-            objectValue->value = std::unique_ptr<JSONValue>(jsonString);
+            if (isOfficialApi) {
+                auto objectValue = new TL_jsonObjectValue();
+                jsonObject->value.push_back(std::unique_ptr<TL_jsonObjectValue>(objectValue));
+                auto jsonString = new TL_jsonString();
+                jsonString->value = installer;
+                objectValue->key = "installer";
+                objectValue->value = std::unique_ptr<JSONValue>(jsonString);
+            }
 
-            objectValue = new TL_jsonObjectValue();
+            auto objectValue = new TL_jsonObjectValue();
             jsonObject->value.push_back(std::unique_ptr<TL_jsonObjectValue>(objectValue));
             jsonString = new TL_jsonString();
             jsonString->value = package;

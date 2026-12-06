@@ -723,5 +723,5 @@
     <string name="RG_ClawdPet_Color_RustOrange">Оранжевый Rust</string>
     <string name="RG_ClawdPet_Color_ThemeAccent">Акцент темы</string>
     <string name="RG_ClawdPet_PreviewHint">Нажми на Clawd</string>
-    <string name="RG_ClawdPet_Desc">Пиксельный маскот с 2D-физикой на Rust: гуляет по сообщениям, прыгает между баблами, открывает парашют и спит при бездействии.</string>
+    <string name="RG_ClawdPet_Desc">Пиксельный маскот с 2D-физикой на Rust: ходит по крышам сообщений, изучает текст с лупой, пьёт кофе, реагирует на новые сообщения. Можно тапнуть, сделать сальто двойным тапом или взять и бросить пальцем по чату.</string>
 </resources>

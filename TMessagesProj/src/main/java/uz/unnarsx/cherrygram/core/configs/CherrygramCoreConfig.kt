@@ -45,14 +45,14 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
 
     fun putBoolean(key: String, value: Boolean) {
         val preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
-        preferences.edit {
+        preferences.edit(commit = true) {
             putBoolean(key, value)
         }
     }
 
     fun putStringForUserPrefs(key: String, value: String) {
         val preferences = MessagesController.getMainSettings(UserConfig.selectedAccount)
-        preferences.edit {
+        preferences.edit(commit = true) {
             putString(key, value)
         }
     }

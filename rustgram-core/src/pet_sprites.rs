@@ -61,7 +61,7 @@ pub static BASE_PALETTE: [u32; 35] = [
     0xFFF5C963, // 34
 ];
 
-pub static SPANS: [PixelSpan; 3165] = [
+pub static SPANS: [PixelSpan; 3189] = [
     PixelSpan { x: 4, y: 1, w: 16, color_idx: 1 },
     PixelSpan { x: 4, y: 2, w: 16, color_idx: 1 },
     PixelSpan { x: 4, y: 3, w: 2, color_idx: 1 },
@@ -3227,9 +3227,37 @@ pub static SPANS: [PixelSpan; 3165] = [
     PixelSpan { x: 2, y: 1, w: 1, color_idx: 33 },
     PixelSpan { x: 1, y: 2, w: 1, color_idx: 33 },
     PixelSpan { x: 0, y: 3, w: 4, color_idx: 33 },
+    // PROP_COFFEE (9 spans @ 3165)
+    PixelSpan { x: 1, y: 0, w: 4, color_idx: 24 },
+    PixelSpan { x: 0, y: 1, w: 6, color_idx: 7 },
+    PixelSpan { x: 0, y: 2, w: 6, color_idx: 7 },
+    PixelSpan { x: 6, y: 2, w: 2, color_idx: 5 },
+    PixelSpan { x: 0, y: 3, w: 6, color_idx: 7 },
+    PixelSpan { x: 7, y: 3, w: 1, color_idx: 5 },
+    PixelSpan { x: 0, y: 4, w: 6, color_idx: 7 },
+    PixelSpan { x: 6, y: 4, w: 2, color_idx: 5 },
+    PixelSpan { x: 1, y: 5, w: 4, color_idx: 5 },
+    // PARTICLE_STEAM (4 spans @ 3174)
+    PixelSpan { x: 1, y: 0, w: 1, color_idx: 7 },
+    PixelSpan { x: 2, y: 1, w: 1, color_idx: 7 },
+    PixelSpan { x: 1, y: 2, w: 1, color_idx: 7 },
+    PixelSpan { x: 2, y: 3, w: 1, color_idx: 7 },
+    // PARTICLE_NOTE (6 spans @ 3178)
+    PixelSpan { x: 2, y: 0, w: 3, color_idx: 34 },
+    PixelSpan { x: 2, y: 1, w: 1, color_idx: 34 },
+    PixelSpan { x: 4, y: 1, w: 1, color_idx: 34 },
+    PixelSpan { x: 2, y: 2, w: 1, color_idx: 34 },
+    PixelSpan { x: 0, y: 3, w: 3, color_idx: 34 },
+    PixelSpan { x: 0, y: 4, w: 2, color_idx: 34 },
+    // PARTICLE_SPARKLE (5 spans @ 3184)
+    PixelSpan { x: 2, y: 0, w: 1, color_idx: 34 },
+    PixelSpan { x: 2, y: 1, w: 1, color_idx: 34 },
+    PixelSpan { x: 0, y: 2, w: 5, color_idx: 34 },
+    PixelSpan { x: 2, y: 3, w: 1, color_idx: 34 },
+    PixelSpan { x: 2, y: 4, w: 1, color_idx: 34 },
 ];
 
-pub static FRAMES: [SpriteFrame; 70] = [
+pub static FRAMES: [SpriteFrame; 74] = [
     SpriteFrame { span_start: 0, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 900 }, // IDLE
     SpriteFrame { span_start: 36, span_len: 28, width: 24, height: 17, feet_y: 17, duration_ms: 140 }, // BLINK
     SpriteFrame { span_start: 64, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 500 }, // SLEEP
@@ -3300,6 +3328,10 @@ pub static FRAMES: [SpriteFrame; 70] = [
     SpriteFrame { span_start: 3149, span_len: 7, width: 7, height: 6, feet_y: 6, duration_ms: 500 }, // PARTICLE_HEART
     SpriteFrame { span_start: 3156, span_len: 5, width: 5, height: 5, feet_y: 5, duration_ms: 500 }, // PARTICLE_Z_BIG
     SpriteFrame { span_start: 3161, span_len: 4, width: 4, height: 4, feet_y: 4, duration_ms: 500 }, // PARTICLE_Z_SMALL
+    SpriteFrame { span_start: 3165, span_len: 9, width: 8, height: 6, feet_y: 6, duration_ms: 300 }, // PROP_COFFEE
+    SpriteFrame { span_start: 3174, span_len: 4, width: 4, height: 4, feet_y: 4, duration_ms: 400 }, // PARTICLE_STEAM
+    SpriteFrame { span_start: 3178, span_len: 6, width: 5, height: 5, feet_y: 5, duration_ms: 400 }, // PARTICLE_NOTE
+    SpriteFrame { span_start: 3184, span_len: 5, width: 5, height: 5, feet_y: 5, duration_ms: 350 }, // PARTICLE_SPARKLE
 ];
 
 pub const FRAME_IDLE: usize = 0;
@@ -3322,3 +3354,7 @@ pub const FRAME_PARTICLE_HEART: usize = 67;
 pub const FRAME_PARTICLE_Z_BIG: usize = 68;
 pub const FRAME_PARTICLE_Z_SMALL: usize = 69;
 pub const FRAME_PARTICLE_EXCL: usize = 66;
+pub const FRAME_PROP_COFFEE: usize = 70;
+pub const FRAME_PARTICLE_STEAM: usize = 71;
+pub const FRAME_PARTICLE_NOTE: usize = 72;
+pub const FRAME_PARTICLE_SPARKLE: usize = 73;

@@ -2,23 +2,23 @@ package me.s0nd3r.rustgram.pet
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.view.Gravity
+import android.graphics.Shader
 import android.widget.FrameLayout
-import android.widget.TextView
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.LocaleController
-import org.telegram.messenger.R
+import org.telegram.messenger.SharedConfig
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.LayoutHelper
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 
 /**
- * Interactive settings preview card for Clawd Pet in Appearance Preferences.
- * Displays two stylized chat bubbles where Clawd walks, leaps, parachutes,
- * sleeps, and responds to taps with dance + pixel hearts in real time.
+ * Native Telegram-styled preview header matching ThemePreviewMessagesCell:
+ * renders the active chat wallpaper gradient and authentic incoming/outgoing
+ * message bubbles so Clawd can walk, jump, sip coffee, read with a magnifier,
+ * or be grabbed and tossed directly inside Appearance Preferences.
  */
 class ClawdPetPreviewView(
     context: Context,
@@ -26,15 +26,41 @@ class ClawdPetPreviewView(
 ) : FrameLayout(context) {
 
     val overlayView = ChatPetOverlayView(context, previewMode = true)
-    private val hintLabel: TextView
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dividerPaint = Paint()
+    private val bubbleShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleInPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubbleOutPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val clipPath = Path()
-    private val cardRect = RectF()
+    private val textInPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = AndroidUtilities.dp(14f).toFloat()
+        typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+    }
+    private val textOutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = AndroidUtilities.dp(14f).toFloat()
+        typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+    }
+    private val timeInPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = AndroidUtilities.dp(11f).toFloat()
+        typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+    }
+    private val timeOutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = AndroidUtilities.dp(11f).toFloat()
+        typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+    }
+    private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = AndroidUtilities.dp(1.4f).toFloat()
+    }
+
     private val bubble1Rect = RectF()
     private val bubble2Rect = RectF()
+    private val checkPath = Path()
+    private var lastW = -1
+    private var lastH = -1
+    private var lastWp1 = 0
+    private var lastWp2 = 0
 
     init {
         setWillNotDraw(false)
@@ -47,26 +73,12 @@ class ClawdPetPreviewView(
         )
         overlayView.setAccentProvider { getThemedColor(Theme.key_chats_actionBackground) }
         addView(overlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
-
-        hintLabel = TextView(context).apply {
-            textSize = 11f
-            typeface = AndroidUtilities.bold()
-            alpha = 0.72f
-            setPadding(AndroidUtilities.dp(10f), AndroidUtilities.dp(5f), AndroidUtilities.dp(10f), 0)
-        }
-        addView(hintLabel, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         updateState()
     }
 
     fun updateState() {
         val enabled = CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF
-        hintLabel.text = if (enabled) {
-            LocaleController.getString(R.string.RG_ClawdPet_PreviewHint)
-        } else {
-            LocaleController.getString(R.string.RG_ClawdPet_Mode_Off)
-        }
-        hintLabel.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText))
-        overlayView.alpha = if (enabled) 1.0f else 0.45f
+        overlayView.alpha = if (enabled) 1.0f else 0.40f
         overlayView.refreshVisibility()
         invalidate()
     }
@@ -80,40 +92,85 @@ class ClawdPetPreviewView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val padH = AndroidUtilities.dp(16f).toFloat()
-        val padV = AndroidUtilities.dp(6f).toFloat()
-        cardRect.set(padH, padV, w - padH, h - padV)
+        val bg = Theme.getCachedWallpaperNonBlocking()
+        if (bg != null) {
+            bg.setBounds(0, 0, width, height)
+            bg.draw(canvas)
+        } else {
+            val c1 = getThemedColor(Theme.key_chat_wallpaper_gradient_to1).let {
+                if (it != 0) it else getThemedColor(Theme.key_chat_wallpaper)
+            }
+            val c2 = getThemedColor(Theme.key_chat_wallpaper_gradient_to2).let {
+                if (it != 0) it else c1
+            }
+            if (lastW != width || lastH != height || lastWp1 != c1 || lastWp2 != c2) {
+                lastW = width
+                lastH = height
+                lastWp1 = c1
+                lastWp2 = c2
+                bgPaint.shader = LinearGradient(0f, 0f, w, h, c1, c2, Shader.TileMode.CLAMP)
+            }
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+        }
 
-        bgPaint.color = Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon), 0.10f)
-        val radius = AndroidUtilities.dp(16f).toFloat()
-        canvas.drawRoundRect(cardRect, radius, radius, bgPaint)
+        val rad = AndroidUtilities.dp(SharedConfig.bubbleRadius.coerceIn(6, 20).toFloat()).toFloat()
+        val b1Left = AndroidUtilities.dp(16f).toFloat()
+        val b1Right = (w * 0.62f).coerceAtLeast(AndroidUtilities.dp(160f).toFloat())
+        val b1Top = h * 0.56f
+        val b1Bottom = h * 0.87f
 
-        canvas.save()
-        clipPath.reset()
-        clipPath.addRoundRect(cardRect, radius, radius, Path.Direction.CW)
-        canvas.clipPath(clipPath)
+        val b2Left = (w * 0.42f).coerceAtMost(w - AndroidUtilities.dp(160f).toFloat())
+        val b2Right = w - AndroidUtilities.dp(16f).toFloat()
+        val b2Top = h * 0.25f
+        val b2Bottom = h * 0.50f
 
-        // Draw incoming & outgoing demo message bubbles aligned with ChatPetOverlayView preview coordinates
-        bubbleInPaint.color = getThemedColor(Theme.key_chat_inBubble)
+        bubbleShadowPaint.color = if (Theme.isCurrentThemeDark()) 0x24000000 else 0x16000000
+
+        // Outgoing bubble (upper right) aligned 1:1 with ChatPetOverlayView preview coords
+        bubble2Rect.set(b2Left, b2Top + AndroidUtilities.dp(1f), b2Right, b2Bottom + AndroidUtilities.dp(1f))
+        canvas.drawRoundRect(bubble2Rect, rad, rad, bubbleShadowPaint)
+        bubble2Rect.set(b2Left, b2Top, b2Right, b2Bottom)
         bubbleOutPaint.color = getThemedColor(Theme.key_chat_outBubble)
-        val rBubble = AndroidUtilities.dp(14f).toFloat()
+        canvas.drawRoundRect(bubble2Rect, rad, rad, bubbleOutPaint)
 
-        bubble1Rect.set(w * 0.10f, h * 0.66f, w * 0.56f, h * 0.88f)
-        canvas.drawRoundRect(bubble1Rect, rBubble, rBubble, bubbleInPaint)
+        textOutPaint.color = getThemedColor(Theme.key_chat_messageTextOut)
+        timeOutPaint.color = getThemedColor(Theme.key_chat_outTimeText)
+        checkPaint.color = getThemedColor(Theme.key_chat_outSentCheck)
 
-        bubble2Rect.set(w * 0.48f, h * 0.38f, w * 0.90f, h * 0.58f)
-        canvas.drawRoundRect(bubble2Rect, rBubble, rBubble, bubbleOutPaint)
+        val outTextY = bubble2Rect.centerY() + AndroidUtilities.dp(4.5f)
+        canvas.drawText("RustGram 144Hz", bubble2Rect.left + AndroidUtilities.dp(13f), outTextY, textOutPaint)
+        val outTimeStr = "12:05"
+        val outTimeW = timeOutPaint.measureText(outTimeStr)
+        val checkX = bubble2Rect.right - AndroidUtilities.dp(24f)
+        canvas.drawText(outTimeStr, checkX - outTimeW - AndroidUtilities.dp(4f), bubble2Rect.bottom - AndroidUtilities.dp(7f), timeOutPaint)
 
-        // Subtle skeleton text bars inside bubbles for native Telegram aesthetic
-        linePaint.color = Theme.multAlpha(getThemedColor(Theme.key_chat_messageTextIn), 0.25f)
-        val barH = AndroidUtilities.dp(4f).toFloat()
-        val barTop1 = bubble1Rect.top + (bubble1Rect.height() - barH) * 0.5f
-        canvas.drawRoundRect(bubble1Rect.left + AndroidUtilities.dp(12f), barTop1, bubble1Rect.right - AndroidUtilities.dp(18f), barTop1 + barH, barH * 0.5f, barH * 0.5f, linePaint)
+        val cy = bubble2Rect.bottom - AndroidUtilities.dp(10.5f)
+        checkPath.reset()
+        checkPath.moveTo(checkX, cy)
+        checkPath.lineTo(checkX + AndroidUtilities.dp(2.5f), cy + AndroidUtilities.dp(2.5f))
+        checkPath.lineTo(checkX + AndroidUtilities.dp(7.5f), cy - AndroidUtilities.dp(2.5f))
+        checkPath.moveTo(checkX + AndroidUtilities.dp(4.5f), cy + AndroidUtilities.dp(1.2f))
+        checkPath.lineTo(checkX + AndroidUtilities.dp(6.2f), cy + AndroidUtilities.dp(2.5f))
+        checkPath.lineTo(checkX + AndroidUtilities.dp(11.2f), cy - AndroidUtilities.dp(2.5f))
+        canvas.drawPath(checkPath, checkPaint)
 
-        linePaint.color = Theme.multAlpha(getThemedColor(Theme.key_chat_messageTextOut), 0.25f)
-        val barTop2 = bubble2Rect.top + (bubble2Rect.height() - barH) * 0.5f
-        canvas.drawRoundRect(bubble2Rect.left + AndroidUtilities.dp(12f), barTop2, bubble2Rect.right - AndroidUtilities.dp(16f), barTop2 + barH, barH * 0.5f, barH * 0.5f, linePaint)
+        // Incoming bubble (lower left) aligned 1:1 with ChatPetOverlayView preview coords
+        bubble1Rect.set(b1Left, b1Top + AndroidUtilities.dp(1f), b1Right, b1Bottom + AndroidUtilities.dp(1f))
+        canvas.drawRoundRect(bubble1Rect, rad, rad, bubbleShadowPaint)
+        bubble1Rect.set(b1Left, b1Top, b1Right, b1Bottom)
+        bubbleInPaint.color = getThemedColor(Theme.key_chat_inBubble)
+        canvas.drawRoundRect(bubble1Rect, rad, rad, bubbleInPaint)
 
-        canvas.restore()
+        textInPaint.color = getThemedColor(Theme.key_chat_messageTextIn)
+        timeInPaint.color = getThemedColor(Theme.key_chat_inTimeText)
+
+        val inTextY = bubble1Rect.centerY() + AndroidUtilities.dp(4.5f)
+        canvas.drawText("Catch & toss Clawd!", bubble1Rect.left + AndroidUtilities.dp(13f), inTextY, textInPaint)
+        val inTimeStr = "12:04"
+        val inTimeW = timeInPaint.measureText(inTimeStr)
+        canvas.drawText(inTimeStr, bubble1Rect.right - AndroidUtilities.dp(12f) - inTimeW, bubble1Rect.bottom - AndroidUtilities.dp(7f), timeInPaint)
+
+        dividerPaint.color = getThemedColor(Theme.key_divider)
+        canvas.drawRect(0f, h - 1f, w, h, dividerPaint)
     }
 }
