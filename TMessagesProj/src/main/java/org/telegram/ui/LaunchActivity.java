@@ -571,7 +571,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         globalPetOverlayView = new me.s0nd3r.rustgram.pet.ChatPetOverlayView(this);
         globalPetOverlayView.bindSurface(
                 () -> (float) (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(56)),
-                () -> (float) (AndroidUtilities.navigationBarHeight + (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowMainTabs() ? AndroidUtilities.dp(82) : AndroidUtilities.dp(14))),
+                () -> {
+                    int imeBottom = 0;
+                    androidx.core.view.WindowInsetsCompat rootInsets = androidx.core.view.ViewCompat.getRootWindowInsets(frameLayout);
+                    if (rootInsets != null) {
+                        imeBottom = rootInsets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom;
+                    }
+                    float base = AndroidUtilities.navigationBarHeight + (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowMainTabs() ? AndroidUtilities.dp(82) : AndroidUtilities.dp(14));
+                    return Math.max(base, (float) (imeBottom + AndroidUtilities.dp(8)));
+                },
                 this::isGlobalPetVisibleForCurrentFragment
         );
         frameLayout.addView(globalPetOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
