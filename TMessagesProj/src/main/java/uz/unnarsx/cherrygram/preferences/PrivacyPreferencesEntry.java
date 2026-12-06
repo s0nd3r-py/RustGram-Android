@@ -65,6 +65,8 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int saveEditHistoryRow = 15;
     private final int stripUrlTrackersRow = 16;
     private final int openVaultRow = 17;
+    private final int ghostModeRow = 18;
+    private final int ghostDontOnlineRow = 19;
 
     private boolean expandedBiometricSection = false;
 
@@ -165,11 +167,17 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(getString(R.string.SP_TestFingerprint_Desc)));
 
         items.add(UItem.asHeader(getString(R.string.RG_GhostAndVault_Header)));
+        items.add(SettingsHelper.asSwitchCG(ghostModeRow, getString(R.string.RG_GhostMode), getString(R.string.RG_GhostMode_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled())
+        );
         items.add(SettingsHelper.asSwitchCG(ghostDontReadRow, getString(R.string.RG_GhostDontRead), getString(R.string.RG_GhostDontRead_Desc))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages())
         );
         items.add(SettingsHelper.asSwitchCG(ghostDontTypingRow, getString(R.string.RG_GhostDontTyping), getString(R.string.RG_GhostDontTyping_Desc))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping())
+        );
+        items.add(SettingsHelper.asSwitchCG(ghostDontOnlineRow, getString(R.string.RG_GhostDontOnline), getString(R.string.RG_GhostDontOnline_Desc))
+                .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendOnline())
         );
         items.add(SettingsHelper.asSwitchCG(saveDeletedMsgsRow, getString(R.string.RG_SaveDeletedMsgs), getString(R.string.RG_SaveDeletedMsgs_Desc))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages())
@@ -255,12 +263,21 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
 
             FirebaseAnalyticsHelper.INSTANCE.onPrivacyConfigChanged(CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
+        } else if (item.id == ghostModeRow) {
+            boolean next = !CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled();
+            CherrygramPrivacyConfig.INSTANCE.setGhostModeEnabled(next);
+            getMessagesController().updateStatus(false);
+            updateRows(true);
         } else if (item.id == ghostDontReadRow) {
             CherrygramPrivacyConfig.INSTANCE.setGhostDontReadMessages(!CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages());
+            updateRows(true);
         } else if (item.id == ghostDontTypingRow) {
             CherrygramPrivacyConfig.INSTANCE.setGhostDontSendTyping(!CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping());
+            updateRows(true);
+        } else if (item.id == ghostDontOnlineRow) {
+            CherrygramPrivacyConfig.INSTANCE.setGhostDontSendOnline(!CherrygramPrivacyConfig.INSTANCE.getGhostDontSendOnline());
+            getMessagesController().updateStatus(false);
+            updateRows(true);
         } else if (item.id == saveDeletedMsgsRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveDeletedMessages(!CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());

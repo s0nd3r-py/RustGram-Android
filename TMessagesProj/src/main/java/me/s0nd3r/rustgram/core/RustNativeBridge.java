@@ -61,6 +61,7 @@ public final class RustNativeBridge {
             float dtSec,
             float scrollDy,
             ByteBuffer bubblesBuf,
+            ByteBuffer bubbleIdsBuf,
             int bubbleCount,
             float viewportW,
             float viewportH,

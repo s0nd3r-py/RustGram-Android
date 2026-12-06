@@ -66,6 +66,10 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         ByteBuffer.allocateDirect(MAX_BUBBLES * 4 * 4).order(ByteOrder.nativeOrder())
     private val bubblesFloatBuf: FloatBuffer = bubblesByteBuf.asFloatBuffer()
 
+    private val bubbleIdsByteBuf: ByteBuffer =
+        ByteBuffer.allocateDirect(MAX_BUBBLES * 4).order(ByteOrder.nativeOrder())
+    private val bubbleIdsIntBuf: IntBuffer = bubbleIdsByteBuf.asIntBuffer()
+
     private val rectsByteBuf: ByteBuffer =
         ByteBuffer.allocateDirect(MAX_RECTS * 4 * 4).order(ByteOrder.nativeOrder())
     private val rectsFloatBuf: FloatBuffer = rectsByteBuf.asFloatBuffer()
@@ -207,11 +211,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             bubblesFloatBuf.put(1, h * 0.66f)
             bubblesFloatBuf.put(2, w * 0.56f)
             bubblesFloatBuf.put(3, h * 0.88f)
+            bubbleIdsIntBuf.put(0, -1)
 
             bubblesFloatBuf.put(4, w * 0.48f)
             bubblesFloatBuf.put(5, h * 0.38f)
             bubblesFloatBuf.put(6, w * 0.90f)
             bubblesFloatBuf.put(7, h * 0.58f)
+            bubbleIdsIntBuf.put(1, -2)
             return 2
         }
 
@@ -223,14 +229,31 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             if (count >= MAX_BUBBLES) break
             val child = listView.getChildAt(i)
             if (child !is ChatMessageCell || child.visibility != VISIBLE) continue
-            if (child.currentBackgroundDrawable == null) continue
+            val drawable = child.currentBackgroundDrawable ?: continue
+            val msgObj = child.messageObject
+            if (msgObj != null && (msgObj.shouldDrawWithoutBackground() || msgObj.isDateObject)) {
+                continue
+            }
 
             val cellY = listY + child.y
-            val bLeft = child.x + child.getBackgroundDrawableLeft().toFloat()
-            val bRight = child.x + child.getBackgroundDrawableRight().toFloat()
-            val bTop = cellY + child.getBackgroundDrawableTop().toFloat()
-            val bBottom = cellY + child.getBackgroundDrawableBottom().toFloat()
-            if (bRight - bLeft < AndroidUtilities.dp(42f) || bBottom - bTop < AndroidUtilities.dp(16f)) {
+            val b = drawable.bounds
+            val bLeft: Float
+            val bRight: Float
+            val bTop: Float
+            val bBottom: Float
+            if (b != null && b.width() > AndroidUtilities.dp(36f) && b.height() > AndroidUtilities.dp(14f)) {
+                bLeft = child.x + b.left.toFloat() + AndroidUtilities.dp(4f)
+                bRight = child.x + b.right.toFloat() - AndroidUtilities.dp(4f)
+                // MessageDrawable includes ~2.5dp top shadow inset outside the visible bubble roof
+                bTop = cellY + b.top.toFloat() + AndroidUtilities.dp(2.5f)
+                bBottom = cellY + b.bottom.toFloat() - AndroidUtilities.dp(2f)
+            } else {
+                bLeft = child.x + child.getBackgroundDrawableLeft().toFloat() + AndroidUtilities.dp(4f)
+                bRight = child.x + child.getBackgroundDrawableRight().toFloat() - AndroidUtilities.dp(4f)
+                bTop = cellY + child.getBackgroundDrawableTop().toFloat() + AndroidUtilities.dp(2.5f)
+                bBottom = cellY + child.getBackgroundDrawableBottom().toFloat() - AndroidUtilities.dp(2f)
+            }
+            if (bRight - bLeft < AndroidUtilities.dp(40f) || bBottom - bTop < AndroidUtilities.dp(14f)) {
                 continue
             }
             val base = count * 4
@@ -238,6 +261,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             bubblesFloatBuf.put(base + 1, bTop)
             bubblesFloatBuf.put(base + 2, bRight)
             bubblesFloatBuf.put(base + 3, bBottom)
+            bubbleIdsIntBuf.put(count, msgObj?.getId() ?: (count + 1))
             count++
         }
         return count
@@ -261,6 +285,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 dtSec,
                 scrollDy,
                 bubblesByteBuf,
+                bubbleIdsByteBuf,
                 bubbleCount,
                 width.toFloat(),
                 height.toFloat(),
@@ -366,6 +391,14 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         if (choreographerRunning) {
             choreographerRunning = false
             Choreographer.getInstance().removeFrameCallback(frameCallback)
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w > 0 && h > 0 && shouldRender()) {
+            startTicker()
+            invalidate()
         }
     }
 

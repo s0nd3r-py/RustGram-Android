@@ -72,6 +72,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
     dt_sec: jfloat,
     scroll_dy: jfloat,
     bubbles_buf: JByteBuffer,
+    bubble_ids_buf: JByteBuffer,
     bubble_count: jint,
     viewport_w: jfloat,
     viewport_h: jfloat,
@@ -136,10 +137,30 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
                 && b_floats >= 4
             {
                 let raw_b = unsafe { std::slice::from_raw_parts(b_ptr.cast::<f32>(), b_floats) };
+                let id_slice_opt = if !bubble_ids_buf.is_null() {
+                    if let (Ok(id_ptr), Ok(id_cap)) = (
+                        env.get_direct_buffer_address(&bubble_ids_buf),
+                        env.get_direct_buffer_capacity(&bubble_ids_buf),
+                    ) {
+                        let id_ints = id_cap / std::mem::size_of::<i32>();
+                        if !id_ptr.is_null() && (id_ptr as usize) % std::mem::align_of::<i32>() == 0 {
+                            Some(unsafe { std::slice::from_raw_parts(id_ptr.cast::<i32>(), id_ints) })
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
                 let max_n = (bubble_count as usize).min(b_floats / 4).min(stack_bubbles.len());
                 for i in 0..max_n {
                     let base = i * 4;
+                    let bid = id_slice_opt.and_then(|s| s.get(i).copied()).unwrap_or(0);
                     stack_bubbles[i] = PlatformBubble {
+                        id: bid,
                         left: raw_b[base],
                         top: raw_b[base + 1],
                         right: raw_b[base + 2],

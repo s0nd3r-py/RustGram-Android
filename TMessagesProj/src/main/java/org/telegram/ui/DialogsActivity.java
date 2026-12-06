@@ -517,6 +517,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private ValueAnimator contactsAlphaAnimator;
     private ViewPage[] viewPages;
     private ActionBarMenuItem passcodeItem;
+    private ActionBarMenuItem ghostItem;
+    private static final int GHOST_MENU_ITEM_ID = 101;
     private ActionBarMenuItem downloadsItem;
     private DownloadProgressIcon downloadProgressIcon;
     private boolean downloadsItemVisible;
@@ -3272,6 +3274,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             passcodeItem = menu.addItem(1, R.drawable.outline_header_lock_24);
             passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
 
+            ghostItem = menu.addItem(GHOST_MENU_ITEM_ID, R.drawable.ghost);
+            ghostItem.setContentDescription(getString(R.string.RG_GhostMode));
+            ghostItem.setOnLongClickListener(v -> {
+                presentFragment(new uz.unnarsx.cherrygram.preferences.PrivacyPreferencesEntry());
+                return true;
+            });
+            updateGhostButton();
+
             downloadsItem = menu.addItem(3, new ColorDrawable(Color.TRANSPARENT));
             downloadsItem.addView(downloadProgressIcon = new DownloadProgressIcon(currentAccount, context));
             downloadsItem.setContentDescription(getString(R.string.DownloadsTabs));
@@ -3951,6 +3961,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     ((LaunchActivity) getParentActivity()).showPasscodeActivity(false, true, position[0] + passcodeItem.getMeasuredWidth() / 2, position[1] + passcodeItem.getMeasuredHeight() / 2, () -> passcodeItem.setAlpha(1.0f), () -> passcodeItem.setAlpha(0.0f));
                     getNotificationsController().showNotifications();
                     checkUi_itemPasscodeVisibility();
+                } else if (id == GHOST_MENU_ITEM_ID) {
+                    boolean next = !uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled();
+                    uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.setGhostModeEnabled(next);
+                    getMessagesController().updateStatus(false);
+                    updateGhostButton();
+                    BulletinFactory.of(DialogsActivity.this)
+                            .createSimpleBulletin(R.drawable.ghost, getString(next ? R.string.RG_GhostMode_On : R.string.RG_GhostMode_Off))
+                            .show();
                 } else if (id == 3) {
                     showSearch(true, true, true);
                     fragmentSearchFieldWatcher.toggleSearch(true);
@@ -7147,6 +7165,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        updateGhostButton();
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }
@@ -14077,6 +14096,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         checkUi_itemDownloadsVisibility();
         checkUi_itemSpeedVisibility();
         checkUi_itemPasscodeVisibility();
+        checkUi_itemGhostVisibility();
+        updateGhostButton();
         checkUi_itemSearchVisibility();
     }
 
@@ -14107,6 +14128,26 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
         final float factor = factor0 * factor1 * factor2 * factor3;
         FragmentFloatingButton.setAnimatedVisibility(passcodeItem, factor);
+    }
+
+    private void checkUi_itemGhostVisibility() {
+        if (ghostItem == null) {
+            return;
+        }
+        final float factor1 = 1f - animatorSearchVisible.getFloatValue();
+        final float factor2 = 1f - getRightSlidingProgress();
+        final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
+        final float factor = factor1 * factor2 * factor3;
+        FragmentFloatingButton.setAnimatedVisibility(ghostItem, factor);
+    }
+
+    private void updateGhostButton() {
+        if (ghostItem == null) {
+            return;
+        }
+        boolean enabled = uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled();
+        ghostItem.setIconColor(getThemedColor(enabled ? Theme.key_chats_actionBackground : Theme.key_actionBarDefaultIcon));
+        ghostItem.setAlpha(enabled ? 1.0f : 0.78f);
     }
 
     private void checkUi_itemDownloadsVisibility() {
