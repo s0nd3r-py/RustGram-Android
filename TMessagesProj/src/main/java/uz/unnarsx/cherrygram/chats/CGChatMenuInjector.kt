@@ -23,6 +23,7 @@ import org.telegram.messenger.ChatObject
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
+import org.telegram.messenger.UserObject
 import org.telegram.messenger.browser.Browser
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.ActionBarMenu
@@ -169,6 +170,22 @@ object CGChatMenuInjector {
             R.drawable.msg_language,
             "Telegram Browser"
         )
+
+        if (currentUser != null
+            && currentChat == null
+            && !secretChat
+            && !UserObject.isUserSelf(currentUser)
+            && !UserObject.isBot(currentUser)
+            && !UserObject.isDeleted(currentUser)
+            && CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF
+            && CherrygramAppearanceConfig.clawdCompanionMode == CherrygramAppearanceConfig.CLAWD_COMPANION_AUTO
+        ) {
+            headerItem.lazilyAddSubItem(
+                ChatActivityHelper.OPTION_TOGGLE_COMPANION_CLAWD,
+                R.drawable.msg_openprofile,
+                getString(R.string.RG_ClawdPet_Companion_ChatToggle)
+            )
+        }
 
     }
 

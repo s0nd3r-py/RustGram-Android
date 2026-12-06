@@ -6254,6 +6254,10 @@ public class ChatActivityEnterView extends FrameLayout implements
         messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         messageEditText.setGravity(Gravity.BOTTOM);
         messageEditText.setPadding(0, dp(9), 0, dp(10));
+        android.graphics.Typeface customFont = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (customFont != null) {
+            messageEditText.setTypeface(customFont);
+        }
         messageEditText.setBackgroundDrawable(null);
         ThemeBind.textColor(messageEditText, Theme.key_chat_messagePanelText, resourcesProvider);
         ThemeBind.linkTextColor(messageEditText, Theme.key_chat_messageLinkOut, resourcesProvider);

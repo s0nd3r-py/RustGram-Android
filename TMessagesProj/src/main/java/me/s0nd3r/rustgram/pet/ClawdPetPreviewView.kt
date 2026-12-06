@@ -78,7 +78,15 @@ class ClawdPetPreviewView(
 
     fun updateState() {
         val enabled = CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF
+        val companionPreview = enabled && CherrygramAppearanceConfig.clawdCompanionMode != CherrygramAppearanceConfig.CLAWD_COMPANION_OFF
         overlayView.alpha = if (enabled) 1.0f else 0.40f
+        overlayView.setCompanionSync(
+            active = companionPreview,
+            companionTyping = false,
+            pairSeed = 0x5247_5052_4556L,
+            isLowerId = true,
+            serverTimeSec = System.currentTimeMillis() / 1000.0
+        )
         overlayView.refreshVisibility()
         invalidate()
     }

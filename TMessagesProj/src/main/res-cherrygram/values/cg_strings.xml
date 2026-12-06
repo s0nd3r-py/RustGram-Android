@@ -759,6 +759,13 @@
     <string name="RG_ClawdPet_Color_Classic">Classic Clawd</string>
     <string name="RG_ClawdPet_Color_RustOrange">Rust Orange</string>
     <string name="RG_ClawdPet_Color_ThemeAccent">Theme Accent</string>
+    <string name="RG_ClawdPet_Companion">DM Companion Clawd</string>
+    <string name="RG_ClawdPet_Companion_Auto">Auto (RustGram &amp; DM toggle)</string>
+    <string name="RG_ClawdPet_Companion_Always">All Private Chats</string>
+    <string name="RG_ClawdPet_Companion_Off">Disabled</string>
+    <string name="RG_ClawdPet_Companion_ChatToggle">Friend\'s Green Clawd (DM)</string>
+    <string name="RG_ClawdPet_Companion_ChatEnabled">Soft-green companion Clawd enabled for this DM</string>
+    <string name="RG_ClawdPet_Companion_ChatDisabled">Companion Clawd hidden for this DM</string>
     <string name="RG_ClawdPet_PreviewHint">Tap Clawd to dance</string>
     <string name="RG_ClawdPet_Desc">Pixel mascot powered by 2D Rust physics: walks on message roofs, inspects with a magnifier, drinks coffee, reacts to new messages, and can be tapped, double-tapped to flip, or dragged &amp; tossed across chat.</string>
     <string name="RG_ReplaceEditedWithIcon">Replace "edited" with icon</string>

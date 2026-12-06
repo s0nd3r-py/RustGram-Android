@@ -483,6 +483,10 @@ public class ChatActivity extends BaseFragment implements
 
     private ChatActivityFadeView chatActivityFadeView;
     private me.s0nd3r.rustgram.pet.ChatPetOverlayView petOverlayView;
+    private final int[] petContentWinLoc = new int[2];
+    private final int[] petBarWinLoc = new int[2];
+    private int lastPetServerSec = -1;
+    private long lastPetServerSecMs = 0L;
     protected ChatActivityEnterView chatActivityEnterView;
     public ChatActivityEnterTopView chatActivityEnterTopView;
     private ChatReplyContainer replyLayout;
@@ -2331,6 +2335,9 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void onTextChanged(final CharSequence text, boolean bigChange, boolean fromDraft) {
+            if (petOverlayView != null) {
+                petOverlayView.setUserTyping(!TextUtils.isEmpty(text));
+            }
             MediaController.getInstance().setInputFieldHasText(!TextUtils.isEmpty(text) || chatActivityEnterView.isEditingMessage());
             if (mentionContainer != null && mentionContainer.getAdapter() != null) {
                 mentionContainer.getAdapter().searchUsernameOrHashtag(text, chatActivityEnterView.getCursorPosition(), messages, false, false);
@@ -3703,6 +3710,57 @@ public class ChatActivity extends BaseFragment implements
 
     private GlassEngine getGlassEngine() {
         return parentChatActivity != null ? parentChatActivity.getGlassEngine() : glassEngine;
+    }
+
+    public void syncClawdCompanionState() {
+        if (petOverlayView == null) {
+            return;
+        }
+        boolean isPrivateDm = currentUser != null
+                && currentChat == null
+                && currentEncryptedChat == null
+                && !UserObject.isUserSelf(currentUser)
+                && !UserObject.isBot(currentUser)
+                && !UserObject.isDeleted(currentUser)
+                && chatMode == 0;
+        if (!isPrivateDm) {
+            petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
+            return;
+        }
+        int mode = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode();
+        boolean active;
+        if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_OFF) {
+            active = false;
+        } else if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS) {
+            active = true;
+        } else {
+            boolean byToggle = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.isCompanionEnabledForDialog(dialog_id);
+            boolean byUsername = currentUser.username != null && currentUser.username.toLowerCase(java.util.Locale.US).contains("rustgram");
+            boolean byBio = userInfo != null && userInfo.about != null && userInfo.about.toLowerCase(java.util.Locale.US).contains("rustgram");
+            active = byToggle || byUsername || byBio;
+        }
+        if (!active) {
+            petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
+            return;
+        }
+        long myId = getUserConfig().getClientUserId();
+        long peerId = currentUser.id;
+        long minId = Math.min(myId, peerId);
+        long maxId = Math.max(myId, peerId);
+        long pairSeed = (minId * 0x9E3779B97F4A7C15L) ^ Long.rotateLeft(maxId, 19);
+        if (pairSeed == 0L) {
+            pairSeed = 0x5247444DL;
+        }
+        boolean isLowerId = myId < peerId;
+        boolean peerTyping = getMessagesController().getPrintingStringType(dialog_id, getThreadId()) != null;
+        int srvSec = getConnectionsManager().getCurrentTime();
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (srvSec != lastPetServerSec) {
+            lastPetServerSec = srvSec;
+            lastPetServerSecMs = nowMs;
+        }
+        double subSec = Math.max(0.0, Math.min(0.99, (nowMs - lastPetServerSecMs) / 1000.0));
+        petOverlayView.setCompanionSync(true, peerTyping, pairSeed, isLowerId, srvSec + subSec);
     }
 
     @Override
@@ -7472,18 +7530,36 @@ public class ChatActivity extends BaseFragment implements
                         ? (float) actionBar.getHeight()
                         : (float) (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight()),
                 () -> {
-                    if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
-                        int ch = contentView != null ? contentView.getHeight() : 0;
-                        int et = chatActivityEnterView.getTop();
-                        if (ch > 0 && et > 0 && et < ch) {
-                            return (float) Math.max(ch - et, dp(52));
+                    int ch = contentView != null ? contentView.getHeight() : 0;
+                    if (ch > 0 && contentView != null) {
+                        View target = null;
+                        if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
+                            target = chatActivityEnterView.textFieldContainer != null
+                                    && chatActivityEnterView.textFieldContainer.getVisibility() == View.VISIBLE
+                                    ? chatActivityEnterView.textFieldContainer
+                                    : chatActivityEnterView;
+                        } else if (bottomChannelButtonsLayout != null && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE) {
+                            target = bottomChannelButtonsLayout;
+                        } else if (bottomOverlay != null && bottomOverlay.getVisibility() == View.VISIBLE) {
+                            target = bottomOverlay;
                         }
+                        if (target != null && target.getHeight() > 0) {
+                            contentView.getLocationInWindow(petContentWinLoc);
+                            target.getLocationInWindow(petBarWinLoc);
+                            int relTop = petBarWinLoc[1] - petContentWinLoc[1];
+                            if (relTop > 0 && relTop < ch) {
+                                return (float) Math.max(ch - relTop, dp(48));
+                            }
+                        }
+                    }
+                    if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
                         return (float) Math.max(chatActivityEnterView.getHeight(), dp(52));
                     }
-                    return (float) dp(16);
+                    return (float) dp(24);
                 }
         );
         petOverlayView.setAccentProvider(() -> getThemedColor(Theme.key_chats_actionBackground));
+        syncClawdCompanionState();
         petOverlayView.refreshVisibility();
         contentView.addView(petOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
@@ -8907,6 +8983,10 @@ public class ChatActivity extends BaseFragment implements
 
         bottomOverlayText = new TextView(context);
         bottomOverlayText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        android.graphics.Typeface overlayTf = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (overlayTf != null) {
+            bottomOverlayText.setTypeface(overlayTf);
+        }
         bottomOverlayText.setGravity(Gravity.CENTER);
         bottomOverlayText.setMaxLines(2);
         bottomOverlayText.setEllipsize(TextUtils.TruncateAt.END);
@@ -23475,6 +23555,9 @@ public class ChatActivity extends BaseFragment implements
             if ((updateMask & MessagesController.UPDATE_MASK_USER_PRINT) != 0) {
                 updateSubtitle = true;
             }
+            if ((updateMask & (MessagesController.UPDATE_MASK_USER_PRINT | MessagesController.UPDATE_MASK_STATUS | MessagesController.UPDATE_MASK_NAME)) != 0) {
+                syncClawdCompanionState();
+            }
             if ((updateMask & MessagesController.UPDATE_MASK_CHAT) != 0 && currentChat != null) {
                 boolean fwdBefore = isPeerNoForwards();
                 TLRPC.Chat chat = getMessagesController().getChat(currentChat.id);
@@ -23549,6 +23632,10 @@ public class ChatActivity extends BaseFragment implements
                     petOverlayView.notifyMessageEvent(hasOutgoing
                             ? me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_SENT
                             : me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_RECEIVED);
+                    if (hasOutgoing && (chatActivityEnterView == null || TextUtils.isEmpty(chatActivityEnterView.getFieldText()))) {
+                        petOverlayView.setUserTyping(false);
+                    }
+                    syncClawdCompanionState();
                 }
             } else if (ChatObject.isChannel(currentChat) && !currentChat.megagroup && chatInfo != null && did == -chatInfo.linked_chat_id) {
                 for (int a = 0, N = arr.size(); a < N; a++) {
@@ -25532,6 +25619,7 @@ public class ChatActivity extends BaseFragment implements
             Long uid = (Long) args[0];
             if (currentUser != null && currentUser.id == uid) {
                 userInfo = (TLRPC.UserFull) args[1];
+                syncClawdCompanionState();
                 updateGreetingLock();
                 updateGreetInfo();
                 updateBottomOverlay();
@@ -26155,6 +26243,10 @@ public class ChatActivity extends BaseFragment implements
                     petOverlayView.notifyMessageEvent(hasOutgoing
                             ? me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_SENT
                             : me.s0nd3r.rustgram.pet.ChatPetOverlayView.EVENT_MESSAGE_RECEIVED);
+                    if (hasOutgoing && (chatActivityEnterView == null || TextUtils.isEmpty(chatActivityEnterView.getFieldText()))) {
+                        petOverlayView.setUserTyping(false);
+                    }
+                    syncClawdCompanionState();
                 }
             }
             botDraftHeightController.setMessageIdToOverride(arg.messageObject.getId(), arg.messageObject.getGroupId());

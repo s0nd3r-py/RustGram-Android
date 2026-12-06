@@ -34,7 +34,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     companion object {
         private const val MAX_BUBBLES = 64
-        private const val MAX_RECTS = 640
+        private const val MAX_RECTS = 1024
 
         const val EVENT_MESSAGE_SENT = 1
         const val EVENT_MESSAGE_RECEIVED = 2
@@ -64,12 +64,25 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var hitTop: Float = -1000f
     private var hitRight: Float = -1000f
     private var hitBottom: Float = -1000f
+    private var companionVisible: Boolean = false
+    private var compHitLeft: Float = -1000f
+    private var compHitTop: Float = -1000f
+    private var compHitRight: Float = -1000f
+    private var compHitBottom: Float = -1000f
+
+    private var cachedUserTyping: Boolean = false
+    private var cachedCompActive: Boolean = false
+    private var cachedCompTyping: Boolean = false
+    private var cachedPairSeed: Long = 0L
+    private var cachedIsLowerId: Boolean = true
+    private var cachedServerTimeSec: Double = 0.0
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private var velocityTracker: VelocityTracker? = null
     private var draggingPet: Boolean = false
     private var trackingTouch: Boolean = false
+    private var touchedCompanion: Boolean = false
     private var downX: Float = 0f
     private var downY: Float = 0f
     private var lastTapMs: Long = 0L
@@ -105,7 +118,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private val colorsIntBuf: IntBuffer = colorsByteBuf.asIntBuffer()
 
     private val metaByteBuf: ByteBuffer =
-        ByteBuffer.allocateDirect(12 * 4).order(ByteOrder.nativeOrder())
+        ByteBuffer.allocateDirect(24 * 4).order(ByteOrder.nativeOrder())
     private val metaFloatBuf: FloatBuffer = metaByteBuf.asFloatBuffer()
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -204,6 +217,50 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             // RecyclerView dy > 0 moves list contents UP on screen (-dy)
             pendingScrollDy -= dy.toFloat()
             isSettledIdle = false
+        }
+    }
+
+    fun setUserTyping(typing: Boolean) {
+        if (cachedUserTyping == typing) return
+        cachedUserTyping = typing
+        if (nativeHandle != 0L) {
+            try {
+                RustNativeBridge.nativePetSetTyping(nativeHandle, typing)
+            } catch (_: Throwable) {
+            }
+        }
+        isSettledIdle = false
+        lastStepNs = 0L
+        if (shouldRender() && isAttachedToWindow) {
+            startTicker()
+        }
+    }
+
+    fun setCompanionSync(
+        active: Boolean,
+        companionTyping: Boolean,
+        pairSeed: Long = 0L,
+        isLowerId: Boolean = true,
+        serverTimeSec: Double = 0.0
+    ) {
+        val stateChanged = cachedCompActive != active || cachedCompTyping != companionTyping || cachedPairSeed != pairSeed
+        cachedCompActive = active
+        cachedCompTyping = companionTyping
+        cachedPairSeed = pairSeed
+        cachedIsLowerId = isLowerId
+        cachedServerTimeSec = serverTimeSec
+        if (nativeHandle != 0L) {
+            try {
+                RustNativeBridge.nativePetSetCompanion(nativeHandle, active, companionTyping, pairSeed, isLowerId, serverTimeSec)
+            } catch (_: Throwable) {
+            }
+        }
+        if (stateChanged) {
+            isSettledIdle = false
+            lastStepNs = 0L
+            if (shouldRender() && isAttachedToWindow) {
+                startTicker()
+            }
         }
     }
 
@@ -387,8 +444,21 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         hitRight = metaFloatBuf.get(2)
         hitBottom = metaFloatBuf.get(3)
         isSettledIdle = metaFloatBuf.get(10) > 0.5f
+        companionVisible = metaFloatBuf.get(11) > 0.5f
+        if (companionVisible) {
+            compHitLeft = metaFloatBuf.get(12)
+            compHitTop = metaFloatBuf.get(13)
+            compHitRight = metaFloatBuf.get(14)
+            compHitBottom = metaFloatBuf.get(15)
+        } else {
+            compHitLeft = -1000f
+            compHitTop = -1000f
+            compHitRight = -1000f
+            compHitBottom = -1000f
+        }
 
-        var hash = newCount * 31 + hitLeft.toBits() + hitTop.toBits() * 7 + metaFloatBuf.get(9).toBits() * 13
+        var hash = newCount * 31 + hitLeft.toBits() + hitTop.toBits() * 7 + metaFloatBuf.get(9).toBits() * 13 +
+            (if (companionVisible) compHitLeft.toBits() * 19 + compHitTop.toBits() * 23 else 0)
         if (newCount > 0) {
             hash = hash * 31 + rectsFloatBuf.get(0).toBits() + colorsIntBuf.get(0)
             val mid = (newCount / 2) * 4
@@ -402,20 +472,26 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         return changed
     }
 
+    private fun drawShadowFromMeta(canvas: Canvas, baseIdx: Int) {
+        val sAlpha = metaFloatBuf.get(baseIdx + 4).toInt().coerceIn(0, 255)
+        if (sAlpha <= 0) return
+        val sCx = metaFloatBuf.get(baseIdx)
+        val sCy = metaFloatBuf.get(baseIdx + 1)
+        val sRx = metaFloatBuf.get(baseIdx + 2)
+        val sRy = metaFloatBuf.get(baseIdx + 3)
+        shadowPaint.alpha = sAlpha
+        shadowRect.set(sCx - sRx, sCy - sRy, sCx + sRx, sCy + sRy)
+        canvas.drawOval(shadowRect, shadowPaint)
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (!shouldRender() || lastRectCount <= 0) {
             return
         }
-        val sAlpha = metaFloatBuf.get(8).toInt().coerceIn(0, 255)
-        if (sAlpha > 0) {
-            val sCx = metaFloatBuf.get(4)
-            val sCy = metaFloatBuf.get(5)
-            val sRx = metaFloatBuf.get(6)
-            val sRy = metaFloatBuf.get(7)
-            shadowPaint.alpha = sAlpha
-            shadowRect.set(sCx - sRx, sCy - sRy, sCx + sRx, sCy + sRy)
-            canvas.drawOval(shadowRect, shadowPaint)
+        if (companionVisible) {
+            drawShadowFromMeta(canvas, 16)
         }
+        drawShadowFromMeta(canvas, 4)
 
         for (i in 0 until lastRectCount) {
             val base = i * 4
@@ -437,8 +513,12 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         val slopHit = AndroidUtilities.dp(12f).toFloat()
         val x = event.x
         val y = event.y
-        val inside = x >= (hitLeft - slopHit) && x <= (hitRight + slopHit)
+        val insidePrimary = x >= (hitLeft - slopHit) && x <= (hitRight + slopHit)
                 && y >= (hitTop - slopHit) && y <= (hitBottom + slopHit)
+        val insideCompanion = companionVisible
+                && x >= (compHitLeft - slopHit) && x <= (compHitRight + slopHit)
+                && y >= (compHitTop - slopHit) && y <= (compHitBottom + slopHit)
+        val inside = insidePrimary || insideCompanion
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -447,6 +527,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 }
                 trackingTouch = true
                 draggingPet = false
+                touchedCompanion = insideCompanion && !insidePrimary
                 downX = x
                 downY = y
                 velocityTracker?.recycle()
@@ -515,6 +596,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                         if (nativeHandle != 0L) {
                             if (isDouble) {
                                 RustNativeBridge.nativePetNotifyEvent(nativeHandle, EVENT_DOUBLE_TAP)
+                            } else if (touchedCompanion) {
+                                RustNativeBridge.nativePetTapCompanion(nativeHandle)
                             } else {
                                 RustNativeBridge.nativePetTap(nativeHandle)
                             }
@@ -535,7 +618,16 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private fun ensureHandle() {
         if (nativeHandle == 0L) {
             nativeHandle = try {
-                RustNativeBridge.nativePetCreate((System.nanoTime() and 0x7FFF_FFFFL).toInt())
+                RustNativeBridge.nativePetCreate((System.nanoTime() and 0x7FFF_FFFFL).toInt()).also { h ->
+                    if (h != 0L) {
+                        if (cachedUserTyping) {
+                            RustNativeBridge.nativePetSetTyping(h, true)
+                        }
+                        if (cachedCompActive || cachedPairSeed != 0L) {
+                            RustNativeBridge.nativePetSetCompanion(h, cachedCompActive, cachedCompTyping, cachedPairSeed, cachedIsLowerId, cachedServerTimeSec)
+                        }
+                    }
+                }
             } catch (_: Throwable) {
                 0L
             }

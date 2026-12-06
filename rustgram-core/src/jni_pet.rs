@@ -1,7 +1,7 @@
 use crate::pet_engine::{PetPaletteMode, PetWorldState, PlatformBubble};
 use dashmap::DashMap;
 use jni::objects::{JByteBuffer, JClass};
-use jni::sys::{jfloat, jint, jlong};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -114,6 +114,57 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetNo
     if let Some(entry) = worlds().get(&handle) {
         if let Ok(mut world) = entry.lock() {
             world.on_chat_event(event_kind);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetTapCompanion(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_tap_companion();
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSetTyping(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    typing: jboolean,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.set_typing(typing != 0);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSetCompanion(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    active: jboolean,
+    companion_typing: jboolean,
+    pair_seed: jlong,
+    is_lower_id: jboolean,
+    server_time_sec: jdouble,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.set_companion_sync(
+                active != 0,
+                companion_typing != 0,
+                pair_seed as u64,
+                is_lower_id != 0,
+                server_time_sec,
+            );
         }
     }
 }
@@ -275,6 +326,18 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
     out_meta[9] = res.state as f32;
     if out_meta.len() > 10 {
         out_meta[10] = if res.is_settled { 1.0 } else { 0.0 };
+    }
+    if out_meta.len() >= 21 {
+        out_meta[11] = if res.companion_visible { 1.0 } else { 0.0 };
+        out_meta[12] = res.companion_hit_left;
+        out_meta[13] = res.companion_hit_top;
+        out_meta[14] = res.companion_hit_right;
+        out_meta[15] = res.companion_hit_bottom;
+        out_meta[16] = res.companion_shadow.cx;
+        out_meta[17] = res.companion_shadow.cy;
+        out_meta[18] = res.companion_shadow.rx;
+        out_meta[19] = res.companion_shadow.ry;
+        out_meta[20] = res.companion_shadow.alpha as f32;
     }
 
     res.rect_count as jint

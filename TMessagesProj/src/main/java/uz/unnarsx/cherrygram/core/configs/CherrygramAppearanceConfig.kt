@@ -83,6 +83,19 @@ object CherrygramAppearanceConfig {
     const val CLAWD_COLOR_RUST_ORANGE = 1
     const val CLAWD_COLOR_THEME_ACCENT = 2
     var clawdPetColor by sharedPreferences.int("RG_ClawdPetColor_v1", CLAWD_COLOR_CLASSIC)
+
+    const val CLAWD_COMPANION_AUTO = 0
+    const val CLAWD_COMPANION_DM_ALWAYS = 1
+    const val CLAWD_COMPANION_OFF = 2
+    var clawdCompanionMode by sharedPreferences.int("RG_ClawdCompanionMode_v1", CLAWD_COMPANION_AUTO)
+
+    fun isCompanionEnabledForDialog(dialogId: Long): Boolean {
+        return sharedPreferences.getBoolean("RG_ClawdCompanionDlg_$dialogId", false)
+    }
+
+    fun setCompanionEnabledForDialog(dialogId: Long, enabled: Boolean) {
+        sharedPreferences.edit().putBoolean("RG_ClawdCompanionDlg_$dialogId", enabled).apply()
+    }
     /** Appearance finish */
 
     /** Folders start */

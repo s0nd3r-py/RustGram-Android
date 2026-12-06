@@ -558,6 +558,13 @@
     <string name="RG_ClawdPet_Color_Classic">Класичний Clawd</string>
     <string name="RG_ClawdPet_Color_RustOrange">Помаранчевий Rust</string>
     <string name="RG_ClawdPet_Color_ThemeAccent">Акцент теми</string>
+    <string name="RG_ClawdPet_Companion">Парний пет в ПП</string>
+    <string name="RG_ClawdPet_Companion_Auto">Авто (RustGram і вкл. в ПП)</string>
+    <string name="RG_ClawdPet_Companion_Always">Усі приватні чати</string>
+    <string name="RG_ClawdPet_Companion_Off">Вимкнено</string>
+    <string name="RG_ClawdPet_Companion_ChatToggle">Зелений Clawd друга (ПП)</string>
+    <string name="RG_ClawdPet_Companion_ChatEnabled">Ніжно-зелений Clawd друга увімкнено для цього ПП</string>
+    <string name="RG_ClawdPet_Companion_ChatDisabled">Зелений Clawd друга приховано для цього ПП</string>
     <string name="RG_ClawdPet_PreviewHint">Натисни на Clawd</string>
     <string name="RG_ClawdPet_Desc">Піксельний маскот з 2D-фізикою на Rust: гуляє по дахах повідомлень, розглядає текст з лупою, пʼє каву, реагує на нові повідомлення. Можна тапнути, зробити сальто подвійним тапом або перетягнути й кинути по чату.</string>
     <string name="RG_ReplaceEditedWithIcon">Іконка замість «ред.»</string>

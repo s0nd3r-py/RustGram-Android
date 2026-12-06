@@ -242,6 +242,11 @@ public class EditTextBoldCursor extends EditTextEffects {
         hintAnimatedDrawable2.setGravity(Gravity.RIGHT);
         hintAnimatedDrawable2.setTextColor(hintColor);
         hintAnimatedDrawable2.setTextSize(getPaint().getTextSize());
+        android.graphics.Typeface customTf = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (customTf != null) {
+            hintAnimatedDrawable.setTypeface(customTf);
+            hintAnimatedDrawable2.setTypeface(customTf);
+        }
     }
 
     @Override
@@ -335,6 +340,10 @@ public class EditTextBoldCursor extends EditTextEffects {
         activeLinePaint = new Paint();
         errorPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         errorPaint.setTextSize(dp(11));
+        android.graphics.Typeface customTf = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        if (customTf != null) {
+            setTypeface(customTf);
+        }
         if (Build.VERSION.SDK_INT >= 26) {
             setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         }
