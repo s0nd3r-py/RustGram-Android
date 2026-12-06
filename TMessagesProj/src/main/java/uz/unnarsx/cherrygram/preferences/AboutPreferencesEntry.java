@@ -94,9 +94,9 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public int getThemedColor(int key) {
         if (key == Theme.key_windowBackgroundGray) {
+            int base = super.getThemedColor(key);
             int tint = LauncherIconTint.getColor(LauncherIconController.getCurrentIcon());
-            int color = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint, 140), super.getThemedColor(key));
-            return ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint, 50), color);
+            return ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint, 28), base);
         }
         return super.getThemedColor(key);
     }
@@ -241,7 +241,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
                 () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_PRIVACY_URL, null), Constants.CG_PRIVACY_URL);
         footerLinks.addView(policyView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 8, 0, 0, 0));
 
-        footerView.addView(footerLinks, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 14, 16, 0));
+        footerView.addView(footerLinks, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 14, 16, 0));
 
         updateCommunity(false);
 
@@ -250,11 +250,12 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
     private TextView createFooterLink(Context context, int icon, CharSequence text, Runnable onClick, String copyText) {
         TextView link = new TextView(context);
-        link.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        link.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         link.setTypeface(AndroidUtilities.bold());
         link.setGravity(Gravity.CENTER_VERTICAL);
         link.setSingleLine(true);
-        link.setPadding(dp(12), 0, dp(14), 0);
+        link.setEllipsize(TextUtils.TruncateAt.END);
+        link.setPadding(dp(10), 0, dp(12), 0);
         link.setCompoundDrawablePadding(dp(6));
         link.setBackground(new LayerDrawable(new Drawable[]{
                 Theme.createRoundRectDrawable(dp(18), ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), 0x14)),

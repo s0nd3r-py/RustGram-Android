@@ -55,8 +55,8 @@ public final class RefreshRateController {
      *  - DOWN_FPS: average FPS must be <= this value to switch down to 60 Hz
      *  - UP_FPS:   average FPS must be >= this value to switch back to max Hz
      */
-    private static final float DOWN_FPS = 55.0f;
-    private static final float UP_FPS   = 58.5f;
+    private static final float DOWN_FPS = 40.0f;
+    private static final float UP_FPS   = 55.0f;
 
     /** Ring buffer size (covers ~2–3 seconds of frames) */
     private static final int RING_SIZE = 240;

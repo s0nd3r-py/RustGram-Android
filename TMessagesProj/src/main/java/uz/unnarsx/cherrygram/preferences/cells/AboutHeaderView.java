@@ -437,7 +437,7 @@ public class AboutHeaderView extends LinearLayout {
                 gradientPaint.setColorFilter(filter);
                 glowPaint.setColorFilter(filter);
             }
-            gradientPaint.setAlpha(140);
+            gradientPaint.setAlpha(44);
             canvas.drawRect(0, 0, width, height, gradientPaint);
 
             if (iconView.isAttachedToWindow()) {
@@ -446,7 +446,7 @@ public class AboutHeaderView extends LinearLayout {
                 iconView.getLocationInWindow(location);
                 canvas.save();
                 canvas.translate(width / 2f, location[1] - listTop + iconView.getHeight() / 2f);
-                glowPaint.setAlpha(150);
+                glowPaint.setAlpha(56);
                 canvas.drawCircle(0, 0, dp(GLOW_RADIUS), glowPaint);
                 canvas.restore();
             }

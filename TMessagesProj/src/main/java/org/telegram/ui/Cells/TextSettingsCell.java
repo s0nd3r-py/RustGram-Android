@@ -159,7 +159,7 @@ public class TextSettingsCell extends FrameLayout {
             } else if (titleDesired + valueDesired + minGap <= availableWidth) {
                 maxValueWidth = (int) Math.ceil(valueDesired) + AndroidUtilities.dp(4);
             } else {
-                maxValueWidth = Math.max((int) (availableWidth * 0.36f), Math.min((int) Math.ceil(valueDesired) + AndroidUtilities.dp(4), availableWidth - (int) Math.min(titleDesired, availableWidth * 0.64f) - minGap));
+                maxValueWidth = Math.max((int) (availableWidth * 0.40f), Math.min((int) Math.ceil(valueDesired) + AndroidUtilities.dp(4), availableWidth - (int) Math.min(titleDesired, availableWidth * 0.56f) - minGap));
             }
             valueTextView.measure(MeasureSpec.makeMeasureSpec(maxValueWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
             if (betterLayout) {
@@ -168,7 +168,8 @@ public class TextSettingsCell extends FrameLayout {
                 width = Math.max(0, availableWidth - valueTextView.getMeasuredWidth() - minGap);
             }
             if (titleText != null && titleDesired > width && width > AndroidUtilities.dp(40)) {
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+                float scaledSp = Math.max(13f, Math.min(15.5f, 16f * (width / Math.max(1f, titleDesired))));
+                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, scaledSp);
             }
 
             if (valueImageView.getVisibility() == VISIBLE) {

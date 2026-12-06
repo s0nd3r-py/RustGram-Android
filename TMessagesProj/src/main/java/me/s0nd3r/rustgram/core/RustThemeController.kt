@@ -211,6 +211,7 @@ object RustThemeController {
         }
         val listLayout = android.widget.LinearLayout(context).apply {
             orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(0, 0, 0, AndroidUtilities.dp(20f))
         }
 
         val presets = getAvailablePresets()
@@ -465,6 +466,12 @@ object RustThemeController {
         colors.put(Theme.key_switchTrackChecked, accent)
         colors.put(Theme.key_switch2Track, textSecondary)
         colors.put(Theme.key_switch2TrackChecked, accent)
+        colors.put(Theme.key_switchTrackBlue, textSecondary)
+        colors.put(Theme.key_switchTrackBlueChecked, accent)
+        colors.put(Theme.key_switchTrackBlueThumb, surface)
+        colors.put(Theme.key_switchTrackBlueThumbChecked, surface)
+        colors.put(Theme.key_switchTrackBlueSelector, selector)
+        colors.put(Theme.key_switchTrackBlueSelectorChecked, selector)
         colors.put(Theme.key_checkbox, accent)
         colors.put(Theme.key_checkboxCheck, badgeText)
         colors.put(Theme.key_radioBackground, textSecondary)
@@ -573,7 +580,10 @@ object RustThemeController {
         colors.put(Theme.key_player_actionBarItems, textPrimary)
         colors.put(Theme.key_player_background, surface)
         colors.put(Theme.key_player_progress, accent)
+        colors.put(Theme.key_player_progressBackground, divider)
+        colors.put(Theme.key_player_progressCachedBackground, Theme.multAlpha(accent, 0.35f))
         colors.put(Theme.key_player_button, textPrimary)
+        colors.put(Theme.key_profile_actionBackground, card)
     }
 
     private fun isLightColor(color: Int): Boolean {
