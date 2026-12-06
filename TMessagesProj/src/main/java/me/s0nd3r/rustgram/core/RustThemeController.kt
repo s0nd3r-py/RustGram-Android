@@ -301,13 +301,13 @@ object RustThemeController {
         addSchemeRow(SCHEME_AUTO_RUST, "Rust Auto", "OLED Black / Catppuccin Latte", 0xFF000000.toInt(), 0xFFEFF1F5.toInt(), 0xFFF48444.toInt())
         addSchemeRow("", getString(R.string.Default), "Telegram System", 0xFF1D2733.toInt(), 0xFFFFFFFF.toInt(), 0xFF2481CC.toInt())
 
-        addGroupLabel(getString(R.string.ColorDark))
+        addGroupLabel(getString(R.string.RG_Themes_Dark))
         for (preset in presets) {
             if (preset.dark) {
                 addSchemeRow(preset.id, preset.name, null, preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.accentArgb.toInt())
             }
         }
-        addGroupLabel(getString(R.string.ColorLight))
+        addGroupLabel(getString(R.string.RG_Themes_Light))
         for (preset in presets) {
             if (!preset.dark) {
                 addSchemeRow(preset.id, preset.name, null, preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.accentArgb.toInt())
