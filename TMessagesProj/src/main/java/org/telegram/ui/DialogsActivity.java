@@ -7194,7 +7194,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         if (!userIds.isEmpty()) {
             lastPresenceBatchAtMs = now;
-            me.s0nd3r.rustgram.presence.RustPresenceSync.fetchPresenceBatchAsync(userIds, map -> null);
+            me.s0nd3r.rustgram.presence.RustPresenceSync.fetchPresenceBatchAsync(userIds, map -> kotlin.Unit.INSTANCE);
         }
     }
 

@@ -53,7 +53,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
 
         avatarView.setRoundRadius(dp(10f))
-        addView(avatarView, LayoutHelper.createFrame(40, 40f, Gravity.LEFT or Gravity.CENTER_VERTICAL))
+        addView(avatarView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
 
         appIconView.scaleType = ImageView.ScaleType.CENTER_CROP
         appIconView.outlineProvider = object : ViewOutlineProvider() {
@@ -62,7 +62,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             }
         }
         appIconView.clipToOutline = true
-        addView(appIconView, LayoutHelper.createFrame(40, 40f, Gravity.LEFT or Gravity.CENTER_VERTICAL))
+        addView(appIconView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
 
         val textContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -83,8 +83,8 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         subtitleView.ellipsize = TextUtils.TruncateAt.END
         textContainer.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 0f))
 
-        addView(textContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL, 54f, 0f, 34f, 0f))
-        addView(indicatorView, LayoutHelper.createFrame(24, 24f, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
+        addView(textContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL, 54f, 0f, 34f, 0f))
+        addView(indicatorView, LayoutHelper.createFrame(24, 24, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
         updateThemeColors()
     }
 
@@ -149,7 +149,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         } else {
             val iconRes = when (info.kind) {
                 "game" -> R.drawable.msg_bots
-                "music" -> R.drawable.msg_music
+                "music" -> R.drawable.files_music
                 else -> R.drawable.msg_info
             }
             appIconView.setImageResource(iconRes)

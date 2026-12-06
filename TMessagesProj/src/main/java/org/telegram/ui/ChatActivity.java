@@ -31643,7 +31643,6 @@ public class ChatActivity extends BaseFragment implements
             petOverlayView.refreshVisibility();
             syncClawdCompanionState();
         }
-        }
 
         Bulletin.addDelegate(this, bulletinDelegate = new Bulletin.Delegate() {
             @Override

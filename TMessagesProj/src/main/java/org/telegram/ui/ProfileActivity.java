@@ -10076,7 +10076,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         me.s0nd3r.rustgram.presence.RustPresenceSync.fetchProfileAsync(userId, force, data -> {
             if (getParentActivity() == null) {
-                return null;
+                return kotlin.Unit.INSTANCE;
             }
             boolean hadPresence = rustRemoteProfile != null && rustRemoteProfile.getPresence() != null;
             rustRemoteProfile = data;
@@ -10106,7 +10106,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             rustBannerBitmap = bmp;
                             if (topView != null) topView.invalidate();
                         }
-                        return null;
+                        return kotlin.Unit.INSTANCE;
                     });
                 }
             } else if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
@@ -10131,7 +10131,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     listAdapter.notifyDataSetChanged();
                 }
             }
-            return null;
+            return kotlin.Unit.INSTANCE;
         });
     }
 
