@@ -74,7 +74,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int videoSeekSliderRow = 27;
 
     private final int notificationSoundRow = 28, vibrateInChatsRow = 29;
-    private final int chatColorSchemeRow = 30, chatUiStyleRow = 31, confirmSendStickersRow = 32, hideDateOnScrollRow = 33, copyMsgIdShortcutRow = 34;
+    private final int chatColorSchemeRow = 30, chatUiStyleRow = 31, confirmSendStickersRow = 32, hideDateOnScrollRow = 33, copyMsgIdShortcutRow = 34, replaceEditedWithIconRow = 35;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -250,6 +250,10 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut())
                 .slug("copyMsgIdShortcut")
         );
+        items.add(SettingsHelper.asSwitchCG(replaceEditedWithIconRow, getString(R.string.RG_ReplaceEditedWithIcon), getString(R.string.RG_ReplaceEditedWithIcon_Desc))
+                .setChecked(CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon())
+                .slug("replaceEditedIcon")
+        );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_HideKbdOnScroll)));
@@ -364,6 +368,9 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == copyMsgIdShortcutRow) {
             CherrygramChatsConfig.INSTANCE.setCopyMessageIdShortcut(!CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut());
+        } else if (item.id == replaceEditedWithIconRow) {
+            CherrygramChatsConfig.INSTANCE.setReplaceEditedWithIcon(!CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
+            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon());
         } else if (item.id == customBackgroundInChatsRow) {
             CherrygramChatsConfig.INSTANCE.setCustomWallpapers(!CherrygramChatsConfig.INSTANCE.getCustomWallpapers());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getCustomWallpapers());

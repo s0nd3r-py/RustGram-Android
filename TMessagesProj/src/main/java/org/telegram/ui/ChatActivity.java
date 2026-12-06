@@ -34348,34 +34348,34 @@ public class ChatActivity extends BaseFragment implements
                 bottomLimit = Math.min(location[1] + chatListView.getMeasuredHeight(), AndroidUtilities.displaySize.y) - dp(8);
             }
             int maxY = bottomLimit - height;
-            int maxH = Math.max(dp(180), measuredMenuHeight);
+            int maxH = Math.max(dp(260), measuredMenuHeight);
             if (height < totalHeight) {
                 int gap = dp(8);
                 int spaceBelow = bottomLimit - (cellBottom + gap);
                 int spaceAbove = (cellTop - gap) - minY;
+                int minEdgeSpace = Math.min(measuredMenuHeight, dp(310));
                 if (spaceBelow >= measuredMenuHeight) {
                     popupY = cellBottom + gap;
                     maxH = spaceBelow;
                 } else if (spaceAbove >= measuredMenuHeight) {
                     popupY = cellTop - gap - measuredMenuHeight;
                     maxH = measuredMenuHeight;
-                } else if (spaceAbove >= dp(180) && spaceAbove >= spaceBelow) {
+                } else if (spaceAbove >= minEdgeSpace && spaceAbove >= spaceBelow) {
                     popupY = minY;
                     maxH = spaceAbove;
-                } else if (spaceBelow >= dp(180)) {
+                } else if (spaceBelow >= minEdgeSpace) {
                     popupY = cellBottom + gap;
                     maxH = spaceBelow;
                 } else {
-                    popupY = (int) (chatListView.getY() + v.getTop() + y);
+                    int anchorTouchY = (int) (chatListView.getY() + v.getTop() + y);
                     if (isInsideContainer) {
                         int[] location = new int[2];
                         v.getLocationInWindow(location);
-                        popupY = (int) (location[1] + y);
-                    } else if (height - backgroundPaddings.top - backgroundPaddings.bottom > AndroidUtilities.dp(240)) {
-                        popupY += AndroidUtilities.dp(240) - height;
+                        anchorTouchY = (int) (location[1] + y);
                     }
-                    popupY = Utilities.clamp(popupY, maxY, minY);
-                    maxH = maxY + height - popupY + additionalPaddingForCompact;
+                    int desiredFloatH = Math.min(measuredMenuHeight, Math.max(dp(280), totalHeight - dp(96)));
+                    popupY = Utilities.clamp(anchorTouchY - desiredFloatH / 3, bottomLimit - desiredFloatH, minY);
+                    maxH = Math.min(measuredMenuHeight, bottomLimit - popupY);
                 }
                 popupY = Math.max(minY, popupY);
             } else {
@@ -34385,7 +34385,7 @@ public class ChatActivity extends BaseFragment implements
 
             final int finalPopupX = scrimPopupX = popupX;
             final int finalPopupY = scrimPopupY = popupY;
-            scrimPopupContainerLayout.setMaxHeight(Math.max(dp(160), maxH));
+            scrimPopupContainerLayout.setMaxHeight(Math.max(dp(240), maxH));
 
             ReactionsContainerLayout finalReactionsLayout = reactionsLayout;
             Runnable showMenu = () -> {

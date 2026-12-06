@@ -108,8 +108,8 @@ public class TextCheckCell extends FrameLayout {
         ThemeBind.textColor(textView, dialog ? Theme.key_dialogTextBlack : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         textView.setLines(1);
-        textView.setMaxLines(1);
-        textView.setSingleLine(true);
+        textView.setMaxLines(2);
+        textView.setSingleLine(false);
         textView.setGravity((LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.CENTER_VERTICAL);
         textView.setEllipsize(TextUtils.TruncateAt.END);
         addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, LocaleController.isRTL ? 70 : padding, 0, LocaleController.isRTL ? padding : 70, 0));
@@ -174,6 +174,7 @@ public class TextCheckCell extends FrameLayout {
     public void setTextAndCheck(CharSequence text, boolean checked, boolean divider) {
         AvatarSpan.checkSpansParent(text, this);
         textView.setText(text);
+        textView.setMaxLines(2);
         isMultiline = false;
         checkBox.setVisibility(View.VISIBLE);
         checkBox.setChecked(checked, attached);
@@ -233,6 +234,7 @@ public class TextCheckCell extends FrameLayout {
     public void setTextAndValueAndCheck(String text, String value, boolean checked, boolean multiline, boolean divider) {
         AvatarSpan.checkSpansParent(text, this);
         textView.setText(text);
+        textView.setMaxLines(1);
         valueTextView.setText(value);
         checkBox.setVisibility(View.VISIBLE);
         checkBox.setChecked(checked, false);
@@ -262,6 +264,7 @@ public class TextCheckCell extends FrameLayout {
     public void setTextAndValue(String text, String value, boolean multiline, boolean divider) {
         AvatarSpan.checkSpansParent(text, this);
         textView.setText(text);
+        textView.setMaxLines(1);
         valueTextView.setText(value);
         checkBox.setVisibility(View.GONE);
         needDivider = divider;

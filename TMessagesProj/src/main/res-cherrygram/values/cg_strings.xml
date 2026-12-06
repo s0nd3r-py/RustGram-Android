@@ -761,4 +761,6 @@
     <string name="RG_ClawdPet_Color_ThemeAccent">Theme Accent</string>
     <string name="RG_ClawdPet_PreviewHint">Tap Clawd to dance</string>
     <string name="RG_ClawdPet_Desc">Pixel mascot powered by 2D Rust physics: walks on message roofs, inspects with a magnifier, drinks coffee, reacts to new messages, and can be tapped, double-tapped to flip, or dragged &amp; tossed across chat.</string>
+    <string name="RG_ReplaceEditedWithIcon">Replace "edited" with icon</string>
+    <string name="RG_ReplaceEditedWithIcon_Desc">Shows a compact pencil icon instead of text next to edited message timestamps</string>
 </resources>

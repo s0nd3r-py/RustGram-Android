@@ -131,6 +131,7 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     var confirmSendStickers by sharedPreferences.boolean("RG_ConfirmSendStickers", false)
     var hideDateOnScroll by sharedPreferences.boolean("RG_HideDateOnScroll", false)
     var copyMessageIdShortcut by sharedPreferences.boolean("RG_CopyMsgIdShortcut", true)
+    var replaceEditedWithIcon by sharedPreferences.boolean("RG_ReplaceEditedWithIcon", false)
     /** Misc finish */
 
     fun init() {

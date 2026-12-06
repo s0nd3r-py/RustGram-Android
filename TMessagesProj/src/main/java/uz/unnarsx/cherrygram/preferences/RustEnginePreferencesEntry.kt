@@ -102,7 +102,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 "149.154.167.91:443",
                 "91.108.56.130:443"
             )
-            val res = RustEventDispatcher.probeDcLatencies(dcs, 2500)
+            val res = RustEventDispatcher.probeDcLatencies(dcs, 1500)
             val lines = res.mapIndexed { idx, r ->
                 val dcNum = idx + 1
                 if (r.reachable) "DC$dcNum: ${r.latencyMs} ms" else "DC$dcNum: timeout"
