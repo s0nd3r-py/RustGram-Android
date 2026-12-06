@@ -712,4 +712,20 @@
     <string name="RG_SettingsGroup_UI">Interface &amp; Visuals</string>
     <string name="RG_SettingsGroup_Behavior">Behavior &amp; Privacy</string>
     <string name="RG_SettingsGroup_Engine">Rust Core &amp; Extensions</string>
+    <string name="RG_ClawdPet_Header">Clawd Pixel Pet</string>
+    <string name="RG_ClawdPet_Mode">Show Clawd</string>
+    <string name="RG_ClawdPet_Mode_Off">Disabled</string>
+    <string name="RG_ClawdPet_Mode_Everywhere">Everywhere</string>
+    <string name="RG_ClawdPet_Mode_ChatsOnly">Chats Only</string>
+    <string name="RG_ClawdPet_Mode_SettingsOnly">Settings Only</string>
+    <string name="RG_ClawdPet_Size">Pet Size</string>
+    <string name="RG_ClawdPet_Size_Compact">Compact</string>
+    <string name="RG_ClawdPet_Size_Medium">Medium</string>
+    <string name="RG_ClawdPet_Size_Large">Large</string>
+    <string name="RG_ClawdPet_Color">Pet Palette</string>
+    <string name="RG_ClawdPet_Color_Classic">Classic Clawd</string>
+    <string name="RG_ClawdPet_Color_RustOrange">Rust Orange</string>
+    <string name="RG_ClawdPet_Color_ThemeAccent">Theme Accent</string>
+    <string name="RG_ClawdPet_PreviewHint">Tap Clawd to dance</string>
+    <string name="RG_ClawdPet_Desc">Pixel mascot powered by 2D Rust physics that walks, leaps across chat bubbles, deploys a parachute on falls, and sleeps at idle.</string>
 </resources>

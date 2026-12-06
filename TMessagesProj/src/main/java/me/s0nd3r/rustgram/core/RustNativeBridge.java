@@ -47,4 +47,30 @@ public final class RustNativeBridge {
             int extraLineHeight,
             int[] outMetrics
     );
+
+    public static native long nativePetCreate(int seed);
+
+    public static native void nativePetDestroy(long handle);
+
+    public static native void nativePetTap(long handle);
+
+    public static native void nativePetReset(long handle);
+
+    public static native int nativePetStep(
+            long handle,
+            float dtSec,
+            float scrollDy,
+            ByteBuffer bubblesBuf,
+            int bubbleCount,
+            float viewportW,
+            float viewportH,
+            float topInset,
+            float bottomInset,
+            float pixelSize,
+            int paletteMode,
+            int accentArgb,
+            ByteBuffer outRectsBuf,
+            ByteBuffer outColorsBuf,
+            ByteBuffer outMetaBuf
+    );
 }

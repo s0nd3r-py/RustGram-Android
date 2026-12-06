@@ -482,6 +482,7 @@ public class ChatActivity extends BaseFragment implements
     private WallpaperBitmapProvider wallpaperBitmapProvider = new WallpaperBitmapProvider();
 
     private ChatActivityFadeView chatActivityFadeView;
+    private me.s0nd3r.rustgram.pet.ChatPetOverlayView petOverlayView;
     protected ChatActivityEnterView chatActivityEnterView;
     public ChatActivityEnterTopView chatActivityEnterTopView;
     private ChatReplyContainer replyLayout;
@@ -7437,6 +7438,9 @@ public class ChatActivity extends BaseFragment implements
                 if (botDraftHeightController != null) {
                     botDraftHeightController.onScroll();
                 }
+                if (petOverlayView != null) {
+                    petOverlayView.notifyScroll(dy);
+                }
             }
         });
         glassEngine.addScrolledView(chatListView);
@@ -7449,6 +7453,28 @@ public class ChatActivity extends BaseFragment implements
         chatActivityFadeView.setFadeHeightTop(dp(48));
         chatActivityFadeView.setFadeHeightBottom(dp(48));
         contentView.addView(chatActivityFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+
+        petOverlayView = new me.s0nd3r.rustgram.pet.ChatPetOverlayView(context);
+        petOverlayView.bindChatList(
+                chatListView,
+                () -> actionBar != null && actionBar.getHeight() > 0
+                        ? (float) actionBar.getHeight()
+                        : (float) (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight()),
+                () -> {
+                    if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
+                        int ch = contentView != null ? contentView.getHeight() : 0;
+                        int et = chatActivityEnterView.getTop();
+                        if (ch > 0 && et > 0 && et < ch) {
+                            return (float) Math.max(ch - et, dp(52));
+                        }
+                        return (float) Math.max(chatActivityEnterView.getHeight(), dp(52));
+                    }
+                    return (float) dp(16);
+                }
+        );
+        petOverlayView.setAccentProvider(() -> getThemedColor(Theme.key_chats_actionBackground));
+        petOverlayView.refreshVisibility();
+        contentView.addView(petOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         if (getDialogId() != getUserConfig().getClientUserId() && !CherrygramMessagesConfig.INSTANCE.getDisableReactionsOverlay()) {
             selectionReactionsOverlay = new ChatSelectionReactionMenuOverlay(this, context);
@@ -23852,6 +23878,9 @@ public class ChatActivity extends BaseFragment implements
             }
             if (obj != null) {
                 checkChecksHint();
+        if (petOverlayView != null) {
+            petOverlayView.refreshVisibility();
+        }
                 if (obj.shouldRemoveVideoEditedInfo) {
                     obj.videoEditedInfo = null;
                     obj.shouldRemoveVideoEditedInfo = false;
@@ -31417,6 +31446,9 @@ public class ChatActivity extends BaseFragment implements
             contentView.onResume();
         }
         checkChecksHint();
+        if (petOverlayView != null) {
+            petOverlayView.refreshVisibility();
+        }
 
         Bulletin.addDelegate(this, bulletinDelegate = new Bulletin.Delegate() {
             @Override

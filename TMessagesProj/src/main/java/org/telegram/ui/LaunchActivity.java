@@ -336,6 +336,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public FrameLayout frameLayout;
     private FireworksOverlay fireworksOverlay;
     private BottomSheetTabsOverlay bottomSheetTabsOverlay;
+    private me.s0nd3r.rustgram.pet.ChatPetOverlayView globalPetOverlayView;
     public DrawerLayoutContainer drawerLayoutContainer;
     private PasscodeViewDialog passcodeDialog;
     private List<PasscodeView> overlayPasscodeViews = new ArrayList<>();
@@ -345,6 +346,32 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private Dialog proxyErrorDialog;
     private SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow selectAnimatedEmojiDialog;
     private View rippleAbove;
+    private boolean isGlobalPetVisibleForCurrentFragment() {
+        int mode = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdPetMode();
+        if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_OFF
+                || mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY) {
+            return false;
+        }
+        BaseFragment frag = getLastFragment();
+        if (frag == null || frag instanceof ChatActivity) {
+            return false;
+        }
+        if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_SETTINGS_ONLY) {
+            String simpleName = frag.getClass().getSimpleName();
+            return frag instanceof uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry
+                    || frag instanceof SettingsActivity
+                    || simpleName.endsWith("SettingsActivity")
+                    || simpleName.endsWith("PreferencesEntry");
+        }
+        return true;
+    }
+
+    public void refreshGlobalPetOverlay() {
+        if (globalPetOverlayView != null) {
+            globalPetOverlayView.refreshVisibility();
+        }
+    }
+
     public Dialog getVisibleDialog() {
         for (int i = visibleDialogs.size() - 1; i >= 0; --i) {
             Dialog dialog = visibleDialogs.get(i);
@@ -552,12 +579,21 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         drawerLayoutContainer.setParentActionBarLayout(actionBarLayout);
         actionBarLayout.setDrawerLayoutContainer(drawerLayoutContainer);
         actionBarLayout.setFragmentStack(mainFragmentsStack);
+        globalPetOverlayView = new me.s0nd3r.rustgram.pet.ChatPetOverlayView(this);
+        globalPetOverlayView.bindSurface(
+                () -> (float) (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(48)),
+                () -> (float) (AndroidUtilities.navigationBarHeight + AndroidUtilities.dp(14)),
+                this::isGlobalPetVisibleForCurrentFragment
+        );
+        frameLayout.addView(globalPetOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         actionBarLayout.setFragmentStackChangedListener(() -> {
             checkSystemBarColors(true, false);
             if (getLastFragment() != null && getLastFragment().getLastStoryViewer() != null) {
                 getLastFragment().getLastStoryViewer().updatePlayingMode();
             }
+            refreshGlobalPetOverlay();
         });
+        refreshGlobalPetOverlay();
         actionBarLayout.setDelegate(this);
         Theme.loadWallpaper(true);
 
