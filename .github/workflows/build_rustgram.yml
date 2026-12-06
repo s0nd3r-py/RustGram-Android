@@ -27,7 +27,11 @@ jobs:
             TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so
             TMessagesProj/src/main/jniLibs/armeabi-v7a/librustgram_core.so
             TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/rustgram_core.kt
-          key: ${{ runner.os }}-rust-out-v1-${{ hashFiles('rustgram-core/src/**', 'rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock', 'rustgram-core/uniffi.toml') }}
+          key: ${{ runner.os }}-rust-out-v2-${{ hashFiles('rustgram-core/src/**', 'rustgram-core/build.rs', 'rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock', 'rustgram-core/uniffi.toml') }}
+
+      - name: Init td submodule for TL codegen on cache miss
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
+        run: git submodule update --init --depth 1 TMessagesProj/jni/td
 
       - name: Free disk space on runner
         if: steps.rust-bin-cache.outputs.cache-hit != 'true'
