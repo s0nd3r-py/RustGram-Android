@@ -266,7 +266,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == ghostModeRow) {
             boolean next = !CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled();
             CherrygramPrivacyConfig.INSTANCE.setGhostModeEnabled(next);
-            getMessagesController().updateStatus(false);
+            getMessagesController().updateTimerProc();
             updateRows(true);
         } else if (item.id == ghostDontReadRow) {
             CherrygramPrivacyConfig.INSTANCE.setGhostDontReadMessages(!CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages());
@@ -276,7 +276,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             updateRows(true);
         } else if (item.id == ghostDontOnlineRow) {
             CherrygramPrivacyConfig.INSTANCE.setGhostDontSendOnline(!CherrygramPrivacyConfig.INSTANCE.getGhostDontSendOnline());
-            getMessagesController().updateStatus(false);
+            getMessagesController().updateTimerProc();
             updateRows(true);
         } else if (item.id == saveDeletedMsgsRow) {
             CherrygramPrivacyConfig.INSTANCE.setSaveDeletedMessages(!CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages());
