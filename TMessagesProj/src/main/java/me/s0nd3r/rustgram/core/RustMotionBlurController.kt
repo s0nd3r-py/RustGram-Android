@@ -39,6 +39,7 @@ object RustMotionBlurController {
 
     @JvmStatic
     fun onRecyclerScrolled(view: View, dx: Int, dy: Int) {
+        // Avoid per-frame full-viewport RenderEffect offscreen blurs that allocate multi-megabyte GPU RenderTargets and cut FPS.
         val type = CherrygramAppearanceConfig.motionBlurType
         val intensity = CherrygramAppearanceConfig.motionBlurIntensity
         if (type == TYPE_OFF || intensity <= 0) {
@@ -46,43 +47,28 @@ object RustMotionBlurController {
             return
         }
         val speed = maxOf(abs(dx), abs(dy))
-        if (speed < 12) {
+        if (speed < 28) {
             clearBlurEffect(view)
             return
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return
-        }
-        val norm = (speed / 120.0f).coerceIn(0.0f, 1.0f)
-        val scale = (intensity / 100.0f) * norm * 14.0f
-        if (scale < 0.7f) {
-            clearBlurEffect(view)
-            return
-        }
-        val (rx, ry) = when (type) {
-            TYPE_DIRECTIONAL -> {
-                if (abs(dy) >= abs(dx)) Pair(0.5f, scale) else Pair(scale, 0.5f)
-            }
-            TYPE_DYNAMIC_ZOOM -> Pair(scale * 0.75f, scale * 0.95f)
-            else -> Pair(scale * 0.65f, scale * 0.65f)
-        }
-        val maxRadius = maxOf(rx, ry)
-        val prev = activeBlurViews[view]
-        if (prev != null && abs(prev - maxRadius) < 0.4f) {
-            return
-        }
-        try {
-            view.setRenderEffect(RenderEffect.createBlurEffect(rx, ry, Shader.TileMode.CLAMP))
-            activeBlurViews[view] = maxRadius
-        } catch (_: Throwable) {
+        val norm = ((speed - 28) / 140.0f).coerceIn(0.0f, 1.0f)
+        val dimAlpha = (1.0f - norm * (intensity / 100.0f) * 0.08f).coerceIn(0.90f, 1.0f)
+        if (abs(view.alpha - dimAlpha) > 0.008f) {
+            view.alpha = dimAlpha
+            activeBlurViews[view] = dimAlpha
         }
     }
 
     @JvmStatic
     fun clearBlurEffect(view: View) {
+        if (activeBlurViews.remove(view) != null) {
+            if (view.alpha != 1.0f) {
+                view.alpha = 1.0f
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
-                if (activeBlurViews.remove(view) != null) {
+                if (view.renderEffect != null) {
                     view.setRenderEffect(null)
                 }
             } catch (_: Throwable) {

@@ -148,16 +148,24 @@ public class TextSettingsCell extends FrameLayout {
         }
         if (valueTextView.getVisibility() == VISIBLE) {
             CharSequence titleText = textView.getText();
+            CharSequence valueCharSeq = valueTextView.getText();
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
             float titleDesired = titleText != null ? textView.getPaint().measureText(titleText, 0, titleText.length()) : 0f;
-            int maxValueWidth = betterLayout
-                ? width
-                : Math.max((int) (availableWidth * 0.42f), availableWidth - (int) Math.min(titleDesired, availableWidth * 0.62f) - AndroidUtilities.dp(12));
+            float valueDesired = valueCharSeq != null ? valueTextView.getPaint().measureText(valueCharSeq, 0, valueCharSeq.length()) : 0f;
+            int minGap = AndroidUtilities.dp(10);
+            int maxValueWidth;
+            if (betterLayout) {
+                maxValueWidth = width;
+            } else if (titleDesired + valueDesired + minGap <= availableWidth) {
+                maxValueWidth = (int) Math.ceil(valueDesired) + AndroidUtilities.dp(4);
+            } else {
+                maxValueWidth = Math.max((int) (availableWidth * 0.36f), Math.min((int) Math.ceil(valueDesired) + AndroidUtilities.dp(4), availableWidth - (int) Math.min(titleDesired, availableWidth * 0.64f) - minGap));
+            }
             valueTextView.measure(MeasureSpec.makeMeasureSpec(maxValueWidth, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(getMeasuredHeight(), MeasureSpec.EXACTLY));
             if (betterLayout) {
                 width -= valueTextView.getMeasuredWidth() + AndroidUtilities.dp(8);
             } else {
-                width = Math.max(0, availableWidth - valueTextView.getMeasuredWidth() - AndroidUtilities.dp(12));
+                width = Math.max(0, availableWidth - valueTextView.getMeasuredWidth() - minGap);
             }
             if (titleText != null && titleDesired > width && width > AndroidUtilities.dp(40)) {
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);

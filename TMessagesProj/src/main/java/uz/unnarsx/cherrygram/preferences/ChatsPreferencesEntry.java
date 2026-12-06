@@ -150,7 +150,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
                 .slug("chatMenuShortcuts")
         );
-        items.add(UItem.asButton(chatColorSchemeRow, R.drawable.msg_colors, applyNewSpan(getString(R.string.RG_ColorScheme)), RustThemeController.getActiveSchemeName())
+        items.add(UItem.asButton(chatColorSchemeRow, R.drawable.msg_colors, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
                 .slug("chatColorScheme")
         );
         items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
@@ -277,7 +277,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("recordInStereo")
             );
         }
-        items.add(SettingsHelper.asSwitchCG(muteSystemSounds, applyNewSpan(getString(R.string.CP_MuteSystemSounds)), getString(R.string.CP_MuteSystemSounds_Desc))
+        items.add(SettingsHelper.asSwitchCG(muteSystemSounds, getString(R.string.CP_MuteSystemSounds), getString(R.string.CP_MuteSystemSounds_Desc))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getMuteSystemSounds())
                 .slug("muteSystemSounds")
         );

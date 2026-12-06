@@ -717,6 +717,20 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     private @Nullable SimpleActionBar simpleActionBar;
     private @Nullable SimpleActionBarMenuItem simpleOptionsItem;
 
+    private void safeNotifyAdapter(RecyclerListView listView, RecyclerView.Adapter<?> adapter) {
+        if (adapter == null) return;
+        if (listView != null && (listView.isComputingLayout() || listView.getScrollState() != RecyclerView.SCROLL_STATE_IDLE)) {
+            listView.post(() -> {
+                try {
+                    adapter.notifyDataSetChanged();
+                } catch (Throwable ignore) {
+                }
+            });
+        } else {
+            adapter.notifyDataSetChanged();
+        }
+    }
+
     private SharedPhotoVideoAdapter photoVideoAdapter;
     private SharedPhotoVideoAdapter animationSupportingPhotoVideoAdapter;
     private SharedLinksAdapter linksAdapter;
@@ -2043,7 +2057,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 super.notifyDataSetChanged();
                 MediaPage mediaPage = getMediaPage(0);
                 if (mediaPage != null && mediaPage.animationSupportingListView.getVisibility() == View.VISIBLE) {
-                    animationSupportingPhotoVideoAdapter.notifyDataSetChanged();
+                    safeNotifyAdapter(mediaPage.animationSupportingListView, animationSupportingPhotoVideoAdapter);
                 }
             }
         };
@@ -2094,7 +2108,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 super.notifyDataSetChanged();
                 MediaPage mediaPage = getMediaPage(TAB_STORIES);
                 if (mediaPage != null && mediaPage.animationSupportingListView.getVisibility() == View.VISIBLE) {
-                    animationSupportingStoriesAdapter.notifyDataSetChanged();
+                    safeNotifyAdapter(mediaPage.animationSupportingListView, animationSupportingStoriesAdapter);
                 }
                 if (mediaPage != null) {
                     mediaPage.emptyView.showProgress(storiesList != null && (storiesList.isLoading() || hasInternet() && storiesList.getCount() > 0));
@@ -2183,7 +2197,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 super.notifyDataSetChanged();
                 MediaPage mediaPage = getMediaPage(TAB_ARCHIVED_STORIES);
                 if (mediaPage != null && mediaPage.animationSupportingListView.getVisibility() == View.VISIBLE) {
-                    animationSupportingArchivedStoriesAdapter.notifyDataSetChanged();
+                    safeNotifyAdapter(mediaPage.animationSupportingListView, animationSupportingArchivedStoriesAdapter);
                 }
                 if (mediaPage != null) {
                     mediaPage.emptyView.showProgress(storiesList != null && (storiesList.isLoading() || hasInternet() && storiesList.getCount() > 0));
@@ -6221,14 +6235,13 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                             adapter = pollAdapter;
                         }
                         if (adapter != null) {
-                            int count = adapter.getItemCount();
-                            photoVideoAdapter.notifyDataSetChanged();
-                            documentsAdapter.notifyDataSetChanged();
-                            voiceAdapter.notifyDataSetChanged();
-                            linksAdapter.notifyDataSetChanged();
-                            audioAdapter.notifyDataSetChanged();
-                            pollAdapter.notifyDataSetChanged();
-                            gifAdapter.notifyDataSetChanged();
+                            safeNotifyAdapter(mediaPages[a].listView, photoVideoAdapter);
+                            safeNotifyAdapter(mediaPages[a].listView, documentsAdapter);
+                            safeNotifyAdapter(mediaPages[a].listView, voiceAdapter);
+                            safeNotifyAdapter(mediaPages[a].listView, linksAdapter);
+                            safeNotifyAdapter(mediaPages[a].listView, audioAdapter);
+                            safeNotifyAdapter(mediaPages[a].listView, pollAdapter);
+                            safeNotifyAdapter(mediaPages[a].listView, gifAdapter);
                         }
                     }
                     updateTabs(true);

@@ -59,6 +59,9 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private val ftsIndexingRow = 23
     private val rustCryptoAccelRow = 24
     private val rustFlushCacheRow = 25
+    private val filterZalgoRow = 26
+    private val archiveOnPullRow = 27
+    private val noRoundingRow = 28
 
     private var expandedArchiveStoriesSection = false
 
@@ -74,7 +77,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         items.add(UItem.asHeader(getString(R.string.LiteMode)))
         items.add(
-            UItem.asButton(animationsRow, applyNewSpan(getString(R.string.EP_NavigationAnimation)), getAnimationValue())
+            UItem.asButton(animationsRow, getString(R.string.EP_NavigationAnimation), getAnimationValue())
                 .slug("navigation")
         )
         if (CherrygramCoreConfig.navigationAnimation == CherrygramCoreConfig.ANIMATION_SPRING) {
@@ -201,6 +204,21 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             UItem.asButton(tabledModeRow, getString(R.string.AP_Tablet_Mode), getTabletModeValue())
                 .slug("tabletMode")
         )
+        items.add(
+            SettingsHelper.asSwitchCG(filterZalgoRow, getString(R.string.RG_FilterZalgo), getString(R.string.RG_FilterZalgo_Desc))
+                .setChecked(CherrygramCoreConfig.filterZalgo)
+                .slug("filterZalgo")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(noRoundingRow, getString(R.string.RG_NoRounding), "1.23K → 1,234")
+                .setChecked(CherrygramCoreConfig.noRounding)
+                .slug("noRounding")
+        )
+        items.add(
+            SettingsHelper.asSwitchCG(archiveOnPullRow, getString(R.string.RG_ArchiveOnPull), getString(R.string.RG_ArchiveOnPull_Desc))
+                .setChecked(CherrygramCoreConfig.archiveOnPull)
+                .slug("archiveOnPull")
+        )
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.EP_Network)))
@@ -286,7 +304,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 val configStringKeys = ArrayList<CharSequence>().apply {
                     add(getString(R.string.AppName))
                     add(getString(R.string.EP_NavigationAnimationSpring))
-                    add(applyNewSpan(getString(R.string.EP_NavigationAnimationPE)))
+                    add(getString(R.string.EP_NavigationAnimationPE))
                 }
                 val configValues = ArrayList<Int>().apply {
                     add(CherrygramCoreConfig.ANIMATION_CLASSIC)
@@ -472,6 +490,23 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 RustEventDispatcher.flushStorage(UserConfig.selectedAccount)
                 SettingsHelper.updateButtonValue(view, getRustStatsSummary())
                 BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_RustCacheFlushed)).show()
+            }
+            filterZalgoRow -> {
+                val next = !CherrygramCoreConfig.filterZalgo
+                CherrygramCoreConfig.filterZalgo = next
+                SettingsHelper.updateCheckState(view, next)
+                parentLayout?.rebuildAllFragmentViews(false, false)
+            }
+            noRoundingRow -> {
+                val next = !CherrygramCoreConfig.noRounding
+                CherrygramCoreConfig.noRounding = next
+                SettingsHelper.updateCheckState(view, next)
+                parentLayout?.rebuildAllFragmentViews(false, false)
+            }
+            archiveOnPullRow -> {
+                val next = !CherrygramCoreConfig.archiveOnPull
+                CherrygramCoreConfig.archiveOnPull = next
+                SettingsHelper.updateCheckState(view, next)
             }
         }
     }

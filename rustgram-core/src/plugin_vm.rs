@@ -415,7 +415,7 @@ where
     f(&mut guard)
 }
 
-pub fn install_extera_plugin(source_name: &str, code: &str) -> RustResult<RustPluginInfo> {
+pub fn install_script_plugin(source_name: &str, code: &str) -> RustResult<RustPluginInfo> {
     with_state(|st| {
         let prelim = compile_plugin_source(source_name, code, true, &HashMap::new())?;
         let pid = prelim.info.id.clone();

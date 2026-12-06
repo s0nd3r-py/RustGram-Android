@@ -121,6 +121,8 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     var highRefreshRateUnlock by sharedPreferences.boolean("RG_HighRefreshRateUnlock", true)
     var voiceEnhanceProfile by sharedPreferences.int("RG_VoiceEnhanceProfile", 0)
     var urlSafetyGuard by sharedPreferences.boolean("RG_UrlSafetyGuard", true)
+    var filterZalgo by sharedPreferences.boolean("RG_FilterZalgo", true)
+    var archiveOnPull by sharedPreferences.boolean("RG_ArchiveOnPull", false)
     var forceFound by sharedPreferences.boolean("CG_ForceFound", false)
     var minCherryVersion by sharedPreferences.string("CG_Min_Cherry_Version", "0")
     var minCherryVersionGP by sharedPreferences.string("CG_Min_Cherry_Version_GP", "0")

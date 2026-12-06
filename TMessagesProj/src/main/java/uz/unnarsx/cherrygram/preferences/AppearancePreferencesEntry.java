@@ -114,22 +114,22 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
-        items.add(UItem.asButton(uiStyleRow, applyNewSpan(getString(R.string.RG_UiStyle)), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
+        items.add(UItem.asButton(uiStyleRow, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("uiStyle")
         );
-        items.add(UItem.asButton(colorSchemeRow, applyNewSpan(getString(R.string.RG_ColorScheme)), RustThemeController.getActiveSchemeName())
+        items.add(UItem.asButton(colorSchemeRow, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
                 .slug("colorScheme")
         );
-        items.add(UItem.asButton(customFontRow, applyNewSpan(getString(R.string.RG_CustomFont)), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+        items.add(UItem.asButton(customFontRow, getString(R.string.RG_CustomFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
                 .slug("customFont")
         );
-        items.add(UItem.asButton(emojiPackRow, applyNewSpan(getString(R.string.RG_EmojiPack)), RustEmojiManager.getActivePackTitle())
+        items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
-        items.add(UItem.asButton(avatarShapeRow, applyNewSpan(getString(R.string.RG_AvatarShape)), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+        items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
                 .slug("avatarShape")
         );
-        items.add(UItem.asButton(motionBlurTypeRow, applyNewSpan(getString(R.string.RG_MotionBlur)), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
+        items.add(UItem.asButton(motionBlurTypeRow, getString(R.string.RG_MotionBlur), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
                 .slug("motionBlur")
         );
         if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
@@ -155,7 +155,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(getString(R.string.RG_ColorScheme_Desc)));
 
-        items.add(UItem.asHeader(applyNewSpan(getString(R.string.RG_ClawdPet_Header))));
+        items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         if (clawdPreviewView == null && getContext() != null) {
             clawdPreviewView = new ClawdPetPreviewView(getContext(), getResourceProvider());
         }
@@ -163,7 +163,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             clawdPreviewView.updateState();
             items.add(UItem.asCustom(clawdPreviewView, 176));
         }
-        items.add(UItem.asButton(clawdModeRow, R.drawable.msg_emoji_cat, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
+        items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
                 .slug("clawdPetMode")
         );
         items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
@@ -186,7 +186,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
-        items.add(UItem.asButton(appIconRow, applyNewSpan(getString(R.string.AppIcon)))
+        items.add(UItem.asButton(appIconRow, getString(R.string.AppIcon))
                 .onBind(view -> {
                     ImageView valueImageView = ((TextCell) view).getValueImageView();
                     valueImageView.setImageDrawable(appIconDrawable);
@@ -198,7 +198,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             items.add(
                     SettingsHelper.asSwitchCG(
                             iconBasedSplashRow,
-                            applyNewSpan(getString(R.string.AP_IconBasedSplash)),
+                            getString(R.string.AP_IconBasedSplash),
                             getString(R.string.AP_IconBasedSplash_Desc)
                     )
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
@@ -211,7 +211,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 SettingsHelper.asExpandableSwitch(
                         glareEffectsSectionRow,
                         R.drawable.msg_photo_settings_solar,
-                        applyNewSpan(getString(R.string.CP_StrokeOnViews)),
+                        getString(R.string.CP_StrokeOnViews),
                         " "
                 )
                 .setCollapsed(!expandedGlareEffectsSectionRow)
@@ -405,12 +405,17 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     private void showClawdModeDialog(View view) {
         ArrayList<String> titles = new ArrayList<>();
+        ArrayList<Integer> modes = new ArrayList<>();
         titles.add(getString(R.string.RG_ClawdPet_Mode_Off));
-        titles.add(getString(R.string.RG_ClawdPet_Mode_Everywhere));
+        modes.add(CherrygramAppearanceConfig.CLAWD_MODE_OFF);
         titles.add(getString(R.string.RG_ClawdPet_Mode_ChatsOnly));
-        titles.add(getString(R.string.RG_ClawdPet_Mode_SettingsOnly));
-        PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Mode), CherrygramAppearanceConfig.INSTANCE.getClawdPetMode(), getContext(), idx -> {
-            CherrygramAppearanceConfig.INSTANCE.setClawdPetMode(idx);
+        modes.add(CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY);
+        titles.add(getString(R.string.RG_ClawdPet_Mode_Everywhere));
+        modes.add(CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE);
+        int curMode = CherrygramAppearanceConfig.INSTANCE.getClawdPetMode();
+        int curIdx = Math.max(0, modes.indexOf(curMode));
+        PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Mode), curIdx, getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setClawdPetMode(modes.get(idx));
             SettingsHelper.updateButtonValue(view, getClawdModeValueText());
             syncClawdPetState();
             updateRows(true);
@@ -537,9 +542,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private String getClawdModeValueText() {
         return switch (CherrygramAppearanceConfig.INSTANCE.getClawdPetMode()) {
             case CherrygramAppearanceConfig.CLAWD_MODE_OFF -> getString(R.string.RG_ClawdPet_Mode_Off);
-            case CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY -> getString(R.string.RG_ClawdPet_Mode_ChatsOnly);
-            case CherrygramAppearanceConfig.CLAWD_MODE_SETTINGS_ONLY -> getString(R.string.RG_ClawdPet_Mode_SettingsOnly);
-            default -> getString(R.string.RG_ClawdPet_Mode_Everywhere);
+            case CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE -> getString(R.string.RG_ClawdPet_Mode_Everywhere);
+            default -> getString(R.string.RG_ClawdPet_Mode_ChatsOnly);
         };
     }
 

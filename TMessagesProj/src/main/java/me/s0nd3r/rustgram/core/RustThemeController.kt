@@ -104,7 +104,10 @@ object RustThemeController {
         }
         Theme.refreshThemeColors(true, false)
         AndroidUtilities.runOnUIThread {
-            fragment?.parentLayout?.rebuildAllFragmentViews(false, false)
+            if (fragment != null) {
+                fragment.getSimpleActionBar()?.updateColors()
+            }
+            fragment?.parentLayout?.rebuildAllFragmentViews(true, true)
         }
     }
 
@@ -158,7 +161,10 @@ object RustThemeController {
         }
         Theme.refreshThemeColors(true, false)
         AndroidUtilities.runOnUIThread {
-            fragment?.parentLayout?.rebuildAllFragmentViews(false, false)
+            if (fragment != null) {
+                fragment.getSimpleActionBar()?.updateColors()
+            }
+            fragment?.parentLayout?.rebuildAllFragmentViews(true, true)
         }
     }
 
@@ -185,27 +191,133 @@ object RustThemeController {
     @JvmStatic
     fun showColorSchemeDialog(fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
         val context = fragment.context ?: return
-        val titles = ArrayList<String>().apply {
-            add(getString(R.string.Default))
-            add("Rust Auto (OLED Black / Latte)")
+        val resourcesProvider = fragment.resourceProvider
+        val sheet = org.telegram.ui.ActionBar.BottomSheet(context, false, resourcesProvider)
+        val container = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(0, AndroidUtilities.dp(6f), 0, AndroidUtilities.dp(8f))
         }
-        val ids = ArrayList<String>().apply {
-            add("")
-            add(SCHEME_AUTO_RUST)
+        val titleView = android.widget.TextView(context).apply {
+            text = getString(R.string.RG_ColorScheme)
+            textSize = 20f
+            typeface = AndroidUtilities.bold()
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider))
+            setPadding(AndroidUtilities.dp(22f), AndroidUtilities.dp(14f), AndroidUtilities.dp(22f), AndroidUtilities.dp(10f))
         }
-        for (preset in getAvailablePresets()) {
-            titles.add((if (preset.dark) "[Dark] " else "[Light] ") + preset.name)
-            ids.add(preset.id)
+        container.addView(titleView)
+
+        val scrollView = android.widget.ScrollView(context).apply {
+            isVerticalScrollBarEnabled = true
         }
-        val currentIdx = ids.indexOf(CherrygramAppearanceConfig.colorSchemeId).coerceAtLeast(0)
-        PopupHelper.show(titles, getString(R.string.RG_ColorScheme), currentIdx, context) { i ->
-            val chosenId = ids[i]
-            applyColorScheme(chosenId, fragment)
-            if (view != null) {
-                SettingsHelper.updateButtonValue(view, getActiveSchemeName())
+        val listLayout = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+
+        val presets = getAvailablePresets()
+        val currentId = CherrygramAppearanceConfig.colorSchemeId
+
+        fun addSchemeRow(id: String, name: String, subtitle: String?, canvasCol: Int, surfaceCol: Int, accentCol: Int) {
+            val row = android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                background = Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), Theme.RIPPLE_MASK_ALL)
+                setPadding(AndroidUtilities.dp(20f), AndroidUtilities.dp(10f), AndroidUtilities.dp(20f), AndroidUtilities.dp(10f))
             }
-            onUpdated?.run()
+            val swatch = object : android.view.View(context) {
+                private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    style = android.graphics.Paint.Style.STROKE
+                    strokeWidth = AndroidUtilities.dpf2(1.2f)
+                }
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    val cx = width / 2f
+                    val cy = height / 2f
+                    val r = Math.min(cx, cy) - AndroidUtilities.dpf2(1.5f)
+                    fillPaint.color = canvasCol
+                    canvas.drawCircle(cx, cy, r, fillPaint)
+                    fillPaint.color = surfaceCol
+                    canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -45f, 180f, true, fillPaint)
+                    fillPaint.color = accentCol
+                    canvas.drawCircle(cx, cy, r * 0.44f, fillPaint)
+                    strokePaint.color = Theme.multAlpha(Theme.getColor(Theme.key_divider, resourcesProvider), 0.9f)
+                    canvas.drawCircle(cx, cy, r, strokePaint)
+                }
+            }
+            row.addView(swatch, org.telegram.ui.Components.LayoutHelper.createLinear(32, 32, 0f, 0f, 14f, 0f))
+
+            val textCol = android.widget.LinearLayout(context).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+            }
+            val nameTv = android.widget.TextView(context).apply {
+                text = name
+                textSize = 15.5f
+                typeface = if (currentId == id) AndroidUtilities.bold() else AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+                setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider))
+            }
+            textCol.addView(nameTv)
+            if (!subtitle.isNullOrEmpty()) {
+                val subTv = android.widget.TextView(context).apply {
+                    text = subtitle
+                    textSize = 12.5f
+                    setTextColor(Theme.getColor(Theme.key_dialogTextGray2, resourcesProvider))
+                }
+                textCol.addView(subTv)
+            }
+            row.addView(textCol, org.telegram.ui.Components.LayoutHelper.createLinear(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            val selected = currentId == id
+            val checkView = org.telegram.ui.Components.RadioButton(context).apply {
+                setSize(AndroidUtilities.dp(20f))
+                setColor(
+                    Theme.getColor(Theme.key_radioBackground, resourcesProvider),
+                    Theme.getColor(Theme.key_radioBackgroundChecked, resourcesProvider)
+                )
+                setChecked(selected, false)
+            }
+            row.addView(checkView, org.telegram.ui.Components.LayoutHelper.createLinear(22, 22, 12f, 0f, 0f, 0f))
+
+            row.setOnClickListener {
+                sheet.dismiss()
+                applyColorScheme(id, fragment)
+                if (view != null) {
+                    SettingsHelper.updateButtonValue(view, getActiveSchemeName())
+                }
+                onUpdated?.run()
+            }
+            listLayout.addView(row, org.telegram.ui.Components.LayoutHelper.createLinear(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
         }
+
+        fun addGroupLabel(label: String) {
+            val tv = android.widget.TextView(context).apply {
+                text = label
+                textSize = 13f
+                typeface = AndroidUtilities.bold()
+                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, resourcesProvider))
+                setPadding(AndroidUtilities.dp(22f), AndroidUtilities.dp(10f), AndroidUtilities.dp(22f), AndroidUtilities.dp(4f))
+            }
+            listLayout.addView(tv)
+        }
+
+        addSchemeRow(SCHEME_AUTO_RUST, "Rust Auto", "OLED Black / Catppuccin Latte", 0xFF000000.toInt(), 0xFFEFF1F5.toInt(), 0xFFF48444.toInt())
+        addSchemeRow("", getString(R.string.Default), "Telegram System", 0xFF1D2733.toInt(), 0xFFFFFFFF.toInt(), 0xFF2481CC.toInt())
+
+        addGroupLabel(getString(R.string.ColorDark))
+        for (preset in presets) {
+            if (preset.dark) {
+                addSchemeRow(preset.id, preset.name, null, preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.accentArgb.toInt())
+            }
+        }
+        addGroupLabel(getString(R.string.ColorLight))
+        for (preset in presets) {
+            if (!preset.dark) {
+                addSchemeRow(preset.id, preset.name, null, preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.accentArgb.toInt())
+            }
+        }
+
+        scrollView.addView(listLayout)
+        container.addView(scrollView, org.telegram.ui.Components.LayoutHelper.createLinear(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
+        sheet.setCustomView(container)
+        fragment.showDialog(sheet)
     }
 
     @JvmStatic
@@ -375,6 +487,23 @@ object RustThemeController {
         colors.put(Theme.key_chats_actionBackground, accent)
         colors.put(Theme.key_chats_actionPressedBackground, Theme.multAlpha(accent, 0.8f))
         colors.put(Theme.key_chats_actionIcon, badgeText)
+        colors.put(Theme.key_featuredStickers_addButton, accent)
+        colors.put(Theme.key_featuredStickers_addButton2, accent)
+        colors.put(Theme.key_featuredStickers_addButtonPressed, Theme.multAlpha(accent, 0.82f))
+        colors.put(Theme.key_featuredStickers_buttonText, badgeText)
+        colors.put(Theme.key_chats_sentCheck, accent)
+        colors.put(Theme.key_chats_sentReadCheck, accent)
+        colors.put(Theme.key_chats_sentClock, textSecondary)
+        colors.put(Theme.key_chats_verifiedBackground, accent)
+        colors.put(Theme.key_chats_verifiedCheck, badgeText)
+        colors.put(Theme.key_profile_verifiedBackground, accent)
+        colors.put(Theme.key_profile_verifiedCheck, badgeText)
+        colors.put(Theme.key_windowBackgroundWhiteBlueButton, accent)
+        colors.put(Theme.key_windowBackgroundWhiteBlueIcon, accent)
+        colors.put(Theme.key_avatar_backgroundSaved, accent)
+        colors.put(Theme.key_avatar_background2Saved, Theme.multAlpha(accent, 0.85f))
+        colors.put(Theme.key_glass_defaultText, textPrimary)
+        colors.put(Theme.key_glass_defaultIcon, textPrimary)
         colors.put(Theme.key_chats_menuBackground, surface)
         colors.put(Theme.key_chats_menuItemText, textPrimary)
         colors.put(Theme.key_chats_menuItemIcon, textSecondary)

@@ -188,7 +188,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                         experimentalRow,
                         IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
                         R.drawable.settings_tube_filled_solar,
-                        getString(R.string.EP_Category_Experimental) + " // Labs",
+                        getString(R.string.EP_Category_Experimental),
                         getString(R.string.CGP_Experimental_Desc),
                         true
                 )
@@ -200,9 +200,9 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         rustEngineRow,
-                        0xFFEA580C, 0xFF9A3412,
+                        0xFFF48444, 0xFFC2410C,
                         R.drawable.settings_filled_solar,
-                        applyNewSpan(getString(R.string.RG_Engine_Title)),
+                        getString(R.string.RG_Engine_Title),
                         getString(R.string.RG_Engine_CategoryDesc),
                         true
                 )
@@ -212,7 +212,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                         pluginsRow,
                         IconBackgroundColors.BLUE_ALT.top, IconBackgroundColors.BLUE_ALT.bottom,
                         R.drawable.settings_customize_filled_solar,
-                        applyNewSpan(getString(R.string.RG_Plugins_Title)),
+                        getString(R.string.RG_Plugins_Title),
                         getString(R.string.RG_Plugins_CategoryDesc),
                         true
                 )
@@ -223,7 +223,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         aboutRow,
-                        0xFFEA580C, 0xFF7C2D12,
+                        0xFFF48444, 0xFFC2410C,
                         R.drawable.settings_info_filled_solar,
                         getString(R.string.CGP_Header_About),
                         getString(R.string.CGP_Header_About_Desc),
@@ -231,29 +231,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 )
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About)
         );
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader(getString(R.string.DP_Support)));
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        supportRow,
-                        0xFFB659FF, 0xFF617CFF,
-                        R.drawable.settings_support_filled_solar,
-                        applyProSpan(getString(R.string.DP_DonateBadge), getResourceProvider())
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Support_Force)
-        );
-        if (!getConnectionsManager().isTestBackend()) {
-            items.add(
-                    SettingsActivity.SettingCell.Factory.of(
-                            alternativeSupportRow,
-                            0xFFF6538A, 0xFF581668,
-                            R.drawable.settings_stars,
-                            getString(R.string.AS_Header)
-                    )
-                    .slug(DeeplinkHelper.DeepLinksRepo.CG_Alternative_Support)
-            );
-        }
         if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
             items.add(UItem.asShadow(null));
             items.add(
