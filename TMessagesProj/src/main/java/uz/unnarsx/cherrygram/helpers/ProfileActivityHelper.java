@@ -250,7 +250,7 @@ public class ProfileActivityHelper extends BaseController {
         boolean isBlocked = DonatesManager.INSTANCE.isUserBlocked(userID);
 
         StringBuilder sb = new StringBuilder();
-        sb.append("isCherryPremium: ").append(isCGPremium)
+        sb.append("isRustPremium: ").append(isCGPremium)
                 .append("\nisDonated: ").append(isDonated)
                 .append("\nisDonatedForMarketplace: ").append(isDonatedForMarketplace)
                 .append("\n\nhasCustomEmojiColor: ").append(hasCustomEmojiColor);

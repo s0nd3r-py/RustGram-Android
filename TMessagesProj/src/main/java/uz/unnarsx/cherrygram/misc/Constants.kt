@@ -31,7 +31,7 @@ object Constants {
     var CG_OFFTOPIC_CHAT_USERNAME = "rustgram_dev"
 
     @JvmField
-    var UPDATE_APP_URL = if (CherrygramCoreConfig.isPlayStoreBuild()) "https://play.google.com/store/apps/details?id=me.s0nd3r.rustgram" else CG_APKS_CHANNEL_URL
+    var UPDATE_APP_URL = CG_APKS_CHANNEL_URL
 
     @JvmField
     var CG_WEB_SITE_URL = "https://github.com/s0nd3r-py/RustGram-Android"

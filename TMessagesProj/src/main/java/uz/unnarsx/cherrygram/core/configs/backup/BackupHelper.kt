@@ -38,7 +38,7 @@ import java.util.Locale
 object BackupHelper {
 
     const val FILE_TYPE_CG_BACKUP = 1390
-    const val BACKUP_EXTENSION = ".cherry"
+    const val BACKUP_EXTENSION = ".rustgram"
 
     private const val SP_NAME = "mainconfig"
     private const val SUFFIX_LONG = "_long"

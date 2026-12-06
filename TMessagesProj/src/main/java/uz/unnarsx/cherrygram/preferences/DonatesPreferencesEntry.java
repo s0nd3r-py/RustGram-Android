@@ -191,7 +191,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         bonusesPriceTable.addFullRow(AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_Cheque),
                 Theme.key_windowBackgroundWhiteLinkText,
                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/arsLan")
+                () -> Browser.openUrl(getContext(), "https://t.me/s0nd3r")
         ));
         int counter = DonatesManager.INSTANCE.donatesCounter(2);
         if (counter > 1) {
@@ -212,7 +212,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         CharSequence personalDataText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_Method_Surname),
                 Theme.key_windowBackgroundWhiteLinkText,
                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/arsLan")
+                () -> Browser.openUrl(getContext(), "https://t.me/s0nd3r")
         );
 
         items.add(UItem.asHeader(getString(R.string.DP_Donate_Method_Int)));
@@ -309,7 +309,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         CharSequence foldersAtTheBottomText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_FoldersAtBottom_Desc),
                 Theme.key_windowBackgroundWhiteLinkText,
                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/cgSettings/folders?r=foldersAtBottom")
+                () -> CherrygramPreferencesNavigator.INSTANCE.createAppearance(DonatesPreferencesEntry.this)
         );
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
@@ -351,7 +351,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         CharSequence messageMenuText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_MessageMenu_Desc),
                 Theme.key_windowBackgroundWhiteLinkText,
                 AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/cgSettings/message_menu?r=iosMsgMenu")
+                () -> CherrygramPreferencesNavigator.INSTANCE.createChats(DonatesPreferencesEntry.this)
         );
 
         SpannableStringBuilder sb = new SpannableStringBuilder();

@@ -23,7 +23,7 @@ object CherrygramLogger {
      * W — Warn: non-fatal issues and unexpected states.
      * E — Error: failures, exceptions, critical problems.
      */
-    private const val TAG: String = "cherrygramLogger"
+    private const val TAG: String = "RustGramLogger"
 
     private fun isDebuggable(): Boolean {
         return BuildVars.LOGS_ENABLED && isDevBuild()

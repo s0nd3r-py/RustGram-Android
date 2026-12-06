@@ -25,8 +25,8 @@ import java.util.Arrays;
 
 public final class AppRestartHelper extends Activity {
 
-    private static final String KEY_RESTART_INTENTS = "cherrygram_restart_intents";
-    private static final String KEY_MAIN_PROCESS_PID = "cherrygram_main_process_pid";
+    private static final String KEY_RESTART_INTENTS = "rustgram_restart_intents";
+    private static final String KEY_MAIN_PROCESS_PID = "rustgram_main_process_pid";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

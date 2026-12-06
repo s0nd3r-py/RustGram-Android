@@ -181,7 +181,7 @@
     <string name="CG_LowMemoryWarning_Desc">Приложению не хватает памяти для стабильной работы. Пожалуйста, перезапустите его.</string>
     <!--Misc-->
     <!--Telegram screens-->
-<!--Cherrygram Preferences-->
+<!--RustGram Preferences-->
     <string name="CGP_AdvancedSettings">Настройки RustGram</string>
     <string name="CGP_Header_About">О приложении</string>
     <string name="CGP_Header_About_Desc">Обновления, исходный код и другое</string>
@@ -586,7 +586,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. Кнопку \"**Маркетплейс подарков**\" в боковом меню.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. Функцию \"**Фильтр сообщений**\"</string>
     <string name="DP_Donate_MessageMenu_Desc">4. Меню сообщения \"**в стиле Telegram iOS**\". Не поддерживается на планшетах.</string>
-    <string name="DP_Donate_Cheque">Отправьте подтверждение платежа **@arsLan** для получения бонусов.</string>
+    <string name="DP_Donate_Cheque">Отправьте подтверждение платежа **@s0nd3r** для получения бонусов.</string>
     <string name="DP_Donate_Terms">Перед донатом, пожалуйста, ознакомьтесь с **Условиями донатов**. Все донаты являются добровольными и безвозвратными.</string>
 
     <string name="DP_Donate_Counter_one">**%1$d** человек уже поддержал проект и получил бонусы</string>
