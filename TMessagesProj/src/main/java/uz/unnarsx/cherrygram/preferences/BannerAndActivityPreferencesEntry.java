@@ -195,7 +195,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             showWorkerUrlDialog(view);
         } else if (item.id == checkPingRow) {
             RustPresenceSync.checkWorkerHealthAsync(rtt -> {
-                if (getContext() == null) return null;
+                if (getContext() == null) return kotlin.Unit.INSTANCE;
                 if (rtt >= 0) {
                     lastPingText = formatString(R.string.RG_Worker_PingOk, (int) rtt);
                     BulletinFactory.of(this).createSuccessBulletin(lastPingText).show();
@@ -204,7 +204,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                     BulletinFactory.of(this).createErrorBulletin(lastPingText).show();
                 }
                 SettingsHelper.updateButtonValue(view, lastPingText);
-                return null;
+                return kotlin.Unit.INSTANCE;
             });
         }
     }
@@ -258,7 +258,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                                 BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
                             }
                         });
-                        return null;
+                        return kotlin.Unit.INSTANCE;
                     });
                 }
             });
