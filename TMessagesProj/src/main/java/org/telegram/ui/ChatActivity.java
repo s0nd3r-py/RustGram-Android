@@ -22017,6 +22017,22 @@ public class ChatActivity extends BaseFragment implements
         ArrayList<MessageObject> messArr = (ArrayList<MessageObject>) args[2];
         layOutWidgetsForSideMenu(messArr);
 
+        ArrayList<MessageObject> preservedDeletedOnReload = null;
+        if (!isCache && uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages()
+                && (chatMode == MODE_DEFAULT || chatMode == MODE_PINNED || chatMode == MODE_SAVED)
+                && !messages.isEmpty()) {
+            for (int a = 0, N = messages.size(); a < N; a++) {
+                MessageObject prev = messages.get(a);
+                if (prev != null && prev.getId() > 0 && (prev.rustDeleted || me.s0nd3r.rustgram.core.RustEventDispatcher.isMessageDeletedInVault(currentAccount, dialog_id, prev.getId()))) {
+                    prev.rustDeleted = true;
+                    if (preservedDeletedOnReload == null) {
+                        preservedDeletedOnReload = new ArrayList<>();
+                    }
+                    preservedDeletedOnReload.add(prev);
+                }
+            }
+        }
+
         boolean universalNotify = false;
         HashMap<Integer, MessageObject> oldMessages = null;
         // a saved chat switched to from the sidebar replaces the messages too (openSavedDialogFromSidebar)
@@ -22468,6 +22484,40 @@ public class ChatActivity extends BaseFragment implements
             } else if (a < 2 && action instanceof TLRPC.TL_messageActionChatEditPhoto) {
                 dropPhotoAction = action;
             }
+        }
+        if (!isCache && preservedDeletedOnReload != null && !preservedDeletedOnReload.isEmpty() && !messArr.isEmpty()) {
+            int minLoadedId = Integer.MAX_VALUE;
+            java.util.HashSet<Integer> loadedIds = new java.util.HashSet<>(messArr.size());
+            for (int a = 0, N = messArr.size(); a < N; a++) {
+                int mid = messArr.get(a).getId();
+                loadedIds.add(mid);
+                if (mid > 0 && mid < minLoadedId) {
+                    minLoadedId = mid;
+                }
+            }
+            boolean addedDeleted = false;
+            ArrayList<MessageObject> mergedList = new ArrayList<>(messArr);
+            for (int a = 0, N = preservedDeletedOnReload.size(); a < N; a++) {
+                MessageObject lost = preservedDeletedOnReload.get(a);
+                int lid = lost.getId();
+                if (!loadedIds.contains(lid) && (minLoadedId == Integer.MAX_VALUE || lid >= minLoadedId)) {
+                    lost.rustDeleted = true;
+                    mergedList.add(lost);
+                    loadedIds.add(lid);
+                    addedDeleted = true;
+                }
+            }
+            if (addedDeleted) {
+                java.util.Collections.sort(mergedList, (m1, m2) -> Integer.compare(m2.getId(), m1.getId()));
+                messArr = mergedList;
+            }
+        }
+        if (petOverlayView != null) {
+            chatListView.post(() -> {
+                if (petOverlayView != null) {
+                    petOverlayView.refreshVisibility();
+                }
+            });
         }
         for (int a = 0; a < messArr.size(); a++) {
             MessageObject obj = messArr.get(a);

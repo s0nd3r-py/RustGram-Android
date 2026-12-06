@@ -15105,6 +15105,9 @@ public class MessagesStorage extends BaseController {
 
                 database.beginTransaction();
                 for (int i = 0; i < 5; i++) {
+                    if (preserveRemote && (i == 0 || i == 4)) {
+                        continue;
+                    }
                     if (i == 0) {
                         if (dialogId != 0) {
                             state = getMessagesStorage().getDatabase().executeFast("UPDATE messages_v2 SET replydata = ? WHERE reply_to_message_id IN(?) AND uid = ?");

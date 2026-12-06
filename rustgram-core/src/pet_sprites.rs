@@ -1,4 +1,4 @@
-// Auto-generated from ItzSkyeYT/clawd-pet sprites/clawd.json & sprites/extras.py
+// Auto-generated from ItzSkyeYT/clawd-pet (clawd.json, extras.py, claude_pet.py)
 // Zero heap allocations: compact horizontal pixel spans stored statically in .rodata.
 
 #[derive(Clone, Copy, Debug)]
@@ -23,7 +23,7 @@ pub const IDX_PRIMARY: u8 = 1;
 pub const IDX_SHADE: u8 = 2;
 pub const IDX_HIGHLIGHT: u8 = 3;
 
-pub static BASE_PALETTE: [u32; 33] = [
+pub static BASE_PALETTE: [u32; 35] = [
     0x00000000, // 0
     0xFFD87756, // 1
     0xFFBF694D, // 2
@@ -54,12 +54,14 @@ pub static BASE_PALETTE: [u32; 33] = [
     0xFFA3B6CA, // 27
     0xFF8FB6DD, // 28
     0xFFDFE8F1, // 29
-    0xFFFF4F6D, // 30
-    0xFF9AC5F4, // 31
-    0xFFF5C963, // 32
+    0xFF141413, // 30
+    0x669AC5F4, // 31
+    0xFFFF4F6D, // 32
+    0xFF9AC5F4, // 33
+    0xFFF5C963, // 34
 ];
 
-pub static SPANS: [PixelSpan; 2627] = [
+pub static SPANS: [PixelSpan; 3165] = [
     PixelSpan { x: 4, y: 1, w: 16, color_idx: 1 },
     PixelSpan { x: 4, y: 2, w: 16, color_idx: 1 },
     PixelSpan { x: 4, y: 3, w: 2, color_idx: 1 },
@@ -135,6 +137,42 @@ pub static SPANS: [PixelSpan; 2627] = [
     PixelSpan { x: 6, y: 4, w: 2, color_idx: 6 },
     PixelSpan { x: 8, y: 4, w: 8, color_idx: 1 },
     PixelSpan { x: 16, y: 4, w: 2, color_idx: 6 },
+    PixelSpan { x: 18, y: 4, w: 2, color_idx: 1 },
+    PixelSpan { x: 0, y: 5, w: 24, color_idx: 1 },
+    PixelSpan { x: 0, y: 6, w: 24, color_idx: 1 },
+    PixelSpan { x: 0, y: 7, w: 24, color_idx: 1 },
+    PixelSpan { x: 0, y: 8, w: 24, color_idx: 1 },
+    PixelSpan { x: 4, y: 9, w: 16, color_idx: 1 },
+    PixelSpan { x: 4, y: 10, w: 16, color_idx: 1 },
+    PixelSpan { x: 4, y: 11, w: 16, color_idx: 1 },
+    PixelSpan { x: 4, y: 12, w: 16, color_idx: 1 },
+    PixelSpan { x: 4, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 8, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 14, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 18, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 4, y: 14, w: 2, color_idx: 1 },
+    PixelSpan { x: 8, y: 14, w: 2, color_idx: 1 },
+    PixelSpan { x: 14, y: 14, w: 2, color_idx: 1 },
+    PixelSpan { x: 18, y: 14, w: 2, color_idx: 1 },
+    PixelSpan { x: 4, y: 15, w: 2, color_idx: 1 },
+    PixelSpan { x: 8, y: 15, w: 2, color_idx: 1 },
+    PixelSpan { x: 14, y: 15, w: 2, color_idx: 1 },
+    PixelSpan { x: 18, y: 15, w: 2, color_idx: 1 },
+    PixelSpan { x: 4, y: 16, w: 2, color_idx: 1 },
+    PixelSpan { x: 8, y: 16, w: 2, color_idx: 1 },
+    PixelSpan { x: 14, y: 16, w: 2, color_idx: 1 },
+    PixelSpan { x: 18, y: 16, w: 2, color_idx: 1 },
+    PixelSpan { x: 4, y: 1, w: 16, color_idx: 1 },
+    PixelSpan { x: 4, y: 2, w: 16, color_idx: 1 },
+    PixelSpan { x: 4, y: 3, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 3, w: 2, color_idx: 4 },
+    PixelSpan { x: 8, y: 3, w: 8, color_idx: 1 },
+    PixelSpan { x: 16, y: 3, w: 2, color_idx: 4 },
+    PixelSpan { x: 18, y: 3, w: 2, color_idx: 1 },
+    PixelSpan { x: 4, y: 4, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 4, w: 2, color_idx: 4 },
+    PixelSpan { x: 8, y: 4, w: 8, color_idx: 1 },
+    PixelSpan { x: 16, y: 4, w: 2, color_idx: 4 },
     PixelSpan { x: 18, y: 4, w: 2, color_idx: 1 },
     PixelSpan { x: 0, y: 5, w: 24, color_idx: 1 },
     PixelSpan { x: 0, y: 6, w: 24, color_idx: 1 },
@@ -2291,6 +2329,437 @@ pub static SPANS: [PixelSpan; 2627] = [
     PixelSpan { x: 8, y: 20, w: 2, color_idx: 1 },
     PixelSpan { x: 14, y: 20, w: 2, color_idx: 1 },
     PixelSpan { x: 18, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 8, y: 3, w: 4, color_idx: 1 },
+    PixelSpan { x: 18, y: 3, w: 4, color_idx: 1 },
+    PixelSpan { x: 8, y: 4, w: 4, color_idx: 1 },
+    PixelSpan { x: 18, y: 4, w: 4, color_idx: 1 },
+    PixelSpan { x: 7, y: 5, w: 5, color_idx: 1 },
+    PixelSpan { x: 18, y: 5, w: 5, color_idx: 1 },
+    PixelSpan { x: 5, y: 6, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 6, w: 16, color_idx: 1 },
+    PixelSpan { x: 5, y: 7, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 7, w: 16, color_idx: 1 },
+    PixelSpan { x: 5, y: 8, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 8, w: 16, color_idx: 1 },
+    PixelSpan { x: 5, y: 9, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 9, w: 14, color_idx: 1 },
+    PixelSpan { x: 5, y: 10, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 10, w: 1, color_idx: 1 },
+    PixelSpan { x: 8, y: 10, w: 2, color_idx: 4 },
+    PixelSpan { x: 10, y: 10, w: 8, color_idx: 1 },
+    PixelSpan { x: 18, y: 10, w: 2, color_idx: 4 },
+    PixelSpan { x: 20, y: 10, w: 1, color_idx: 1 },
+    PixelSpan { x: 5, y: 11, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 11, w: 1, color_idx: 1 },
+    PixelSpan { x: 8, y: 11, w: 2, color_idx: 4 },
+    PixelSpan { x: 10, y: 11, w: 8, color_idx: 1 },
+    PixelSpan { x: 18, y: 11, w: 2, color_idx: 4 },
+    PixelSpan { x: 20, y: 11, w: 1, color_idx: 1 },
+    PixelSpan { x: 5, y: 12, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 12, w: 14, color_idx: 1 },
+    PixelSpan { x: 5, y: 13, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 13, w: 14, color_idx: 1 },
+    PixelSpan { x: 5, y: 14, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 14, w: 14, color_idx: 1 },
+    PixelSpan { x: 5, y: 15, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 15, w: 14, color_idx: 1 },
+    PixelSpan { x: 5, y: 16, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 16, w: 14, color_idx: 1 },
+    PixelSpan { x: 32, y: 16, w: 1, color_idx: 4 },
+    PixelSpan { x: 5, y: 17, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 17, w: 14, color_idx: 1 },
+    PixelSpan { x: 31, y: 17, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 18, w: 2, color_idx: 2 },
+    PixelSpan { x: 7, y: 18, w: 14, color_idx: 1 },
+    PixelSpan { x: 30, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 19, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 19, w: 1, color_idx: 1 },
+    PixelSpan { x: 9, y: 19, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 19, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 19, w: 2, color_idx: 1 },
+    PixelSpan { x: 29, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 20, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 20, w: 1, color_idx: 1 },
+    PixelSpan { x: 9, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 28, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 21, w: 1, color_idx: 1 },
+    PixelSpan { x: 9, y: 21, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 2, color_idx: 1 },
+    PixelSpan { x: 23, y: 21, w: 6, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 22, w: 1, color_idx: 1 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 8, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 8, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 9, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 10, w: 1, color_idx: 2 },
+    PixelSpan { x: 23, y: 10, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 11, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 11, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 11, w: 2, color_idx: 4 },
+    PixelSpan { x: 22, y: 11, w: 1, color_idx: 2 },
+    PixelSpan { x: 23, y: 11, w: 3, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 22, y: 12, w: 1, color_idx: 2 },
+    PixelSpan { x: 23, y: 12, w: 3, color_idx: 1 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 22, y: 13, w: 2, color_idx: 2 },
+    PixelSpan { x: 24, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 14, w: 3, color_idx: 2 },
+    PixelSpan { x: 25, y: 14, w: 1, color_idx: 1 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 16, color_idx: 1 },
+    PixelSpan { x: 32, y: 17, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 16, color_idx: 1 },
+    PixelSpan { x: 31, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 19, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 19, w: 6, color_idx: 1 },
+    PixelSpan { x: 30, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 6, color_idx: 1 },
+    PixelSpan { x: 29, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 7, color_idx: 1 },
+    PixelSpan { x: 28, y: 21, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 23, y: 22, w: 6, color_idx: 4 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 16, w: 1, color_idx: 2 },
+    PixelSpan { x: 32, y: 16, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 17, w: 1, color_idx: 2 },
+    PixelSpan { x: 31, y: 17, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 18, w: 1, color_idx: 2 },
+    PixelSpan { x: 30, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 29, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 28, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 23, y: 21, w: 6, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 15, color_idx: 1 },
+    PixelSpan { x: 32, y: 17, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 12, color_idx: 1 },
+    PixelSpan { x: 31, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 30, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 22, y: 20, w: 4, color_idx: 2 },
+    PixelSpan { x: 29, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 22, y: 21, w: 4, color_idx: 2 },
+    PixelSpan { x: 28, y: 21, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 23, y: 22, w: 6, color_idx: 4 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 16, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 17, w: 1, color_idx: 2 },
+    PixelSpan { x: 32, y: 17, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 18, w: 1, color_idx: 2 },
+    PixelSpan { x: 31, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 15, color_idx: 1 },
+    PixelSpan { x: 30, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 5, color_idx: 1 },
+    PixelSpan { x: 29, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 28, y: 21, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 23, y: 22, w: 6, color_idx: 4 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 16, w: 1, color_idx: 2 },
+    PixelSpan { x: 32, y: 16, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 17, w: 1, color_idx: 2 },
+    PixelSpan { x: 31, y: 17, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 18, w: 1, color_idx: 2 },
+    PixelSpan { x: 30, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 29, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 28, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 23, y: 21, w: 6, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 15, color_idx: 1 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 15, color_idx: 1 },
+    PixelSpan { x: 32, y: 17, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 12, color_idx: 1 },
+    PixelSpan { x: 31, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 30, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 22, y: 20, w: 4, color_idx: 2 },
+    PixelSpan { x: 29, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 22, y: 21, w: 4, color_idx: 2 },
+    PixelSpan { x: 28, y: 21, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 23, y: 22, w: 6, color_idx: 4 },
+    PixelSpan { x: 6, y: 9, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 9, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 10, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 10, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 11, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 11, w: 12, color_idx: 1 },
+    PixelSpan { x: 6, y: 12, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 12, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 12, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 12, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 13, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 13, w: 2, color_idx: 1 },
+    PixelSpan { x: 12, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 14, y: 13, w: 6, color_idx: 1 },
+    PixelSpan { x: 20, y: 13, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 14, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 14, w: 4, color_idx: 2 },
+    PixelSpan { x: 6, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 15, w: 12, color_idx: 1 },
+    PixelSpan { x: 22, y: 15, w: 4, color_idx: 2 },
+    PixelSpan { x: 6, y: 16, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 16, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 16, w: 1, color_idx: 2 },
+    PixelSpan { x: 6, y: 17, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 17, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 17, w: 1, color_idx: 2 },
+    PixelSpan { x: 32, y: 17, w: 1, color_idx: 4 },
+    PixelSpan { x: 6, y: 18, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 18, w: 15, color_idx: 1 },
+    PixelSpan { x: 25, y: 18, w: 1, color_idx: 2 },
+    PixelSpan { x: 31, y: 18, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 19, w: 4, color_idx: 2 },
+    PixelSpan { x: 10, y: 19, w: 15, color_idx: 1 },
+    PixelSpan { x: 30, y: 19, w: 2, color_idx: 4 },
+    PixelSpan { x: 6, y: 20, w: 2, color_idx: 2 },
+    PixelSpan { x: 10, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 16, y: 20, w: 2, color_idx: 1 },
+    PixelSpan { x: 20, y: 20, w: 5, color_idx: 1 },
+    PixelSpan { x: 29, y: 20, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 21, w: 3, color_idx: 2 },
+    PixelSpan { x: 9, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 15, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 19, y: 21, w: 3, color_idx: 1 },
+    PixelSpan { x: 28, y: 21, w: 2, color_idx: 4 },
+    PixelSpan { x: 5, y: 22, w: 2, color_idx: 2 },
+    PixelSpan { x: 9, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 15, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 19, y: 22, w: 2, color_idx: 1 },
+    PixelSpan { x: 23, y: 22, w: 6, color_idx: 4 },
     PixelSpan { x: 11, y: 0, w: 2, color_idx: 16 },
     PixelSpan { x: 13, y: 0, w: 2, color_idx: 7 },
     PixelSpan { x: 15, y: 0, w: 2, color_idx: 15 },
@@ -2671,95 +3140,185 @@ pub static SPANS: [PixelSpan; 2627] = [
     PixelSpan { x: 1, y: 11, w: 3, color_idx: 7 },
     PixelSpan { x: 6, y: 11, w: 16, color_idx: 26 },
     PixelSpan { x: 1, y: 12, w: 2, color_idx: 14 },
-    PixelSpan { x: 1, y: 0, w: 2, color_idx: 30 },
-    PixelSpan { x: 4, y: 0, w: 2, color_idx: 30 },
-    PixelSpan { x: 0, y: 1, w: 7, color_idx: 30 },
-    PixelSpan { x: 0, y: 2, w: 7, color_idx: 30 },
-    PixelSpan { x: 1, y: 3, w: 5, color_idx: 30 },
-    PixelSpan { x: 2, y: 4, w: 3, color_idx: 30 },
-    PixelSpan { x: 3, y: 5, w: 1, color_idx: 30 },
-    PixelSpan { x: 0, y: 0, w: 5, color_idx: 31 },
-    PixelSpan { x: 3, y: 1, w: 1, color_idx: 31 },
-    PixelSpan { x: 2, y: 2, w: 1, color_idx: 31 },
-    PixelSpan { x: 1, y: 3, w: 1, color_idx: 31 },
-    PixelSpan { x: 0, y: 4, w: 5, color_idx: 31 },
-    PixelSpan { x: 0, y: 0, w: 4, color_idx: 31 },
-    PixelSpan { x: 2, y: 1, w: 1, color_idx: 31 },
-    PixelSpan { x: 1, y: 2, w: 1, color_idx: 31 },
-    PixelSpan { x: 0, y: 3, w: 4, color_idx: 31 },
+    PixelSpan { x: 2, y: 0, w: 4, color_idx: 30 },
+    PixelSpan { x: 1, y: 1, w: 1, color_idx: 30 },
+    PixelSpan { x: 2, y: 1, w: 4, color_idx: 31 },
+    PixelSpan { x: 6, y: 1, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 2, w: 1, color_idx: 30 },
+    PixelSpan { x: 2, y: 2, w: 2, color_idx: 7 },
+    PixelSpan { x: 4, y: 2, w: 2, color_idx: 31 },
+    PixelSpan { x: 7, y: 2, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 3, w: 1, color_idx: 30 },
+    PixelSpan { x: 2, y: 3, w: 1, color_idx: 7 },
+    PixelSpan { x: 3, y: 3, w: 4, color_idx: 31 },
+    PixelSpan { x: 7, y: 3, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 4, w: 1, color_idx: 30 },
+    PixelSpan { x: 1, y: 4, w: 6, color_idx: 31 },
+    PixelSpan { x: 7, y: 4, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 5, w: 1, color_idx: 30 },
+    PixelSpan { x: 1, y: 5, w: 6, color_idx: 31 },
+    PixelSpan { x: 7, y: 5, w: 1, color_idx: 30 },
+    PixelSpan { x: 1, y: 6, w: 1, color_idx: 30 },
+    PixelSpan { x: 2, y: 6, w: 4, color_idx: 31 },
+    PixelSpan { x: 6, y: 6, w: 1, color_idx: 30 },
+    PixelSpan { x: 2, y: 7, w: 4, color_idx: 30 },
+    PixelSpan { x: 6, y: 7, w: 1, color_idx: 12 },
+    PixelSpan { x: 6, y: 8, w: 2, color_idx: 12 },
+    PixelSpan { x: 7, y: 9, w: 2, color_idx: 12 },
+    PixelSpan { x: 8, y: 10, w: 2, color_idx: 12 },
+    PixelSpan { x: 0, y: 0, w: 8, color_idx: 30 },
+    PixelSpan { x: 10, y: 0, w: 8, color_idx: 30 },
+    PixelSpan { x: 0, y: 1, w: 1, color_idx: 30 },
+    PixelSpan { x: 1, y: 1, w: 6, color_idx: 31 },
+    PixelSpan { x: 7, y: 1, w: 4, color_idx: 30 },
+    PixelSpan { x: 11, y: 1, w: 6, color_idx: 31 },
+    PixelSpan { x: 17, y: 1, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 2, w: 1, color_idx: 30 },
+    PixelSpan { x: 1, y: 2, w: 6, color_idx: 31 },
+    PixelSpan { x: 7, y: 2, w: 1, color_idx: 30 },
+    PixelSpan { x: 10, y: 2, w: 1, color_idx: 30 },
+    PixelSpan { x: 11, y: 2, w: 6, color_idx: 31 },
+    PixelSpan { x: 17, y: 2, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 3, w: 1, color_idx: 30 },
+    PixelSpan { x: 1, y: 3, w: 6, color_idx: 31 },
+    PixelSpan { x: 7, y: 3, w: 1, color_idx: 30 },
+    PixelSpan { x: 10, y: 3, w: 1, color_idx: 30 },
+    PixelSpan { x: 11, y: 3, w: 6, color_idx: 31 },
+    PixelSpan { x: 17, y: 3, w: 1, color_idx: 30 },
+    PixelSpan { x: 0, y: 4, w: 8, color_idx: 30 },
+    PixelSpan { x: 10, y: 4, w: 8, color_idx: 30 },
+    PixelSpan { x: 0, y: 0, w: 5, color_idx: 7 },
+    PixelSpan { x: 5, y: 0, w: 1, color_idx: 11 },
+    PixelSpan { x: 0, y: 1, w: 6, color_idx: 7 },
+    PixelSpan { x: 6, y: 1, w: 1, color_idx: 11 },
+    PixelSpan { x: 0, y: 2, w: 1, color_idx: 7 },
+    PixelSpan { x: 1, y: 2, w: 4, color_idx: 11 },
+    PixelSpan { x: 5, y: 2, w: 3, color_idx: 7 },
+    PixelSpan { x: 0, y: 3, w: 8, color_idx: 7 },
+    PixelSpan { x: 0, y: 4, w: 1, color_idx: 7 },
+    PixelSpan { x: 1, y: 4, w: 5, color_idx: 11 },
+    PixelSpan { x: 6, y: 4, w: 2, color_idx: 7 },
+    PixelSpan { x: 0, y: 5, w: 8, color_idx: 7 },
+    PixelSpan { x: 0, y: 6, w: 1, color_idx: 7 },
+    PixelSpan { x: 1, y: 6, w: 4, color_idx: 11 },
+    PixelSpan { x: 5, y: 6, w: 3, color_idx: 7 },
+    PixelSpan { x: 0, y: 7, w: 8, color_idx: 7 },
+    PixelSpan { x: 0, y: 8, w: 1, color_idx: 7 },
+    PixelSpan { x: 1, y: 8, w: 3, color_idx: 11 },
+    PixelSpan { x: 4, y: 8, w: 4, color_idx: 7 },
+    PixelSpan { x: 0, y: 9, w: 8, color_idx: 7 },
+    PixelSpan { x: 0, y: 0, w: 2, color_idx: 34 },
+    PixelSpan { x: 0, y: 1, w: 2, color_idx: 34 },
+    PixelSpan { x: 0, y: 2, w: 2, color_idx: 34 },
+    PixelSpan { x: 0, y: 4, w: 2, color_idx: 34 },
+    PixelSpan { x: 1, y: 0, w: 2, color_idx: 32 },
+    PixelSpan { x: 4, y: 0, w: 2, color_idx: 32 },
+    PixelSpan { x: 0, y: 1, w: 7, color_idx: 32 },
+    PixelSpan { x: 0, y: 2, w: 7, color_idx: 32 },
+    PixelSpan { x: 1, y: 3, w: 5, color_idx: 32 },
+    PixelSpan { x: 2, y: 4, w: 3, color_idx: 32 },
+    PixelSpan { x: 3, y: 5, w: 1, color_idx: 32 },
+    PixelSpan { x: 0, y: 0, w: 5, color_idx: 33 },
+    PixelSpan { x: 3, y: 1, w: 1, color_idx: 33 },
+    PixelSpan { x: 2, y: 2, w: 1, color_idx: 33 },
+    PixelSpan { x: 1, y: 3, w: 1, color_idx: 33 },
+    PixelSpan { x: 0, y: 4, w: 5, color_idx: 33 },
+    PixelSpan { x: 0, y: 0, w: 4, color_idx: 33 },
+    PixelSpan { x: 2, y: 1, w: 1, color_idx: 33 },
+    PixelSpan { x: 1, y: 2, w: 1, color_idx: 33 },
+    PixelSpan { x: 0, y: 3, w: 4, color_idx: 33 },
 ];
 
-pub static FRAMES: [SpriteFrame; 57] = [
+pub static FRAMES: [SpriteFrame; 70] = [
     SpriteFrame { span_start: 0, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 900 }, // IDLE
     SpriteFrame { span_start: 36, span_len: 28, width: 24, height: 17, feet_y: 17, duration_ms: 140 }, // BLINK
     SpriteFrame { span_start: 64, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 500 }, // SLEEP
-    SpriteFrame { span_start: 100, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // WALK_0
-    SpriteFrame { span_start: 152, span_len: 55, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_1
-    SpriteFrame { span_start: 207, span_len: 56, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_2
-    SpriteFrame { span_start: 263, span_len: 54, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // WALK_3
-    SpriteFrame { span_start: 317, span_len: 53, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_4
-    SpriteFrame { span_start: 370, span_len: 56, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_5
-    SpriteFrame { span_start: 426, span_len: 56, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // WALK_6
-    SpriteFrame { span_start: 482, span_len: 53, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_7
-    SpriteFrame { span_start: 535, span_len: 44, width: 24, height: 30, feet_y: 21, duration_ms: 80 }, // JUMP_0
-    SpriteFrame { span_start: 579, span_len: 44, width: 24, height: 30, feet_y: 20, duration_ms: 90 }, // JUMP_1
-    SpriteFrame { span_start: 623, span_len: 44, width: 24, height: 30, feet_y: 20, duration_ms: 80 }, // JUMP_2
-    SpriteFrame { span_start: 667, span_len: 44, width: 24, height: 30, feet_y: 20, duration_ms: 80 }, // JUMP_3
-    SpriteFrame { span_start: 711, span_len: 44, width: 24, height: 30, feet_y: 21, duration_ms: 170 }, // JUMP_4
-    SpriteFrame { span_start: 755, span_len: 42, width: 24, height: 30, feet_y: 24, duration_ms: 80 }, // JUMP_5
-    SpriteFrame { span_start: 797, span_len: 51, width: 24, height: 30, feet_y: 30, duration_ms: 90 }, // JUMP_6
-    SpriteFrame { span_start: 848, span_len: 35, width: 24, height: 30, feet_y: 30, duration_ms: 80 }, // JUMP_7
-    SpriteFrame { span_start: 883, span_len: 40, width: 24, height: 30, feet_y: 30, duration_ms: 80 }, // JUMP_8
-    SpriteFrame { span_start: 923, span_len: 28, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // DANCE_0
-    SpriteFrame { span_start: 951, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // DANCE_1
-    SpriteFrame { span_start: 1003, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // DANCE_2
-    SpriteFrame { span_start: 1055, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_3
-    SpriteFrame { span_start: 1103, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_4
-    SpriteFrame { span_start: 1155, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_5
-    SpriteFrame { span_start: 1203, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_6
-    SpriteFrame { span_start: 1255, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_7
-    SpriteFrame { span_start: 1303, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_8
-    SpriteFrame { span_start: 1355, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_9
-    SpriteFrame { span_start: 1391, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // DANCE_10
-    SpriteFrame { span_start: 1443, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // DANCE_11
-    SpriteFrame { span_start: 1495, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_12
-    SpriteFrame { span_start: 1543, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_13
-    SpriteFrame { span_start: 1595, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_14
-    SpriteFrame { span_start: 1643, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_15
-    SpriteFrame { span_start: 1695, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_16
-    SpriteFrame { span_start: 1743, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_17
-    SpriteFrame { span_start: 1795, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_18
-    SpriteFrame { span_start: 1831, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_0
-    SpriteFrame { span_start: 1871, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 90 }, // WAVE_1
-    SpriteFrame { span_start: 1911, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_2
-    SpriteFrame { span_start: 1951, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_3
-    SpriteFrame { span_start: 1991, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 90 }, // WAVE_4
-    SpriteFrame { span_start: 2031, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_5
-    SpriteFrame { span_start: 2071, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_6
-    SpriteFrame { span_start: 2111, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 90 }, // WAVE_7
-    SpriteFrame { span_start: 2151, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_8
-    SpriteFrame { span_start: 2191, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_9
-    SpriteFrame { span_start: 2231, span_len: 103, width: 34, height: 22, feet_y: 22, duration_ms: 180 }, // PARACHUTE_OPEN
-    SpriteFrame { span_start: 2334, span_len: 76, width: 34, height: 22, feet_y: 22, duration_ms: 120 }, // PARACHUTE_UNFURL
-    SpriteFrame { span_start: 2410, span_len: 102, width: 26, height: 23, feet_y: 23, duration_ms: 200 }, // UMBRELLA
-    SpriteFrame { span_start: 2512, span_len: 49, width: 23, height: 13, feet_y: 12, duration_ms: 500 }, // NIGHTCAP_0
-    SpriteFrame { span_start: 2561, span_len: 50, width: 23, height: 13, feet_y: 13, duration_ms: 500 }, // NIGHTCAP_1
-    SpriteFrame { span_start: 2611, span_len: 7, width: 7, height: 6, feet_y: 6, duration_ms: 500 }, // PARTICLE_HEART
-    SpriteFrame { span_start: 2618, span_len: 5, width: 5, height: 5, feet_y: 5, duration_ms: 500 }, // PARTICLE_Z_BIG
-    SpriteFrame { span_start: 2623, span_len: 4, width: 4, height: 4, feet_y: 4, duration_ms: 500 }, // PARTICLE_Z_SMALL
+    SpriteFrame { span_start: 100, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 420 }, // LOOK_DOWN
+    SpriteFrame { span_start: 136, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // WALK_0
+    SpriteFrame { span_start: 188, span_len: 55, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_1
+    SpriteFrame { span_start: 243, span_len: 56, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_2
+    SpriteFrame { span_start: 299, span_len: 54, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // WALK_3
+    SpriteFrame { span_start: 353, span_len: 53, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_4
+    SpriteFrame { span_start: 406, span_len: 56, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_5
+    SpriteFrame { span_start: 462, span_len: 56, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // WALK_6
+    SpriteFrame { span_start: 518, span_len: 53, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // WALK_7
+    SpriteFrame { span_start: 571, span_len: 44, width: 24, height: 30, feet_y: 21, duration_ms: 80 }, // JUMP_0
+    SpriteFrame { span_start: 615, span_len: 44, width: 24, height: 30, feet_y: 20, duration_ms: 90 }, // JUMP_1
+    SpriteFrame { span_start: 659, span_len: 44, width: 24, height: 30, feet_y: 20, duration_ms: 80 }, // JUMP_2
+    SpriteFrame { span_start: 703, span_len: 44, width: 24, height: 30, feet_y: 20, duration_ms: 80 }, // JUMP_3
+    SpriteFrame { span_start: 747, span_len: 44, width: 24, height: 30, feet_y: 21, duration_ms: 170 }, // JUMP_4
+    SpriteFrame { span_start: 791, span_len: 42, width: 24, height: 30, feet_y: 24, duration_ms: 80 }, // JUMP_5
+    SpriteFrame { span_start: 833, span_len: 51, width: 24, height: 30, feet_y: 30, duration_ms: 90 }, // JUMP_6
+    SpriteFrame { span_start: 884, span_len: 35, width: 24, height: 30, feet_y: 30, duration_ms: 80 }, // JUMP_7
+    SpriteFrame { span_start: 919, span_len: 40, width: 24, height: 30, feet_y: 30, duration_ms: 80 }, // JUMP_8
+    SpriteFrame { span_start: 959, span_len: 28, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // DANCE_0
+    SpriteFrame { span_start: 987, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // DANCE_1
+    SpriteFrame { span_start: 1039, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // DANCE_2
+    SpriteFrame { span_start: 1091, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_3
+    SpriteFrame { span_start: 1139, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_4
+    SpriteFrame { span_start: 1191, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_5
+    SpriteFrame { span_start: 1239, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_6
+    SpriteFrame { span_start: 1291, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_7
+    SpriteFrame { span_start: 1339, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_8
+    SpriteFrame { span_start: 1391, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_9
+    SpriteFrame { span_start: 1427, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 80 }, // DANCE_10
+    SpriteFrame { span_start: 1479, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 90 }, // DANCE_11
+    SpriteFrame { span_start: 1531, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_12
+    SpriteFrame { span_start: 1579, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_13
+    SpriteFrame { span_start: 1631, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_14
+    SpriteFrame { span_start: 1679, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_15
+    SpriteFrame { span_start: 1731, span_len: 48, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_16
+    SpriteFrame { span_start: 1779, span_len: 52, width: 24, height: 17, feet_y: 17, duration_ms: 170 }, // DANCE_17
+    SpriteFrame { span_start: 1831, span_len: 36, width: 24, height: 17, feet_y: 17, duration_ms: 160 }, // DANCE_18
+    SpriteFrame { span_start: 1867, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_0
+    SpriteFrame { span_start: 1907, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 90 }, // WAVE_1
+    SpriteFrame { span_start: 1947, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_2
+    SpriteFrame { span_start: 1987, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_3
+    SpriteFrame { span_start: 2027, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 90 }, // WAVE_4
+    SpriteFrame { span_start: 2067, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_5
+    SpriteFrame { span_start: 2107, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_6
+    SpriteFrame { span_start: 2147, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 90 }, // WAVE_7
+    SpriteFrame { span_start: 2187, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_8
+    SpriteFrame { span_start: 2227, span_len: 40, width: 24, height: 21, feet_y: 21, duration_ms: 80 }, // WAVE_9
+    SpriteFrame { span_start: 2267, span_len: 66, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_0
+    SpriteFrame { span_start: 2333, span_len: 65, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_1
+    SpriteFrame { span_start: 2398, span_len: 50, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_2
+    SpriteFrame { span_start: 2448, span_len: 49, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_3
+    SpriteFrame { span_start: 2497, span_len: 51, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_4
+    SpriteFrame { span_start: 2548, span_len: 50, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_5
+    SpriteFrame { span_start: 2598, span_len: 49, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_6
+    SpriteFrame { span_start: 2647, span_len: 51, width: 34, height: 23, feet_y: 23, duration_ms: 83 }, // LAPTOP_7
+    SpriteFrame { span_start: 2698, span_len: 103, width: 34, height: 22, feet_y: 22, duration_ms: 180 }, // PARACHUTE_OPEN
+    SpriteFrame { span_start: 2801, span_len: 76, width: 34, height: 22, feet_y: 22, duration_ms: 120 }, // PARACHUTE_UNFURL
+    SpriteFrame { span_start: 2877, span_len: 102, width: 26, height: 23, feet_y: 23, duration_ms: 200 }, // UMBRELLA
+    SpriteFrame { span_start: 2979, span_len: 49, width: 23, height: 13, feet_y: 12, duration_ms: 500 }, // NIGHTCAP_0
+    SpriteFrame { span_start: 3028, span_len: 50, width: 23, height: 13, feet_y: 13, duration_ms: 500 }, // NIGHTCAP_1
+    SpriteFrame { span_start: 3078, span_len: 26, width: 10, height: 11, feet_y: 11, duration_ms: 300 }, // PROP_MAGNIFIER
+    SpriteFrame { span_start: 3104, span_len: 21, width: 18, height: 5, feet_y: 5, duration_ms: 300 }, // PROP_GLASSES
+    SpriteFrame { span_start: 3125, span_len: 20, width: 8, height: 10, feet_y: 10, duration_ms: 300 }, // PROP_PAGE
+    SpriteFrame { span_start: 3145, span_len: 4, width: 2, height: 5, feet_y: 5, duration_ms: 500 }, // PARTICLE_EXCL
+    SpriteFrame { span_start: 3149, span_len: 7, width: 7, height: 6, feet_y: 6, duration_ms: 500 }, // PARTICLE_HEART
+    SpriteFrame { span_start: 3156, span_len: 5, width: 5, height: 5, feet_y: 5, duration_ms: 500 }, // PARTICLE_Z_BIG
+    SpriteFrame { span_start: 3161, span_len: 4, width: 4, height: 4, feet_y: 4, duration_ms: 500 }, // PARTICLE_Z_SMALL
 ];
 
 pub const FRAME_IDLE: usize = 0;
 pub const FRAME_BLINK: usize = 1;
 pub const FRAME_SLEEP: usize = 2;
-pub const WALK_SEQUENCE: [usize; 8] = [3, 4, 5, 6, 7, 8, 9, 10];
-pub const JUMP_SEQUENCE: [usize; 9] = [11, 12, 13, 14, 15, 16, 17, 18, 19];
-pub const DANCE_SEQUENCE: [usize; 19] = [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38];
-pub const WAVE_SEQUENCE: [usize; 10] = [39, 40, 41, 42, 43, 44, 45, 46, 47, 48];
-pub const FRAME_PARACHUTE_UNFURL: usize = 50;
-pub const FRAME_PARACHUTE_OPEN: usize = 49;
-pub const FRAME_UMBRELLA: usize = 51;
-pub const NIGHTCAP_SEQUENCE: [usize; 2] = [52, 53];
-pub const FRAME_PARTICLE_HEART: usize = 54;
-pub const FRAME_PARTICLE_Z_BIG: usize = 55;
-pub const FRAME_PARTICLE_Z_SMALL: usize = 56;
+pub const FRAME_LOOK_DOWN: usize = 3;
+pub const WALK_SEQUENCE: [usize; 8] = [4, 5, 6, 7, 8, 9, 10, 11];
+pub const JUMP_SEQUENCE: [usize; 9] = [12, 13, 14, 15, 16, 17, 18, 19, 20];
+pub const DANCE_SEQUENCE: [usize; 19] = [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39];
+pub const WAVE_SEQUENCE: [usize; 10] = [40, 41, 42, 43, 44, 45, 46, 47, 48, 49];
+pub const LAPTOP_SEQUENCE: [usize; 8] = [50, 51, 52, 53, 54, 55, 56, 57];
+pub const FRAME_PARACHUTE_UNFURL: usize = 59;
+pub const FRAME_PARACHUTE_OPEN: usize = 58;
+pub const FRAME_UMBRELLA: usize = 60;
+pub const NIGHTCAP_SEQUENCE: [usize; 2] = [61, 62];
+pub const FRAME_PROP_MAGNIFIER: usize = 63;
+pub const FRAME_PROP_GLASSES: usize = 64;
+pub const FRAME_PROP_PAGE: usize = 65;
+pub const FRAME_PARTICLE_HEART: usize = 67;
+pub const FRAME_PARTICLE_Z_BIG: usize = 68;
+pub const FRAME_PARTICLE_Z_SMALL: usize = 69;
+pub const FRAME_PARTICLE_EXCL: usize = 66;

@@ -529,6 +529,12 @@
     <string name="AS_DigitalGoods">Цифрові товари</string>
     <!--Alternative Support-->
     <string name="RG_DeletedMessageBadge">видалено</string>
+    <string name="RG_GhostMode">Режим привида</string>
+    <string name="RG_GhostMode_Desc">Одночасно приховує прочитання, набір тексту та статус «в мережі»</string>
+    <string name="RG_GhostMode_On">Режим привида увімкнено</string>
+    <string name="RG_GhostMode_Off">Режим привида вимкнено</string>
+    <string name="RG_GhostDontOnline">Приховувати статус «в мережі»</string>
+    <string name="RG_GhostDontOnline_Desc">Не надсилає пінги онлайну й залишає статус поза мережею</string>
     <string name="RG_Snowflakes_Off">Вимкнено</string>
     <string name="RG_Snowflakes_Everywhere">Усюди (шапка та чати)</string>
     <string name="RG_Snowflakes_HeaderOnly">Лише у шапці</string>

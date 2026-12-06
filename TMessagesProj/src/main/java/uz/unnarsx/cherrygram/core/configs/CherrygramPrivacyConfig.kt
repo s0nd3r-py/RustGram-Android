@@ -41,6 +41,16 @@ object CherrygramPrivacyConfig: CoroutineScope by CoroutineScope(
     var saveDeletedMessages by sharedPreferences.boolean("RG_SaveDeletedMessages", true)
     var saveEditHistory by sharedPreferences.boolean("RG_SaveEditHistory", true)
     var stripUrlTrackers by sharedPreferences.boolean("RG_StripUrlTrackers", true)
+
+    fun isGhostModeEnabled(): Boolean {
+        return ghostDontReadMessages || ghostDontSendTyping || ghostDontSendOnline
+    }
+
+    fun setGhostModeEnabled(enabled: Boolean) {
+        ghostDontReadMessages = enabled
+        ghostDontSendTyping = enabled
+        ghostDontSendOnline = enabled
+    }
     /** Privacy finish */
 
     /** Passcode lock start */

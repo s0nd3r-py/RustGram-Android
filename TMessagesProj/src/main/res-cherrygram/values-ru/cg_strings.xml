@@ -652,10 +652,16 @@
     <string name="RG_TabsOrganizer_Hint">Нажмите на вкладку выше или в списке, чтобы скрыть её или изменить порядок.</string>
 
     <string name="RG_GhostAndVault_Header">Режим призрака и Сейф</string>
+    <string name="RG_GhostMode">Режим призрака</string>
+    <string name="RG_GhostMode_Desc">Одновременно скрывает прочтение, набор текста и статус «в сети»</string>
+    <string name="RG_GhostMode_On">Режим призрака включён</string>
+    <string name="RG_GhostMode_Off">Режим призрака выключен</string>
     <string name="RG_GhostDontRead">Не читать сообщения (Ghost)</string>
     <string name="RG_GhostDontRead_Desc">Не отправляет статус прочтения при открытии чатов</string>
     <string name="RG_GhostDontTyping">Скрыть «печатает...»</string>
     <string name="RG_GhostDontTyping_Desc">Блокирует отправку статуса набора и записи голоса</string>
+    <string name="RG_GhostDontOnline">Скрывать статус «в сети»</string>
+    <string name="RG_GhostDontOnline_Desc">Не отправляет пинги онлайна и оставляет статус не в сети</string>
     <string name="RG_SaveDeletedMsgs">Сохранять удалённые сообщения</string>
     <string name="RG_SaveDeletedMsgs_Desc">Сохраняет удалённые сообщения в локальный сейф SQLite на Rust</string>
     <string name="RG_SaveEditHistory">Сохранять историю изменений</string>

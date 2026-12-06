@@ -662,10 +662,16 @@
     <string name="RG_TabsOrganizer_Hint">Tap any tab above or in the list to toggle visibility or reorder.</string>
 
     <string name="RG_GhostAndVault_Header">Ghost Mode &amp; Local Vault</string>
+    <string name="RG_GhostMode">Ghost Mode (All-in-One)</string>
+    <string name="RG_GhostMode_Desc">Hides read receipts, typing indicator, and online status at once</string>
+    <string name="RG_GhostMode_On">Ghost Mode enabled</string>
+    <string name="RG_GhostMode_Off">Ghost Mode disabled</string>
     <string name="RG_GhostDontRead">Do not mark messages as read</string>
     <string name="RG_GhostDontRead_Desc">Prevents sending read receipts when opening chats</string>
     <string name="RG_GhostDontTyping">Hide typing indicator</string>
     <string name="RG_GhostDontTyping_Desc">Blocks outgoing typing and recording statuses</string>
+    <string name="RG_GhostDontOnline">Hide online status</string>
+    <string name="RG_GhostDontOnline_Desc">Keeps you offline instead of sending active online pings</string>
     <string name="RG_SaveDeletedMsgs">Save deleted messages</string>
     <string name="RG_SaveDeletedMsgs_Desc">Preserves deleted messages in local Rust SQLite vault</string>
     <string name="RG_SaveEditHistory">Save edit history</string>

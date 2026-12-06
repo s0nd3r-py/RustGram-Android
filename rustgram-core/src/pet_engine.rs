@@ -1,8 +1,9 @@
 use crate::pet_sprites::{
-    SpriteFrame, BASE_PALETTE, DANCE_SEQUENCE, FRAMES, FRAME_BLINK, FRAME_IDLE,
-    FRAME_PARACHUTE_OPEN, FRAME_PARACHUTE_UNFURL, FRAME_PARTICLE_HEART, FRAME_PARTICLE_Z_BIG,
-    FRAME_PARTICLE_Z_SMALL, FRAME_SLEEP, FRAME_UMBRELLA, IDX_HIGHLIGHT, IDX_PRIMARY, IDX_SHADE,
-    JUMP_SEQUENCE, NIGHTCAP_SEQUENCE, SPANS, WALK_SEQUENCE, WAVE_SEQUENCE,
+    SpriteFrame, BASE_PALETTE, DANCE_SEQUENCE, FRAMES, FRAME_BLINK, FRAME_IDLE, FRAME_LOOK_DOWN,
+    FRAME_PARACHUTE_OPEN, FRAME_PARACHUTE_UNFURL, FRAME_PARTICLE_EXCL, FRAME_PARTICLE_HEART,
+    FRAME_PARTICLE_Z_BIG, FRAME_PARTICLE_Z_SMALL, FRAME_PROP_GLASSES, FRAME_PROP_MAGNIFIER,
+    FRAME_PROP_PAGE, FRAME_SLEEP, FRAME_UMBRELLA, IDX_HIGHLIGHT, IDX_PRIMARY, IDX_SHADE,
+    JUMP_SEQUENCE, LAPTOP_SEQUENCE, NIGHTCAP_SEQUENCE, SPANS, WALK_SEQUENCE, WAVE_SEQUENCE,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,6 +17,9 @@ pub enum PetAnimationState {
     Sleep = 5,
     Dance = 6,
     Wave = 7,
+    Inspect = 8, // Sweeping magnifying glass across the message
+    Read = 9,    // Wearing glasses & holding a page
+    Laptop = 10, // Typing on laptop
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +32,7 @@ pub enum PetPaletteMode {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlatformBubble {
+    pub id: i32,
     pub left: f32,
     pub top: f32,
     pub right: f32,
@@ -37,7 +42,7 @@ pub struct PlatformBubble {
 #[derive(Clone, Copy, Debug, Default)]
 struct FloatingParticle {
     active: bool,
-    kind: u8, // 0=heart, 1=z_big, 2=z_small
+    kind: u8, // 0=heart, 1=z_big, 2=z_small, 3=excl
     x: f32,
     y: f32,
     vx: f32,
@@ -69,6 +74,8 @@ pub struct PetStepOutput {
 
 pub struct PetWorldState {
     initialized: bool,
+    anchored_to_bubble: bool,
+    standing_bubble_id: i32,
     pub x: f32,
     pub y: f32,
     pub vx: f32,
@@ -83,13 +90,15 @@ pub struct PetWorldState {
     anim_index: usize,
     blink_timer: f32,
     is_blinking: bool,
-    idle_since_interaction: f32,
+    sleep_idle_timer: f32,
     patrol_timer: f32,
     standing_left: f32,
     standing_right: f32,
     standing_y: f32,
     particle_timer: f32,
     parachute_timer: f32,
+    inspect_phase: f32,
+    inspect_excl_emitted: bool,
     particles: [FloatingParticle; 12],
     rng: u32,
 }
@@ -104,6 +113,8 @@ impl PetWorldState {
     pub fn new(seed: u32) -> Self {
         Self {
             initialized: false,
+            anchored_to_bubble: false,
+            standing_bubble_id: 0,
             x: 0.0,
             y: 0.0,
             vx: 0.0,
@@ -118,13 +129,15 @@ impl PetWorldState {
             anim_index: 0,
             blink_timer: 2.6,
             is_blinking: false,
-            idle_since_interaction: 0.0,
-            patrol_timer: 1.4,
+            sleep_idle_timer: 0.0,
+            patrol_timer: 1.6,
             standing_left: 0.0,
             standing_right: 0.0,
             standing_y: 0.0,
             particle_timer: 0.0,
             parachute_timer: 0.0,
+            inspect_phase: 0.0,
+            inspect_excl_emitted: false,
             particles: [FloatingParticle::default(); 12],
             rng: if seed == 0 { 0x6D2B_79F5 } else { seed },
         }
@@ -149,7 +162,7 @@ impl PetWorldState {
     }
 
     pub fn on_tap(&mut self) {
-        self.idle_since_interaction = 0.0;
+        self.sleep_idle_timer = 0.0;
         self.is_blinking = false;
         self.state = PetAnimationState::Dance;
         self.state_timer = 2.6;
@@ -157,7 +170,6 @@ impl PetWorldState {
         self.anim_timer = 0.0;
         self.particle_timer = 0.0;
         self.vx = 0.0;
-        // Spawn an immediate burst of pixel hearts
         for i in 0..3 {
             let offset_x = (i as f32 - 1.0) * 14.0;
             self.spawn_particle(0, self.x + offset_x, self.y - 30.0);
@@ -175,12 +187,16 @@ impl PetWorldState {
         let Some(idx) = free_idx else {
             return;
         };
-        let jitter = (self.rand_f32() - 0.5) * 18.0;
-        let vx = (self.rand_f32() - 0.5) * 26.0;
-        let vy = if kind == 0 {
-            -52.0 - self.rand_f32() * 24.0
+        let jitter = (self.rand_f32() - 0.5) * 16.0;
+        let vx = if kind == 3 {
+            0.0
         } else {
-            -28.0 - self.rand_f32() * 14.0
+            (self.rand_f32() - 0.5) * 24.0
+        };
+        let vy = match kind {
+            0 => -52.0 - self.rand_f32() * 24.0,
+            3 => -36.0,
+            _ => -26.0 - self.rand_f32() * 14.0,
         };
         let phase = self.rand_f32() * std::f32::consts::TAU;
         let slot = &mut self.particles[idx];
@@ -191,7 +207,11 @@ impl PetWorldState {
         slot.vx = vx;
         slot.vy = vy;
         slot.age = 0.0;
-        slot.lifetime = if kind == 0 { 1.15 } else { 1.65 };
+        slot.lifetime = match kind {
+            0 => 1.15,
+            3 => 0.85,
+            _ => 1.65,
+        };
         slot.phase = phase;
     }
 
@@ -206,7 +226,8 @@ impl PetWorldState {
                 continue;
             }
             slot.phase += dt * 4.0;
-            slot.x += (slot.vx + slot.phase.sin() * 10.0) * dt;
+            let sway = if slot.kind == 3 { 0.0 } else { slot.phase.sin() * 9.0 };
+            slot.x += (slot.vx + sway) * dt;
             slot.y += slot.vy * dt;
         }
     }
@@ -215,99 +236,181 @@ impl PetWorldState {
         (viewport_h - bottom_inset).max(top_inset + 48.0)
     }
 
-    fn pick_spawn(&mut self, bubbles: &[PlatformBubble], viewport_w: f32, top_y: f32, floor_y: f32, px: f32) {
-        let min_w = 22.0 * px;
-        let mut best_idx: Option<usize> = None;
-        let target_y = top_y + (floor_y - top_y) * 0.45;
-        let mut best_dist = f32::MAX;
-        for (i, b) in bubbles.iter().enumerate() {
-            if (b.right - b.left) >= min_w && b.top >= top_y + 18.0 * px && b.top <= floor_y - 4.0 {
-                let d = (b.top - target_y).abs();
-                if d < best_dist {
-                    best_dist = d;
-                    best_idx = Some(i);
-                }
+    fn spot_has_clear_headroom(bubbles: &[PlatformBubble], idx: usize, spot_x: f32, px: f32) -> bool {
+        let target = bubbles[idx];
+        let clearance = 22.0 * px;
+        let half_w = 11.0 * px;
+        for (j, other) in bubbles.iter().enumerate() {
+            if j == idx {
+                continue;
+            }
+            let horiz_overlap = other.right >= (spot_x - half_w) && other.left <= (spot_x + half_w);
+            if horiz_overlap && other.bottom >= (target.top - clearance) && other.top < target.top {
+                return false;
             }
         }
-        if let Some(idx) = best_idx {
+        true
+    }
+
+    fn find_clear_spot_on_bubble(bubbles: &[PlatformBubble], idx: usize, viewport_w: f32, px: f32, rand_unit: f32) -> Option<f32> {
+        let b = bubbles[idx];
+        let margin = 12.0 * px;
+        let lo = (b.left + margin).max(14.0 * px);
+        let hi = (b.right - margin).min((viewport_w - 14.0 * px).max(lo));
+        if hi < lo {
+            return None;
+        }
+        let mid = lo + (hi - lo) * 0.5;
+        let left_s = lo + (hi - lo) * 0.25;
+        let right_s = lo + (hi - lo) * 0.75;
+        let candidates = if rand_unit < 0.33 {
+            [left_s, mid, right_s]
+        } else if rand_unit < 0.66 {
+            [mid, left_s, right_s]
+        } else {
+            [right_s, mid, left_s]
+        };
+        for cand in candidates {
+            if Self::spot_has_clear_headroom(bubbles, idx, cand, px) {
+                return Some(cand);
+            }
+        }
+        None
+    }
+
+    fn pick_spawn(&mut self, bubbles: &[PlatformBubble], viewport_w: f32, top_y: f32, floor_y: f32, px: f32) {
+        let min_w = 24.0 * px;
+        let preferred_y = top_y + (floor_y - top_y) * 0.38;
+
+        let mut best_clear: Option<(usize, f32, f32)> = None;
+        let mut best_any: Option<(usize, f32, f32)> = None;
+
+        for (i, b) in bubbles.iter().enumerate() {
+            if (b.right - b.left) < min_w || (b.bottom - b.top) < 8.0 * px {
+                continue;
+            }
+            if b.top < top_y + 22.0 * px || b.top > floor_y - 4.0 * px {
+                continue;
+            }
+            let dist = (b.top - preferred_y).abs();
+            let ru = self.rand_f32();
+            if let Some(spot_x) = Self::find_clear_spot_on_bubble(bubbles, i, viewport_w, px, ru) {
+                if best_clear.map_or(true, |cur| dist < cur.2) {
+                    best_clear = Some((i, spot_x, dist));
+                }
+            }
+            let fallback_x = ((b.left + b.right) * 0.5).clamp(14.0 * px, (viewport_w - 14.0 * px).max(14.0 * px));
+            if best_any.map_or(true, |cur| dist < cur.2) {
+                best_any = Some((i, fallback_x, dist));
+            }
+        }
+
+        if let Some((idx, sx, _)) = best_clear.or(best_any) {
             let b = bubbles[idx];
-            self.x = ((b.left + b.right) * 0.5).clamp(16.0 * px, (viewport_w - 16.0 * px).max(16.0 * px));
+            self.x = sx;
             self.y = b.top;
+            self.standing_bubble_id = b.id;
             self.standing_left = b.left;
             self.standing_right = b.right;
             self.standing_y = b.top;
+            self.anchored_to_bubble = true;
+            self.state = PetAnimationState::Inspect;
+            self.state_timer = 3.4;
+            self.inspect_phase = 0.0;
+            self.inspect_excl_emitted = false;
         } else {
             self.x = (viewport_w * 0.5).max(16.0 * px);
             self.y = floor_y;
+            self.standing_bubble_id = 0;
             self.standing_left = 10.0 * px;
             self.standing_right = (viewport_w - 10.0 * px).max(20.0 * px);
             self.standing_y = floor_y;
+            self.anchored_to_bubble = false;
+            self.state = PetAnimationState::Wave;
+            self.state_timer = 1.05;
         }
         self.vx = 0.0;
         self.vy = 0.0;
         self.grounded = true;
-        self.state = PetAnimationState::Wave;
-        self.state_timer = 1.05;
         self.anim_index = 0;
         self.anim_timer = 0.0;
-        self.patrol_timer = 1.1;
+        self.patrol_timer = 2.6;
+        self.sleep_idle_timer = 0.0;
         self.initialized = true;
     }
 
     fn find_landing_bubble(&self, bubbles: &[PlatformBubble], x: f32, prev_y: f32, next_y: f32, top_y: f32, floor_y: f32, px: f32) -> Option<PlatformBubble> {
-        let pad = 4.0 * px;
+        let pad = 6.0 * px;
         let tol = 10.0 * px;
-        let mut hit: Option<PlatformBubble> = None;
-        for &b in bubbles {
-            if (b.right - b.left) < 18.0 * px || (b.bottom - b.top) < 6.0 * px {
+        let mut hit: Option<(usize, PlatformBubble)> = None;
+        for (i, &b) in bubbles.iter().enumerate() {
+            if (b.right - b.left) < 20.0 * px || (b.bottom - b.top) < 8.0 * px {
                 continue;
             }
-            if b.top < top_y + 18.0 * px || b.top > floor_y {
+            if b.top < top_y + 22.0 * px || b.top > floor_y {
                 continue;
             }
             if x >= b.left + pad && x <= b.right - pad && prev_y <= b.top + tol && next_y >= b.top {
-                if hit.map_or(true, |cur| b.top < cur.top) {
-                    hit = Some(b);
+                let is_clear = Self::spot_has_clear_headroom(bubbles, i, x, px);
+                if let Some((best_i, best_b)) = hit {
+                    let best_clear = Self::spot_has_clear_headroom(bubbles, best_i, x, px);
+                    if (is_clear && !best_clear) || (is_clear == best_clear && b.top < best_b.top) {
+                        hit = Some((i, b));
+                    }
+                } else {
+                    hit = Some((i, b));
                 }
             }
         }
-        hit
+        hit.map(|(_, b)| b)
     }
 
-    fn try_jump_to_bubble(&mut self, bubbles: &[PlatformBubble], top_y: f32, floor_y: f32, px: f32, gravity: f32) -> bool {
-        let mut candidates = [0usize; 16];
-        let mut count = 0usize;
+    fn try_jump_to_bubble(&mut self, bubbles: &[PlatformBubble], viewport_w: f32, top_y: f32, floor_y: f32, px: f32, gravity: f32) -> bool {
+        let mut clear_candidates = [(0usize, 0.0f32); 16];
+        let mut clear_count = 0usize;
+        let mut any_candidates = [(0usize, 0.0f32); 16];
+        let mut any_count = 0usize;
         let max_jump_dy = (floor_y - top_y).min(240.0 * (px / 2.5).max(1.0));
         for (i, b) in bubbles.iter().enumerate() {
-            if (b.right - b.left) < 22.0 * px {
+            if (b.right - b.left) < 24.0 * px || (b.bottom - b.top) < 8.0 * px {
                 continue;
             }
-            if b.top < top_y + 20.0 * px || b.top > floor_y - 4.0 {
+            if b.top < top_y + 22.0 * px || b.top > floor_y - 4.0 * px {
                 continue;
             }
-            // Skip virtually same platform
+            if b.id != 0 && b.id == self.standing_bubble_id {
+                continue;
+            }
             if (b.top - self.y).abs() < 12.0 * px && self.x >= b.left && self.x <= b.right {
                 continue;
             }
             if (b.top - self.y).abs() <= max_jump_dy {
-                candidates[count] = i;
-                count += 1;
-                if count == candidates.len() {
-                    break;
+                let ru = self.rand_f32();
+                if let Some(spot_x) = Self::find_clear_spot_on_bubble(bubbles, i, viewport_w, px, ru) {
+                    if clear_count < clear_candidates.len() {
+                        clear_candidates[clear_count] = (i, spot_x);
+                        clear_count += 1;
+                    }
+                }
+                if any_count < any_candidates.len() {
+                    let margin = 12.0 * px;
+                    let lo = (b.left + margin).min((b.left + b.right) * 0.5);
+                    let hi = (b.right - margin).max((b.left + b.right) * 0.5);
+                    any_candidates[any_count] = (i, lo + (hi - lo) * ru);
+                    any_count += 1;
                 }
             }
         }
-        if count == 0 {
-            return false;
-        }
-        let chosen_idx = candidates[(self.next_rand_u32() as usize) % count];
-        let target = bubbles[chosen_idx];
-        let margin = 10.0 * px;
-        let lo = (target.left + margin).min((target.left + target.right) * 0.5);
-        let hi = (target.right - margin).max((target.left + target.right) * 0.5);
-        let target_x = lo + (hi - lo) * self.rand_f32();
 
-        // Compute parabolic arc from (self.x, self.y) to (target_x, target.top)
+        let (chosen_idx, target_x) = if clear_count > 0 {
+            clear_candidates[(self.next_rand_u32() as usize) % clear_count]
+        } else if any_count > 0 {
+            any_candidates[(self.next_rand_u32() as usize) % any_count]
+        } else {
+            return false;
+        };
+
+        let target = bubbles[chosen_idx];
         let apex_clearance = 22.0 * px;
         let peak_y = self.y.min(target.top) - apex_clearance;
         let up_dist = (self.y - peak_y).max(12.0 * px);
@@ -321,13 +424,58 @@ impl PetWorldState {
         self.vy = vy0;
         self.facing_left = self.vx < 0.0;
         self.grounded = false;
+        self.anchored_to_bubble = false;
+        self.standing_bubble_id = 0;
         self.fall_distance = 0.0;
         self.parachute_timer = 0.0;
         self.use_umbrella = (self.next_rand_u32() & 1) == 1;
         self.state = PetAnimationState::Jump;
         self.anim_index = 0;
         self.anim_timer = 0.0;
+        self.sleep_idle_timer = 0.0;
         true
+    }
+
+    fn choose_next_action(&mut self, bubbles: &[PlatformBubble], vw: f32, top_y: f32, floor_y: f32, px: f32, gravity: f32) {
+        let on_real_bubble = self.anchored_to_bubble;
+        let roll = self.next_rand_u32() % 100;
+        if on_real_bubble && roll < 32 {
+            // Magnifying glass inspect: stands on bubble top and scans message text!
+            self.state = PetAnimationState::Inspect;
+            self.state_timer = 3.2 + self.rand_f32() * 1.8;
+            self.inspect_phase = 0.0;
+            self.inspect_excl_emitted = false;
+            self.vx = 0.0;
+            self.sleep_idle_timer = 0.0;
+        } else if on_real_bubble && roll < 50 {
+            // Glasses + Page reading mode
+            self.state = PetAnimationState::Read;
+            self.state_timer = 3.4 + self.rand_f32() * 1.6;
+            self.vx = 0.0;
+            self.sleep_idle_timer = 0.0;
+        } else if roll < 64 {
+            // Laptop typing animation from clawd.json
+            self.state = PetAnimationState::Laptop;
+            self.state_timer = 3.2 + self.rand_f32() * 1.6;
+            self.anim_index = 0;
+            self.anim_timer = 0.0;
+            self.vx = 0.0;
+            self.sleep_idle_timer = 0.0;
+        } else if roll < 84 {
+            // Calm stroll across bubble top
+            self.state = PetAnimationState::Walk;
+            self.facing_left = (self.next_rand_u32() & 1) == 1;
+            self.patrol_timer = 1.6 + self.rand_f32() * 1.8;
+            self.anim_index = 0;
+            self.anim_timer = 0.0;
+            self.sleep_idle_timer = 0.0;
+        } else if self.try_jump_to_bubble(bubbles, vw, top_y, floor_y, px, gravity) {
+            // Graceful leap to another open-headroom bubble
+        } else {
+            self.state = PetAnimationState::Walk;
+            self.facing_left = (self.next_rand_u32() & 1) == 1;
+            self.patrol_timer = 1.5 + self.rand_f32() * 1.5;
+        }
     }
 
     pub fn step(
@@ -355,63 +503,86 @@ impl PetWorldState {
 
         if !self.initialized {
             self.pick_spawn(bubbles, vw, top_y, floor_y, px);
+        } else if !self.anchored_to_bubble && self.grounded && !bubbles.is_empty() {
+            // Chat messages finished laying out after opening -> immediately perch onto a real bubble!
+            self.pick_spawn(bubbles, vw, top_y, floor_y, px);
         }
 
-        // Scroll anchor tracking
+        // Scroll delta wakes sleeping pet cleanly
         if scroll_dy.abs() > 0.01 {
             if self.state == PetAnimationState::Sleep {
                 self.state = PetAnimationState::Idle;
-                self.idle_since_interaction = 0.0;
-                self.patrol_timer = 1.0;
+                self.sleep_idle_timer = 0.0;
+                self.patrol_timer = 1.1;
             }
-            if self.grounded {
-                self.y += scroll_dy;
-                self.standing_y += scroll_dy;
-                // Keep platform tracking crisp if standing on a bubble
-                let mut reattached = false;
-                let max_snap = 16.0 * px + scroll_dy.abs();
+            if !self.grounded {
+                self.y = (self.y + scroll_dy * 0.35).clamp(top_y + 18.0 * px, floor_y);
+            }
+        }
+
+        // Strict per-frame platform sync by stable message bubble ID (keeps feet glued on TOP edge even without scroll_dy!)
+        if self.grounded && self.anchored_to_bubble {
+            let mut matched: Option<PlatformBubble> = None;
+            if self.standing_bubble_id != 0 {
                 for &b in bubbles {
-                    if (b.right - b.left) >= 18.0 * px
-                        && self.x >= b.left + 2.0 * px
-                        && self.x <= b.right - 2.0 * px
-                        && (b.top - self.y).abs() <= max_snap
-                    {
-                        self.y = b.top;
-                        self.standing_left = b.left;
-                        self.standing_right = b.right;
-                        self.standing_y = b.top;
-                        reattached = true;
+                    if b.id == self.standing_bubble_id {
+                        matched = Some(b);
                         break;
                     }
                 }
-                if !reattached && (self.standing_y - floor_y).abs() > 8.0 * px {
-                    // Standing bubble disappeared or clipped -> hop down/into view
-                    self.grounded = false;
-                    self.vy = 20.0 * px;
+            }
+            if matched.is_none() && scroll_dy.abs() > 0.01 {
+                let target_y = self.standing_y + scroll_dy;
+                let max_snap = 16.0 * px + scroll_dy.abs();
+                for &b in bubbles {
+                    if (b.right - b.left) >= 20.0 * px
+                        && self.x >= b.left + 2.0 * px
+                        && self.x <= b.right - 2.0 * px
+                        && (b.top - target_y).abs() <= max_snap
+                    {
+                        matched = Some(b);
+                        break;
+                    }
                 }
-                if self.y < top_y + 18.0 * px || self.y > floor_y + 4.0 * px {
-                    self.grounded = false;
-                    self.y = self.y.clamp(top_y + 18.0 * px, floor_y);
-                    self.vy = -65.0 * px;
-                    self.vx = if self.x < vw * 0.5 { 45.0 * px } else { -45.0 * px };
-                    self.facing_left = self.vx < 0.0;
-                    self.state = PetAnimationState::Jump;
+            }
+
+            if let Some(b) = matched {
+                self.y = b.top;
+                self.standing_bubble_id = b.id;
+                self.standing_left = b.left;
+                self.standing_right = b.right;
+                self.standing_y = b.top;
+                let pad = 10.0 * px;
+                if b.right - b.left > pad * 2.0 {
+                    self.x = self.x.clamp(b.left + pad, b.right - pad);
+                } else {
+                    self.x = (b.left + b.right) * 0.5;
+                }
+                if self.y < top_y + 20.0 * px || self.y > floor_y {
+                    if !self.try_jump_to_bubble(bubbles, vw, top_y, floor_y, px, gravity) {
+                        self.grounded = false;
+                        self.anchored_to_bubble = false;
+                        self.y = self.y.clamp(top_y + 20.0 * px, floor_y);
+                        self.vy = -50.0 * px;
+                        self.vx = if self.x < vw * 0.5 { 40.0 * px } else { -40.0 * px };
+                        self.facing_left = self.vx < 0.0;
+                    }
                 }
             } else {
-                self.y = (self.y + scroll_dy * 0.35).clamp(top_y + 16.0 * px, floor_y);
+                // Standing bubble scrolled out or vanished
+                self.grounded = false;
+                self.anchored_to_bubble = false;
+                self.standing_bubble_id = 0;
+                if self.y < top_y + 22.0 * px {
+                    self.y = top_y + 22.0 * px;
+                    self.vy = 20.0 * px;
+                } else {
+                    self.vy = 10.0 * px;
+                }
             }
         }
 
         self.update_particles(dt);
-
-        if self.grounded {
-            self.idle_since_interaction += dt;
-            if (self.y - floor_y).abs() > 2.0 * px && bubbles.is_empty() {
-                // Standing bubble gone when bubbles list emptied
-                self.grounded = false;
-                self.fall_distance = 0.0;
-            }
-        }
 
         if self.grounded {
             match self.state {
@@ -425,7 +596,7 @@ impl PetWorldState {
                     self.advance_sequence(dt, &DANCE_SEQUENCE);
                     if self.state_timer <= 0.0 {
                         self.state = PetAnimationState::Idle;
-                        self.patrol_timer = 1.4;
+                        self.patrol_timer = 1.6;
                     }
                 }
                 PetAnimationState::Wave => {
@@ -433,7 +604,41 @@ impl PetWorldState {
                     self.advance_sequence(dt, &WAVE_SEQUENCE);
                     if self.state_timer <= 0.0 {
                         self.state = PetAnimationState::Idle;
-                        self.patrol_timer = 0.9;
+                        self.patrol_timer = 1.2;
+                    }
+                }
+                PetAnimationState::Inspect => {
+                    self.state_timer -= dt;
+                    self.inspect_phase += dt * 2.6;
+                    self.facing_left = self.inspect_phase.cos() < 0.0;
+                    if !self.inspect_excl_emitted && self.state_timer < 1.8 {
+                        self.inspect_excl_emitted = true;
+                        self.spawn_particle(3, self.x + 2.0 * px, self.y - 22.0 * px);
+                    }
+                    if self.state_timer <= 0.0 {
+                        self.state = PetAnimationState::Idle;
+                        self.patrol_timer = 1.6 + self.rand_f32() * 1.6;
+                    }
+                }
+                PetAnimationState::Read => {
+                    self.state_timer -= dt;
+                    self.blink_timer -= dt;
+                    if self.blink_timer <= 0.0 {
+                        self.is_blinking = !self.is_blinking;
+                        self.blink_timer = if self.is_blinking { 0.14 } else { 1.8 };
+                    }
+                    if self.state_timer <= 0.0 {
+                        self.is_blinking = false;
+                        self.state = PetAnimationState::Idle;
+                        self.patrol_timer = 1.5 + self.rand_f32() * 1.5;
+                    }
+                }
+                PetAnimationState::Laptop => {
+                    self.state_timer -= dt;
+                    self.advance_sequence(dt, &LAPTOP_SEQUENCE);
+                    if self.state_timer <= 0.0 {
+                        self.state = PetAnimationState::Idle;
+                        self.patrol_timer = 1.5 + self.rand_f32() * 1.5;
                     }
                 }
                 PetAnimationState::Sleep => {
@@ -447,7 +652,7 @@ impl PetWorldState {
                 }
                 PetAnimationState::Walk => {
                     self.patrol_timer -= dt;
-                    let walk_speed = 26.0 * px;
+                    let walk_speed = 24.0 * px;
                     let sign = if self.facing_left { -1.0 } else { 1.0 };
                     self.x += sign * walk_speed * dt;
                     self.advance_sequence(dt, &WALK_SEQUENCE);
@@ -458,14 +663,14 @@ impl PetWorldState {
                         if self.x <= left_limit {
                             self.x = left_limit;
                             self.facing_left = false;
-                            if (self.next_rand_u32() % 10) < 4 && self.try_jump_to_bubble(bubbles, top_y, floor_y, px, gravity) {
-                                // launched jump cleanly
+                            if (self.next_rand_u32() % 10) < 3 {
+                                let _ = self.try_jump_to_bubble(bubbles, vw, top_y, floor_y, px, gravity);
                             }
                         } else if self.x >= right_limit {
                             self.x = right_limit;
                             self.facing_left = true;
-                            if (self.next_rand_u32() % 10) < 4 && self.try_jump_to_bubble(bubbles, top_y, floor_y, px, gravity) {
-                                // launched jump cleanly
+                            if (self.next_rand_u32() % 10) < 3 {
+                                let _ = self.try_jump_to_bubble(bubbles, vw, top_y, floor_y, px, gravity);
                             }
                         }
                     } else {
@@ -475,17 +680,18 @@ impl PetWorldState {
                     if self.grounded && self.patrol_timer <= 0.0 {
                         self.state = PetAnimationState::Idle;
                         self.vx = 0.0;
-                        self.patrol_timer = 1.2 + self.rand_f32() * 1.8;
+                        self.patrol_timer = 1.4 + self.rand_f32() * 1.6;
                     }
                 }
                 _ => {
                     self.state = PetAnimationState::Idle;
+                    self.sleep_idle_timer += dt;
                     self.blink_timer -= dt;
                     if self.blink_timer <= 0.0 {
                         self.is_blinking = !self.is_blinking;
                         self.blink_timer = if self.is_blinking { 0.14 } else { 2.2 + self.rand_f32() * 2.4 };
                     }
-                    if self.idle_since_interaction >= 10.0 {
+                    if self.sleep_idle_timer >= 10.0 {
                         self.state = PetAnimationState::Sleep;
                         self.is_blinking = false;
                         self.particle_timer = 0.5;
@@ -494,16 +700,7 @@ impl PetWorldState {
                     } else {
                         self.patrol_timer -= dt;
                         if self.patrol_timer <= 0.0 {
-                            let roll = self.next_rand_u32() % 10;
-                            if roll < 5 && self.try_jump_to_bubble(bubbles, top_y, floor_y, px, gravity) {
-                                // Jumped!
-                            } else {
-                                self.state = PetAnimationState::Walk;
-                                self.facing_left = (self.next_rand_u32() & 1) == 1;
-                                self.patrol_timer = 1.4 + self.rand_f32() * 2.0;
-                                self.anim_index = 0;
-                                self.anim_timer = 0.0;
-                            }
+                            self.choose_next_action(bubbles, vw, top_y, floor_y, px, gravity);
                         }
                     }
                 }
@@ -522,7 +719,7 @@ impl PetWorldState {
             if self.vy > 0.0 && self.fall_distance >= chute_threshold {
                 self.state = PetAnimationState::Parachute;
                 self.parachute_timer += dt;
-                let max_glide_vy = 46.0 * px;
+                let max_glide_vy = 48.0 * px;
                 if self.vy > max_glide_vy {
                     self.vy = max_glide_vy;
                 }
@@ -552,35 +749,44 @@ impl PetWorldState {
             if self.vy >= 0.0 {
                 if let Some(landed) = self.find_landing_bubble(bubbles, self.x, prev_y, self.y, top_y, floor_y, px) {
                     self.y = landed.top;
+                    self.standing_bubble_id = landed.id;
                     self.standing_left = landed.left;
                     self.standing_right = landed.right;
                     self.standing_y = landed.top;
+                    self.anchored_to_bubble = true;
                     self.grounded = true;
                     self.vx = 0.0;
                     self.vy = 0.0;
                     self.fall_distance = 0.0;
-                    self.state = if self.state_timer > 0.0 && self.state == PetAnimationState::Dance {
-                        PetAnimationState::Dance
+                    self.sleep_idle_timer = 0.0;
+                    // Frequently inspect the message he just landed on!
+                    if (self.next_rand_u32() % 10) < 6 {
+                        self.state = PetAnimationState::Inspect;
+                        self.state_timer = 3.2;
+                        self.inspect_phase = 0.0;
+                        self.inspect_excl_emitted = false;
                     } else {
-                        PetAnimationState::Idle
-                    };
-                    self.patrol_timer = 1.0 + self.rand_f32() * 1.4;
+                        self.state = PetAnimationState::Idle;
+                        self.patrol_timer = 1.4 + self.rand_f32() * 1.4;
+                    }
                 } else if self.y >= floor_y {
                     self.y = floor_y;
+                    self.standing_bubble_id = 0;
                     self.standing_left = 10.0 * px;
                     self.standing_right = (vw - 10.0 * px).max(20.0 * px);
                     self.standing_y = floor_y;
+                    self.anchored_to_bubble = false;
                     self.grounded = true;
                     self.vx = 0.0;
                     self.vy = 0.0;
                     self.fall_distance = 0.0;
                     self.state = PetAnimationState::Idle;
-                    self.patrol_timer = 1.2 + self.rand_f32() * 1.4;
+                    self.patrol_timer = 1.5 + self.rand_f32() * 1.4;
                 }
             }
         }
 
-        // Compute dynamic palette (applying Rust Orange or Theme Accent cleanly)
+        // Dynamic palette application
         let mut palette = BASE_PALETTE;
         match palette_mode {
             PetPaletteMode::RustOrange => {
@@ -597,7 +803,6 @@ impl PetWorldState {
             PetPaletteMode::Classic => {}
         }
 
-        // Choose main body frame
         let body_idx = match self.state {
             PetAnimationState::Walk => WALK_SEQUENCE[self.anim_index % WALK_SEQUENCE.len()],
             PetAnimationState::Jump | PetAnimationState::Fall | PetAnimationState::Parachute => {
@@ -609,6 +814,14 @@ impl PetWorldState {
             }
             PetAnimationState::Dance => DANCE_SEQUENCE[self.anim_index % DANCE_SEQUENCE.len()],
             PetAnimationState::Wave => WAVE_SEQUENCE[self.anim_index % WAVE_SEQUENCE.len()],
+            PetAnimationState::Laptop => LAPTOP_SEQUENCE[self.anim_index % LAPTOP_SEQUENCE.len()],
+            PetAnimationState::Inspect | PetAnimationState::Read => {
+                if self.is_blinking {
+                    FRAME_BLINK
+                } else {
+                    FRAME_LOOK_DOWN
+                }
+            }
             PetAnimationState::Sleep => FRAME_SLEEP,
             PetAnimationState::Idle => {
                 if self.is_blinking {
@@ -627,7 +840,6 @@ impl PetWorldState {
         let mut written = 0usize;
         let cap = (out_rects.len() / 4).min(out_colors.len());
 
-        // Parachute / Umbrella drawn above Clawd during glide
         if self.state == PetAnimationState::Parachute {
             let gear_idx = if self.use_umbrella {
                 FRAME_UMBRELLA
@@ -642,23 +854,45 @@ impl PetWorldState {
             emit_frame(gear, gx, gy, px, false, &palette, out_rects, out_colors, &mut written, cap);
         }
 
-        // Main Clawd sprite
+        // Main Clawd body
         emit_frame(body_frame, origin_x, origin_y, px, self.facing_left, &palette, out_rects, out_colors, &mut written, cap);
 
-        // Sleep Nightcap sits neatly atop Clawd's head
-        if self.state == PetAnimationState::Sleep {
-            let cap_idx = NIGHTCAP_SEQUENCE[(self.anim_index / 2) % NIGHTCAP_SEQUENCE.len()];
-            let cap_frame = FRAMES[cap_idx];
-            let cx = if self.facing_left {
-                origin_x + (body_frame.width as f32 * 0.5 - cap_frame.width as f32 * 0.42) * px
-            } else {
-                origin_x + (body_frame.width as f32 * 0.5 - cap_frame.width as f32 * 0.58) * px
-            };
-            let cy = origin_y - (cap_frame.height as f32 - 4.0) * px;
-            emit_frame(cap_frame, cx.round(), cy.round(), px, self.facing_left, &palette, out_rects, out_colors, &mut written, cap);
+        // Props layered cleanly in front of Clawd
+        match self.state {
+            PetAnimationState::Sleep => {
+                let cap_idx = NIGHTCAP_SEQUENCE[(self.anim_index / 2) % NIGHTCAP_SEQUENCE.len()];
+                let cap_frame = FRAMES[cap_idx];
+                let cx = if self.facing_left {
+                    origin_x + (body_frame.width as f32 * 0.5 - cap_frame.width as f32 * 0.42) * px
+                } else {
+                    origin_x + (body_frame.width as f32 * 0.5 - cap_frame.width as f32 * 0.58) * px
+                };
+                let cy = origin_y - (cap_frame.height as f32 - 4.0) * px;
+                emit_frame(cap_frame, cx.round(), cy.round(), px, self.facing_left, &palette, out_rects, out_colors, &mut written, cap);
+            }
+            PetAnimationState::Inspect => {
+                // Sweep magnifying glass smoothly left-right across the message top right below Clawd
+                let mag = FRAMES[FRAME_PROP_MAGNIFIER];
+                let sweep = self.inspect_phase.sin() * 8.0 * px;
+                let mx = (self.x - 4.0 * px + sweep).round();
+                let my = (origin_y + 8.5 * px).round();
+                emit_frame(mag, mx, my, px, false, &palette, out_rects, out_colors, &mut written, cap);
+            }
+            PetAnimationState::Read => {
+                let glasses = FRAMES[FRAME_PROP_GLASSES];
+                let gx = (origin_x + 3.0 * px).round();
+                let gy = (origin_y + 1.0 * px).round();
+                emit_frame(glasses, gx, gy, px, false, &palette, out_rects, out_colors, &mut written, cap);
+
+                let page = FRAMES[FRAME_PROP_PAGE];
+                let pgx = (origin_x + 8.0 * px).round();
+                let pgy = (origin_y + 6.5 * px).round();
+                emit_frame(page, pgx, pgy, px, false, &palette, out_rects, out_colors, &mut written, cap);
+            }
+            _ => {}
         }
 
-        // Particles (hearts & sleep Zzz)
+        // Particles (hearts, Zzz, !)
         for p in &self.particles {
             if !p.active {
                 continue;
@@ -666,6 +900,7 @@ impl PetWorldState {
             let pf_idx = match p.kind {
                 0 => FRAME_PARTICLE_HEART,
                 1 => FRAME_PARTICLE_Z_BIG,
+                3 => FRAME_PARTICLE_EXCL,
                 _ => FRAME_PARTICLE_Z_SMALL,
             };
             let pf = FRAMES[pf_idx];
@@ -811,8 +1046,8 @@ mod tests {
     #[test]
     fn sprites_and_idle_emit_valid_quads() {
         let mut world = PetWorldState::new(42);
-        let mut rects = [0.0f32; 512 * 4];
-        let mut colors = [0i32; 512];
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
         let out = world.step(0.016, 0.0, &[], 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
         assert!(out.rect_count > 10);
         assert!(out.hit_right > out.hit_left);
@@ -820,36 +1055,62 @@ mod tests {
     }
 
     #[test]
-    fn bubble_landing_and_scroll_tracking_work() {
+    fn bubble_landing_delayed_spawn_and_id_tracking_work() {
         let mut world = PetWorldState::new(7);
-        let mut rects = [0.0f32; 512 * 4];
-        let mut colors = [0i32; 512];
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
+        // Frame 1 before chat bubbles lay out -> falls back temporarily to floor
+        world.step(0.016, 0.0, &[], 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::RustOrange, 0);
+        assert!(!world.anchored_to_bubble);
+
+        // Frame 2 once bubbles render -> immediately anchors onto bubble top + enters Inspect (magnifier)
         let bubbles = [PlatformBubble {
+            id: 101,
             left: 40.0,
             top: 300.0,
             right: 260.0,
             bottom: 380.0,
         }];
-        world.step(0.016, 0.0, &bubbles, 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::RustOrange, 0);
-        assert!(world.grounded);
+        let out = world.step(0.016, 0.0, &bubbles, 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::RustOrange, 0);
+        assert!(world.anchored_to_bubble);
+        assert_eq!(world.standing_bubble_id, 101);
+        assert_eq!(out.state, PetAnimationState::Inspect as i32);
         assert!((world.y - 300.0).abs() < 0.01);
 
-        // Scroll chat down by 20px -> bubble top shifts to 320px
+        // Even with scroll_dy == 0 (layout resize), Clawd stays glued cleanly to bubble 101's top
         let shifted = [PlatformBubble {
+            id: 101,
             left: 40.0,
-            top: 320.0,
+            top: 260.0,
             right: 260.0,
-            bottom: 400.0,
+            bottom: 340.0,
         }];
-        world.step(0.016, 20.0, &shifted, 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::RustOrange, 0);
-        assert!((world.y - 320.0).abs() < 0.01);
+        world.step(0.016, 0.0, &shifted, 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::RustOrange, 0);
+        assert!((world.y - 260.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn prefers_open_headroom_bubble_side() {
+        let mut world = PetWorldState::new(5);
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
+        let upper_right = PlatformBubble { id: 1, left: 160.0, top: 200.0, right: 330.0, bottom: 298.0 };
+        let lower_wide = PlatformBubble { id: 2, left: 20.0, top: 300.0, right: 320.0, bottom: 380.0 };
+        // lower_wide's right side [160..320] is covered directly above by upper_right, left side [20..150] has open headroom!
+        assert!(PetWorldState::spot_has_clear_headroom(&[upper_right, lower_wide], 1, 70.0, 2.0));
+        assert!(!PetWorldState::spot_has_clear_headroom(&[upper_right, lower_wide], 1, 240.0, 2.0));
+        let spot = PetWorldState::find_clear_spot_on_bubble(&[upper_right, lower_wide], 1, 360.0, 2.0, 0.8);
+        assert!(spot.is_some());
+        assert!(spot.unwrap() < 150.0);
+        let _ = world.step(0.016, 0.0, &[upper_right, lower_wide], 360.0, 640.0, 48.0, 64.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+        assert!(world.anchored_to_bubble);
     }
 
     #[test]
     fn long_fall_deploys_parachute_and_lands() {
         let mut world = PetWorldState::new(99);
-        let mut rects = [0.0f32; 512 * 4];
-        let mut colors = [0i32; 512];
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
         world.initialized = true;
         world.grounded = false;
         world.x = 180.0;
@@ -874,10 +1135,9 @@ mod tests {
     #[test]
     fn idle_transitions_to_sleep_and_tap_wakes_with_dance() {
         let mut world = PetWorldState::new(11);
-        let mut rects = [0.0f32; 512 * 4];
-        let mut colors = [0i32; 512];
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
         world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 40.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
-        // Advance > 10s without user interaction (forcing idle instead of patrol jumps for deterministic test)
         for _ in 0..240 {
             world.grounded = true;
             world.patrol_timer = 100.0;
