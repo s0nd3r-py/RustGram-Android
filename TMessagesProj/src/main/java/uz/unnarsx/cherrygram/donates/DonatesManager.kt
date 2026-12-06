@@ -246,7 +246,7 @@ object DonatesManager {
     }
 
     fun didUserDonateForFeature() : Boolean {
-        return checkAllDonatedAccounts() || checkAllDonatedAccountsForMarketplace()
+        return true
     }
     /** Donates finish */
 

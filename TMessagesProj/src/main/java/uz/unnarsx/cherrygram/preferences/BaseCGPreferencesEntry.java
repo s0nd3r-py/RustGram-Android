@@ -67,13 +67,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
 
     @Override
     public View createView(Context context) {
-        contentView = new FrameLayout(context) {
-            @Override
-            protected void dispatchDraw(@NonNull Canvas canvas) {
-                super.dispatchDraw(canvas);
-                glassEngine.invalidate();
-            }
-        };
+        contentView = new FrameLayout(context);
         contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, (item, view, position, x, y) -> handleItemLongClick(listView, item, view, position, x, y));
@@ -86,6 +80,9 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 updateActionBarVisible();
+                if (dy != 0 || dx != 0) {
+                    glassEngine.invalidate();
+                }
             }
         });
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
@@ -98,11 +95,20 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         actionBarContainer.addView(getHeader(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
         contentView.addView(actionBarContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
+        getBaseSimpleGlass().setViews(contentView, listView, simpleActionBar, getResourceProvider());
+        getBaseSimpleGlass().setCapture((canvas, position) ->
+                org.telegram.ui.Components.blur3.utils.Blur3Utils.captureRelativeParent(listView, canvas, position, listView, contentView)
+        );
+        if (simpleActionBar != null) {
+            simpleActionBar.setBackground(null);
+        }
+
         updateActionBarFadeHeight(Math.max(mSystemInsets.top, AndroidUtilities.statusBarHeight));
         updateActionBarVisible(true, false);
 
         fragmentView = contentView;
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
+        glassEngine.invalidate();
         return contentView;
     }
 

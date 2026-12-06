@@ -3016,7 +3016,47 @@ public class AndroidUtilities {
         final WindowManager wm = window.getWindowManager();
         if (wm == null) return;
         WindowManager.LayoutParams params = window.getAttributes();
+        boolean changed = Math.abs(params.preferredRefreshRate - rate) > 0.25f;
         params.preferredRefreshRate = rate;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && rate > 0f) {
+            try {
+                Display display = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                        ? window.getContext().getDisplay()
+                        : wm.getDefaultDisplay();
+                if (display != null) {
+                    Display.Mode cur = display.getMode();
+                    Display.Mode best = null;
+                    float bestDiff = Float.MAX_VALUE;
+                    for (Display.Mode m : display.getSupportedModes()) {
+                        if (cur != null && (m.getPhysicalWidth() != cur.getPhysicalWidth() || m.getPhysicalHeight() != cur.getPhysicalHeight())) {
+                            continue;
+                        }
+                        float diff = Math.abs(m.getRefreshRate() - rate);
+                        if (diff < bestDiff) {
+                            bestDiff = diff;
+                            best = m;
+                        }
+                    }
+                    if (best != null && params.preferredDisplayModeId != best.getModeId()) {
+                        params.preferredDisplayModeId = best.getModeId();
+                        changed = true;
+                    }
+                }
+            } catch (Throwable ignore) {
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 35) {
+            try {
+                View decor = window.getDecorView();
+                if (decor != null) {
+                    decor.setRequestedFrameRate(rate > 65f ? View.REQUESTED_FRAME_RATE_CATEGORY_HIGH : View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
+                }
+            } catch (Throwable ignore) {
+            }
+        }
+        if (!changed) {
+            return;
+        }
         try {
             wm.updateViewLayout(window.getDecorView(), params);
         } catch (Exception e) {

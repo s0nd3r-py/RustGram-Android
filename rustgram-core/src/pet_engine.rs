@@ -391,7 +391,8 @@ impl PetWorldState {
                     best_clear = Some((i, spot_x, dist));
                 }
             }
-            let fallback_x = ((b.left + b.right) * 0.5).clamp(14.0 * px, (viewport_w - 14.0 * px).max(14.0 * px));
+                let right_edge = (viewport_w - 14.0 * px).max(14.0 * px);
+                let fallback_x = safe_clamp((b.left + b.right) * 0.5, 14.0 * px, right_edge);
             if best_any.map_or(true, |cur| dist < cur.2) {
                 best_any = Some((i, fallback_x, dist));
             }
@@ -640,7 +641,7 @@ impl PetWorldState {
                 self.patrol_timer = 1.1;
             }
             if !self.grounded {
-                self.y = (self.y + scroll_dy * 0.35).clamp(top_y + 18.0 * px, floor_y);
+                self.y = safe_clamp(self.y + scroll_dy * 0.35, top_y + 18.0 * px, floor_y);
             }
         }
 
@@ -678,7 +679,7 @@ impl PetWorldState {
                 self.standing_y = b.top;
                 let pad = 10.0 * px;
                 if b.right - b.left > pad * 2.0 {
-                    self.x = self.x.clamp(b.left + pad, b.right - pad);
+                    self.x = safe_clamp(self.x, b.left + pad, b.right - pad);
                 } else {
                     self.x = (b.left + b.right) * 0.5;
                 }
@@ -686,7 +687,7 @@ impl PetWorldState {
                     if !self.try_jump_to_bubble(bubbles, vw, top_y, floor_y, px, gravity) {
                         self.grounded = false;
                         self.anchored_to_bubble = false;
-                        self.y = self.y.clamp(top_y + 20.0 * px, floor_y);
+                        self.y = safe_clamp(self.y, top_y + 20.0 * px, floor_y);
                         self.vy = -50.0 * px;
                         self.vx = if self.x < vw * 0.5 { 40.0 * px } else { -40.0 * px };
                         self.facing_left = self.vx < 0.0;
@@ -820,7 +821,8 @@ impl PetWorldState {
                             }
                         }
                     } else {
-                        self.x = self.x.clamp(12.0 * px, (vw - 12.0 * px).max(12.0 * px));
+                        let right_edge = (vw - 12.0 * px).max(12.0 * px);
+                        self.x = safe_clamp(self.x, 12.0 * px, right_edge);
                     }
 
                     if self.grounded && self.patrol_timer <= 0.0 {
@@ -1199,6 +1201,15 @@ fn emit_frame_with_alpha(
     }
 }
 
+#[inline]
+fn safe_clamp(val: f32, a: f32, b: f32) -> f32 {
+    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+    if val.is_nan() {
+        return lo;
+    }
+    val.max(lo).min(hi)
+}
+
 fn scale_rgb(argb: u32, factor: f32) -> u32 {
     let a = (argb >> 24) & 0xFF;
     let r = (((argb >> 16) & 0xFF) as f32 * factor).clamp(0.0, 255.0) as u32;
@@ -1356,5 +1367,22 @@ mod tests {
         world.on_chat_event(1);
         let out = world.step(0.016, 0.0, &bubbles, 360.0, 640.0, 40.0, 40.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
         assert_eq!(out.state, PetAnimationState::Wave as i32);
+    }
+
+    #[test]
+    fn degenerate_bounds_and_scroll_never_panic() {
+        let mut world = PetWorldState::new(19);
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
+        let tiny_bubble = [PlatformBubble {
+            id: 99,
+            left: 100.0,
+            top: 300.0,
+            right: 112.0,
+            bottom: 340.0,
+        }];
+        // Small viewport where top_y + 18*px > floor_y must never panic in safe_clamp
+        let out = world.step(0.016, 120.0, &tiny_bubble, 200.0, 320.0, 220.0, 120.0, 2.5, &mut rects, &mut colors, PetPaletteMode::RustOrange, 0);
+        assert!(out.rect_count > 0);
     }
 }

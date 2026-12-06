@@ -11,7 +11,7 @@ object RustPluginController {
 
     private const val SAMPLE_PLUGIN_CLEAN_TEXT = """__id__ = "rustgram_quick_macros"
 __name__ = "Quick Text Macros"
-__description__ = "ExteraGram-compatible macro & kaomoji replacer (.shrug, .lenny, .check)"
+__description__ = "RustGram .plugin macro & kaomoji replacer (.shrug, .lenny, .check)"
 __author__ = "RustGram"
 __version__ = "1.0.0"
 __min_version__ = "11.0.0"
@@ -46,7 +46,12 @@ class QuickMacrosPlugin(BasePlugin):
         return try {
             pluginEngineInit(dbFile.absolutePath)
             if (firstRun) {
-                pluginInstallExtera("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
+                pluginInstallScript("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
+            } else {
+                val existing = pluginList().firstOrNull { it.id == "rustgram_quick_macros" }
+                if (existing != null && existing.description.contains("Extera", ignoreCase = true)) {
+                    pluginInstallScript("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
+                }
             }
             initialized.set(true)
             true
@@ -74,7 +79,7 @@ class QuickMacrosPlugin(BasePlugin):
         }
         return try {
             val code = file.readText(Charsets.UTF_8)
-            pluginInstallExtera(file.name, code)
+            pluginInstallScript(file.name, code)
         } catch (t: Throwable) {
             FileLog.e(t)
             null
@@ -85,7 +90,7 @@ class QuickMacrosPlugin(BasePlugin):
     fun installFromSource(name: String, code: String): RustPluginInfo? {
         if (!ensureInitialized()) return null
         return try {
-            pluginInstallExtera(name, code)
+            pluginInstallScript(name, code)
         } catch (t: Throwable) {
             FileLog.e(t)
             null

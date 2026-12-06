@@ -665,6 +665,7 @@ public class Emoji {
         if (/*SharedConfig.useSystemEmoji ||*/ cs == null || cs.length() == 0) {
             return cs;
         }
+        cs = me.s0nd3r.rustgram.utils.RustZalgoFilter.filterSpannable(cs);
         Spannable s;
         if (!createNew && cs instanceof Spannable) {
             s = (Spannable) cs;

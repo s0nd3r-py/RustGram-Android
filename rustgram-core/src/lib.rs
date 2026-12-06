@@ -50,7 +50,7 @@ use crate::net_engine::{
     RustDownloadResult, RustUrlAudit,
 };
 use crate::plugin_vm::{
-    get_plugin_settings, init_plugin_engine, install_extera_plugin, list_plugins, remove_plugin,
+    get_plugin_settings, init_plugin_engine, install_script_plugin, list_plugins, remove_plugin,
     run_send_message_hooks, set_plugin_enabled, set_plugin_setting, RustPluginHookOutcome,
     RustPluginInfo, RustPluginSettingItem,
 };
@@ -673,8 +673,8 @@ pub fn plugin_engine_init(db_path: String) -> RustResult<()> {
 }
 
 #[uniffi::export]
-pub fn plugin_install_extera(source_name: String, code: String) -> RustResult<RustPluginInfo> {
-    install_extera_plugin(&source_name, &code)
+pub fn plugin_install_script(source_name: String, code: String) -> RustResult<RustPluginInfo> {
+    install_script_plugin(&source_name, &code)
 }
 
 #[uniffi::export]
@@ -975,7 +975,7 @@ class ShrugPlugin(BasePlugin):
             params.message = params.message.replace(".shrug", "¯\\_(ツ)_/¯")
             return HookResult(strategy=Strategy.MODIFY, params=params)
 "#;
-        let info = plugin_install_extera("shrug_helper.plugin".to_string(), src.to_string());
+        let info = plugin_install_script("shrug_helper.plugin".to_string(), src.to_string());
         assert!(info.is_ok());
         let hook = plugin_run_send_hooks("hello .shrug".to_string());
         assert!(hook.is_ok());

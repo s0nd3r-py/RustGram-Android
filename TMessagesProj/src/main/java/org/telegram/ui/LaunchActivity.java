@@ -348,22 +348,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private View rippleAbove;
     private boolean isGlobalPetVisibleForCurrentFragment() {
         int mode = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdPetMode();
-        if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_OFF
-                || mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY) {
+        if (mode != uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE) {
             return false;
         }
         BaseFragment frag = getLastFragment();
-        if (frag == null || frag instanceof ChatActivity) {
-            return false;
-        }
-        if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_MODE_SETTINGS_ONLY) {
-            String simpleName = frag.getClass().getSimpleName();
-            return frag instanceof uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry
-                    || frag instanceof SettingsActivity
-                    || simpleName.endsWith("SettingsActivity")
-                    || simpleName.endsWith("PreferencesEntry");
-        }
-        return true;
+        return frag instanceof DialogsActivity;
     }
 
     public void refreshGlobalPetOverlay() {
@@ -581,8 +570,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         actionBarLayout.setFragmentStack(mainFragmentsStack);
         globalPetOverlayView = new me.s0nd3r.rustgram.pet.ChatPetOverlayView(this);
         globalPetOverlayView.bindSurface(
-                () -> (float) (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(48)),
-                () -> (float) (AndroidUtilities.navigationBarHeight + AndroidUtilities.dp(14)),
+                () -> (float) (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(56)),
+                () -> (float) (AndroidUtilities.navigationBarHeight + (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getShowMainTabs() ? AndroidUtilities.dp(82) : AndroidUtilities.dp(14))),
                 this::isGlobalPetVisibleForCurrentFragment
         );
         frameLayout.addView(globalPetOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));

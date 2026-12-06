@@ -94,7 +94,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected CharSequence getTitle() {
         FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("experimental_preferences_screen");
-        return getString(R.string.EP_Category_Experimental) + " // W.I.P";
+        return getString(R.string.EP_Category_Experimental);
     }
 
     @Override
@@ -130,7 +130,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                     SettingsHelper.asExpandableSwitch(
                             oomSectionRow,
                             R.drawable.msg2_data,
-                            "OOM Handler",
+                            getString(R.string.RG_Exp_OomHandler),
                             " "
                     )
                     .setCollapsed(!expandedOomSectionRow)
@@ -146,13 +146,13 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                 final TableView tableView = new TableView(getContext(), getResourceProvider());
                 tableView.setPadding(dp(15), dp(10), dp(15), dp(10));
 
-                tableView.addFullRow("Heap info", true, true, 15, false);
-                tableView.addRow("Max heap available", monitor.getMaxMemoryMb() + " MB");
-                tableView.addRow("Used heap", monitor.getUsedMemoryMb() + " MB");
-                tableView.addRow("Used heap (%)", String.format(Locale.US, "%.1f%%", monitor.getCurrentUsagePercent()));
+                tableView.addFullRow("Heap", true, true, 15, false);
+                tableView.addRow("Max", monitor.getMaxMemoryMb() + " MB");
+                tableView.addRow("Used", monitor.getUsedMemoryMb() + " MB");
+                tableView.addRow("Usage (%)", String.format(Locale.US, "%.1f%%", monitor.getCurrentUsagePercent()));
 
                 items.add(SettingsHelper.asCustomWithBackground(tableView));
-                items.add(UItem.asButton(cleanupHeapRow, "Cleanup heap")
+                items.add(UItem.asButton(cleanupHeapRow, getString(R.string.RG_Exp_CleanupHeap))
                         .slug("cleanupHeap")
                 );
                 items.add(SettingsHelper.asSwitchCG(restartPopupRow, getString(R.string.CG_LowMemoryWarning))
@@ -162,7 +162,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                 items.add(UItem.asShadow(null));
 
                 if (CherrygramExperimentalConfig.INSTANCE.getOomHandlerPopup()) {
-                    items.add(UItem.asHeader("Warn when app memory usage exceeds"));
+                    items.add(UItem.asHeader(getString(R.string.CG_LowMemoryWarning)));
                     items.add(
                             UItem.asIntSlideView(
                                     1,
@@ -181,7 +181,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
                 }
 
                 if (CherrygramCoreConfig.isDevBuild()) {
-                    items.add(UItem.asHeader("For dev"));
+                    items.add(UItem.asHeader("Debug"));
                     items.add(UItem.asButton(testOOMNotificationRow, "Test OOM notification")
                             .slug("testOOMNotification")
                     );
@@ -192,52 +192,52 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
             }
         }
 
-        items.add(UItem.asHeader("Misc"));
+        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
         if (!CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-            items.add(SettingsHelper.asSwitchCG(toastRpcRow, "Toast all RPC errors *", "You'll see RPC errors from Telegram's backend as toast messages.")
+            items.add(SettingsHelper.asSwitchCG(toastRpcRow, "RPC Toast Errors")
                     .setChecked(CherrygramDebugConfig.INSTANCE.getShowRPCErrors())
                     .slug("toastRpcErrors")
             );
         }
-        items.add(SettingsHelper.asSwitchCG(oldTimeStyleRow, "Default time style in chats *", "Unlike iOS and TDesktop")
+        items.add(SettingsHelper.asSwitchCG(oldTimeStyleRow, getString(R.string.RG_Exp_OldTimeStyle), getString(R.string.RG_Exp_OldTimeStyle_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getOldTimeStyle())
                 .slug("oldTimeStyle")
         );
         if (CherrygramCoreConfig.isDevBuild()) {
-            items.add(SettingsHelper.asSwitchCG(safeStarsRow, "Use SafeStars *")
+            items.add(SettingsHelper.asSwitchCG(safeStarsRow, "SafeStars")
                     .setChecked(CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars())
                     .slug("safeStars")
             );
-            items.add(SettingsHelper.asSwitchCG(safeSurfRow, "Use SafeSurf *")
+            items.add(SettingsHelper.asSwitchCG(safeSurfRow, "SafeSurf")
                     .setChecked(CherrygramFirebaseConfig.INSTANCE.getAllowSafeSurf())
                     .slug("safeSurf")
             );
         }
-        items.add(UItem.asButton(performanceClassRow, "Force performance class", SharedConfig.performanceClassName(SharedConfig.getDevicePerformanceClass()))
+        items.add(UItem.asButton(performanceClassRow, getString(R.string.RG_Exp_PerfClass), SharedConfig.performanceClassName(SharedConfig.getDevicePerformanceClass()))
                 .slug("performanceClass")
         );
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            items.add(UItem.asButton(fixCallsNotifRow, "Fix calls notification *")
+            items.add(UItem.asButton(fixCallsNotifRow, getString(R.string.RG_Exp_FixCallsNotif))
                     .slug("fixCalls")
             );
         }
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.FilterChats)));
-        items.add(SettingsHelper.asSwitchCG(replacePunctuationRow, "Replace punctuation marks *", "Replace quotation marks and dashes like on TDesktop")
+        items.add(SettingsHelper.asSwitchCG(replacePunctuationRow, getString(R.string.RG_Exp_ReplacePunct), getString(R.string.RG_Exp_ReplacePunct_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getReplacePunctuationMarks())
                 .slug("replacePunctuation")
         );
-        items.add(SettingsHelper.asSwitchCG(editTextFixRow, "EditTextSugestionsFix *", "Emojis/formatting disappear when Samsung puts suggestions in edit")
+        items.add(SettingsHelper.asSwitchCG(editTextFixRow, getString(R.string.RG_Exp_EditTextFix), getString(R.string.RG_Exp_EditTextFix_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getEditTextSuggestionsFix())
                 .slug("editTextSuggestionsFix")
         );
-        items.add(SettingsHelper.asSwitchCG(fixChineseKeyboardsRow, "Fix Chinese keyboards *", "Fix empty keyboard input")
+        items.add(SettingsHelper.asSwitchCG(fixChineseKeyboardsRow, getString(R.string.RG_Exp_FixChineseKbd), getString(R.string.RG_Exp_FixChineseKbd_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getFixChineseKeyboards())
                 .slug("fixChineseKeyboards")
         );
         if (CameraXUtils.isCurrentCameraCameraX()) {
-            items.add(SettingsHelper.asSwitchCG(fixZoomSlider, "Fix Zoom Presets *", "Fix zoom slider & presets on some devices")
+            items.add(SettingsHelper.asSwitchCG(fixZoomSlider, getString(R.string.RG_Exp_FixZoom), getString(R.string.RG_Exp_FixZoom_Desc))
                     .setChecked(CherrygramCameraConfig.INSTANCE.getFixZoomSlider())
                     .slug("fixZoomSlider")
             );
@@ -246,24 +246,24 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asHeader(getString(R.string.CP_Header_Record)));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            items.add(UItem.asButton(audioSourceRow, "Microphone Audio Source *", getAudioSourceValue())
+            items.add(UItem.asButton(audioSourceRow, getString(R.string.RG_Exp_AudioSource), getAudioSourceValue())
                     .slug("audioSource")
             );
         }
-        items.add(SettingsHelper.asSwitchCG(sendMaxQualityRow, "Send videos at max quality *", "Max quality will be automatically selected when you send a video")
+        items.add(SettingsHelper.asSwitchCG(sendMaxQualityRow, getString(R.string.RG_Exp_SendMaxQuality), getString(R.string.RG_Exp_SendMaxQuality_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getSendVideosAtMaxQuality())
                 .slug("sendVideosMaxQuality")
         );
-        items.add(SettingsHelper.asSwitchCG(playGifAsVideoRow, "Play GIFs as Videos *")
+        items.add(SettingsHelper.asSwitchCG(playGifAsVideoRow, getString(R.string.RG_Exp_PlayGifAsVideo))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getPlayGIFsAsVideos())
                 .slug("playGifsAsVideos")
         );
-        items.add(SettingsHelper.asSwitchCG(hideTimestampRow, "Hide video timestamp *", "Saved progress for videos. Return exactly where you left off.")
+        items.add(SettingsHelper.asSwitchCG(hideTimestampRow, getString(R.string.RG_Exp_HideTimestamp), getString(R.string.RG_Exp_HideTimestamp_Desc))
                 .setChecked(CherrygramDebugConfig.INSTANCE.getHideVideoTimestamp())
                 .slug("hideVideoTimestamp")
         );
 
-        items.add(UItem.asShadow("* RustGram's feature."));
+        items.add(UItem.asShadow(null));
     }
 
     @Override
@@ -355,7 +355,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
 
     private void showPerformanceClassDialog(View view) {
         AlertDialog.Builder builder2 = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
-        builder2.setTitle("Force performance class");
+        builder2.setTitle(getString(R.string.RG_Exp_PerfClass));
         int currentClass = SharedConfig.getDevicePerformanceClass();
         int trueClass = SharedConfig.measureDevicePerformanceClass();
         builder2.setItems(new CharSequence[]{
@@ -415,7 +415,7 @@ public class ExperimentalPreferencesEntry extends BaseCGPreferencesEntry {
         configStringKeys.add("VOICE_UPLINK");
         configValues.add(CherrygramDebugConfig.AUDIO_SOURCE_VOICE_UPLINK);
 
-        PopupHelper.show(configStringKeys, "Microphone Audio Source *", configValues.indexOf(CherrygramDebugConfig.INSTANCE.getAudioSource()), getContext(), i -> {
+        PopupHelper.show(configStringKeys, getString(R.string.RG_Exp_AudioSource), configValues.indexOf(CherrygramDebugConfig.INSTANCE.getAudioSource()), getContext(), i -> {
             CherrygramDebugConfig.INSTANCE.setAudioSource(configValues.get(i));
             if (runnable != null) runnable.run();
         });

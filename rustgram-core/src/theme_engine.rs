@@ -225,8 +225,8 @@ pub fn all_theme_presets() -> Vec<RustThemePreset> {
             card_argb: 0xFFF8_F9FC,
             text_primary_argb: 0xFF4C_4F69,
             text_secondary_argb: 0xFF7C_7F93,
-            accent_argb: 0xFF88_39EF,
-            bubble_out_argb: 0xFFE7_D9FC,
+            accent_argb: 0xFFDF_6D2D,
+            bubble_out_argb: 0xFFFC_E8DA,
             bubble_in_argb: 0xFFFF_FFFF,
             action_bar_argb: 0xFFE6_E9EF,
             divider_argb: 0xFFCC_D0DA,
@@ -395,9 +395,13 @@ pub fn compile_style_sheet(
         2 => {
             let canvas = base_preset.canvas_argb;
             let surface = if base_preset.dark {
-                lerp_argb(base_preset.surface_argb, 0xFF12_1622, 0.25)
+                if base_preset.id == "oled_black" || base_preset.id == "monochrome_minimal" {
+                    base_preset.surface_argb
+                } else {
+                    lerp_argb(base_preset.surface_argb, 0xFF12_1622, 0.18)
+                }
             } else {
-                0xFFFC_FDFF
+                lerp_argb(base_preset.surface_argb, 0xFFFF_FFFF, 0.65)
             };
             let card = base_preset.card_argb;
             let action_bar = if base_preset.dark {
