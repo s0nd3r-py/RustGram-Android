@@ -7227,6 +7227,15 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        scrollableViewNoiseSuppressor.setScrollSettling(false);
+                        invalidateBlurCaptures(GlassEngine.FLAG_INVALIDATED_OTHER);
+                    }
+                    if (contentView != null) {
+                        contentView.setScrollSettling(false);
+                        contentView.invalidateBlur();
+                        contentView.updateBlurContent();
+                    }
                     if (pollHintCell != null) {
                         showPollHintForCell(pollHintCell, -1, pollHintX, pollHintY);
                         pollHintCell = null;
@@ -7256,7 +7265,19 @@ public class ChatActivity extends BaseFragment implements
                     if (newState == RecyclerView.SCROLL_STATE_SETTLING) {
                         wasManualScroll = true;
                         scrollingChatListView = true;
+                        if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            scrollableViewNoiseSuppressor.setScrollSettling(true);
+                        }
+                        if (contentView != null) {
+                            contentView.setScrollSettling(true);
+                        }
                     } else if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            scrollableViewNoiseSuppressor.setScrollSettling(false);
+                        }
+                        if (contentView != null) {
+                            contentView.setScrollSettling(false);
+                        }
                         pollHintCell = null;
                         wasManualScroll = true;
                         scrollingFloatingDate = true;

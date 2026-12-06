@@ -319,6 +319,10 @@ public class Emoji {
         private static Rect rect = new Rect();
         private static final android.util.LruCache<String, Bitmap> customEmojiBitmapCache = new android.util.LruCache<>(384);
         private boolean invert;
+        private Bitmap cachedCustomBitmap;
+        private android.graphics.Typeface cachedCustomTypeface;
+        private String cachedCustomPackKey;
+        private int cachedCustomPx;
 
         public SimpleEmojiDrawable(DrawableInfo i, boolean invert) {
             info = i;
@@ -354,15 +358,24 @@ public class Emoji {
 
             boolean useCustomPack = me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack();
             if (rawEmoji != null || useCustomPack || CherrygramCoreConfig.INSTANCE.getSystemEmoji()) {
-                String emoji = rawEmoji != null ? rawEmoji : fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
                 int targetPx = Math.max(16, Math.min(192, ((Math.max(b.width(), b.height()) + 7) / 8) * 8));
                 String packKey = useCustomPack
                         ? uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getEmojiPack()
                         : "system";
+                android.graphics.Typeface customTf = useCustomPack ? me.s0nd3r.rustgram.core.RustEmojiManager.getActiveEmojiTypeface() : null;
+                Bitmap cached = cachedCustomBitmap;
+                if (cached != null
+                        && !cached.isRecycled()
+                        && cachedCustomPx == targetPx
+                        && cachedCustomTypeface == customTf
+                        && packKey.equals(cachedCustomPackKey)) {
+                    canvas.drawBitmap(cached, null, b, paint);
+                    return;
+                }
+                String emoji = rawEmoji != null ? rawEmoji : fixEmoji(EmojiData.data[info.page][info.emojiIndex]);
                 String cacheKey = packKey + "|" + emoji + "|" + targetPx;
-                Bitmap cached = customEmojiBitmapCache.get(cacheKey);
+                cached = customEmojiBitmapCache.get(cacheKey);
                 if (cached == null) {
-                    android.graphics.Typeface customTf = useCustomPack ? me.s0nd3r.rustgram.core.RustEmojiManager.getActiveEmojiTypeface() : null;
                     synchronized (textPaint) {
                         textPaint.setTypeface(customTf != null ? customTf : FontHelper.getSystemEmojiTypeface());
                         textPaint.setTextAlign(Paint.Align.CENTER);
@@ -375,6 +388,10 @@ public class Emoji {
                     }
                     customEmojiBitmapCache.put(cacheKey, cached);
                 }
+                cachedCustomBitmap = cached;
+                cachedCustomTypeface = customTf;
+                cachedCustomPackKey = packKey;
+                cachedCustomPx = targetPx;
                 canvas.drawBitmap(cached, null, b, paint);
                 return;
             }

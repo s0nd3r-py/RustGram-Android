@@ -40,6 +40,14 @@ public class SnowflakesEffect {
     Bitmap particleBitmap;
 
     private long lastAnimationTime;
+    private boolean scrollPaused;
+
+    public void setScrollPaused(boolean paused) {
+        if (this.scrollPaused != paused) {
+            this.scrollPaused = paused;
+            this.lastAnimationTime = System.currentTimeMillis();
+        }
+    }
 
     private class Particle {
         float x;
@@ -193,6 +201,11 @@ public class SnowflakesEffect {
             }
         }
 
+        if (scrollPaused) {
+            lastAnimationTime = System.currentTimeMillis();
+            return;
+        }
+
         int createPerFrame = viewType == 0 ? 1 : 2;
         if (particles.size() < maxCount) {
             for (int i = 0; i < createPerFrame; i++) {
@@ -212,8 +225,7 @@ public class SnowflakesEffect {
 
                     Particle newParticle;
                     if (!freeParticles.isEmpty()) {
-                        newParticle = freeParticles.get(0);
-                        freeParticles.remove(0);
+                        newParticle = freeParticles.remove(freeParticles.size() - 1);
                     } else {
                         newParticle = new Particle();
                     }
