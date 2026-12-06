@@ -24,6 +24,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -35,6 +36,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
@@ -53,7 +55,7 @@ import kotlin.Pair;
 import me.s0nd3r.rustgram.presence.RustPresenceManager;
 import me.s0nd3r.rustgram.presence.RustPresenceSync;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
-import uz.unnarsx.cherrygram.preferences.helpers.PopupHelper;
+import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
@@ -197,7 +199,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             RustPresenceSync.checkWorkerHealthAsync(rtt -> {
                 if (getContext() == null) return kotlin.Unit.INSTANCE;
                 if (rtt >= 0) {
-                    lastPingText = formatString(R.string.RG_Worker_PingOk, (int) rtt);
+                    lastPingText = formatString(R.string.RG_Worker_PingOk, rtt.intValue());
                     BulletinFactory.of(this).createSuccessBulletin(lastPingText).show();
                 } else {
                     lastPingText = getString(R.string.RG_Worker_PingFail);
@@ -290,17 +292,29 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.NoResult)).show();
             return;
         }
-        CharSequence[] labels = new CharSequence[games.size()];
-        boolean[] checked = new boolean[games.size()];
+        LinearLayout list = new LinearLayout(getContext());
+        list.setOrientation(LinearLayout.VERTICAL);
         for (int i = 0; i < games.size(); i++) {
-            labels[i] = games.get(i).getSecond();
-            checked[i] = RustPresenceManager.isGameExcluded(games.get(i).getFirst());
+            final int idx = i;
+            final String pkg = games.get(i).getFirst();
+            final String label = games.get(i).getSecond();
+            final boolean divider = i < games.size() - 1;
+            final boolean[] checked = new boolean[]{RustPresenceManager.isGameExcluded(pkg)};
+            CheckBoxCell cell = new CheckBoxCell(getContext(), CheckBoxCell.TYPE_CHECK_BOX_DEFAULT, 21, getResourceProvider());
+            cell.setBackground(Theme.getSelectorDrawable(false));
+            cell.setText(label, "", checked[0], divider);
+            cell.setOnClickListener(v -> {
+                RustPresenceManager.toggleGameExcluded(pkg);
+                checked[0] = RustPresenceManager.isGameExcluded(pkg);
+                cell.setText(label, "", checked[0], divider, true);
+            });
+            list.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
         }
+        ScrollView scroll = new ScrollView(getContext());
+        scroll.addView(list);
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
         builder.setTitle(getString(R.string.RG_Presence_GameExclusions));
-        builder.setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
-            RustPresenceManager.toggleGameExcluded(games.get(which).getFirst());
-        });
+        builder.setView(scroll);
         builder.setPositiveButton(getString(R.string.OK), null);
         showDialog(builder.create());
     }

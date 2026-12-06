@@ -7178,7 +7178,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (now - lastPresenceBatchAtMs < 30_000L) {
             return;
         }
-        ArrayList<TLRPC.Dialog> dialogs = getDialogsArray(currentAccount, dialogsType, folderId, false);
+        ArrayList<TLRPC.Dialog> dialogs = getDialogsArray(currentAccount, initialDialogsType, folderId, false);
         if (dialogs == null || dialogs.isEmpty()) {
             return;
         }
