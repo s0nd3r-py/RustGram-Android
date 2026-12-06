@@ -4515,6 +4515,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 @Override
                 public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
                     if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            scrollableViewNoiseSuppressor.setScrollSettling(false);
+                        }
+                        if (contentView != null) {
+                            contentView.setScrollSettling(false);
+                        }
                         wasManualScroll = true;
                         scrollingManually = true;
                         viewPages[0].scroller.cancel();
@@ -4526,8 +4532,25 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                     } else {
                         scrollingManually = false;
+                        if (newState == RecyclerView.SCROLL_STATE_SETTLING) {
+                            if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                scrollableViewNoiseSuppressor.setScrollSettling(true);
+                            }
+                            if (contentView != null) {
+                                contentView.setScrollSettling(true);
+                            }
+                        }
                     }
                     if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                        if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            scrollableViewNoiseSuppressor.setScrollSettling(false);
+                            invalidateBlurCaptures(GlassEngine.FLAG_INVALIDATED_OTHER);
+                        }
+                        if (contentView != null) {
+                            contentView.setScrollSettling(false);
+                            contentView.invalidateBlur();
+                            contentView.updateBlurContent();
+                        }
                         wasManualScroll = false;
                         disableActionBarScrolling = false;
                         if (waitingForScrollFinished) {

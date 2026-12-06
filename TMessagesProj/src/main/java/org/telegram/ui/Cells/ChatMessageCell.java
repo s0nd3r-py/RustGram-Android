@@ -1756,6 +1756,29 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     public float replySelectorRadLeft, replySelectorRadRight;
     public int linkPreviewSelectorColor;
 
+    private static final String[] PROGRESS_PERCENT_LABELS = createProgressPercentLabels();
+
+    private static String[] createProgressPercentLabels() {
+        String[] labels = new String[101];
+        for (int i = 0; i < 10; i++) {
+            labels[i] = " " + i + "%";
+        }
+        for (int i = 10; i <= 100; i++) {
+            labels[i] = i + "%";
+        }
+        return labels;
+    }
+
+    private static String formatProgressPercent(int percent) {
+        if (percent <= 0) {
+            return PROGRESS_PERCENT_LABELS[0];
+        }
+        if (percent >= 100) {
+            return PROGRESS_PERCENT_LABELS[100];
+        }
+        return PROGRESS_PERCENT_LABELS[percent];
+    }
+
     @Nullable
     ChatMessageCellDelegate delegate;
 
@@ -15626,11 +15649,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             if (!fullWidth) {
                 int percent = (int) (Math.min(1f, loadedSize / (float) totalSize) * 100);
-                if (percent >= 100) {
-                    str = "100%";
-                } else {
-                    str = String.format(Locale.US, "%2d%%", percent);
-                }
+                str = formatProgressPercent(percent);
             } else {
                 str = String.format("%s / %s", AndroidUtilities.formatFileSize(loadedSize), totalStr);
             }
@@ -15638,11 +15657,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         w = (int) Math.ceil(Theme.chat_infoPaint.measureText(str));
         if (fullWidth && w > backgroundWidth - dp(48)) {
             int percent = (int) (Math.min(1f, loadedSize / (float) totalSize) * 100);
-            if (percent >= 100) {
-                str = "100%";
-            } else {
-                str = String.format(Locale.US, "%2d%%", percent);
-            }
+            str = formatProgressPercent(percent);
             w = (int) Math.ceil(Theme.chat_infoPaint.measureText(str));
         }
         loadingProgressLayout = new StaticLayout(str, Theme.chat_infoPaint, w, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);

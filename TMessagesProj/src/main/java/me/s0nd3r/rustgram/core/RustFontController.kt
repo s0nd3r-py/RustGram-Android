@@ -8,6 +8,7 @@ import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReferenceArray
 
 object RustFontController {
 
@@ -20,7 +21,9 @@ object RustFontController {
     const val FONT_UNBOUNDED = 6
     const val FONT_LORA = 7
 
-    private val customCache = ConcurrentHashMap<String, Typeface>()
+    private const val FAST_CACHE_SIZE = 576
+    private val fastCache = AtomicReferenceArray<Typeface?>(FAST_CACHE_SIZE)
+    private val customCache = ConcurrentHashMap<Int, Typeface>()
 
     @JvmStatic
     fun getFontTitle(fontId: Int): String {
@@ -68,6 +71,19 @@ object RustFontController {
             isMedium -> 600
             else -> 400
         }
+        val fastSlot = if (fontId in 1..7 && weight in 100..1000 && weight % 50 == 0) {
+            val wSlot = (weight - 100) / 50
+            (fontId shl 6) or (wSlot shl 2) or (if (isItalic) 2 else 0) or (if (isBold || isMedium) 1 else 0)
+        } else {
+            -1
+        }
+        if (fastSlot in 0 until FAST_CACHE_SIZE) {
+            fastCache.get(fastSlot)?.let { return it }
+        } else {
+            val fallbackKey = (fontId shl 16) or (weight shl 2) or (if (isItalic) 2 else 0) or (if (isBold || isMedium) 1 else 0)
+            customCache[fallbackKey]?.let { return it }
+        }
+
         val assetName = when (fontId) {
             FONT_GEOLOGICA -> "fonts/geologica.ttf"
             FONT_MINECRAFT -> if (isBold || isMedium) "fonts/minecraft_bold.ttf" else "fonts/minecraft.ttf"
@@ -78,8 +94,6 @@ object RustFontController {
             FONT_LORA -> "fonts/lora.ttf"
             else -> return null
         }
-        val cacheKey = "$assetName|$weight|$isItalic"
-        customCache[cacheKey]?.let { return it }
 
         val ctx = ApplicationLoader.applicationContext ?: return null
         return try {
@@ -104,7 +118,12 @@ object RustFontController {
                 Typeface.create(base, style)
             }
             if (built != null) {
-                customCache[cacheKey] = built
+                if (fastSlot in 0 until FAST_CACHE_SIZE) {
+                    fastCache.set(fastSlot, built)
+                } else {
+                    val fallbackKey = (fontId shl 16) or (weight shl 2) or (if (isItalic) 2 else 0) or (if (isBold || isMedium) 1 else 0)
+                    customCache[fallbackKey] = built
+                }
             }
             built
         } catch (_: Throwable) {
@@ -115,6 +134,9 @@ object RustFontController {
     @JvmStatic
     fun applyCustomFont(fontId: Int) {
         CherrygramAppearanceConfig.customFont = fontId
+        for (i in 0 until FAST_CACHE_SIZE) {
+            fastCache.set(i, null)
+        }
         customCache.clear()
         AndroidUtilities.clearTypefaceCache()
         val ctx = ApplicationLoader.applicationContext

@@ -370,8 +370,27 @@ public class DownscaleScrollableNoiseSuppressor {
 
     private final RectF tmpRectF = new RectF();
     private final Blur3HashImpl builder = new Blur3HashImpl();
+    private boolean scrollSettling;
+    private long lastSettlingUpdateNs;
+    private static final long SETTLING_BLUR_INTERVAL_NS = 24_000_000L; // ~41Hz during fast fling, full 120/144Hz otherwise
+
+    public void setScrollSettling(boolean settling) {
+        if (this.scrollSettling != settling) {
+            this.scrollSettling = settling;
+            if (!settling) {
+                this.lastSettlingUpdateNs = 0L;
+            }
+        }
+    }
 
     public boolean invalidateResultRenderNodes(IBlur3Capture capture, int width, int height) {
+        if (scrollSettling && rectRenderNodesCount > 0 && resultRenderNodes[0].hasDisplayList()) {
+            final long nowNs = System.nanoTime();
+            if (lastSettlingUpdateNs != 0L && (nowNs - lastSettlingUpdateNs) < SETTLING_BLUR_INTERVAL_NS) {
+                return false;
+            }
+            lastSettlingUpdateNs = nowNs;
+        }
         int updatedCount = 0;
         for (int a = 0; a < rectRenderNodesCount; a++) {
             final SourcePart sourcePart = rectRenderNodes.get(a);

@@ -230,6 +230,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -280,7 +281,7 @@ public class AndroidUtilities {
         return mediumTypeface;
     }
 
-    private static final Hashtable<String, Typeface> typefaceCache = new Hashtable<>();
+    private static final ConcurrentHashMap<String, Typeface> typefaceCache = new ConcurrentHashMap<>();
     public static float touchSlop;
     private static int prevOrientation = -10;
     private static int pendingUnlockOrientation = -10;
@@ -2516,6 +2517,13 @@ public class AndroidUtilities {
     }
 
     public static Typeface getTypeface(String assetPath) {
+        if (assetPath == null) {
+            return null;
+        }
+        Typeface cached = typefaceCache.get(assetPath);
+        if (cached != null) {
+            return cached;
+        }
         synchronized (typefaceCache) {
             if (!typefaceCache.containsKey(assetPath)) {
                 Typeface custom = me.s0nd3r.rustgram.core.RustFontController.resolveCustomTypeface(assetPath);
@@ -2573,7 +2581,10 @@ public class AndroidUtilities {
                                 t = Typeface.createFromAsset(ApplicationLoader.applicationContext.getAssets(), assetPath);
                             }
                     }
-                    typefaceCache.put(assetPath, t);
+                    if (t != null) {
+                        typefaceCache.put(assetPath, t);
+                    }
+                    return t;
                 } catch (Exception e) {
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.e("Could not get typeface '" + assetPath + "' because " + e.getMessage());

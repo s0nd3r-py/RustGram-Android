@@ -89,6 +89,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private boolean animationInProgress;
     private boolean skipBackgroundDrawing;
     SnowflakesEffect snowflakesEffect;
+    private boolean scrollSettling;
     public View backgroundView;
     boolean attached;
 
@@ -557,11 +558,24 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
     }
 
+    public void setScrollSettling(boolean settling) {
+        if (this.scrollSettling != settling) {
+            this.scrollSettling = settling;
+            if (snowflakesEffect != null) {
+                snowflakesEffect.setScrollPaused(settling);
+            }
+            if (!settling && snowflakesEffect != null && backgroundView != null) {
+                backgroundView.postInvalidateOnAnimation();
+            }
+        }
+    }
+
     private void checkSnowflake(Canvas canvas) {
         if (backgroundView != null && CherrygramChatsConfig.INSTANCE.getDrawSnowInChat() /*Theme.canStartHolidayAnimation() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)*/) {
             if (snowflakesEffect == null) {
                 snowflakesEffect = new SnowflakesEffect(1);
                 snowflakesEffect.setForcedColor(0xFFFFFFFF);
+                snowflakesEffect.setScrollPaused(scrollSettling);
             }
             snowflakesEffect.onDraw(backgroundView, canvas);
         }
