@@ -536,4 +536,20 @@
     <string name="RG_SettingsGroup_UI">Інтерфейс та вигляд</string>
     <string name="RG_SettingsGroup_Behavior">Поведінка та приватність</string>
     <string name="RG_SettingsGroup_Engine">Ядро Rust та розширення</string>
+    <string name="RG_ClawdPet_Header">Піксельний пет Clawd</string>
+    <string name="RG_ClawdPet_Mode">Де показувати</string>
+    <string name="RG_ClawdPet_Mode_Off">Вимкнено</string>
+    <string name="RG_ClawdPet_Mode_Everywhere">Усюди</string>
+    <string name="RG_ClawdPet_Mode_ChatsOnly">Лише в чатах</string>
+    <string name="RG_ClawdPet_Mode_SettingsOnly">Лише в налаштуваннях</string>
+    <string name="RG_ClawdPet_Size">Розмір пета</string>
+    <string name="RG_ClawdPet_Size_Compact">Компактний</string>
+    <string name="RG_ClawdPet_Size_Medium">Середній</string>
+    <string name="RG_ClawdPet_Size_Large">Великий</string>
+    <string name="RG_ClawdPet_Color">Палітра пета</string>
+    <string name="RG_ClawdPet_Color_Classic">Класичний Clawd</string>
+    <string name="RG_ClawdPet_Color_RustOrange">Помаранчевий Rust</string>
+    <string name="RG_ClawdPet_Color_ThemeAccent">Акцент теми</string>
+    <string name="RG_ClawdPet_PreviewHint">Натисни на Clawd</string>
+    <string name="RG_ClawdPet_Desc">Піксельний маскот з 2D-фізикою на Rust: гуляє по бульбашках, стрибає між повідомленнями, відкриває парашут та спить у спокої.</string>
 </resources>

@@ -67,6 +67,22 @@ object CherrygramAppearanceConfig {
     var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
     var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
     var motionBlurIntensity by sharedPreferences.int("RG_MotionBlurIntensity", 45)
+
+    const val CLAWD_MODE_OFF = 0
+    const val CLAWD_MODE_EVERYWHERE = 1
+    const val CLAWD_MODE_CHATS_ONLY = 2
+    const val CLAWD_MODE_SETTINGS_ONLY = 3
+    var clawdPetMode by sharedPreferences.int("RG_ClawdPetMode_v1", CLAWD_MODE_EVERYWHERE)
+
+    const val CLAWD_SIZE_COMPACT = 0
+    const val CLAWD_SIZE_MEDIUM = 1
+    const val CLAWD_SIZE_LARGE = 2
+    var clawdPetSize by sharedPreferences.int("RG_ClawdPetSize_v1", CLAWD_SIZE_MEDIUM)
+
+    const val CLAWD_COLOR_CLASSIC = 0
+    const val CLAWD_COLOR_RUST_ORANGE = 1
+    const val CLAWD_COLOR_THEME_ACCENT = 2
+    var clawdPetColor by sharedPreferences.int("RG_ClawdPetColor_v1", CLAWD_COLOR_CLASSIC)
     /** Appearance finish */
 
     /** Folders start */

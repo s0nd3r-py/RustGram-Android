@@ -40,6 +40,7 @@ import me.s0nd3r.rustgram.core.RustEmojiManager;
 import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustMotionBlurController;
 import me.s0nd3r.rustgram.core.RustThemeController;
+import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
@@ -75,6 +76,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int emojiPackRow = 17;
     private final int avatarShapeRow = 18;
     private final int motionBlurTypeRow = 19;
+    private final int clawdModeRow = 20;
+    private final int clawdSizeRow = 21;
+    private final int clawdColorRow = 22;
+    private ClawdPetPreviewView clawdPreviewView;
     private boolean expandedGlareEffectsSectionRow = false;
 
     private static final Set<String> GLARE_EFFECTS_SECTION_SLUG = Set.of(
@@ -149,6 +154,26 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .slug("dividers")
         );
         items.add(UItem.asShadow(getString(R.string.RG_ColorScheme_Desc)));
+
+        items.add(UItem.asHeader(applyNewSpan(getString(R.string.RG_ClawdPet_Header))));
+        if (clawdPreviewView == null && getContext() != null) {
+            clawdPreviewView = new ClawdPetPreviewView(getContext(), getResourceProvider());
+        }
+        if (clawdPreviewView != null) {
+            clawdPreviewView.updateState();
+            items.add(UItem.asCustom(clawdPreviewView).setHeight(AndroidUtilities.dp(128)));
+        }
+        items.add(UItem.asButton(clawdModeRow, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
+                .slug("clawdPetMode")
+        );
+        items.add(UItem.asButton(clawdSizeRow, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
+                .slug("clawdPetSize")
+        );
+        items.add(UItem.asButton(clawdColorRow, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
+                .slug("clawdPetColor")
+        );
+        items.add(UItem.asShadow(getString(R.string.RG_ClawdPet_Desc)));
+
         items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
         items.add(UItem.asIntSlideView(
                 1,
@@ -360,7 +385,62 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             showAvatarShapeDialog(view);
         } else if (item.id == motionBlurTypeRow) {
             showMotionBlurDialog(view);
+        } else if (item.id == clawdModeRow) {
+            showClawdModeDialog(view);
+        } else if (item.id == clawdSizeRow) {
+            showClawdSizeDialog(view);
+        } else if (item.id == clawdColorRow) {
+            showClawdColorDialog(view);
         }
+    }
+
+    private void syncClawdPetState() {
+        if (clawdPreviewView != null) {
+            clawdPreviewView.updateState();
+        }
+        if (getParentActivity() instanceof LaunchActivity) {
+            ((LaunchActivity) getParentActivity()).refreshGlobalPetOverlay();
+        }
+    }
+
+    private void showClawdModeDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        titles.add(getString(R.string.RG_ClawdPet_Mode_Off));
+        titles.add(getString(R.string.RG_ClawdPet_Mode_Everywhere));
+        titles.add(getString(R.string.RG_ClawdPet_Mode_ChatsOnly));
+        titles.add(getString(R.string.RG_ClawdPet_Mode_SettingsOnly));
+        PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Mode), CherrygramAppearanceConfig.INSTANCE.getClawdPetMode(), getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setClawdPetMode(idx);
+            SettingsHelper.updateButtonValue(view, getClawdModeValueText());
+            syncClawdPetState();
+            updateRows(true);
+        });
+    }
+
+    private void showClawdSizeDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        titles.add(getString(R.string.RG_ClawdPet_Size_Compact));
+        titles.add(getString(R.string.RG_ClawdPet_Size_Medium));
+        titles.add(getString(R.string.RG_ClawdPet_Size_Large));
+        PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Size), CherrygramAppearanceConfig.INSTANCE.getClawdPetSize(), getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setClawdPetSize(idx);
+            SettingsHelper.updateButtonValue(view, getClawdSizeValueText());
+            syncClawdPetState();
+            updateRows(true);
+        });
+    }
+
+    private void showClawdColorDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        titles.add(getString(R.string.RG_ClawdPet_Color_Classic));
+        titles.add(getString(R.string.RG_ClawdPet_Color_RustOrange));
+        titles.add(getString(R.string.RG_ClawdPet_Color_ThemeAccent));
+        PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Color), CherrygramAppearanceConfig.INSTANCE.getClawdPetColor(), getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setClawdPetColor(idx);
+            SettingsHelper.updateButtonValue(view, getClawdColorValueText());
+            syncClawdPetState();
+            updateRows(true);
+        });
     }
 
     private void showCustomFontDialog(View view) {
@@ -451,6 +531,31 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             case CherrygramAppearanceConfig.GLARE_EFFECTS_DISABLE -> getString(R.string.Disable);
             case CherrygramAppearanceConfig.GLARE_EFFECTS_STROKE -> getString(R.string.AP_StrokeOnViews_Stroke);
             default -> getString(R.string.Default);
+        };
+    }
+
+    private String getClawdModeValueText() {
+        return switch (CherrygramAppearanceConfig.INSTANCE.getClawdPetMode()) {
+            case CherrygramAppearanceConfig.CLAWD_MODE_OFF -> getString(R.string.RG_ClawdPet_Mode_Off);
+            case CherrygramAppearanceConfig.CLAWD_MODE_CHATS_ONLY -> getString(R.string.RG_ClawdPet_Mode_ChatsOnly);
+            case CherrygramAppearanceConfig.CLAWD_MODE_SETTINGS_ONLY -> getString(R.string.RG_ClawdPet_Mode_SettingsOnly);
+            default -> getString(R.string.RG_ClawdPet_Mode_Everywhere);
+        };
+    }
+
+    private String getClawdSizeValueText() {
+        return switch (CherrygramAppearanceConfig.INSTANCE.getClawdPetSize()) {
+            case CherrygramAppearanceConfig.CLAWD_SIZE_COMPACT -> getString(R.string.RG_ClawdPet_Size_Compact);
+            case CherrygramAppearanceConfig.CLAWD_SIZE_LARGE -> getString(R.string.RG_ClawdPet_Size_Large);
+            default -> getString(R.string.RG_ClawdPet_Size_Medium);
+        };
+    }
+
+    private String getClawdColorValueText() {
+        return switch (CherrygramAppearanceConfig.INSTANCE.getClawdPetColor()) {
+            case CherrygramAppearanceConfig.CLAWD_COLOR_RUST_ORANGE -> getString(R.string.RG_ClawdPet_Color_RustOrange);
+            case CherrygramAppearanceConfig.CLAWD_COLOR_THEME_ACCENT -> getString(R.string.RG_ClawdPet_Color_ThemeAccent);
+            default -> getString(R.string.RG_ClawdPet_Color_Classic);
         };
     }
 

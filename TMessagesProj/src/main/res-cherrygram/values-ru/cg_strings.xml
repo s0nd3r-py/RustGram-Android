@@ -702,4 +702,20 @@
     <string name="RG_SettingsGroup_UI">Интерфейс и внешний вид</string>
     <string name="RG_SettingsGroup_Behavior">Поведение и приватность</string>
     <string name="RG_SettingsGroup_Engine">Ядро Rust и расширения</string>
+    <string name="RG_ClawdPet_Header">Пиксельный пет Clawd</string>
+    <string name="RG_ClawdPet_Mode">Где показывать</string>
+    <string name="RG_ClawdPet_Mode_Off">Выключен</string>
+    <string name="RG_ClawdPet_Mode_Everywhere">Везде</string>
+    <string name="RG_ClawdPet_Mode_ChatsOnly">Только в чатах</string>
+    <string name="RG_ClawdPet_Mode_SettingsOnly">Только в настройках</string>
+    <string name="RG_ClawdPet_Size">Размер пета</string>
+    <string name="RG_ClawdPet_Size_Compact">Компактный</string>
+    <string name="RG_ClawdPet_Size_Medium">Средний</string>
+    <string name="RG_ClawdPet_Size_Large">Крупный</string>
+    <string name="RG_ClawdPet_Color">Палитра пета</string>
+    <string name="RG_ClawdPet_Color_Classic">Классический Clawd</string>
+    <string name="RG_ClawdPet_Color_RustOrange">Оранжевый Rust</string>
+    <string name="RG_ClawdPet_Color_ThemeAccent">Акцент темы</string>
+    <string name="RG_ClawdPet_PreviewHint">Нажми на Clawd</string>
+    <string name="RG_ClawdPet_Desc">Пиксельный маскот с 2D-физикой на Rust: гуляет по сообщениям, прыгает между баблами, открывает парашют и спит при бездействии.</string>
 </resources>
