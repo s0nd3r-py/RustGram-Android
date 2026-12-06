@@ -161,7 +161,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();
-            items.add(UItem.asCustom(clawdPreviewView).setHeight(AndroidUtilities.dp(128)));
+            items.add(UItem.asCustom(clawdPreviewView, 128));
         }
         items.add(UItem.asButton(clawdModeRow, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
                 .slug("clawdPetMode")

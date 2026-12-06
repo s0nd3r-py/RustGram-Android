@@ -41,18 +41,18 @@ class ClawdPetPreviewView(
         setPadding(0, 0, 0, 0)
 
         overlayView.bindSurface(
-            topInset = { AndroidUtilities.dp(8).toFloat() },
-            bottomInset = { AndroidUtilities.dp(8).toFloat() },
+            topInset = { AndroidUtilities.dp(8f).toFloat() },
+            bottomInset = { AndroidUtilities.dp(8f).toFloat() },
             isActiveFilter = { true }
         )
         overlayView.setAccentProvider { getThemedColor(Theme.key_chats_actionBackground) }
-        addView(overlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        addView(overlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
 
         hintLabel = TextView(context).apply {
             textSize = 11f
             typeface = AndroidUtilities.bold()
             alpha = 0.72f
-            setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(5), AndroidUtilities.dp(10), 0)
+            setPadding(AndroidUtilities.dp(10f), AndroidUtilities.dp(5f), AndroidUtilities.dp(10f), 0)
         }
         addView(hintLabel, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         updateState()
@@ -80,12 +80,12 @@ class ClawdPetPreviewView(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val padH = AndroidUtilities.dp(16).toFloat()
-        val padV = AndroidUtilities.dp(6).toFloat()
+        val padH = AndroidUtilities.dp(16f).toFloat()
+        val padV = AndroidUtilities.dp(6f).toFloat()
         cardRect.set(padH, padV, w - padH, h - padV)
 
         bgPaint.color = Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhiteBlueIcon), 0.10f)
-        val radius = AndroidUtilities.dp(16).toFloat()
+        val radius = AndroidUtilities.dp(16f).toFloat()
         canvas.drawRoundRect(cardRect, radius, radius, bgPaint)
 
         canvas.save()
@@ -96,7 +96,7 @@ class ClawdPetPreviewView(
         // Draw incoming & outgoing demo message bubbles aligned with ChatPetOverlayView preview coordinates
         bubbleInPaint.color = getThemedColor(Theme.key_chat_inBubble)
         bubbleOutPaint.color = getThemedColor(Theme.key_chat_outBubble)
-        val rBubble = AndroidUtilities.dp(14).toFloat()
+        val rBubble = AndroidUtilities.dp(14f).toFloat()
 
         bubble1Rect.set(w * 0.10f, h * 0.66f, w * 0.56f, h * 0.88f)
         canvas.drawRoundRect(bubble1Rect, rBubble, rBubble, bubbleInPaint)
@@ -106,13 +106,13 @@ class ClawdPetPreviewView(
 
         // Subtle skeleton text bars inside bubbles for native Telegram aesthetic
         linePaint.color = Theme.multAlpha(getThemedColor(Theme.key_chat_messageTextIn), 0.25f)
-        val barH = AndroidUtilities.dp(4).toFloat()
+        val barH = AndroidUtilities.dp(4f).toFloat()
         val barTop1 = bubble1Rect.top + (bubble1Rect.height() - barH) * 0.5f
-        canvas.drawRoundRect(bubble1Rect.left + AndroidUtilities.dp(12), barTop1, bubble1Rect.right - AndroidUtilities.dp(18), barTop1 + barH, barH * 0.5f, barH * 0.5f, linePaint)
+        canvas.drawRoundRect(bubble1Rect.left + AndroidUtilities.dp(12f), barTop1, bubble1Rect.right - AndroidUtilities.dp(18f), barTop1 + barH, barH * 0.5f, barH * 0.5f, linePaint)
 
         linePaint.color = Theme.multAlpha(getThemedColor(Theme.key_chat_messageTextOut), 0.25f)
         val barTop2 = bubble2Rect.top + (bubble2Rect.height() - barH) * 0.5f
-        canvas.drawRoundRect(bubble2Rect.left + AndroidUtilities.dp(12), barTop2, bubble2Rect.right - AndroidUtilities.dp(16), barTop2 + barH, barH * 0.5f, barH * 0.5f, linePaint)
+        canvas.drawRoundRect(bubble2Rect.left + AndroidUtilities.dp(12f), barTop2, bubble2Rect.right - AndroidUtilities.dp(16f), barTop2 + barH, barH * 0.5f, barH * 0.5f, linePaint)
 
         canvas.restore()
     }
