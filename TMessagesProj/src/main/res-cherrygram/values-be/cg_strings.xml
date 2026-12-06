@@ -94,7 +94,7 @@
     <string name="CG_MessageContainsCustomReactions_other">Рэакцыі ўтрымліваюць кастамныя эмодзі \nиз %1$d набораў.</string>
     <!--Misc-->
     <!--Telegram screens-->
-<!--Cherrygram Preferences-->
+<!--RustGram Preferences-->
     <string name="CGP_AdvancedSettings">Налады RustGram</string>
     <string name="CGP_Header_About">Аб RustGram</string>
     <string name="CGP_Header_About_Desc">Абнаўлення, зыходны код і многае іншае</string>

@@ -182,7 +182,7 @@
     <string name="CG_LowMemoryWarning_Desc">The app is running low on memory. Please restart it to ensure stable performance.</string>
     <!--Misc-->
     <!--Telegram screens-->
-<!--Cherrygram Preferences-->
+<!--RustGram Preferences-->
     <string name="CGP_AdvancedSettings">RustGram Preferences</string>
     <string name="CGP_Header_About">About</string>
     <string name="CGP_Header_About_Desc">Updates, source code and more</string>
@@ -596,7 +596,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. \"**Gift Market**\" button in the side menu.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. \"**Message filter**\" feature.</string>
     <string name="DP_Donate_MessageMenu_Desc">4. \"**iOS-styled**\" message menu. Not supported on tablets.</string>
-    <string name="DP_Donate_Cheque">Send a payment confirmation to **@arsLan** to get bonuses.</string>
+    <string name="DP_Donate_Cheque">Send a payment confirmation to **@s0nd3r** to get bonuses.</string>
     <string name="DP_Donate_Terms">Before making a donation, please read the **Donation Terms**. All donations are voluntary and non-refundable.</string>
 
     <string name="DP_Donate_Counter_one">**%1$d** person has already supported the project and received bonuses</string>

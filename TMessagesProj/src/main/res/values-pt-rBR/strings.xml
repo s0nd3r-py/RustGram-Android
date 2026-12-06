@@ -709,7 +709,7 @@
     <string name="AuthAnotherClientUrl">Esse código pode ser usado para permitir que alguém entre na sua conta do Telegram.\n\nPara confirmar o login no Telegram, acesse Configurações &gt; Dispositivos &gt; Ler Código QR e escaneie o código.</string>
     <string name="QRCodePermissionNoCameraWithHint">O **Telegram** precisa de acesso à câmera para você escanear Códigos QR. Toque em Configurações &gt; Permissões, e ative a **Câmera**.</string>
     <string name="SetProfilePhoto">Definir Foto do Perfil</string>
-    <string name="AppUpdate">Atualizar o Telegram</string>
+    <string name="AppUpdate">Atualizar o RustGram</string>
     <string name="AppUpdateVersionAndSize">Versão %1$s • %2$s</string>
     <string name="AppUpdateDownloading">Baixando... %1$d%%</string>
     <string name="AppUpdateNow">Atualizar Agora</string>
@@ -1023,7 +1023,7 @@
     <string name="DeleteAll">Apagar Tudo</string>
     <string name="StopLoadingTitle">Parar de carregar?</string>
     <string name="StopLoading">Deseja cancelar o carregamento?</string>
-    <string name="UpdateTelegram">Atualize o Telegram</string>
+    <string name="UpdateTelegram">Atualize o RustGram</string>
     <string name="UpdateAppAlert">Desculpe, seu Telegram está desatualizado e não consegue atender a este pedido. Por favor, atualize o Telegram.</string>
     <string name="InvalidPhoneNumber">Número de telefone inválido. Por favor, verifique o número e tente de novo.</string>
     <string name="PleaseLoginPassport">Por favor, entre com sua conta do Telegram para usar o Telegram Passport.</string>

@@ -225,7 +225,7 @@ public class CameraXUtils {
             if (bestId == null) return null;
             final String foundId = bestId;
             final float factor = mainFov / bestFov;
-            CherrygramLogger.d("CherryCam", () -> "Separate ultra-wide camera: id=" + foundId + ", factor=" + factor);
+            CherrygramLogger.d("RustGramCam", () -> "Separate ultra-wide camera: id=" + foundId + ", factor=" + factor);
             int mainMaxTorch = 1;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 Integer level = Camera2CameraInfo.from(main).getCameraCharacteristic(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL);

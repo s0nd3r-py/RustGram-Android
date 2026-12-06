@@ -90,7 +90,7 @@
     <string name="CG_MessageContainsCustomReactions_other">Reaktionen enthalten benutzerdefinierte Emoji \naus %1$d Paket.</string>
     <!--Misc-->
     <!--Telegram screens-->
-<!--Cherrygram Preferences-->
+<!--RustGram Preferences-->
     <string name="CGP_AdvancedSettings">RustGram-Einstellungen</string>
     <string name="CGP_Header_About">Über RustGram</string>
     <string name="CGP_Header_About_Desc">Updates, Quellcode und mehr</string>

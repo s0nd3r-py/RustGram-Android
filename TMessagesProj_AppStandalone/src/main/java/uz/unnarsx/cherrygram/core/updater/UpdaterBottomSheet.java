@@ -78,8 +78,6 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
     private final int buildTypeRow = 2;
 
     private Runnable stickerUpdateRunnable;
-    private static final String STICKER_PACK_NAME = "HotCherry";
-    private static final int[] RANDOM_UPDATE_STICKERS = {5, 7, 8, 15, 16, 23, 24, 25, 26, 31, 33};
     private static final int NO_UPDATE_STICKER_NUM = 7;
 
     private static final int HEADER_ICON_SIZE_DP = 60;

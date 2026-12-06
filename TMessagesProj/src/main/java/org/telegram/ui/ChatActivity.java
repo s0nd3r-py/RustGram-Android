@@ -20331,7 +20331,8 @@ public class ChatActivity extends BaseFragment implements
                                         return 10;
                                     } else if (mime.endsWith("/xml")) {
                                         return 5;
-                                    } else if (messageObject.getDocumentName().toLowerCase().endsWith("cherry")) {
+                                    } else if (messageObject.getDocumentName().toLowerCase().endsWith("cherry")
+                                            || messageObject.getDocumentName().toLowerCase().endsWith(".rustgram")) {
                                         return BackupHelper.FILE_TYPE_CG_BACKUP;
                                     } else if (!messageObject.isNewGif() && mime.endsWith("/mp4") || mime.endsWith("/png") || mime.endsWith("/jpg") || mime.endsWith("/jpeg")) {
                                         return 6;
@@ -43686,7 +43687,8 @@ public class ChatActivity extends BaseFragment implements
                     } else {
                         scrollToPositionOnRecreate = -1;
                     }
-                } else if (message.getDocumentName().toLowerCase().endsWith(".cherry")) {
+                } else if (message.getDocumentName().toLowerCase().endsWith(".cherry")
+                        || message.getDocumentName().toLowerCase().endsWith(".rustgram")) {
                     if (message.messageOwner.attachPath != null && message.messageOwner.attachPath.length() != 0) {
                         File f = new File(message.messageOwner.attachPath);
                         if (f.exists()) {
