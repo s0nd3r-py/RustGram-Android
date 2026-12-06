@@ -7571,8 +7571,8 @@ public class ChatActivity extends BaseFragment implements
                 }
         );
         if (chatInputViewsContainer != null) {
-            chatInputViewsContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                if (petOverlayView != null && (t != ot || b != ob)) {
+            chatInputViewsContainer.addOnLayoutChangeListener((pv, pl, pt, pr, pb, pol, pot, por, pob) -> {
+                if (petOverlayView != null && (pt != pot || pb != pob)) {
                     petOverlayView.notifyFloorChanged();
                 }
             });
