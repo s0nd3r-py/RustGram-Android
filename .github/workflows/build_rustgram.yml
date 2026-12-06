@@ -18,42 +18,57 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          submodules: recursive
+
+      - name: Cache prebuilt Rust binaries and Kotlin bindings
+        id: rust-bin-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so
+            TMessagesProj/src/main/jniLibs/armeabi-v7a/librustgram_core.so
+            TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/rustgram_core.kt
+          key: ${{ runner.os }}-rust-out-v1-${{ hashFiles('rustgram-core/src/**', 'rustgram-core/Cargo.toml', 'rustgram-core/Cargo.lock', 'rustgram-core/uniffi.toml') }}
 
       - name: Free disk space on runner
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/share/powershell /usr/local/julia* || true
 
       - name: Set up JDK 17
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android NDK and CMake
+      - name: Install Android NDK
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         run: |
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${SDK_MANAGER}" --licenses > /dev/null || true
-          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
-          echo "${ANDROID_HOME}/cmake/3.22.1/bin" >> "${GITHUB_PATH}"
+          "${SDK_MANAGER}" "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
           echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018" >> "${GITHUB_ENV}"
 
       - name: Install Rust toolchain
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi
 
       - name: Install cargo-ndk
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-ndk
 
       - name: Set up sccache
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         uses: mozilla-actions/sccache-action@v0.0.9
 
       - name: Cache Cargo registry and target
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -66,6 +81,7 @@ jobs:
             ${{ runner.os }}-cargo-v2-
 
       - name: Build Rust Core and UniFFI Kotlin bindings
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
         env:
           RUSTC_WRAPPER: sccache
           SCCACHE_GHA_ENABLED: "true"
@@ -105,9 +121,20 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          submodules: recursive
+
+      - name: Cache prebuilt NDK .so libraries
+        id: ndk-so-cache
+        uses: actions/cache@v4
+        with:
+          path: prebuilt-ndk/${{ matrix.abi }}
+          key: ${{ runner.os }}-ndk-so-v1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle') }}
+
+      - name: Init submodules on NDK cache miss
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        run: git submodule update --init --recursive --depth 1
 
       - name: Free disk space and add swap
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/share/powershell /usr/local/julia* || true
           sudo fallocate -l 4G /swapfile2
@@ -116,12 +143,14 @@ jobs:
           sudo swapon /swapfile2
 
       - name: Set up JDK 17
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Install Android NDK, CMake and ccache
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update && sudo apt-get install -y ccache
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
@@ -134,6 +163,7 @@ jobs:
           mkdir -p /tmp/ccache
 
       - name: Restore ccache
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: /tmp/ccache
@@ -142,6 +172,7 @@ jobs:
             ${{ runner.os }}-ccache-v2-${{ matrix.abi }}-
 
       - name: Restore Gradle caches
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -152,6 +183,7 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Compile native C/C++ for ABI
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
@@ -173,6 +205,9 @@ jobs:
           if [ -x "${LLVM_STRIP}" ]; then
             "${LLVM_STRIP}" --strip-unneeded "prebuilt-ndk/${{ matrix.abi }}"/*.so
           fi
+
+      - name: Verify prebuilt NDK outputs
+        run: |
           test -f "prebuilt-ndk/${{ matrix.abi }}/libtmessages.49.so"
           test -f "prebuilt-ndk/${{ matrix.abi }}/libtwidget.so"
 
@@ -191,15 +226,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
-          submodules: recursive
 
-      - name: Free disk space and add swap
+      - name: Init Java/Gradle submodules only
+        run: git submodule update --init --recursive --depth 1 TMessagesProj/lib/jlatexmath TMessagesProj_Modules/media
+
+      - name: Free disk space on runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/share/powershell /usr/local/julia* || true
-          sudo fallocate -l 4G /swapfile2
-          sudo chmod 600 /swapfile2
-          sudo mkswap /swapfile2
-          sudo swapon /swapfile2
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -277,9 +310,10 @@ jobs:
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
+          GRADLE_OPTS: "-Xmx4g -XX:+UseParallelGC"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --max-workers=4 --stacktrace \
+          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
             -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
             -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \

@@ -3964,7 +3964,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 } else if (id == GHOST_MENU_ITEM_ID) {
                     boolean next = !uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled();
                     uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.setGhostModeEnabled(next);
-                    getMessagesController().updateStatus(false);
+                    getMessagesController().updateTimerProc();
                     updateGhostButton();
                     BulletinFactory.of(DialogsActivity.this)
                             .createSimpleBulletin(R.drawable.ghost, getString(next ? R.string.RG_GhostMode_On : R.string.RG_GhostMode_Off))
