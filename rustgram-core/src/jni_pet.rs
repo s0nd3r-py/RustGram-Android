@@ -1,7 +1,9 @@
 use crate::pet_engine::{PetPaletteMode, PetWorldState, PlatformBubble};
+use crate::presence_sync;
+use crate::profile_presence;
 use dashmap::DashMap;
-use jni::objects::{JByteBuffer, JClass};
-use jni::sys::{jboolean, jdouble, jfloat, jint, jlong};
+use jni::objects::{JByteBuffer, JClass, JObject, JString};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -70,6 +72,22 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDr
     if let Some(entry) = worlds().get(&handle) {
         if let Ok(mut world) = entry.lock() {
             world.on_drag_start(x, y);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDragStartTarget(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    target_companion: jboolean,
+    x: jfloat,
+    y: jfloat,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_drag_start_target(target_companion != 0, x, y);
         }
     }
 }
@@ -341,4 +359,245 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
     }
 
     res.rect_count as jint
+}
+
+fn read_jstring(env: &mut JNIEnv, s: &JString) -> String {
+    if s.is_null() {
+        return String::new();
+    }
+    env.get_string(s).map(|js| js.into()).unwrap_or_default()
+}
+
+fn new_jstring_or_null(env: &JNIEnv, opt: Option<String>) -> jstring {
+    match opt {
+        Some(s) => env
+            .new_string(s)
+            .map(|js| js.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetApplyRemotePacket(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    packet_json: JString,
+) {
+    let json = read_jstring(&mut env, &packet_json);
+    if json.is_empty() {
+        return;
+    }
+    let Some(entry) = worlds().get(&handle) else {
+        return;
+    };
+    let Ok(mut world) = entry.lock() else {
+        return;
+    };
+    let Some(kind) = presence_sync::extract_json_string_field(&json, "type") else {
+        return;
+    };
+    let target = presence_sync::extract_json_string_field(&json, "target").unwrap_or_default();
+    // Sender's "self" pet is receiver's companion; sender's "peer" pet is receiver's primary!
+    let target_primary = target == "peer";
+    match kind.as_str() {
+        "grab" => {
+            if let (Some(nx), Some(ny)) = (
+                presence_sync::extract_json_number_field(&json, "nx"),
+                presence_sync::extract_json_number_field(&json, "ny"),
+            ) {
+                world.apply_remote_grab(target_primary, nx as f32, ny as f32);
+            }
+        }
+        "throw" => {
+            if let (Some(nx), Some(ny), Some(nvx), Some(nvy)) = (
+                presence_sync::extract_json_number_field(&json, "nx"),
+                presence_sync::extract_json_number_field(&json, "ny"),
+                presence_sync::extract_json_number_field(&json, "nvx"),
+                presence_sync::extract_json_number_field(&json, "nvy"),
+            ) {
+                world.apply_remote_throw(target_primary, nx as f32, ny as f32, nvx as f32, nvy as f32);
+            }
+        }
+        "tap_peer" => {
+            world.apply_remote_tap_peer();
+        }
+        _ => {}
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetBuildGrabJson(
+    env: JNIEnv,
+    _class: JClass,
+    target_peer: jboolean,
+    px: jfloat,
+    py: jfloat,
+    vw: jfloat,
+    top_inset: jfloat,
+    floor_y: jfloat,
+) -> jstring {
+    let packet = presence_sync::try_build_grab_packet(target_peer != 0, px, py, vw, top_inset, floor_y);
+    new_jstring_or_null(&env, packet)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetBuildThrowJson(
+    env: JNIEnv,
+    _class: JClass,
+    target_peer: jboolean,
+    px: jfloat,
+    py: jfloat,
+    vx: jfloat,
+    vy: jfloat,
+    vw: jfloat,
+    top_inset: jfloat,
+    floor_y: jfloat,
+) -> jstring {
+    let packet = presence_sync::build_throw_packet(target_peer != 0, px, py, vx, vy, vw, top_inset, floor_y);
+    new_jstring_or_null(&env, Some(packet))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceBuildWsUrl(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    uid_a: jlong,
+    uid_b: jlong,
+    token: JString,
+) -> jstring {
+    let base = read_jstring(&mut env, &base_url);
+    let tok = read_jstring(&mut env, &token);
+    let url = presence_sync::build_pet_room_ws_url(&base, uid_a, uid_b, &tok);
+    new_jstring_or_null(&env, Some(url))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceRegisterSession(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_id: jlong,
+    cached_token: JString,
+) -> jstring {
+    let base = read_jstring(&mut env, &base_url);
+    let cached = read_jstring(&mut env, &cached_token);
+    let tok = presence_sync::register_session_token(&base, user_id, &cached);
+    new_jstring_or_null(&env, tok)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceHealthCheck(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+) -> jlong {
+    let base = read_jstring(&mut env, &base_url);
+    presence_sync::check_worker_health(&base)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBannerSyncIfChanged(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_id: jlong,
+    token: JString,
+    banner_json: JString,
+) -> jboolean {
+    let base = read_jstring(&mut env, &base_url);
+    let tok = read_jstring(&mut env, &token);
+    let json = read_jstring(&mut env, &banner_json);
+    if presence_sync::sync_banner_if_changed(&base, user_id, &tok, &json) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceSyncDedup(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_id: jlong,
+    token: JString,
+    dedup_key: JString,
+    presence_json: JString,
+) -> jboolean {
+    let base = read_jstring(&mut env, &base_url);
+    let tok = read_jstring(&mut env, &token);
+    let dkey = read_jstring(&mut env, &dedup_key);
+    let json = read_jstring(&mut env, &presence_json);
+    if presence_sync::sync_presence_dedup(&base, user_id, &tok, &dkey, &json) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeProfileGetCachedOnly(
+    env: JNIEnv,
+    _class: JClass,
+    user_id: jlong,
+) -> jstring {
+    new_jstring_or_null(&env, presence_sync::get_cached_profile_only(user_id))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeProfileFetchCached(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_id: jlong,
+    force_refresh: jboolean,
+) -> jstring {
+    let base = read_jstring(&mut env, &base_url);
+    let res = presence_sync::fetch_profile_cached(&base, user_id, force_refresh != 0);
+    new_jstring_or_null(&env, res)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceFetchBatch(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_ids_json: JString,
+) -> jstring {
+    let base = read_jstring(&mut env, &base_url);
+    let ids = read_jstring(&mut env, &user_ids_json);
+    new_jstring_or_null(&env, presence_sync::fetch_presence_batch(&base, &ids))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeExtractBannerGradient(
+    env: JNIEnv,
+    _class: JClass,
+    bitmap: JObject,
+) -> jstring {
+    #[cfg(target_os = "android")]
+    {
+        use crate::jni_image::{LockedBitmap, ANDROID_BITMAP_FORMAT_RGBA_8888};
+        let mut grad = ("#2C6FB8".to_string(), "#163B66".to_string());
+        if !bitmap.is_null() {
+            if let Some(info) = unsafe { LockedBitmap::get_info(&env, &bitmap) } {
+                if info.format == ANDROID_BITMAP_FORMAT_RGBA_8888 {
+                    if let Some(locked) = unsafe { LockedBitmap::lock(&env, &bitmap, info) } {
+                        if let Some(slice) = unsafe { locked.as_slice() } {
+                            grad = profile_presence::extract_banner_gradient_from_rgba(slice, info.width, info.height);
+                        }
+                    }
+                }
+            }
+        }
+        return new_jstring_or_null(&env, Some(format!("{}|{}", grad.0, grad.1)));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (bitmap, profile_presence::compute_banner_fit_dimensions(1280, 540));
+        new_jstring_or_null(&env, Some("#2C6FB8|#163B66".to_string()))
+    }
 }

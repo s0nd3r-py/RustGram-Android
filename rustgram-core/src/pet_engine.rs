@@ -131,6 +131,7 @@ pub struct PetActor {
     effect_phase: f32,
     appear_progress: f32,
     last_px: f32,
+    remote_target: Option<(f32, f32)>,
     particles: [FloatingParticle; 12],
     rng: u32,
 }
@@ -167,6 +168,7 @@ impl PetActor {
             effect_phase: 0.0,
             appear_progress: 1.0,
             last_px: 2.0,
+            remote_target: None,
             particles: [FloatingParticle::default(); 12],
             rng: if seed == 0 { 0x6D2B_79F5 } else { seed },
         }
@@ -744,6 +746,15 @@ impl PetActor {
         self.update_particles(dt);
 
         if self.state == PetAnimationState::Carried {
+            if let Some((tx, ty)) = self.remote_target {
+                let lerp = 1.0 - (-24.0 * dt).exp();
+                let dx = tx - self.x;
+                if dx.abs() > 0.5 {
+                    self.facing_left = dx < 0.0;
+                }
+                self.x += dx * lerp;
+                self.y += (ty - self.y) * lerp;
+            }
             self.advance_sequence(dt, &DANCE_SEQUENCE, 1.0);
         } else if self.grounded {
             self.effect_phase += dt;
@@ -1264,6 +1275,9 @@ pub struct PetWorldState {
     sync_is_lower_id: bool,
     sync_server_time_sec: f64,
     last_sync_beat: u64,
+    last_vw: f32,
+    last_top_y: f32,
+    last_floor_y: f32,
 }
 
 impl Default for PetWorldState {
@@ -1305,6 +1319,9 @@ impl PetWorldState {
             sync_is_lower_id: true,
             sync_server_time_sec: 0.0,
             last_sync_beat: 0,
+            last_vw: 360.0,
+            last_top_y: 48.0,
+            last_floor_y: 560.0,
         }
     }
 
@@ -1338,6 +1355,7 @@ impl PetWorldState {
         }
     }
 
+    #[allow(dead_code)]
     pub fn set_companion(&mut self, active: bool, companion_typing: bool) {
         self.set_companion_sync(active, companion_typing, self.sync_pair_seed, self.sync_is_lower_id, self.sync_server_time_sec);
     }
@@ -1372,14 +1390,75 @@ impl PetWorldState {
 
     pub fn on_drag_start(&mut self, px_x: f32, px_y: f32) {
         self.social_active = false;
-        if self.companion_active
+        let pick_comp = self.companion_active
             && self.companion.initialized
             && (px_x - self.companion.x).hypot(px_y - (self.companion.y - 12.0 * self.companion.last_px))
-                < (px_x - self.primary.x).hypot(px_y - (self.primary.y - 12.0 * self.primary.last_px))
-        {
+                < (px_x - self.primary.x).hypot(px_y - (self.primary.y - 12.0 * self.primary.last_px));
+        self.on_drag_start_target(pick_comp, px_x, px_y);
+    }
+
+    pub fn on_drag_start_target(&mut self, target_companion: bool, px_x: f32, px_y: f32) {
+        self.social_active = false;
+        if target_companion && self.companion_active && self.companion.initialized {
+            self.companion.remote_target = None;
             self.companion.on_drag_start(px_x, px_y);
         } else {
+            self.primary.remote_target = None;
             self.primary.on_drag_start(px_x, px_y);
+        }
+    }
+
+    pub fn apply_remote_grab(&mut self, target_primary: bool, nx: f32, ny: f32) {
+        let vw = self.last_vw.max(64.0);
+        let top_y = self.last_top_y;
+        let work_h = (self.last_floor_y - top_y).max(48.0);
+        let tx = nx.clamp(0.0, 1.0) * vw;
+        let ty = (top_y + ny.clamp(0.0, 1.0) * work_h).min(self.last_floor_y);
+        self.social_active = false;
+        let actor = if target_primary || !self.companion_active {
+            &mut self.primary
+        } else {
+            &mut self.companion
+        };
+        if !actor.initialized {
+            actor.x = tx;
+            actor.y = ty;
+            actor.initialized = true;
+        }
+        actor.state = PetAnimationState::Carried;
+        actor.grounded = false;
+        actor.anchored_to_bubble = false;
+        actor.standing_bubble_id = 0;
+        actor.vx = 0.0;
+        actor.vy = 0.0;
+        actor.remote_target = Some((tx, ty));
+    }
+
+    pub fn apply_remote_throw(&mut self, target_primary: bool, nx: f32, ny: f32, nvx: f32, nvy: f32) {
+        let vw = self.last_vw.max(64.0);
+        let top_y = self.last_top_y;
+        let work_h = (self.last_floor_y - top_y).max(48.0);
+        let px_x = nx.clamp(0.0, 1.0) * vw;
+        let px_y = (top_y + ny.clamp(0.0, 1.0) * work_h).min(self.last_floor_y);
+        let vx = nvx.clamp(-4.0, 4.0) * vw;
+        let vy = nvy.clamp(-4.0, 4.0) * work_h;
+        self.social_active = false;
+        let actor = if target_primary || !self.companion_active {
+            &mut self.primary
+        } else {
+            &mut self.companion
+        };
+        actor.remote_target = None;
+        actor.x = px_x;
+        actor.y = px_y;
+        actor.on_drag_end(vx, vy);
+    }
+
+    pub fn apply_remote_tap_peer(&mut self) {
+        if self.companion_active {
+            self.on_tap_companion();
+        } else {
+            self.on_tap();
         }
     }
 
@@ -1765,6 +1844,9 @@ impl PetWorldState {
         let vh = viewport_h.max(64.0);
         let top_y = top_inset.max(0.0);
         let floor_y = Self::floor_y(vh, bottom_inset, top_y);
+        self.last_vw = vw;
+        self.last_top_y = top_y;
+        self.last_floor_y = floor_y;
         let dt = dt_sec.clamp(0.0, 0.05);
         if self.sync_server_time_sec > 0.0 {
             self.sync_server_time_sec += dt as f64;

@@ -1,0 +1,376 @@
+//! Rust-side Cloudflare Worker client, aggressive Moka TTL cache, payload deduplicator,
+//! and normalized WebSocket coordinator for realtime DM Pet synchronization.
+
+use dashmap::DashMap;
+use moka::sync::Cache;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const DEFAULT_WORKER_URL: &str = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
+const GRAB_THROTTLE_MS: u64 = 55; // ~18 Hz cap per spec (15-20 Hz)
+const PRESENCE_RESEND_SEC: u64 = 45; // Coalesce identical presence payloads for 45s
+
+#[derive(Clone, Debug)]
+struct SentPresenceRecord {
+    hash: String,
+    sent_at_sec: u64,
+}
+
+static PROFILE_CACHE: OnceLock<Cache<i64, String>> = OnceLock::new();
+static SENT_PRESENCE: OnceLock<DashMap<i64, SentPresenceRecord>> = OnceLock::new();
+static SENT_BANNER_HASH: OnceLock<DashMap<i64, String>> = OnceLock::new();
+static LAST_GRAB_SEND_MS: AtomicU64 = AtomicU64::new(0);
+static TOKEN_BY_USER: OnceLock<DashMap<i64, String>> = OnceLock::new();
+static HTTP_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+static PING_CACHE_MS: AtomicI64 = AtomicI64::new(-1);
+
+fn profile_cache() -> &'static Cache<i64, String> {
+    PROFILE_CACHE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(1024)
+            .time_to_live(Duration::from_secs(45))
+            .build()
+    })
+}
+
+fn sent_presence() -> &'static DashMap<i64, SentPresenceRecord> {
+    SENT_PRESENCE.get_or_init(DashMap::new)
+}
+
+fn sent_banner_hash() -> &'static DashMap<i64, String> {
+    SENT_BANNER_HASH.get_or_init(DashMap::new)
+}
+
+fn token_map() -> &'static DashMap<i64, String> {
+    TOKEN_BY_USER.get_or_init(DashMap::new)
+}
+
+fn http_agent() -> &'static ureq::Agent {
+    HTTP_AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(4))
+            .timeout_read(Duration::from_secs(6))
+            .timeout_write(Duration::from_secs(6))
+            .build()
+    })
+}
+
+fn now_epoch_sec() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+pub fn normalize_worker_base(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        trimmed.to_string()
+    } else if trimmed.is_empty() {
+        DEFAULT_WORKER_URL.to_string()
+    } else {
+        format!("https://{trimmed}")
+    }
+}
+
+pub fn build_pet_room_ws_url(base_url: &str, uid_a: i64, uid_b: i64, token: &str) -> String {
+    let base = normalize_worker_base(base_url);
+    let ws_base = if let Some(rest) = base.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else if let Some(rest) = base.strip_prefix("http://") {
+        format!("ws://{rest}")
+    } else {
+        format!("wss://{base}")
+    };
+    let lo = uid_a.min(uid_b);
+    let hi = uid_a.max(uid_b);
+    format!("{ws_base}/v1/pet-room/{lo}_{hi}?token={token}")
+}
+
+pub fn fnv1a_hex(input: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in input.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+pub fn extract_json_string_field(json: &str, key: &str) -> Option<String> {
+    let pattern = format!("\"{key}\"");
+    let pos = json.find(&pattern)?;
+    let rest = &json[pos + pattern.len()..];
+    let colon = rest.find(':')?;
+    let after_colon = rest[colon + 1..].trim_start();
+    if !after_colon.starts_with('"') {
+        return None;
+    }
+    let bytes = after_colon.as_bytes();
+    let mut i = 1usize;
+    let mut out = String::new();
+    while i < bytes.len() {
+        let ch = bytes[i];
+        if ch == b'\\' && i + 1 < bytes.len() {
+            let esc = bytes[i + 1];
+            match esc {
+                b'"' => out.push('"'),
+                b'\\' => out.push('\\'),
+                b'/' => out.push('/'),
+                b'n' => out.push('\n'),
+                b'r' => out.push('\r'),
+                b't' => out.push('\t'),
+                _ => out.push(esc as char),
+            }
+            i += 2;
+            continue;
+        }
+        if ch == b'"' {
+            return Some(out);
+        }
+        let s = &after_colon[i..];
+        let mut chars = s.chars();
+        if let Some(c) = chars.next() {
+            out.push(c);
+            i += c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    None
+}
+
+pub fn extract_json_number_field(json: &str, key: &str) -> Option<f64> {
+    let pattern = format!("\"{key}\"");
+    let pos = json.find(&pattern)?;
+    let rest = &json[pos + pattern.len()..];
+    let colon = rest.find(':')?;
+    let after_colon = rest[colon + 1..].trim_start();
+    let end = after_colon
+        .find(|c: char| !matches!(c, '0'..='9' | '-' | '+' | '.' | 'e' | 'E'))
+        .unwrap_or(after_colon.len());
+    after_colon[..end].parse::<f64>().ok()
+}
+
+pub fn register_session_token(base_url: &str, user_id: i64, cached_token: &str) -> Option<String> {
+    if user_id <= 0 {
+        return None;
+    }
+    if !cached_token.is_empty() {
+        token_map().insert(user_id, cached_token.to_string());
+        return Some(cached_token.to_string());
+    }
+    if let Some(existing) = token_map().get(&user_id) {
+        if !existing.is_empty() {
+            return Some(existing.clone());
+        }
+    }
+    let url = format!("{}/v1/auth/register", normalize_worker_base(base_url));
+    let body = format!("{{\"user_id\":{user_id}}}");
+    let resp = http_agent()
+        .post(&url)
+        .set("Content-Type", "application/json")
+        .send_string(&body)
+        .ok()?;
+    let txt = resp.into_string().ok()?;
+    let tok = extract_json_string_field(&txt, "session_token")?;
+    token_map().insert(user_id, tok.clone());
+    Some(tok)
+}
+
+pub fn check_worker_health(base_url: &str) -> i64 {
+    let start = now_epoch_ms();
+    let url = format!("{}/v1/health", normalize_worker_base(base_url));
+    let ok = http_agent()
+        .get(&url)
+        .call()
+        .map(|r| r.status() == 200)
+        .unwrap_or(false);
+    if ok {
+        let rtt = (now_epoch_ms().saturating_sub(start)).max(1) as i64;
+        PING_CACHE_MS.store(rtt, Ordering::Relaxed);
+        rtt
+    } else {
+        -1
+    }
+}
+
+pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_json: &str) -> bool {
+    if user_id <= 0 || token.is_empty() {
+        return false;
+    }
+    let hash = fnv1a_hex(banner_json);
+    if let Some(prev) = sent_banner_hash().get(&user_id) {
+        if *prev == hash {
+            return true;
+        }
+    }
+    let url = format!("{}/v1/banner/update", normalize_worker_base(base_url));
+    let ok = http_agent()
+        .post(&url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Content-Type", "application/json")
+        .send_string(banner_json)
+        .map(|r| r.status() >= 200 && r.status() < 300)
+        .unwrap_or(false);
+    if ok {
+        sent_banner_hash().insert(user_id, hash);
+        profile_cache().invalidate(&user_id);
+    }
+    ok
+}
+
+pub fn sync_presence_dedup(base_url: &str, user_id: i64, token: &str, dedup_key: &str, presence_json: &str) -> bool {
+    if user_id <= 0 || token.is_empty() {
+        return false;
+    }
+    let hash = fnv1a_hex(dedup_key);
+    let now = now_epoch_sec();
+    if let Some(prev) = sent_presence().get(&user_id) {
+        if prev.hash == hash && now.saturating_sub(prev.sent_at_sec) < PRESENCE_RESEND_SEC {
+            return true;
+        }
+    }
+    let url = format!("{}/v1/presence/update", normalize_worker_base(base_url));
+    let ok = http_agent()
+        .post(&url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Content-Type", "application/json")
+        .send_string(presence_json)
+        .map(|r| r.status() >= 200 && r.status() < 300)
+        .unwrap_or(false);
+    if ok {
+        sent_presence().insert(user_id, SentPresenceRecord { hash, sent_at_sec: now });
+        profile_cache().invalidate(&user_id);
+    }
+    ok
+}
+
+pub fn get_cached_profile_only(user_id: i64) -> Option<String> {
+    profile_cache().get(&user_id)
+}
+
+pub fn fetch_profile_cached(base_url: &str, user_id: i64, force_refresh: bool) -> Option<String> {
+    if user_id <= 0 {
+        return None;
+    }
+    if !force_refresh {
+        if let Some(hit) = profile_cache().get(&user_id) {
+            return Some(hit);
+        }
+    }
+    let url = format!("{}/v1/profile/{user_id}", normalize_worker_base(base_url));
+    let body = http_agent().get(&url).call().ok()?.into_string().ok()?;
+    profile_cache().insert(user_id, body.clone());
+    Some(body)
+}
+
+pub fn fetch_presence_batch(base_url: &str, user_ids_json: &str) -> Option<String> {
+    let url = format!("{}/v1/presence/batch", normalize_worker_base(base_url));
+    let resp = http_agent()
+        .post(&url)
+        .set("Content-Type", "application/json")
+        .send_string(user_ids_json)
+        .ok()?;
+    resp.into_string().ok()
+}
+
+pub fn try_build_grab_packet(
+    target_peer: bool,
+    px: f32,
+    py: f32,
+    vw: f32,
+    top_inset: f32,
+    floor_y: f32,
+) -> Option<String> {
+    let now_ms = now_epoch_ms();
+    let prev = LAST_GRAB_SEND_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(prev) < GRAB_THROTTLE_MS {
+        return None;
+    }
+    LAST_GRAB_SEND_MS.store(now_ms, Ordering::Relaxed);
+    let work_h = (floor_y - top_inset).max(48.0);
+    let nx = (px / vw.max(64.0)).clamp(0.0, 1.0);
+    let ny = ((py - top_inset) / work_h).clamp(0.0, 1.0);
+    let target = if target_peer { "peer" } else { "self" };
+    Some(format!(
+        "{{\"type\":\"grab\",\"target\":\"{target}\",\"nx\":{nx:.4},\"ny\":{ny:.4}}}"
+    ))
+}
+
+pub fn build_throw_packet(
+    target_peer: bool,
+    px: f32,
+    py: f32,
+    vx: f32,
+    vy: f32,
+    vw: f32,
+    top_inset: f32,
+    floor_y: f32,
+) -> String {
+    let work_h = (floor_y - top_inset).max(48.0);
+    let w = vw.max(64.0);
+    let nx = (px / w).clamp(0.0, 1.0);
+    let ny = ((py - top_inset) / work_h).clamp(0.0, 1.0);
+    let nvx = (vx / w).clamp(-4.0, 4.0);
+    let nvy = (vy / work_h).clamp(-4.0, 4.0);
+    let target = if target_peer { "peer" } else { "self" };
+    format!(
+        "{{\"type\":\"throw\",\"target\":\"{target}\",\"nx\":{nx:.4},\"ny\":{ny:.4},\"nvx\":{nvx:.4},\"nvy\":{nvy:.4}}}"
+    )
+}
+
+#[allow(dead_code)]
+pub fn build_tap_peer_packet() -> &'static str {
+    "{\"type\":\"tap_peer\"}"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_clean_ws_room_url() {
+        let u1 = build_pet_room_ws_url("https://rustgram-sync.sonderdaniil824-878.workers.dev/", 900, 123, "tok");
+        let u2 = build_pet_room_ws_url("https://rustgram-sync.sonderdaniil824-878.workers.dev", 123, 900, "tok");
+        assert_eq!(u1, u2);
+        assert_eq!(
+            u1,
+            "wss://rustgram-sync.sonderdaniil824-878.workers.dev/v1/pet-room/123_900?token=tok"
+        );
+    }
+
+    #[test]
+    fn grab_throttle_caps_rate_and_throw_normalizes() {
+        LAST_GRAB_SEND_MS.store(0, Ordering::Relaxed);
+        let first = try_build_grab_packet(true, 180.0, 320.0, 360.0, 40.0, 600.0);
+        assert!(first.is_some());
+        let second = try_build_grab_packet(true, 182.0, 322.0, 360.0, 40.0, 600.0);
+        assert!(second.is_none());
+
+        let throw_json = build_throw_packet(false, 180.0, 320.0, 360.0, -560.0, 360.0, 40.0, 600.0);
+        assert_eq!(
+            extract_json_string_field(&throw_json, "type").as_deref(),
+            Some("throw")
+        );
+        assert_eq!(
+            extract_json_string_field(&throw_json, "target").as_deref(),
+            Some("self")
+        );
+        let nx = extract_json_number_field(&throw_json, "nx").unwrap();
+        assert!((nx - 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn dedup_hash_matches_identically() {
+        assert_eq!(fnv1a_hex("voice|Chat|Live"), fnv1a_hex("voice|Chat|Live"));
+        assert_ne!(fnv1a_hex("voice|Chat|Live"), fnv1a_hex("music|Track|Artist"));
+    }
+}

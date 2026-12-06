@@ -51,6 +51,7 @@ public class BuildVars {
     // the second main tab: News, or Contacts as before them
 
     public static boolean SUPPORTS_FPNV = true;
+    public static final String RUSTGRAM_WORKER_URL = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
 
     static {
         String envAppId = System.getenv("TELEGRAM_APP_ID");

@@ -17,6 +17,8 @@ mod net_engine;
 mod pet_engine;
 mod pet_sprites;
 mod jni_pet;
+mod presence_sync;
+mod profile_presence;
 mod plugin_vm;
 mod runtime;
 mod storage;

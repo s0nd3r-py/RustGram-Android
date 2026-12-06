@@ -3486,6 +3486,9 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
+        if (petOverlayView != null) {
+            me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
+        }
         if (messageMetricsView != null) {
             messageMetricsView.finish();
         }
@@ -3725,6 +3728,7 @@ public class ChatActivity extends BaseFragment implements
                 && chatMode == 0;
         if (!isPrivateDm) {
             petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
+            me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
             return;
         }
         int mode = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode();
@@ -3741,6 +3745,7 @@ public class ChatActivity extends BaseFragment implements
         }
         if (!active) {
             petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
+            me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
             return;
         }
         long myId = getUserConfig().getClientUserId();
@@ -3761,6 +3766,11 @@ public class ChatActivity extends BaseFragment implements
         }
         double subSec = Math.max(0.0, Math.min(0.99, (nowMs - lastPetServerSecMs) / 1000.0));
         petOverlayView.setCompanionSync(true, peerTyping, pairSeed, isLowerId, srvSec + subSec);
+        if (!paused && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync()) {
+            me.s0nd3r.rustgram.presence.RustPresenceSync.connectPetRoom(currentAccount, myId, peerId, petOverlayView);
+        } else {
+            me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
+        }
     }
 
     @Override
@@ -24047,9 +24057,6 @@ public class ChatActivity extends BaseFragment implements
             }
             if (obj != null) {
                 checkChecksHint();
-        if (petOverlayView != null) {
-            petOverlayView.refreshVisibility();
-        }
                 if (obj.shouldRemoveVideoEditedInfo) {
                     obj.videoEditedInfo = null;
                     obj.shouldRemoveVideoEditedInfo = false;
@@ -31634,6 +31641,8 @@ public class ChatActivity extends BaseFragment implements
         checkChecksHint();
         if (petOverlayView != null) {
             petOverlayView.refreshVisibility();
+            syncClawdCompanionState();
+        }
         }
 
         Bulletin.addDelegate(this, bulletinDelegate = new Bulletin.Delegate() {
@@ -31828,6 +31837,9 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onPause() {
         super.onPause();
+        if (petOverlayView != null) {
+            me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
+        }
         scrolling = false;
         if (scrimPopupWindow != null) {
             scrimPopupWindow.setPauseNotifications(false);
