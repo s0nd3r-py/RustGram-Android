@@ -96,6 +96,35 @@ object CherrygramAppearanceConfig {
     fun setCompanionEnabledForDialog(dialogId: Long, enabled: Boolean) {
         sharedPreferences.edit().putBoolean("RG_ClawdCompanionDlg_$dialogId", enabled).apply()
     }
+
+    var petRealtimeSync by sharedPreferences.boolean("RG_PetRealtimeSync_v1", true)
+
+    /** Profile Banner & Live Presence start */
+    const val BANNER_MODE_AUTO = 0
+    const val BANNER_MODE_CUSTOM = 1
+    const val BANNER_MODE_OFF = 2
+
+    var rustgramWorkerUrl by sharedPreferences.string("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL)
+    var cachedWorkerTokenUid by sharedPreferences.string("RG_WorkerTokUid_v1", "")
+    var cachedWorkerSessionToken by sharedPreferences.string("RG_WorkerToken_v1", "")
+
+    var profileBannerMode by sharedPreferences.int("RG_BannerMode_v1", BANNER_MODE_AUTO)
+    var bannerGradientHex1 by sharedPreferences.string("RG_BannerGrad1_v1", "#2C6FB8")
+    var bannerGradientHex2 by sharedPreferences.string("RG_BannerGrad2_v1", "#163B66")
+    var bannerTgDocId by sharedPreferences.string("RG_BannerTgDocId_v1", "")
+    var bannerTgAccessHash by sharedPreferences.string("RG_BannerTgHash_v1", "")
+    var bannerTgFileRefB64 by sharedPreferences.string("RG_BannerTgRef_v1", "")
+    var bannerTgDcId by sharedPreferences.int("RG_BannerTgDc_v1", 0)
+    var bannerLocalCachePath by sharedPreferences.string("RG_BannerLocalPath_v1", "")
+
+    var sharePresenceEnabled by sharedPreferences.boolean("RG_SharePresence_v1", true)
+    var showOtherBannersEnabled by sharedPreferences.boolean("RG_ShowOtherBanners_v1", true)
+    var presenceShareVoice by sharedPreferences.boolean("RG_PresenceVoice_v1", true)
+    var presenceShareGames by sharedPreferences.boolean("RG_PresenceGames_v1", true)
+    var presenceShareMusic by sharedPreferences.boolean("RG_PresenceMusic_v1", true)
+    var presenceManualStatus by sharedPreferences.string("RG_PresenceManual_v1", "")
+    var presenceExcludedGames by sharedPreferences.string("RG_PresenceExcludedGames_v1", "")
+    /** Profile Banner & Live Presence finish */
     /** Appearance finish */
 
     /** Folders start */

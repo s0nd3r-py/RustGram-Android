@@ -58,6 +58,8 @@ public final class RustNativeBridge {
 
     public static native void nativePetDragStart(long handle, float x, float y);
 
+    public static native void nativePetDragStartTarget(long handle, boolean targetCompanion, float x, float y);
+
     public static native void nativePetDragMove(long handle, float x, float y);
 
     public static native void nativePetDragEnd(long handle, float vx, float vy);
@@ -76,6 +78,30 @@ public final class RustNativeBridge {
             boolean isLowerId,
             double serverTimeSec
     );
+
+    public static native void nativePetApplyRemotePacket(long handle, String packetJson);
+
+    public static native String nativePetBuildGrabJson(boolean targetPeer, float px, float py, float vw, float topInset, float floorY);
+
+    public static native String nativePetBuildThrowJson(boolean targetPeer, float px, float py, float vx, float vy, float vw, float topInset, float floorY);
+
+    public static native String nativePresenceBuildWsUrl(String baseUrl, long uidA, long uidB, String token);
+
+    public static native String nativePresenceRegisterSession(String baseUrl, long userId, String cachedToken);
+
+    public static native long nativePresenceHealthCheck(String baseUrl);
+
+    public static native boolean nativeBannerSyncIfChanged(String baseUrl, long userId, String token, String bannerJson);
+
+    public static native boolean nativePresenceSyncDedup(String baseUrl, long userId, String token, String dedupKey, String presenceJson);
+
+    public static native String nativeProfileGetCachedOnly(long userId);
+
+    public static native String nativeProfileFetchCached(String baseUrl, long userId, boolean forceRefresh);
+
+    public static native String nativePresenceFetchBatch(String baseUrl, String userIdsJson);
+
+    public static native String nativeExtractBannerGradient(Bitmap bitmap);
 
     public static native int nativePetStep(
             long handle,

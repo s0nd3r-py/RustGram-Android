@@ -82,8 +82,11 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private var velocityTracker: VelocityTracker? = null
     private var draggingPet: Boolean = false
+    private var draggingCompanionPet: Boolean = false
     private var trackingTouch: Boolean = false
     private var touchedCompanion: Boolean = false
+    private var realtimeSyncEnabled: Boolean = false
+    private var wsPacketSender: ((String) -> Unit)? = null
     private var downX: Float = 0f
     private var downY: Float = 0f
     private var lastTapMs: Long = 0L
@@ -224,6 +227,24 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             // RecyclerView dy > 0 moves list contents UP on screen (-dy)
             pendingScrollDy -= dy.toFloat()
             isSettledIdle = false
+        }
+    }
+
+    fun setRealtimeTransport(enabled: Boolean, sender: ((String) -> Unit)?) {
+        realtimeSyncEnabled = enabled
+        wsPacketSender = sender
+    }
+
+    fun applyRemotePacket(packetJson: String) {
+        if (nativeHandle == 0L || packetJson.isEmpty()) return
+        try {
+            RustNativeBridge.nativePetApplyRemotePacket(nativeHandle, packetJson)
+            isSettledIdle = false
+            lastStepNs = 0L
+            if (isAttachedToWindow && shouldRender()) {
+                startTicker()
+            }
+        } catch (_: Throwable) {
         }
     }
 
@@ -561,10 +582,11 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                     val dist = kotlin.math.hypot((x - downX).toDouble(), (y - downY).toDouble()).toFloat()
                     if (dist > touchSlop) {
                         draggingPet = true
+                        draggingCompanionPet = touchedCompanion
                         parent?.requestDisallowInterceptTouchEvent(true)
                         try {
                             if (nativeHandle != 0L) {
-                                RustNativeBridge.nativePetDragStart(nativeHandle, x, y)
+                                RustNativeBridge.nativePetDragStartTarget(nativeHandle, draggingCompanionPet, x, y)
                             }
                             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         } catch (_: Throwable) {
@@ -574,6 +596,16 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 if (draggingPet && nativeHandle != 0L) {
                     try {
                         RustNativeBridge.nativePetDragMove(nativeHandle, x, y)
+                        if (realtimeSyncEnabled) {
+                            val sender = wsPacketSender
+                            if (sender != null && width > 0 && height > 0) {
+                                val topI = topInsetProvider?.invoke() ?: 0f
+                                val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
+                                val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
+                                val pkt = RustNativeBridge.nativePetBuildGrabJson(draggingCompanionPet, x, y, width.toFloat(), topI, floorY)
+                                if (pkt != null) sender(pkt)
+                            }
+                        }
                     } catch (_: Throwable) {
                     }
                 }
@@ -598,6 +630,16 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                     try {
                         if (nativeHandle != 0L) {
                             RustNativeBridge.nativePetDragEnd(nativeHandle, vx, vy)
+                            if (realtimeSyncEnabled) {
+                                val sender = wsPacketSender
+                                if (sender != null && width > 0 && height > 0) {
+                                    val topI = topInsetProvider?.invoke() ?: 0f
+                                    val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
+                                    val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
+                                    val pkt = RustNativeBridge.nativePetBuildThrowJson(draggingCompanionPet, x, y, vx, vy, width.toFloat(), topI, floorY)
+                                    sender(pkt)
+                                }
+                            }
                         }
                     } catch (_: Throwable) {
                     }
@@ -613,6 +655,9 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                                 RustNativeBridge.nativePetNotifyEvent(nativeHandle, EVENT_DOUBLE_TAP)
                             } else if (touchedCompanion) {
                                 RustNativeBridge.nativePetTapCompanion(nativeHandle)
+                                if (realtimeSyncEnabled) {
+                                    wsPacketSender?.invoke("{\"type\":\"tap_peer\"}")
+                                }
                             } else {
                                 RustNativeBridge.nativePetTap(nativeHandle)
                             }
