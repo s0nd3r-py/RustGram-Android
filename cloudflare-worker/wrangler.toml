@@ -1,0 +1,16 @@
+name = "rustgram-sync"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+account_id = "f8782129b559c4c031020a85bdd84979"
+
+[[kv_namespaces]]
+binding = "RUSTGRAM_KV"
+id = "9b25d86d32ca4f34acb28dfa98766fd8"
+
+[[durable_objects.bindings]]
+name = "PET_ROOM"
+class_name = "PetRoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PetRoomDO"]
