@@ -76,6 +76,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var cachedPairSeed: Long = 0L
     private var cachedIsLowerId: Boolean = true
     private var cachedServerTimeSec: Double = 0.0
+    private var lastMeasuredBottomInset: Float = -1f
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
@@ -136,6 +137,12 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             }
 
             if (!draggingPet && abs(pendingScrollDy) < 0.01f) {
+                val curBottom = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
+                if (lastMeasuredBottomInset >= 0f && abs(curBottom - lastMeasuredBottomInset) > 0.5f) {
+                    isSettledIdle = false
+                    lastStepNs = 0L
+                }
+                lastMeasuredBottomInset = curBottom
                 val minInterval = when {
                     scrollSettling -> FLING_STEP_INTERVAL_NS
                     isSettledIdle -> IDLE_STEP_INTERVAL_NS
@@ -217,6 +224,14 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             // RecyclerView dy > 0 moves list contents UP on screen (-dy)
             pendingScrollDy -= dy.toFloat()
             isSettledIdle = false
+        }
+    }
+
+    fun notifyFloorChanged() {
+        isSettledIdle = false
+        lastStepNs = 0L
+        if (isAttachedToWindow && shouldRender()) {
+            startTicker()
         }
     }
 

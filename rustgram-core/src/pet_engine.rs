@@ -1021,6 +1021,22 @@ impl PetActor {
                 }
             }
         }
+
+        // Unbreakable bottom floor collider invariant across ALL states (including dragging / rising keyboard)
+        if self.state == PetAnimationState::Carried {
+            if self.y > floor_y {
+                self.y = floor_y;
+            }
+        } else if self.y >= floor_y {
+            self.snap_to_floor(vw, floor_y, px);
+            if matches!(
+                self.state,
+                PetAnimationState::Jump | PetAnimationState::Fall | PetAnimationState::Parachute | PetAnimationState::Spin
+            ) {
+                self.state = PetAnimationState::Idle;
+                self.patrol_timer = 1.2;
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2144,6 +2160,16 @@ mod tests {
         world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 52.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
         // Simulate keyboard opening (bottom_inset rises dramatically to 260) -> Clawd must ride floor_y!
         world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 260.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+        assert!(world.grounded);
+        assert!((world.y - 380.0).abs() < 0.5);
+
+        // Even while dragged below floor_y, collider prevents falling past floor_y
+        world.on_drag_start(180.0, 500.0);
+        world.on_drag_move(180.0, 620.0);
+        world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 260.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+        assert!(world.y <= 380.01);
+        world.on_drag_end(0.0, 300.0);
+        world.step(0.05, 0.0, &[], 360.0, 640.0, 40.0, 260.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
         assert!(world.grounded);
         assert!((world.y - 380.0).abs() < 0.5);
     }

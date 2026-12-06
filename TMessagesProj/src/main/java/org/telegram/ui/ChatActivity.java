@@ -7530,8 +7530,10 @@ public class ChatActivity extends BaseFragment implements
                         ? (float) actionBar.getHeight()
                         : (float) (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight()),
                 () -> {
-                    int ch = contentView != null ? contentView.getHeight() : 0;
-                    if (ch > 0 && contentView != null) {
+                    int overlayH = petOverlayView != null && petOverlayView.getHeight() > 0
+                            ? petOverlayView.getHeight()
+                            : (contentView != null ? contentView.getHeight() : 0);
+                    if (overlayH > 0 && petOverlayView != null) {
                         View target = null;
                         if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
                             target = chatActivityEnterView.textFieldContainer != null
@@ -7544,20 +7546,27 @@ public class ChatActivity extends BaseFragment implements
                             target = bottomOverlay;
                         }
                         if (target != null && target.getHeight() > 0) {
-                            contentView.getLocationInWindow(petContentWinLoc);
+                            petOverlayView.getLocationInWindow(petContentWinLoc);
                             target.getLocationInWindow(petBarWinLoc);
-                            int relTop = petBarWinLoc[1] - petContentWinLoc[1];
-                            if (relTop > 0 && relTop < ch) {
-                                return (float) Math.max(ch - relTop, dp(48));
+                            float relTop = (float) (petBarWinLoc[1] - petContentWinLoc[1]);
+                            if (relTop > 0f && relTop < overlayH) {
+                                return Math.max(overlayH - relTop, (float) dp(48));
                             }
                         }
                     }
                     if (chatActivityEnterView != null && chatActivityEnterView.getVisibility() == View.VISIBLE) {
-                        return (float) Math.max(chatActivityEnterView.getHeight(), dp(52));
+                        return (float) Math.max(chatActivityEnterView.getHeight() + chatActivityEnterView.getEmojiPadding(), dp(52));
                     }
-                    return (float) dp(24);
+                    return (float) Math.max(AndroidUtilities.navigationBarHeight, dp(24));
                 }
         );
+        if (chatInputViewsContainer != null) {
+            chatInputViewsContainer.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (petOverlayView != null && (t != ot || b != ob)) {
+                    petOverlayView.notifyFloorChanged();
+                }
+            });
+        }
         petOverlayView.setAccentProvider(() -> getThemedColor(Theme.key_chats_actionBackground));
         syncClawdCompanionState();
         petOverlayView.refreshVisibility();
