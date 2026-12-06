@@ -1,7 +1,5 @@
 package me.s0nd3r.rustgram.core
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.os.Build
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
@@ -68,9 +66,7 @@ object RustMotionBlurController {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
-                if (view.renderEffect != null) {
-                    view.setRenderEffect(null)
-                }
+                view.setRenderEffect(null)
             } catch (_: Throwable) {
             }
         }
