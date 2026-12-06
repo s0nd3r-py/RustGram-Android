@@ -56,6 +56,14 @@ public final class RustNativeBridge {
 
     public static native void nativePetReset(long handle);
 
+    public static native void nativePetDragStart(long handle, float x, float y);
+
+    public static native void nativePetDragMove(long handle, float x, float y);
+
+    public static native void nativePetDragEnd(long handle, float vx, float vy);
+
+    public static native void nativePetNotifyEvent(long handle, int eventKind);
+
     public static native int nativePetStep(
             long handle,
             float dtSec,

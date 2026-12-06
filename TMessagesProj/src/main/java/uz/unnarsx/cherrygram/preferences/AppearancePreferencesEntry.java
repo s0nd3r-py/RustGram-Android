@@ -161,15 +161,15 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();
-            items.add(UItem.asCustom(clawdPreviewView, 128));
+            items.add(UItem.asCustom(clawdPreviewView, 176));
         }
-        items.add(UItem.asButton(clawdModeRow, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
+        items.add(UItem.asButton(clawdModeRow, R.drawable.msg_emoji_cat, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
                 .slug("clawdPetMode")
         );
-        items.add(UItem.asButton(clawdSizeRow, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
+        items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
                 .slug("clawdPetSize")
         );
-        items.add(UItem.asButton(clawdColorRow, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
+        items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
                 .slug("clawdPetColor")
         );
         items.add(UItem.asShadow(getString(R.string.RG_ClawdPet_Desc)));

@@ -1518,6 +1518,31 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private int backgroundDrawableRight;
     private int backgroundDrawableTop;
     private int backgroundDrawableBottom;
+    private float petBubbleLeft;
+    private float petBubbleTop;
+    private float petBubbleRight;
+    private float petBubbleBottom;
+    private boolean petBubbleValid;
+
+    public boolean isPetBubbleValid() {
+        return petBubbleValid;
+    }
+
+    public float getPetBubbleLeft() {
+        return petBubbleLeft;
+    }
+
+    public float getPetBubbleTop() {
+        return petBubbleTop;
+    }
+
+    public float getPetBubbleRight() {
+        return petBubbleRight;
+    }
+
+    public float getPetBubbleBottom() {
+        return petBubbleBottom;
+    }
     private int viaWidth;
     private int viaNameWidth;
     private boolean viaOnly;
@@ -12020,6 +12045,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                  boolean topNear,
                                  boolean firstInChat,
                                  boolean lastInChatList) {
+        petBubbleValid = false;
         if (attachedToWindow && !frozen) {
             setMessageContent(messageObject, groupedMessages, bottomNear, topNear, firstInChat, lastInChatList);
         } else {
@@ -17511,6 +17537,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         drawInternal(canvas);
     }
     public void drawInternal(Canvas canvas) {
+        petBubbleValid = false;
         if (currentMessageObject == null) {
             return;
         }
@@ -18118,6 +18145,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         if ((drawBackground || transitionParams.animateDrawBackground) && currentBackgroundDrawable != null && (currentPosition == null || isDrawSelectionBackground() && (currentMessageObject.isMusic() || currentMessageObject.isDocument())) && !(enterTransitionInProgress && !currentMessageObject.isVoice())) {
+            if (!internal && currentMessageObject != null && !currentMessageObject.shouldDrawWithoutBackground() && !currentMessageObject.isDateObject) {
+                Rect pb = currentBackgroundDrawable.getBounds();
+                if (pb != null && pb.width() > dp(32) && pb.height() > dp(12)) {
+                    float shiftX = isWidthAdaptive() ? -getBoundsLeft() : 0f;
+                    float shiftY = getStarsPriceTopPadding() + suggestionOfferTopPadding + getTopicSeparatorTopPadding();
+                    petBubbleLeft = shiftX + pb.left + dp(4);
+                    petBubbleRight = shiftX + pb.right - dp(4);
+                    // MessageDrawable reserves dp(2) internal top padding + ~0.5dp shadow inset
+                    petBubbleTop = shiftY + pb.top + dp(2.5f);
+                    petBubbleBottom = shiftY + pb.bottom - dp(2);
+                    petBubbleValid = true;
+                }
+            }
             float alphaInternal = this.alphaInternal;
             if (fromParent) {
                 alphaInternal *= getAlpha();

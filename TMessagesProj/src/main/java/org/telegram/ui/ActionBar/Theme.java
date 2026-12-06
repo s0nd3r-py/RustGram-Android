@@ -4492,11 +4492,27 @@ public class Theme {
             preferences.edit().remove("overrideThemeWallpaper").remove("selectedBackground2").apply();
         }
 
-        int switchToTheme = needSwitchToTheme();
-        if (switchToTheme == 2) {
-            applyingTheme = currentNightTheme;
+        int rustDarkOverride = me.s0nd3r.rustgram.core.RustThemeController.resolveStartupDarkOverride();
+        int switchToTheme;
+        if (rustDarkOverride != -1) {
+            boolean forceDark = rustDarkOverride == 1;
+            selectedAutoNightType = AUTO_NIGHT_TYPE_NONE;
+            ThemeInfo darkFallback = themesDict.get("Dark Blue");
+            applyingTheme = forceDark
+                    ? (currentNightTheme != null && currentNightTheme.isDark() ? currentNightTheme : darkFallback)
+                    : (defaultTheme != null ? defaultTheme : applyingTheme);
+            if (applyingTheme != null) {
+                currentDayTheme = applyingTheme;
+            }
+            switchToTheme = forceDark ? 2 : 1;
+            applyTheme(applyingTheme, false, false, false);
+        } else {
+            switchToTheme = needSwitchToTheme();
+            if (switchToTheme == 2) {
+                applyingTheme = currentNightTheme;
+            }
+            applyTheme(applyingTheme, false, false, switchToTheme == 2);
         }
-        applyTheme(applyingTheme, false, false, switchToTheme == 2);
         AndroidUtilities.runOnUIThread(Theme::checkAutoNightThemeConditions);
     }
 
@@ -4557,7 +4573,7 @@ public class Theme {
         } else {
             editor.remove("nighttheme");
         }
-        editor.apply();
+        editor.commit();
     }
 
     @SuppressLint("PrivateApi")
@@ -5835,7 +5851,7 @@ public class Theme {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     editor.putString("theme", themeInfo.getKey());
-                    editor.apply();
+                    editor.commit();
                 }
                 String[] wallpaperLink = new String[1];
                 if (themeInfo.assetName != null) {
@@ -5963,7 +5979,7 @@ public class Theme {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     editor.putString("theme", themeInfo.getKey());
-                    editor.apply();
+                    editor.commit();
                 }
                 String[] wallpaperLink = new String[1];
                 Runnable next = () -> {
@@ -6839,18 +6855,24 @@ public class Theme {
     }
 
     public static void applyRustPresetPolarity(boolean dark) {
-        if (!dark) {
+        applyRustPresetPolarity(dark, true);
+    }
+
+    public static void applyRustPresetPolarity(boolean dark, boolean persistPrimary) {
+        if (persistPrimary) {
             selectedAutoNightType = AUTO_NIGHT_TYPE_NONE;
             saveAutoNightThemeConfig();
-        }
-        if (isCurrentThemeDark() != dark) {
-            ThemeInfo target = dark ? currentNightTheme : (defaultTheme != null ? defaultTheme : currentDayTheme);
+            ThemeInfo darkFallback = themesDict.get("Dark Blue");
+            ThemeInfo target = dark
+                    ? (currentNightTheme != null && currentNightTheme.isDark() ? currentNightTheme : darkFallback)
+                    : (defaultTheme != null ? defaultTheme : currentDayTheme);
             if (target != null) {
-                applyTheme(target, true, false, dark);
-            } else {
-                applyDayNightThemeMaybe(dark);
+                currentDayTheme = target;
+                applyTheme(target, true, false, false);
             }
+            return;
         }
+        applyDayNightThemeMaybe(dark);
     }
 
     public static void applyDayNightThemeMaybe(boolean night) {
@@ -7135,7 +7157,9 @@ public class Theme {
                             if (currentTheme == themeInfo && currentTheme.currentAccentId == accent.id) {
                                 refreshThemeColors();
                                 createChatResources(ApplicationLoader.applicationContext, false);
-                                switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
+                                if (!me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
+                                    switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
+                                }
                             }
                             PatternsLoader.createLoader(true);
                             changed = true;

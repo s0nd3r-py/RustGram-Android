@@ -1,7 +1,8 @@
 use crate::pet_sprites::{
     SpriteFrame, BASE_PALETTE, DANCE_SEQUENCE, FRAMES, FRAME_BLINK, FRAME_IDLE, FRAME_LOOK_DOWN,
     FRAME_PARACHUTE_OPEN, FRAME_PARACHUTE_UNFURL, FRAME_PARTICLE_EXCL, FRAME_PARTICLE_HEART,
-    FRAME_PARTICLE_Z_BIG, FRAME_PARTICLE_Z_SMALL, FRAME_PROP_GLASSES, FRAME_PROP_MAGNIFIER,
+    FRAME_PARTICLE_NOTE, FRAME_PARTICLE_SPARKLE, FRAME_PARTICLE_STEAM, FRAME_PARTICLE_Z_BIG,
+    FRAME_PARTICLE_Z_SMALL, FRAME_PROP_COFFEE, FRAME_PROP_GLASSES, FRAME_PROP_MAGNIFIER,
     FRAME_PROP_PAGE, FRAME_SLEEP, FRAME_UMBRELLA, IDX_HIGHLIGHT, IDX_PRIMARY, IDX_SHADE,
     JUMP_SEQUENCE, LAPTOP_SEQUENCE, NIGHTCAP_SEQUENCE, SPANS, WALK_SEQUENCE, WAVE_SEQUENCE,
 };
@@ -20,6 +21,9 @@ pub enum PetAnimationState {
     Inspect = 8, // Sweeping magnifying glass across the message
     Read = 9,    // Wearing glasses & holding a page
     Laptop = 10, // Typing on laptop
+    Coffee = 11, // Sipping warm steaming pixel coffee on message bubble
+    Carried = 12, // Grabbed/dragged by user finger
+    Spin = 13,   // Celebration mid-air flip
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +73,7 @@ pub struct PetStepOutput {
     pub hit_right: f32,
     pub hit_bottom: f32,
     pub state: i32,
+    pub is_settled: bool,
     pub shadow: PetShadow,
 }
 
@@ -99,6 +104,8 @@ pub struct PetWorldState {
     parachute_timer: f32,
     inspect_phase: f32,
     inspect_excl_emitted: bool,
+    pending_chat_event: i32,
+    last_px: f32,
     particles: [FloatingParticle; 12],
     rng: u32,
 }
@@ -138,6 +145,8 @@ impl PetWorldState {
             parachute_timer: 0.0,
             inspect_phase: 0.0,
             inspect_excl_emitted: false,
+            pending_chat_event: 0,
+            last_px: 2.0,
             particles: [FloatingParticle::default(); 12],
             rng: if seed == 0 { 0x6D2B_79F5 } else { seed },
         }
@@ -146,6 +155,85 @@ impl PetWorldState {
     pub fn reset(&mut self) {
         let seed = self.rng;
         *self = Self::new(seed);
+    }
+
+    pub fn on_drag_start(&mut self, px_x: f32, px_y: f32) {
+        self.state = PetAnimationState::Carried;
+        self.grounded = false;
+        self.anchored_to_bubble = false;
+        self.standing_bubble_id = 0;
+        self.vx = 0.0;
+        self.vy = 0.0;
+        self.fall_distance = 0.0;
+        self.sleep_idle_timer = 0.0;
+        self.is_blinking = false;
+        self.x = px_x;
+        self.y = px_y + 10.0 * self.last_px.max(1.5);
+        self.anim_index = 0;
+        self.anim_timer = 0.0;
+    }
+
+    pub fn on_drag_move(&mut self, px_x: f32, px_y: f32) {
+        if self.state != PetAnimationState::Carried {
+            self.state = PetAnimationState::Carried;
+        }
+        let dx = px_x - self.x;
+        if dx.abs() > 0.5 {
+            self.facing_left = dx < 0.0;
+        }
+        self.x = px_x;
+        self.y = px_y + 10.0 * self.last_px.max(1.5);
+        self.grounded = false;
+        self.anchored_to_bubble = false;
+        self.vx = 0.0;
+        self.vy = 0.0;
+    }
+
+    pub fn on_drag_end(&mut self, vel_x: f32, vel_y: f32) {
+        let scale = self.last_px.max(1.5);
+        let max_v = 720.0 * scale;
+        self.vx = vel_x.clamp(-max_v, max_v);
+        self.vy = vel_y.clamp(-max_v, max_v);
+        if self.vx.abs() > 12.0 {
+            self.facing_left = self.vx < 0.0;
+        }
+        self.grounded = false;
+        self.anchored_to_bubble = false;
+        self.standing_bubble_id = 0;
+        self.fall_distance = 0.0;
+        self.parachute_timer = 0.0;
+        self.use_umbrella = (self.next_rand_u32() & 1) == 1;
+        self.state = if vel_x.hypot(vel_y) > 360.0 {
+            self.spawn_particle(5, self.x, self.y - 16.0 * scale);
+            PetAnimationState::Spin
+        } else {
+            PetAnimationState::Jump
+        };
+    }
+
+    pub fn on_chat_event(&mut self, event_kind: i32) {
+        if self.state == PetAnimationState::Carried {
+            return;
+        }
+        self.sleep_idle_timer = 0.0;
+        self.is_blinking = false;
+        if event_kind == 3 {
+            // Double tap -> joyous spin flip with hearts + sparkles + notes!
+            let px = self.last_px.max(1.5);
+            self.grounded = false;
+            self.anchored_to_bubble = false;
+            self.standing_bubble_id = 0;
+            self.vy = -260.0 * px;
+            self.vx = if self.facing_left { -35.0 * px } else { 35.0 * px };
+            self.state = PetAnimationState::Spin;
+            self.fall_distance = 0.0;
+            self.parachute_timer = 0.0;
+            self.spawn_particle(0, self.x - 6.0 * px, self.y - 22.0 * px);
+            self.spawn_particle(4, self.x + 6.0 * px, self.y - 24.0 * px);
+            self.spawn_particle(5, self.x, self.y - 26.0 * px);
+            return;
+        }
+        self.pending_chat_event = event_kind;
     }
 
     fn next_rand_u32(&mut self) -> u32 {
@@ -194,9 +282,11 @@ impl PetWorldState {
             (self.rand_f32() - 0.5) * 24.0
         };
         let vy = match kind {
-            0 => -52.0 - self.rand_f32() * 24.0,
-            3 => -36.0,
-            _ => -26.0 - self.rand_f32() * 14.0,
+            0 | 4 => -52.0 - self.rand_f32() * 24.0, // heart / note
+            3 => -36.0,                              // excl
+            5 => -40.0 - self.rand_f32() * 18.0,     // sparkle
+            6 => -18.0 - self.rand_f32() * 10.0,     // coffee steam
+            _ => -26.0 - self.rand_f32() * 14.0,     // Zzz
         };
         let phase = self.rand_f32() * std::f32::consts::TAU;
         let slot = &mut self.particles[idx];
@@ -208,8 +298,10 @@ impl PetWorldState {
         slot.vy = vy;
         slot.age = 0.0;
         slot.lifetime = match kind {
-            0 => 1.15,
+            0 | 4 => 1.15,
             3 => 0.85,
+            5 => 0.90,
+            6 => 1.10,
             _ => 1.65,
         };
         slot.phase = phase;
@@ -439,7 +531,7 @@ impl PetWorldState {
     fn choose_next_action(&mut self, bubbles: &[PlatformBubble], vw: f32, top_y: f32, floor_y: f32, px: f32, gravity: f32) {
         let on_real_bubble = self.anchored_to_bubble;
         let roll = self.next_rand_u32() % 100;
-        if on_real_bubble && roll < 32 {
+        if on_real_bubble && roll < 24 {
             // Magnifying glass inspect: stands on bubble top and scans message text!
             self.state = PetAnimationState::Inspect;
             self.state_timer = 3.2 + self.rand_f32() * 1.8;
@@ -447,13 +539,20 @@ impl PetWorldState {
             self.inspect_excl_emitted = false;
             self.vx = 0.0;
             self.sleep_idle_timer = 0.0;
-        } else if on_real_bubble && roll < 50 {
+        } else if on_real_bubble && roll < 38 {
             // Glasses + Page reading mode
             self.state = PetAnimationState::Read;
             self.state_timer = 3.4 + self.rand_f32() * 1.6;
             self.vx = 0.0;
             self.sleep_idle_timer = 0.0;
-        } else if roll < 64 {
+        } else if roll < 52 {
+            // Warm steaming pixel coffee break
+            self.state = PetAnimationState::Coffee;
+            self.state_timer = 3.6 + self.rand_f32() * 1.8;
+            self.particle_timer = 0.1;
+            self.vx = 0.0;
+            self.sleep_idle_timer = 0.0;
+        } else if roll < 66 {
             // Laptop typing animation from clawd.json
             self.state = PetAnimationState::Laptop;
             self.state_timer = 3.2 + self.rand_f32() * 1.6;
@@ -461,7 +560,7 @@ impl PetWorldState {
             self.anim_timer = 0.0;
             self.vx = 0.0;
             self.sleep_idle_timer = 0.0;
-        } else if roll < 84 {
+        } else if roll < 82 {
             // Calm stroll across bubble top
             self.state = PetAnimationState::Walk;
             self.facing_left = (self.next_rand_u32() & 1) == 1;
@@ -494,6 +593,7 @@ impl PetWorldState {
         accent_argb: u32,
     ) -> PetStepOutput {
         let px = pixel_size.max(1.0);
+        self.last_px = px;
         let vw = viewport_w.max(64.0);
         let vh = viewport_h.max(64.0);
         let top_y = top_inset.max(0.0);
@@ -503,9 +603,33 @@ impl PetWorldState {
 
         if !self.initialized {
             self.pick_spawn(bubbles, vw, top_y, floor_y, px);
-        } else if !self.anchored_to_bubble && self.grounded && !bubbles.is_empty() {
+        } else if self.state != PetAnimationState::Carried && !self.anchored_to_bubble && self.grounded && !bubbles.is_empty() {
             // Chat messages finished laying out after opening -> immediately perch onto a real bubble!
             self.pick_spawn(bubbles, vw, top_y, floor_y, px);
+        }
+
+        if self.pending_chat_event != 0 && self.state != PetAnimationState::Carried {
+            let ev = self.pending_chat_event;
+            self.pending_chat_event = 0;
+            self.sleep_idle_timer = 0.0;
+            if ev == 1 {
+                // Message sent: happy wave + gold sparkles
+                self.state = PetAnimationState::Wave;
+                self.state_timer = 1.5;
+                self.anim_index = 0;
+                self.anim_timer = 0.0;
+                self.spawn_particle(5, self.x - 6.0 * px, self.y - 22.0 * px);
+                self.spawn_particle(5, self.x + 6.0 * px, self.y - 24.0 * px);
+            } else if ev == 2 {
+                // Incoming message: pop "!" and hop to inspect newest visible bubble
+                self.spawn_particle(3, self.x + 2.0 * px, self.y - 24.0 * px);
+                if !self.try_jump_to_bubble(bubbles, vw, top_y, floor_y, px, gravity) {
+                    self.state = PetAnimationState::Inspect;
+                    self.state_timer = 3.0;
+                    self.inspect_phase = 0.0;
+                    self.inspect_excl_emitted = true;
+                }
+            }
         }
 
         // Scroll delta wakes sleeping pet cleanly
@@ -584,19 +708,41 @@ impl PetWorldState {
 
         self.update_particles(dt);
 
-        if self.grounded {
+        if self.state == PetAnimationState::Carried {
+            self.advance_sequence(dt, &DANCE_SEQUENCE);
+        } else if self.grounded {
             match self.state {
                 PetAnimationState::Dance => {
                     self.state_timer -= dt;
                     self.particle_timer += dt;
                     if self.particle_timer >= 0.28 {
                         self.particle_timer = 0.0;
-                        self.spawn_particle(0, self.x, self.y - 20.0 * px);
+                        let p_kind = if (self.next_rand_u32() & 1) == 0 { 0 } else { 4 };
+                        self.spawn_particle(p_kind, self.x, self.y - 20.0 * px);
                     }
                     self.advance_sequence(dt, &DANCE_SEQUENCE);
                     if self.state_timer <= 0.0 {
                         self.state = PetAnimationState::Idle;
                         self.patrol_timer = 1.6;
+                    }
+                }
+                PetAnimationState::Coffee => {
+                    self.state_timer -= dt;
+                    self.particle_timer += dt;
+                    if self.particle_timer >= 0.42 {
+                        self.particle_timer = 0.0;
+                        let steam_x = if self.facing_left { self.x - 10.0 * px } else { self.x + 10.0 * px };
+                        self.spawn_particle(6, steam_x, self.y - 11.0 * px);
+                    }
+                    self.blink_timer -= dt;
+                    if self.blink_timer <= 0.0 {
+                        self.is_blinking = !self.is_blinking;
+                        self.blink_timer = if self.is_blinking { 0.14 } else { 2.0 };
+                    }
+                    if self.state_timer <= 0.0 {
+                        self.is_blinking = false;
+                        self.state = PetAnimationState::Idle;
+                        self.patrol_timer = 1.6 + self.rand_f32() * 1.4;
                     }
                 }
                 PetAnimationState::Wave => {
@@ -708,6 +854,7 @@ impl PetWorldState {
         } else {
             // Airborne physics
             let prev_y = self.y;
+            let was_spinning = self.state == PetAnimationState::Spin;
             self.vy += gravity * dt;
             if self.vy > 0.0 {
                 self.fall_distance += self.vy * dt;
@@ -724,6 +871,9 @@ impl PetWorldState {
                     self.vy = max_glide_vy;
                 }
                 self.x += (self.parachute_timer * 4.5).sin() * 18.0 * px * dt;
+            } else if was_spinning {
+                self.state = PetAnimationState::Spin;
+                self.advance_sequence(dt, &DANCE_SEQUENCE);
             } else if self.vy < 0.0 {
                 self.state = PetAnimationState::Jump;
                 self.advance_sequence(dt, &JUMP_SEQUENCE);
@@ -744,6 +894,12 @@ impl PetWorldState {
                 self.x = max_x;
                 self.vx = -self.vx.abs() * 0.7;
                 self.facing_left = true;
+            }
+            if self.y < top_y + 18.0 * px {
+                self.y = top_y + 18.0 * px;
+                if self.vy < 0.0 {
+                    self.vy = -self.vy * 0.45;
+                }
             }
 
             if self.vy >= 0.0 {
@@ -812,7 +968,9 @@ impl PetWorldState {
                     JUMP_SEQUENCE[5]
                 }
             }
-            PetAnimationState::Dance => DANCE_SEQUENCE[self.anim_index % DANCE_SEQUENCE.len()],
+            PetAnimationState::Dance | PetAnimationState::Carried | PetAnimationState::Spin => {
+                DANCE_SEQUENCE[self.anim_index % DANCE_SEQUENCE.len()]
+            }
             PetAnimationState::Wave => WAVE_SEQUENCE[self.anim_index % WAVE_SEQUENCE.len()],
             PetAnimationState::Laptop => LAPTOP_SEQUENCE[self.anim_index % LAPTOP_SEQUENCE.len()],
             PetAnimationState::Inspect | PetAnimationState::Read => {
@@ -822,14 +980,14 @@ impl PetWorldState {
                     FRAME_LOOK_DOWN
                 }
             }
-            PetAnimationState::Sleep => FRAME_SLEEP,
-            PetAnimationState::Idle => {
+            PetAnimationState::Coffee | PetAnimationState::Idle => {
                 if self.is_blinking {
                     FRAME_BLINK
                 } else {
                     FRAME_IDLE
                 }
             }
+            PetAnimationState::Sleep => FRAME_SLEEP,
         };
 
         let body_frame = FRAMES[body_idx];
@@ -889,18 +1047,33 @@ impl PetWorldState {
                 let pgy = (origin_y + 6.5 * px).round();
                 emit_frame(page, pgx, pgy, px, false, &palette, out_rects, out_colors, &mut written, cap);
             }
+            PetAnimationState::Coffee => {
+                let cup = FRAMES[FRAME_PROP_COFFEE];
+                let cx = if self.facing_left {
+                    (origin_x - 3.0 * px).round()
+                } else {
+                    (origin_x + (body_frame.width as f32 - 5.0) * px).round()
+                };
+                let cy = (origin_y + 8.0 * px).round();
+                emit_frame(cup, cx, cy, px, self.facing_left, &palette, out_rects, out_colors, &mut written, cap);
+            }
             _ => {}
         }
 
-        // Particles (hearts, Zzz, !)
+        // Particles (hearts, Zzz, !, notes, sparkles, steam)
+        let mut any_particles = false;
         for p in &self.particles {
             if !p.active {
                 continue;
             }
+            any_particles = true;
             let pf_idx = match p.kind {
                 0 => FRAME_PARTICLE_HEART,
                 1 => FRAME_PARTICLE_Z_BIG,
                 3 => FRAME_PARTICLE_EXCL,
+                4 => FRAME_PARTICLE_NOTE,
+                5 => FRAME_PARTICLE_SPARKLE,
+                6 => FRAME_PARTICLE_STEAM,
                 _ => FRAME_PARTICLE_Z_SMALL,
             };
             let pf = FRAMES[pf_idx];
@@ -912,7 +1085,7 @@ impl PetWorldState {
             emit_frame_with_alpha(pf, px_x, px_y, p_scale, false, a_byte, &palette, out_rects, out_colors, &mut written, cap);
         }
 
-        // Ground shadow projection on nearest surface below Clawd
+        // Ground shadow projection on nearest surface below Clawd (flush with bubble roof!)
         let mut shadow_y = floor_y;
         for &b in bubbles {
             if self.x >= b.left && self.x <= b.right && b.top >= self.y - 2.0 * px && b.top < shadow_y {
@@ -923,11 +1096,16 @@ impl PetWorldState {
         let shadow_fade = (1.0 - dist_to_ground / (90.0 * px)).clamp(0.18, 1.0);
         let shadow = PetShadow {
             cx: self.x,
-            cy: shadow_y + 1.0 * px,
+            cy: shadow_y,
             rx: 9.0 * px * (0.65 + 0.35 * shadow_fade),
-            ry: 2.2 * px * (0.65 + 0.35 * shadow_fade),
+            ry: 1.8 * px * (0.65 + 0.35 * shadow_fade),
             alpha: (72.0 * shadow_fade) as i32,
         };
+
+        let is_settled = self.grounded
+            && !any_particles
+            && scroll_dy.abs() < 0.01
+            && matches!(self.state, PetAnimationState::Idle | PetAnimationState::Sleep | PetAnimationState::Read);
 
         PetStepOutput {
             rect_count: written,
@@ -936,6 +1114,7 @@ impl PetWorldState {
             hit_right: origin_x + body_w_px,
             hit_bottom: self.y,
             state: self.state as i32,
+            is_settled,
             shadow,
         }
     }
@@ -1152,5 +1331,30 @@ mod tests {
         let out = world.step(0.016, 0.0, &[], 360.0, 640.0, 40.0, 40.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
         assert_eq!(world.state, PetAnimationState::Dance);
         assert!(out.rect_count > 10);
+    }
+
+    #[test]
+    fn drag_throw_and_chat_events_work() {
+        let mut world = PetWorldState::new(77);
+        let mut rects = [0.0f32; 640 * 4];
+        let mut colors = [0i32; 640];
+        let bubbles = [PlatformBubble {
+            id: 500,
+            left: 30.0,
+            top: 320.0,
+            right: 280.0,
+            bottom: 400.0,
+        }];
+        world.step(0.016, 0.0, &bubbles, 360.0, 640.0, 40.0, 40.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+        world.on_drag_start(150.0, 120.0);
+        assert_eq!(world.state, PetAnimationState::Carried);
+        world.on_drag_move(175.0, 140.0);
+        assert!((world.x - 175.0).abs() < 0.01);
+        world.on_drag_end(420.0, -320.0);
+        assert!(!world.grounded);
+
+        world.on_chat_event(1);
+        let out = world.step(0.016, 0.0, &bubbles, 360.0, 640.0, 40.0, 40.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+        assert_eq!(out.state, PetAnimationState::Wave as i32);
     }
 }

@@ -109,6 +109,21 @@ object RustThemeController {
     }
 
     @JvmStatic
+    fun resolveStartupDarkOverride(): Int {
+        val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
+        if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST) {
+            return -1
+        }
+        val preset = RustEventDispatcher.themePreset(rawPresetId) ?: return -1
+        return if (preset.dark) 1 else 0
+    }
+
+    @JvmStatic
+    fun hasCustomRustScheme(): Boolean {
+        return CherrygramAppearanceConfig.colorSchemeId.isNotEmpty()
+    }
+
+    @JvmStatic
     fun applyColorScheme(presetId: String, fragment: BaseFragment?) {
         CherrygramAppearanceConfig.colorSchemeId = presetId
         if (presetId == SCHEME_AUTO_RUST) {
@@ -118,13 +133,28 @@ object RustThemeController {
                 Theme.AUTO_NIGHT_TYPE_NONE
             }
             Theme.saveAutoNightThemeConfig()
+            val systemDark = if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) {
+                val cfg = org.telegram.messenger.ApplicationLoader.applicationContext?.resources?.configuration
+                val mode = (cfg?.uiMode ?: 0) and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            } else {
+                false
+            }
+            Theme.applyRustPresetPolarity(systemDark, false)
         } else if (presetId.isNotEmpty()) {
             val preset = RustEventDispatcher.themePreset(presetId)
             if (preset != null) {
                 Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
                 Theme.saveAutoNightThemeConfig()
-                Theme.applyRustPresetPolarity(preset.dark)
+                Theme.applyRustPresetPolarity(preset.dark, true)
             }
+        } else {
+            Theme.selectedAutoNightType = if (android.os.Build.VERSION.SDK_INT >= 29) {
+                Theme.AUTO_NIGHT_TYPE_SYSTEM
+            } else {
+                Theme.AUTO_NIGHT_TYPE_NONE
+            }
+            Theme.saveAutoNightThemeConfig()
         }
         Theme.refreshThemeColors(true, false)
         AndroidUtilities.runOnUIThread {
@@ -182,7 +212,7 @@ object RustThemeController {
     fun applyBubbleRadius(radiusDp: Int, rebuild: Boolean = true) {
         val clamped = radiusDp.coerceIn(4, 24)
         SharedConfig.bubbleRadius = clamped
-        MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", clamped).apply()
+        MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", clamped).commit()
         if (rebuild) {
             Theme.applyCommonTheme()
         }
@@ -204,9 +234,14 @@ object RustThemeController {
         if (!RustEventDispatcher.ensureInitialized()) {
             return
         }
+        val effectiveDark = if (rawPresetId != SCHEME_AUTO_RUST && presetId.isNotEmpty()) {
+            RustEventDispatcher.themePreset(presetId)?.dark ?: currentDark
+        } else {
+            currentDark
+        }
         val sheet = RustEventDispatcher.compileStyleSheet(
             uiStyle,
-            currentDark,
+            effectiveDark,
             presetId,
             0
         ) ?: return

@@ -3587,23 +3587,26 @@ impl ConnectionsManagerActor {
                 });
             }
 
+            let is_official_api = self.current_api_id == 4 || self.current_api_id == 6;
             let mut params = Vec::new();
-            if !self.current_reg_id.is_empty() {
+            if !self.current_reg_id.is_empty() && !self.current_reg_id.starts_with("__") {
                 params.push(TlJsonObjectValue {
                     key: "device_token".to_string(),
                     value: JsonValue::String(self.current_reg_id.clone()),
                 });
             }
-            if !self.cert_fingerprint.is_empty() {
+            if is_official_api && !self.cert_fingerprint.is_empty() {
                 params.push(TlJsonObjectValue {
                     key: "data".to_string(),
                     value: JsonValue::String(self.cert_fingerprint.clone()),
                 });
             }
-            params.push(TlJsonObjectValue {
-                key: "installer".to_string(),
-                value: JsonValue::String(self.installer.clone()),
-            });
+            if is_official_api {
+                params.push(TlJsonObjectValue {
+                    key: "installer".to_string(),
+                    value: JsonValue::String(self.installer.clone()),
+                });
+            }
             params.push(TlJsonObjectValue {
                 key: "package_id".to_string(),
                 value: JsonValue::String(self.package.clone()),
@@ -3639,6 +3642,11 @@ impl ConnectionsManagerActor {
             } else {
                 self.current_app_version.clone()
             };
+            let lang_pack = if is_official_api {
+                "android".to_string()
+            } else {
+                String::new()
+            };
 
             let inner = std::mem::replace(&mut req.payload, RpcPayload::HelpGetConfig);
             let init_conn = RpcPayload::InitConnection {
@@ -3648,7 +3656,7 @@ impl ConnectionsManagerActor {
                 system_version,
                 app_version,
                 system_lang_code: self.current_system_lang_code.clone(),
-                lang_pack: "android".to_string(),
+                lang_pack,
                 lang_code,
                 proxy,
                 params,

@@ -372,7 +372,7 @@ public class DownscaleScrollableNoiseSuppressor {
     private final Blur3HashImpl builder = new Blur3HashImpl();
     private boolean scrollSettling;
     private long lastSettlingUpdateNs;
-    private static final long SETTLING_BLUR_INTERVAL_NS = 24_000_000L; // ~41Hz during fast fling, full 120/144Hz otherwise
+    private static final long SETTLING_BLUR_INTERVAL_NS = 36_000_000L; // ~28Hz during fast fling, full 120/144Hz otherwise
 
     public void setScrollSettling(boolean settling) {
         if (this.scrollSettling != settling) {
