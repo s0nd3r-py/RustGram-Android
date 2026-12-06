@@ -67,6 +67,9 @@ object CherrygramPreferencesNavigator {
     fun createRustEngine(fragment: BaseFragment): BaseFragment =
         RustEnginePreferencesEntry().also(fragment::presentFragment)
 
+    fun createBannerAndActivity(fragment: BaseFragment): BaseFragment =
+        BannerAndActivityPreferencesEntry().also(fragment::presentFragment)
+
     @JvmOverloads
     fun createDonate(fragment: BaseFragment, force: Boolean = false): BaseFragment =
         DonatesPreferencesEntry().forceShowDonates(force).also(fragment::presentFragment)

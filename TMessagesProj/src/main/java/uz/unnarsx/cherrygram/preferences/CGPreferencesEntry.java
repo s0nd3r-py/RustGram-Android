@@ -60,6 +60,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int alternativeSupportRow = 10;
     private final int rustEngineRow = 11;
     private final int pluginsRow = 12;
+    private final int bannerActivityRow = 13;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -136,6 +137,17 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                         true
                 )
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance)
+        );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
+                        bannerActivityRow,
+                        0xFF3E8BE8, 0xFF1D5BB5,
+                        R.drawable.msg_openprofile,
+                        getString(R.string.RG_BannerAndActivity),
+                        getString(R.string.RG_Banner_Header) + " · " + getString(R.string.RG_Presence_Header),
+                        true
+                )
+                .slug("rg_banner_and_activity")
         );
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
@@ -263,6 +275,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createAbout(this);
         } else if (item.id == rustEngineRow) {
             CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
+        } else if (item.id == bannerActivityRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(this);
         } else if (item.id == pluginsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createPlugins(this);
         } else if (item.id == supportRow) {

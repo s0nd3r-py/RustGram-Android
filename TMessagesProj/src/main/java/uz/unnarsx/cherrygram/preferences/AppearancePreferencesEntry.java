@@ -80,6 +80,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdSizeRow = 21;
     private final int clawdColorRow = 22;
     private final int clawdCompanionRow = 23;
+    private final int clawdRealtimeRow = 24;
     private ClawdPetPreviewView clawdPreviewView;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -175,6 +176,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
                 .slug("clawdCompanionMode")
+        );
+        items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
+                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
+                .slug("clawdRealtimeSync")
         );
         items.add(UItem.asShadow(getString(R.string.RG_ClawdPet_Desc)));
 
@@ -397,6 +402,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             showClawdColorDialog(view);
         } else if (item.id == clawdCompanionRow) {
             showClawdCompanionDialog(view);
+        } else if (item.id == clawdRealtimeRow) {
+            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
+            CherrygramAppearanceConfig.INSTANCE.setPetRealtimeSync(next);
+            SettingsHelper.updateCheckState(view, next);
         }
     }
 

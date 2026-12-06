@@ -7171,6 +7171,33 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private long lastPresenceBatchAtMs = 0L;
+
+    private void prefetchVisibleDmPresences() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - lastPresenceBatchAtMs < 30_000L) {
+            return;
+        }
+        ArrayList<TLRPC.Dialog> dialogs = getDialogsArray(currentAccount, dialogsType, folderId, false);
+        if (dialogs == null || dialogs.isEmpty()) {
+            return;
+        }
+        ArrayList<Long> userIds = new ArrayList<>();
+        for (int i = 0; i < dialogs.size() && userIds.size() < 25; i++) {
+            long did = dialogs.get(i).id;
+            if (did > 0) {
+                TLRPC.User u = getMessagesController().getUser(did);
+                if (u != null && !u.bot && !UserObject.isUserSelf(u)) {
+                    userIds.add(did);
+                }
+            }
+        }
+        if (!userIds.isEmpty()) {
+            lastPresenceBatchAtMs = now;
+            me.s0nd3r.rustgram.presence.RustPresenceSync.fetchPresenceBatchAsync(userIds, map -> null);
+        }
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -7195,6 +7222,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         if (!onlySelect && folderId == 0 && communityId == 0) {
             getMediaDataController().checkStickers(MediaDataController.TYPE_EMOJI);
+            prefetchVisibleDmPresences();
         }
         if (searchViewPager != null) {
             searchViewPager.onResume();
