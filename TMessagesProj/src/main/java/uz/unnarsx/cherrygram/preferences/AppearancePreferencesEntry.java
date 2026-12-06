@@ -79,6 +79,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdModeRow = 20;
     private final int clawdSizeRow = 21;
     private final int clawdColorRow = 22;
+    private final int clawdCompanionRow = 23;
     private ClawdPetPreviewView clawdPreviewView;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -171,6 +172,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
                 .slug("clawdPetColor")
+        );
+        items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
+                .slug("clawdCompanionMode")
         );
         items.add(UItem.asShadow(getString(R.string.RG_ClawdPet_Desc)));
 
@@ -391,6 +395,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             showClawdSizeDialog(view);
         } else if (item.id == clawdColorRow) {
             showClawdColorDialog(view);
+        } else if (item.id == clawdCompanionRow) {
+            showClawdCompanionDialog(view);
         }
     }
 
@@ -443,6 +449,19 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Color), CherrygramAppearanceConfig.INSTANCE.getClawdPetColor(), getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setClawdPetColor(idx);
             SettingsHelper.updateButtonValue(view, getClawdColorValueText());
+            syncClawdPetState();
+            updateRows(true);
+        });
+    }
+
+    private void showClawdCompanionDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        titles.add(getString(R.string.RG_ClawdPet_Companion_Auto));
+        titles.add(getString(R.string.RG_ClawdPet_Companion_Always));
+        titles.add(getString(R.string.RG_ClawdPet_Companion_Off));
+        PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Companion), CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode(), getContext(), idx -> {
+            CherrygramAppearanceConfig.INSTANCE.setClawdCompanionMode(idx);
+            SettingsHelper.updateButtonValue(view, getClawdCompanionValueText());
             syncClawdPetState();
             updateRows(true);
         });
@@ -560,6 +579,14 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             case CherrygramAppearanceConfig.CLAWD_COLOR_RUST_ORANGE -> getString(R.string.RG_ClawdPet_Color_RustOrange);
             case CherrygramAppearanceConfig.CLAWD_COLOR_THEME_ACCENT -> getString(R.string.RG_ClawdPet_Color_ThemeAccent);
             default -> getString(R.string.RG_ClawdPet_Color_Classic);
+        };
+    }
+
+    private String getClawdCompanionValueText() {
+        return switch (CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode()) {
+            case CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS -> getString(R.string.RG_ClawdPet_Companion_Always);
+            case CherrygramAppearanceConfig.CLAWD_COMPANION_OFF -> getString(R.string.RG_ClawdPet_Companion_Off);
+            default -> getString(R.string.RG_ClawdPet_Companion_Auto);
         };
     }
 

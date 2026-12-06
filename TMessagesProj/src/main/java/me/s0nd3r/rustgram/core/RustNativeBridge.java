@@ -64,6 +64,19 @@ public final class RustNativeBridge {
 
     public static native void nativePetNotifyEvent(long handle, int eventKind);
 
+    public static native void nativePetTapCompanion(long handle);
+
+    public static native void nativePetSetTyping(long handle, boolean typing);
+
+    public static native void nativePetSetCompanion(
+            long handle,
+            boolean active,
+            boolean companionTyping,
+            long pairSeed,
+            boolean isLowerId,
+            double serverTimeSec
+    );
+
     public static native int nativePetStep(
             long handle,
             float dtSec,

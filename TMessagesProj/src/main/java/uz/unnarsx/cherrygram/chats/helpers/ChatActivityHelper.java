@@ -150,6 +150,7 @@ public class ChatActivityHelper extends BaseController {
     public final static int OPTION_SUMMARIZE_GEMINI = 2033;
     public final static int OPTION_ADVANCED_SEARCH = 2034;
     public final static int OPTION_SELECT_MESSAGE = 2035;
+    public final static int OPTION_TOGGLE_COMPANION_CLAWD = 2036;
     /** Cherrygram chat options constant id's finish */
 
     /** ActionBar options start */
@@ -165,6 +166,15 @@ public class ChatActivityHelper extends BaseController {
             createSearchWithIDAlert(chatActivity);
         } else if (id == OPTION_JUMP_TO_BEGINNING) {
             chatActivity.jumpToDate(2);
+        } else if (id == OPTION_TOGGLE_COMPANION_CLAWD) {
+            long dlgId = chatActivity.getDialogId();
+            boolean next = !uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.isCompanionEnabledForDialog(dlgId);
+            uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.setCompanionEnabledForDialog(dlgId, next);
+            chatActivity.syncClawdCompanionState();
+            BulletinFactory.of(chatActivity).createSimpleBulletin(
+                    R.raw.info,
+                    LocaleController.getString(next ? R.string.RG_ClawdPet_Companion_ChatEnabled : R.string.RG_ClawdPet_Companion_ChatDisabled)
+            ).show();
         } else if (id == OPTION_DELETE_ALL_FROM_SELF) {
             chatActivity.getMessageHelper().createDeleteHistoryAlert(chatActivity, currentChat, forumTopic, mergeDialogId, chatActivity.getResourceProvider());
         } else if (id == OPTION_UPGRADE_GROUP) {
