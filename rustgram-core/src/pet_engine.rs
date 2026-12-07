@@ -2065,14 +2065,20 @@ impl PetWorldState {
                 self.companion.on_drag_end(self.companion.remote_vel.0 * 0.4, self.companion.remote_vel.1 * 0.4);
             }
 
-            // Momentum transfer when throwing one pet into the other
-            if self.primary.initialized && self.companion.initialized {
+            // Momentum transfer when throwing one pet into the other (outside choreographed social beats)
+            if !self.social_active && self.primary.initialized && self.companion.initialized {
                 let dx = self.companion.x - self.primary.x;
                 let dy = self.companion.y - self.primary.y;
                 if dx.hypot(dy) <= 22.0 * px {
                     let p_speed = self.primary.vx.hypot(self.primary.vy);
                     let c_speed = self.companion.vx.hypot(self.companion.vy);
-                    if !self.primary.grounded && p_speed > 95.0 * px && !self.local_dragging_companion && self.companion.state != PetAnimationState::Carried {
+                    let p_throw_air = !self.primary.grounded
+                        && !matches!(self.primary.state, PetAnimationState::Spin | PetAnimationState::Parachute)
+                        && p_speed > 130.0 * px;
+                    let c_throw_air = !self.companion.grounded
+                        && !matches!(self.companion.state, PetAnimationState::Spin | PetAnimationState::Parachute)
+                        && c_speed > 130.0 * px;
+                    if p_throw_air && !self.local_dragging_companion && self.companion.state != PetAnimationState::Carried {
                         self.companion.grounded = false;
                         self.companion.anchored_to_bubble = false;
                         self.companion.vx += self.primary.vx * 0.65;
@@ -2080,7 +2086,7 @@ impl PetWorldState {
                         self.primary.vx *= -0.35;
                         self.primary.vy *= -0.35;
                         self.companion.spawn_particle(4, self.companion.x, self.companion.y - 16.0 * px);
-                    } else if !self.companion.grounded && c_speed > 95.0 * px && !self.local_dragging_primary && self.primary.state != PetAnimationState::Carried {
+                    } else if c_throw_air && !self.local_dragging_primary && self.primary.state != PetAnimationState::Carried {
                         self.primary.grounded = false;
                         self.primary.anchored_to_bubble = false;
                         self.primary.vx += self.companion.vx * 0.65;

@@ -5509,8 +5509,9 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                                     encryptedChat = MessagesController.getInstance(currentAccount).getEncryptedChat(DialogObject.getEncryptedChatId(obj.getDialogId()));
                                 }
 
+                                final ArrayList<Long> finalRandomIds = random_ids;
                                 final TLRPC.EncryptedChat finalEncChat = encryptedChat;
-                                MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(arr, random_ids, finalEncChat, obj.getDialogId(), obj.getQuickReplyId(), deleteForAll[0], obj.getChatMode()));
+                                MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(arr, finalRandomIds, finalEncChat, obj.getDialogId(), obj.getQuickReplyId(), deleteForAll[0], obj.getChatMode()));
                             }
                         } else if (!avatarsArr.isEmpty()) {
                             if (currentIndex < 0 || currentIndex >= avatarsArr.size()) {

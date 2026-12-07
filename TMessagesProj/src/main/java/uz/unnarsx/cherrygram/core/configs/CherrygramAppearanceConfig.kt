@@ -23,6 +23,7 @@ import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.donates.DonatesManager.verifiedUserIds
 import uz.unnarsx.cherrygram.preferences.boolean
 import uz.unnarsx.cherrygram.preferences.int
+import uz.unnarsx.cherrygram.preferences.long
 import uz.unnarsx.cherrygram.preferences.string
 
 object CherrygramAppearanceConfig {
