@@ -252,14 +252,14 @@ public class ConnectionsManager extends BaseController {
         if (systemLangCode.trim().length() == 0) {
             systemLangCode = "en";
         }
-        if (deviceModel.trim().length() == 0) {
-            deviceModel = "Android unknown";
+        if (deviceModel.trim().length() == 0 || deviceModel.toLowerCase(java.util.Locale.US).contains("desktop")) {
+            deviceModel = "Android Device";
         }
         if (appVersion.trim().length() == 0) {
-            appVersion = "App version unknown";
+            appVersion = "13.2.2 (7304)";
         }
-        if (systemVersion.trim().length() == 0) {
-            systemVersion = "SDK Unknown";
+        if (systemVersion.trim().length() == 0 || systemVersion.toLowerCase(java.util.Locale.US).contains("desktop")) {
+            systemVersion = "SDK " + Build.VERSION.SDK_INT;
         }
         getUserConfig().loadConfig();
         String pushString = getRegId();

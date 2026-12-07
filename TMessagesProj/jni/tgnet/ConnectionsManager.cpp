@@ -3244,7 +3244,7 @@ std::unique_ptr<TLObject> ConnectionsManager::wrapInLayer(TLObject *object, Data
             request->api_id = currentApiId;
             request->app_version = currentAppVersion;
             request->lang_code = currentLangCode;
-            request->lang_pack = isOfficialApi ? "android" : "";
+            request->lang_pack = "android";
             request->system_lang_code = currentSystemLangCode;
 
 
@@ -3313,7 +3313,7 @@ std::unique_ptr<TLObject> ConnectionsManager::wrapInLayer(TLObject *object, Data
                 request->proxy->port = proxyPort;
             }
 
-            if (datacenter == nullptr || datacenter->isCdnDatacenter) {
+            if (datacenter != nullptr && datacenter->isCdnDatacenter) {
                 request->device_model = "n/a";
                 request->system_version = "n/a";
             } else {
@@ -3323,14 +3323,14 @@ std::unique_ptr<TLObject> ConnectionsManager::wrapInLayer(TLObject *object, Data
             if (request->lang_code.empty()) {
                 request->lang_code = "en";
             }
-            if (request->device_model.empty()) {
-                request->device_model = "n/a";
+            if (request->device_model.empty() || request->device_model.find("Desktop") != std::string::npos) {
+                request->device_model = "Android Device";
             }
             if (request->app_version.empty()) {
-                request->app_version = "n/a";
+                request->app_version = "13.2.2 (7304)";
             }
-            if (request->system_version.empty()) {
-                request->system_version = "n/a";
+            if (request->system_version.empty() || request->system_version.find("Desktop") != std::string::npos) {
+                request->system_version = "SDK 35";
             }
             auto request2 = new invokeWithLayer();
             request2->layer = currentLayer;

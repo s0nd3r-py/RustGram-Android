@@ -3748,7 +3748,7 @@ public class GroupCallActivity extends BottomSheet implements NotificationCenter
                             });
                             final ArrayList<Integer> ids = new ArrayList<>();
                             ids.add(invited.msg_id);
-                            MessagesController.getInstance(currentAccount).deleteMessages(ids, null, null, 0, 0, true, 0);
+                            MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(ids, null, null, 0, 0, true, 0));
                             if (call != null) {
                                 call.invitedUsers.remove(uid);
                                 call.invitedUsersMap.remove(uid);

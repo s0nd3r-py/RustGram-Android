@@ -3622,31 +3622,14 @@ impl ConnectionsManagerActor {
                 });
             }
 
-            let device_model = if !self.datacenters.contains_key(&dc_id) || is_cdn || self.current_device_model.is_empty() {
-                "n/a".to_string()
-            } else {
-                self.current_device_model.clone()
-            };
-            let system_version = if !self.datacenters.contains_key(&dc_id) || is_cdn || self.current_system_version.is_empty() {
-                "n/a".to_string()
-            } else {
-                self.current_system_version.clone()
-            };
-            let lang_code = if self.current_lang_code.is_empty() {
-                "en".to_string()
-            } else {
-                self.current_lang_code.clone()
-            };
-            let app_version = if self.current_app_version.is_empty() {
-                "n/a".to_string()
-            } else {
-                self.current_app_version.clone()
-            };
-            let lang_pack = if is_official_api {
-                "android".to_string()
-            } else {
-                String::new()
-            };
+            let (device_model, system_version, lang_code, app_version, lang_pack) =
+                sanitize_init_connection_fields(
+                    is_cdn,
+                    &self.current_device_model,
+                    &self.current_system_version,
+                    &self.current_app_version,
+                    &self.current_lang_code,
+                );
 
             let inner = std::mem::replace(&mut req.payload, RpcPayload::HelpGetConfig);
             let init_conn = RpcPayload::InitConnection {
@@ -5357,4 +5340,69 @@ fn base64_url_decode(input: &str) -> Vec<u8> {
         }
     }
     out
+}
+
+fn sanitize_init_connection_fields(
+    is_cdn: bool,
+    raw_device: &str,
+    raw_system: &str,
+    raw_app_version: &str,
+    raw_lang_code: &str,
+) -> (String, String, String, String, String) {
+    let dev = raw_device.trim();
+    let device_model = if is_cdn {
+        "n/a".to_string()
+    } else if dev.is_empty() || dev.to_ascii_lowercase().contains("desktop") {
+        "Android Device".to_string()
+    } else {
+        dev.to_string()
+    };
+
+    let sys = raw_system.trim();
+    let system_version = if is_cdn {
+        "n/a".to_string()
+    } else if sys.is_empty() || sys.to_ascii_lowercase().contains("desktop") {
+        // Extract trailing SDK number if e.g. "Desktop, SDK 36" was ever supplied.
+        let sdk_part = sys
+            .split(',')
+            .map(str::trim)
+            .find(|p| p.to_ascii_uppercase().starts_with("SDK "))
+            .unwrap_or("SDK 35");
+        sdk_part.to_string()
+    } else {
+        sys.to_string()
+    };
+
+    let lang_code = if raw_lang_code.trim().is_empty() {
+        "en".to_string()
+    } else {
+        raw_lang_code.trim().to_string()
+    };
+    let app_version = if raw_app_version.trim().is_empty() {
+        "13.2.2 (7304)".to_string()
+    } else {
+        raw_app_version.trim().to_string()
+    };
+    (device_model, system_version, lang_code, app_version, "android".to_string())
+}
+
+#[cfg(test)]
+mod init_connection_tests {
+    use super::sanitize_init_connection_fields;
+
+    #[test]
+    fn sanitize_uses_android_lang_pack_and_strips_desktop() {
+        let (dev, sys, lang, app, pack) = sanitize_init_connection_fields(
+            false,
+            "Xiaomi 25062RN2DE",
+            "Desktop, SDK 36",
+            "13.2.2 (73510)",
+            "ru",
+        );
+        assert_eq!(dev, "Xiaomi 25062RN2DE");
+        assert_eq!(sys, "SDK 36");
+        assert_eq!(lang, "ru");
+        assert_eq!(app, "13.2.2 (73510)");
+        assert_eq!(pack, "android");
+    }
 }

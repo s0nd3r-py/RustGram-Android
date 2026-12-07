@@ -171,7 +171,7 @@ public class MessageHelper extends BaseController {
                         CherrygramLogger.e(e);
                     }
                 });
-                deleteUserHistoryWithSearch(fragment, -chat.id, forumTopic != null ? forumTopic.id : 0, forumTopic != null ? forumTopic.id : 0, mergeDialogId, before == -1 ? getConnectionsManager().getCurrentTime() : before, (count, deleteAction) -> {
+                deleteUserHistoryWithSearch(fragment, -chat.id, forumTopic != null ? forumTopic.id : 0, forumTopic != null ? forumTopic.id : 0, mergeDialogId, before == -1 ? getConnectionsManager().getCurrentTime() : before, true, (count, deleteAction) -> {
                     showDeleteHistoryBulletin(fragment, count, true, deleteAction, resourcesProvider);
                     AndroidUtilities.runOnUIThread(() -> {
                         try {
@@ -292,10 +292,19 @@ public class MessageHelper extends BaseController {
     }
 
     public void deleteUserHistoryWithSearch(BaseFragment fragment, final long dialogId, final int topicId) {
-        deleteUserHistoryWithSearch(fragment, dialogId, topicId, 0, 0, -1, null);
+        // Require explicit UI confirmation; unconfirmed programmatic calls are ignored.
+        CherrygramLogger.e("RustGram Security: blocked unconfirmed deleteUserHistoryWithSearch dialogId=" + dialogId);
     }
 
-    private void deleteUserHistoryWithSearch(BaseFragment fragment, final long dialogId, final int topicId, int replyMessageId, final long mergeDialogId, int before, SearchMessagesResultCallback callback) {
+    public void deleteUserHistoryWithSearchConfirmed(BaseFragment fragment, final long dialogId, final int topicId) {
+        deleteUserHistoryWithSearch(fragment, dialogId, topicId, 0, 0, -1, true, null);
+    }
+
+    private void deleteUserHistoryWithSearch(BaseFragment fragment, final long dialogId, final int topicId, int replyMessageId, final long mergeDialogId, int before, boolean userConfirmed, SearchMessagesResultCallback callback) {
+        if (!userConfirmed) {
+            CherrygramLogger.e("RustGram Security: blocked unconfirmed deleteUserHistoryWithSearch dialogId=" + dialogId);
+            return;
+        }
         Utilities.globalQueue.postRunnable(() -> {
             ArrayList<Integer> messageIds = new ArrayList<>();
             var latch = new CountDownLatch(1);
@@ -313,15 +322,15 @@ public class MessageHelper extends BaseController {
                 for (int i = 0; i < N; i += 100) {
                     lists.add(new ArrayList<>(messageIds.subList(i, Math.min(N, i + 100))));
                 }
-                Runnable deleteAction = () -> {
+                Runnable deleteAction = () -> MessagesController.runWithUserDeleteConfirmation(() -> {
                     for (ArrayList<Integer> list : lists) {
                         getMessagesController().deleteMessages(list, null, null, dialogId, topicId, true, 0);
                     }
-                };
+                });
                 AndroidUtilities.runOnUIThread(callback != null ? () -> callback.run(messageIds.size(), deleteAction) : deleteAction);
             }
             if (mergeDialogId != 0) {
-                deleteUserHistoryWithSearch(fragment, mergeDialogId, topicId, 0, 0, before, null);
+                deleteUserHistoryWithSearch(fragment, mergeDialogId, topicId, 0, 0, before, true, null);
             }
         });
     }

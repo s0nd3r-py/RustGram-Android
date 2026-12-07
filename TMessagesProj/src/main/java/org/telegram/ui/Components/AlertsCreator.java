@@ -7848,7 +7848,10 @@ public class AlertsCreator {
                             if (mergeDialogId != 0 && selectedMessage.messageOwner.peer_id != null && selectedMessage.messageOwner.peer_id.chat_id == -mergeDialogId) {
                                 thisDialogId = mergeDialogId;
                             }
-                            MessagesController.getInstance(currentAccount).deleteMessages(ids, random_ids, encryptedChat, thisDialogId, topicId, true, mode);
+                            final long targetDialogId = thisDialogId;
+                            final ArrayList<Integer> finalIds = ids;
+                            final ArrayList<Long> finalRandomIds = random_ids;
+                            MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(finalIds, finalRandomIds, encryptedChat, targetDialogId, topicId, true, mode));
                         } else {
                             for (int a = 1; a >= 0; a--) {
                                 ids = new ArrayList<>();
@@ -7865,7 +7868,10 @@ public class AlertsCreator {
                                         }
                                     }
                                 }
-                                MessagesController.getInstance(currentAccount).deleteMessages(ids, random_ids, encryptedChat, (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId, topicId, true, mode);
+                                final long targetDialogId = (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId;
+                                final ArrayList<Integer> finalIds = ids;
+                                final ArrayList<Long> finalRandomIds = random_ids;
+                                MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(finalIds, finalRandomIds, encryptedChat, targetDialogId, topicId, true, mode));
                                 selectedMessages[a].clear();
                             }
                         }
@@ -8178,7 +8184,10 @@ public class AlertsCreator {
                     thisDialogId = mergeDialogId;
                 }
                 if (!ids.isEmpty()) {
-                    MessagesController.getInstance(currentAccount).deleteMessages(ids, random_ids, encryptedChat, thisDialogId, topicId, deleteForAll[0], mode);
+                    final long targetDialogId = thisDialogId;
+                    final ArrayList<Integer> finalIds = ids;
+                    final ArrayList<Long> finalRandomIds = random_ids;
+                    MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(finalIds, finalRandomIds, encryptedChat, targetDialogId, topicId, deleteForAll[0], mode));
                 }
                 for (MessageObject msg: ephemeralMessages) {
                     MessagesController.getInstance(currentAccount).deleteEphemeralMessage(thisDialogId, topicId, msg);
@@ -8199,7 +8208,10 @@ public class AlertsCreator {
                             }
                         }
                     }
-                    MessagesController.getInstance(currentAccount).deleteMessages(ids, random_ids, encryptedChat, (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId, topicId, deleteForAll[0], mode);
+                    final long targetDialogId = (a == 1 && mergeDialogId != 0) ? mergeDialogId : thisDialogId;
+                    final ArrayList<Integer> finalIds = ids;
+                    final ArrayList<Long> finalRandomIds = random_ids;
+                    MessagesController.runWithUserDeleteConfirmation(() -> MessagesController.getInstance(currentAccount).deleteMessages(finalIds, finalRandomIds, encryptedChat, targetDialogId, topicId, deleteForAll[0], mode));
                     selectedMessages[a].clear();
                 }
             }
