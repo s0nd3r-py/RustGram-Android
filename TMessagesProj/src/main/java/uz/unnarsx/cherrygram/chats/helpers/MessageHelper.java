@@ -293,7 +293,7 @@ public class MessageHelper extends BaseController {
 
     public void deleteUserHistoryWithSearch(BaseFragment fragment, final long dialogId, final int topicId) {
         // Require explicit UI confirmation; unconfirmed programmatic calls are ignored.
-        CherrygramLogger.e("RustGram Security: blocked unconfirmed deleteUserHistoryWithSearch dialogId=" + dialogId);
+        CherrygramLogger.e(() -> "RustGram Security: blocked unconfirmed deleteUserHistoryWithSearch dialogId=" + dialogId);
     }
 
     public void deleteUserHistoryWithSearchConfirmed(BaseFragment fragment, final long dialogId, final int topicId) {
@@ -302,7 +302,7 @@ public class MessageHelper extends BaseController {
 
     private void deleteUserHistoryWithSearch(BaseFragment fragment, final long dialogId, final int topicId, int replyMessageId, final long mergeDialogId, int before, boolean userConfirmed, SearchMessagesResultCallback callback) {
         if (!userConfirmed) {
-            CherrygramLogger.e("RustGram Security: blocked unconfirmed deleteUserHistoryWithSearch dialogId=" + dialogId);
+            CherrygramLogger.e(() -> "RustGram Security: blocked unconfirmed deleteUserHistoryWithSearch dialogId=" + dialogId);
             return;
         }
         Utilities.globalQueue.postRunnable(() -> {
