@@ -1137,9 +1137,9 @@ public class ProxyListActivity extends BaseFragment implements NotificationCente
         keys.add(Theme.key_windowBackgroundWhite);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private int safeSurfRow;
     private int safeSurfShadowRow;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

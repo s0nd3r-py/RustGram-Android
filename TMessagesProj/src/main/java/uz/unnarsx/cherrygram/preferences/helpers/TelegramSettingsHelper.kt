@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences.helpers
@@ -222,7 +222,7 @@ class TelegramSettingsHelper(
     }
     /** Avatar finish */
 
-    /** Cherrygram channel start */
+    /** RustGram channel start */
     var cachedCherryChannel: TLRPC.Chat? = null
     var isCheckingChannel = false
 
@@ -258,7 +258,7 @@ class TelegramSettingsHelper(
 
         if (follow) {
             fragment.messagesController.addUserToChat(
-                Constants.Cherrygram_Channel,
+                Constants.RustGram_Channel,
                 fragment.userConfig.currentUser,
                 0,
                 null,
@@ -268,7 +268,7 @@ class TelegramSettingsHelper(
             Browser.openUrl(fragment.context, "https://t.me/" + Constants.CG_CHANNEL_USERNAME)
         }
     }
-    /** Cherrygram channel finish */
+    /** RustGram channel finish */
 
     /** Inject options start */
     fun injectChannelAdvice(items: ArrayList<UItem>) {

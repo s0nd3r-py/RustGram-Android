@@ -220,8 +220,8 @@ public class ColoredImageSpan extends ReplacementSpan {
         this.alpha = v;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static Theme.ResourcesProvider drawResourcesProvider;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

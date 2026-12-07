@@ -387,11 +387,11 @@ public class UserObject {
         return user != null && user.bot_forum_view && user.bot_forum_can_manage_topics;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static boolean isBot(int currentAccount, long dialogID) {
         TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogID);
         return user != null && user.bot;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

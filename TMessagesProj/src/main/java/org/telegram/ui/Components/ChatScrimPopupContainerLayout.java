@@ -200,10 +200,10 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public View getBottomView() {
         return bottomView;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

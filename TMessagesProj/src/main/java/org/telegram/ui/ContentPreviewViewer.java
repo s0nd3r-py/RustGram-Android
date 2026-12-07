@@ -2461,7 +2461,7 @@ public class ContentPreviewViewer {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static final int OPTION_CG_SAVE_STICKER = 1390;
     private static final int OPTION_CG_GIF_SPOILER = 1391;
     private static final int OPTION_CG_COPY_ID = 1392;
@@ -2512,6 +2512,6 @@ public class ContentPreviewViewer {
             AndroidUtilities.addToClipboard(String.valueOf(currentDocument.id));
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

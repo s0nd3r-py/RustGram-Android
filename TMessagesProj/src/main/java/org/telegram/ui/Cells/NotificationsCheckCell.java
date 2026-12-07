@@ -250,7 +250,7 @@ public class NotificationsCheckCell extends FrameLayout {
         info.setChecked(checkBox.isChecked());
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void setEnabled(boolean value, ArrayList<Animator> animators) {
         super.setEnabled(value);
         if (animators != null) {
@@ -271,6 +271,6 @@ public class NotificationsCheckCell extends FrameLayout {
     public void setCheckBoxIcon(int icon) {
         checkBox.setIcon(icon);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

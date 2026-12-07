@@ -182,7 +182,7 @@ public class ProfileLocationCell extends LinearLayout implements Theme.Colorable
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void updateThemedColors() {
         final int color = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         thumbDrawable.setColors(
@@ -195,6 +195,6 @@ public class ProfileLocationCell extends LinearLayout implements Theme.Colorable
         textView2.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
         invalidate();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

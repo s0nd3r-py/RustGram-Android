@@ -3416,8 +3416,8 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             FileLog.e(e);
         }
     }
-    /** Cherrygram start */
+    /** RustGram start */
     private int TAB_HIDDEN = -1;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

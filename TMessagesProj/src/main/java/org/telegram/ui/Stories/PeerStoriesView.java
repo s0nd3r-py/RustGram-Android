@@ -8501,7 +8501,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                 .getStoriesController();
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     BlurredBackgroundDrawable inputLeftBubbleBackground;
     BlurredBackgroundDrawable inputRightBubbleBackground;
     private final RectF iosLeftBubble = new RectF();
@@ -8522,6 +8522,6 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
             inputBackgroundPaint.setAlpha(wasAlpha);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- by t.me/arsLan-->
+    <!-- RustGram localization -->
     <string name="CG_FollowChannelTitle">Подписаться на официальный канал</string>
     <string name="CG_FollowChannelInfo">Присоединяйтесь к каналу, чтобы быть в курсе всех новостей и возможностей RustGram!</string>
     <string name="CG_DoNotRemindAgain">Не напоминать</string>

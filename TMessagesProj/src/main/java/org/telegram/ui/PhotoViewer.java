@@ -14988,7 +14988,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 menuItem.hideSubItem(gallery_menu_set_as_main);
                 menuItem.hideSubItem(gallery_menu_delete);
             }
-            /** Cherrygram start */
+            /** RustGram start */
             if (avatarsDialogId != 0) {
                 title = DialogObject.getName(avatarsDialogId);
                 menuItem.showSubItem(gallery_menu_report);
@@ -15018,7 +15018,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 }
                 menuItem.showSubItem(gallery_menu_report);
             }
-            /** Cherrygram finish */
+            /** RustGram finish */
 
             if (dialogPhotos != null) {
                 dialogPhotos.loadAfter(index, forward);
@@ -24275,7 +24275,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private PhotoViewerHelper photoViewerHelper;
 
     private ActionBarPopupWindow.GapView geminiGap;
@@ -24313,6 +24313,6 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
     private static boolean isGifAsVideo(MessageObject messageObject) {
         return CherrygramDebugConfig.INSTANCE.getPlayGIFsAsVideos() && messageObject != null && messageObject.isGif();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

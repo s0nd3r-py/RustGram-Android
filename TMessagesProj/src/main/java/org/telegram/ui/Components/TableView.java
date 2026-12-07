@@ -742,7 +742,7 @@ public class TableView extends TableLayout implements Theme.Colorable {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean isCherryRow = false;
     public TableRowFullContent addFullRow(CharSequence text, boolean bold, boolean center, int textSize, boolean filled) {
         SpoilersTextView textView = new SpoilersTextView(getContext());
@@ -769,6 +769,6 @@ public class TableView extends TableLayout implements Theme.Colorable {
         addView(row);
         return cell;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

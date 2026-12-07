@@ -287,7 +287,7 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
         return null;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     @Override
     public boolean showUpdaterBottomSheet(BaseFragment fragment, boolean available, TLRPC.TL_help_appUpdate update) {
         try {
@@ -297,6 +297,6 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
         }
         return true;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

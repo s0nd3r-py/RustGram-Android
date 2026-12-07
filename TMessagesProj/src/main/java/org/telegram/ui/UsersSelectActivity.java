@@ -1712,7 +1712,7 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         keys.add(Theme.key_windowBackgroundWhite);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public final static int TYPE_LOCKED_CHATS = 1390;
     public final static int TYPE_FILTER_EXCLUDED_CHATS = 1391;
     public final static int TYPE_FILTER_IGNORED_CHATS = 1392;
@@ -1734,6 +1734,6 @@ public class UsersSelectActivity extends BaseFragment implements NotificationCen
         allowSelf = false;
         return this;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -717,7 +717,7 @@ public class ActionBarMenu extends LinearLayout {
         return super.onTouchEvent(event);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean isCenteredTitle = false;
 
     public void setCenteredTitle(boolean centeredTitle) {
@@ -727,6 +727,6 @@ public class ActionBarMenu extends LinearLayout {
     public boolean isCenteredTitle() {
         return isCenteredTitle;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

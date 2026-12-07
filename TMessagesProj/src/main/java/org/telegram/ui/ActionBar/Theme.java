@@ -2594,7 +2594,7 @@ public class Theme {
 
     public static int colorsCount;
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static final int key_alwaysBlack = colorsCount++;
     public static final int key_alwaysWhite = colorsCount++;
     public static final int key_alwaysGray = colorsCount++;
@@ -2602,7 +2602,7 @@ public class Theme {
     public static final int key_cgGradient1 = colorsCount++;
     public static final int key_cgGradient2 = colorsCount++;
     public static Drawable chat_attachCameraButton;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
     public static final int key_wallpaperFileOffset = colorsCount++;
     public static final int key_dialogBackground = colorsCount++;
@@ -10589,7 +10589,7 @@ public class Theme {
         DEBUG_GREEN_STROKE.setStyle(Paint.Style.STROKE);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static TextPaint dialogs_countTextPaintCherry;
 
     public static void createCommonDialogResourcesCherry(Context context) {
@@ -10600,6 +10600,6 @@ public class Theme {
 
         dialogs_countTextPaintCherry.setTextSize(dp(13));
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

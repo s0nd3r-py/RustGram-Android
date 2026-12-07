@@ -7687,7 +7687,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final AudioEnhance.MonoMixer monoMixer = new AudioEnhance.MonoMixer();
     private volatile int voiceOutChannels = 1;
 
@@ -7695,6 +7695,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         fileBuffer.clear();
         fileBuffer.limit(1920 * channels);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

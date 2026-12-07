@@ -1383,7 +1383,7 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean updateDeferred;
     private boolean deferredAnimated = true;
 
@@ -1432,6 +1432,6 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
         deferredAnimated = true;
         updateInternal(animated);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

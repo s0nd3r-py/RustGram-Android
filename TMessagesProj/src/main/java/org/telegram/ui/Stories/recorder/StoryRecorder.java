@@ -1766,7 +1766,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             canvas.restore();
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private boolean touchConsumedByChild;
         private boolean touchInCameraControl;
 
@@ -1784,7 +1784,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             touchViewRect.offset(touchWindowLocation[0], touchWindowLocation[1]);
             return touchViewRect.contains((int) ev.getRawX(), (int) ev.getRawY());
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private class ContainerView extends FrameLayout {
@@ -8198,7 +8198,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         windowView.addView(cropInlineEditor);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private SlideControlView evControlView;
     private TextView aspectRatioButton;
 
@@ -8268,6 +8268,6 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         dualButton.setContentDescription(getString(dual ? R.string.AccDescrDualCameraOn : R.string.AccDescrDualCameraOff));
         createCameraView();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

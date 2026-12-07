@@ -440,7 +440,7 @@ public class UniversalRecyclerView extends RecyclerListView {
         );
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public int findPositionByItemSlug(String slug) {
         for (int i = 0; i < adapter.getItemCount(); ++i) {
             UItem item = adapter.getItem(i);
@@ -450,6 +450,6 @@ public class UniversalRecyclerView extends RecyclerListView {
         }
         return -1;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

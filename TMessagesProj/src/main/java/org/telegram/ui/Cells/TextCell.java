@@ -1059,7 +1059,7 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void setCheckBoxIcon(int icon) {
         if (checkBox != null) checkBox.setIcon(icon);
     }
@@ -1084,6 +1084,6 @@ public class TextCell extends FrameLayout implements Theme.Colorable {
             if (valueImageView != null) valueImageView.setAlpha(value ? 1.0f : 0.5f);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

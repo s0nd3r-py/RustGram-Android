@@ -3017,7 +3017,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final Set<SimpleTextView> cgGilroyTitles = Collections.newSetFromMap(new WeakHashMap<>());
 
     private int cgGetGlassTitleSize(SimpleTextView view) {
@@ -3490,6 +3490,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         cgMenuPillAvatarContainer.drawAvatarBadges(canvas, alpha);
         canvas.restoreToCount(count);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

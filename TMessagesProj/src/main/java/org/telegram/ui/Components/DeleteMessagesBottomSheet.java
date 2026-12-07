@@ -1323,7 +1323,7 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
     }
     private int lastThemedBackgroundColor;
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static final int RESTRICT_DURATION = 1390;
 
     private void selectDate() { // Thanks to Octogram
@@ -1391,6 +1391,6 @@ public class DeleteMessagesBottomSheet extends BottomSheetWithRecyclerListView {
         builder.setCustomView(linearLayout);
         builder.show();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

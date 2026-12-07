@@ -627,8 +627,8 @@ public class VideoTimelineView extends View {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     boolean roundy;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

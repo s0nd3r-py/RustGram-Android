@@ -1195,7 +1195,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         gridView.setClipToPadding(false);
         gridView.setLayoutManager(layoutManager = new GridLayoutManager(getContext(), 4));
 
-        /** Cherrygram start */
+        /** RustGram start */
         gridView.addOnItemTouchListener(new RecyclerView.OnItemTouchListener() {
             private float startX, startY;
             private boolean tracking;
@@ -1246,7 +1246,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
             public void onRequestDisallowInterceptTouchEvent(boolean disallow) {
             }
         });
-        /** Cherrygram finish */
+        /** RustGram finish */
 
         iBlur3Capture = (canvas, position) -> Blur3Utils.captureRelativeParent(gridView, canvas, position, gridView, containerView);
 
@@ -4326,7 +4326,7 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final FoldersView foldersView;
 
     @SuppressWarnings("FieldCanBeLocal")

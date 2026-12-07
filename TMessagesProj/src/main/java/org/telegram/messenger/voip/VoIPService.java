@@ -5980,7 +5980,7 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 		public boolean wasVideoCall;
 	}
 
-	/** Cherrygram start */
+	/** RustGram start */
 	private void startForegroundSafe(int id, Notification notification, boolean endCallOnDenial) {
 		foregroundId = id;
 		foregroundNotification = notification;
@@ -6000,6 +6000,6 @@ public class VoIPService extends Service implements SensorEventListener, AudioMa
 			}
 		}
 	}
-	/** Cherrygram finish */
+	/** RustGram finish */
 
 }

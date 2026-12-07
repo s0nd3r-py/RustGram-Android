@@ -1554,7 +1554,7 @@ public class ConnectionsManager extends BaseController {
 
     public static native byte[] nativeTestGenerateClientHello(String domain);
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static String checkIP() {
         int last = ThreadLocalRandom.current().nextInt(1, 255);
 
@@ -1573,6 +1573,6 @@ public class ConnectionsManager extends BaseController {
         }
         return ThreadLocalRandom.current().nextInt(1, 1024);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

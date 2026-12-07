@@ -815,7 +815,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         return item;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final ArrayList<RectF> cgPieces = new ArrayList<>();
     private final ArrayList<float[]> cgPieceRadii = new ArrayList<>();
     private final ArrayList<BlurredBackgroundDrawable> cgPieceGlasses = new ArrayList<>();
@@ -950,6 +950,6 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             cgPieceGlasses.get(i).setBounds(0, 0, 0, 0);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

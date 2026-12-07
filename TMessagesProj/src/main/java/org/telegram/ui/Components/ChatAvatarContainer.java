@@ -2034,7 +2034,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         return (int) width;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private ActionBarMenuItem avatarOptionsMenuItem;
 
     private final Rect avatarOptionsMenuRect = new Rect();
@@ -2226,6 +2226,6 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
 
     private static final int CHERRYGRAM_STATUS_SIZE_DP = 20;
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable cherrygramStatusDrawable;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

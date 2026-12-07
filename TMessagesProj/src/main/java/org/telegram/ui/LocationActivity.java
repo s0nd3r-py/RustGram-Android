@@ -3212,7 +3212,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         keys.add(Theme.key_undo_background);
         keys.add(Theme.key_undo_cancelColor);
     }
-    /** Cherrygram start */
+    /** RustGram start */
     private void createStopSharingAlert() {
         TLRPC.User user = getMessagesController().getUser(dialogId);
         TLRPC.Chat chat2 = getMessagesController().getChat(-dialogId);
@@ -3243,6 +3243,6 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             button.setTextColor(getThemedColor(Theme.key_text_RedBold));
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

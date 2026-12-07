@@ -479,7 +479,7 @@ public class ReactedUsersListView extends FrameLayout {
         return this;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public int getContentHeight(int maxRows) {
         int count = userReactions.size();
         if (count == 0) {
@@ -491,6 +491,6 @@ public class ReactedUsersListView extends FrameLayout {
         }
         return height + listView.getPaddingTop() + listView.getPaddingBottom();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

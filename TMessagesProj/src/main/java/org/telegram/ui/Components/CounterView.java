@@ -507,7 +507,7 @@ public class CounterView extends View {
             return (countWidth + AndroidUtilities.dp(radius - 0.5f));
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private float customWidth = -1;
         private float customHeight = -1;
 
@@ -540,7 +540,7 @@ public class CounterView extends View {
                 }
             }
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     public float getEnterProgress() {
@@ -559,7 +559,7 @@ public class CounterView extends View {
         return counterDrawable.animationType == CounterDrawable.ANIMATION_TYPE_IN || counterDrawable.animationType == CounterDrawable.ANIMATION_TYPE_OUT;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void setIOSUnreadBadgeAvailable(boolean available) {
         counterDrawable.setIOSUnreadBadgeAvailable(available);
     }
@@ -571,6 +571,6 @@ public class CounterView extends View {
     public void setBackgroundSize(float widthDp, float heightDp) {
         counterDrawable.setBackgroundSize(widthDp, heightDp);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

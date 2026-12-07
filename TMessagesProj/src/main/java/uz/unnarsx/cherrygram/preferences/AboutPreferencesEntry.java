@@ -68,8 +68,8 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
     private final Theme.ResourcesProvider darkResourcesProvider = new AppIconsPreferencesEntry.DefaultDarkThemeProvider();
 
-    private TLRPC.Chat cherrygramSupportChat;
-    private boolean cherrygramSupportChatLoaded;
+    private TLRPC.Chat rustgramSupportChat;
+    private boolean rustgramSupportChatLoaded;
 
     private AboutHeaderView headerView;
     private LinearLayout communityGroup;
@@ -301,8 +301,8 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
     private void updateCommunity(boolean animated) {
         TLRPC.Chat linkedCommunity = null;
-        if (cherrygramSupportChatLoaded && cherrygramSupportChat != null && cherrygramSupportChat.linked_community_id != 0) {
-            linkedCommunity = getMessagesController().getChat(cherrygramSupportChat.linked_community_id);
+        if (rustgramSupportChatLoaded && rustgramSupportChat != null && rustgramSupportChat.linked_community_id != 0) {
+            linkedCommunity = getMessagesController().getChat(rustgramSupportChat.linked_community_id);
         }
 
         ArrayList<AboutHeaderView.Link> chats = new ArrayList<>();
@@ -310,7 +310,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         if (linkedCommunity != null && getParentActivity() != null) {
             communityLinkView = new CommunityLinkView(getParentActivity(), getResourceProvider());
             communityLinkView.setChat(currentAccount, linkedCommunity);
-            long communityId = cherrygramSupportChat.linked_community_id;
+            long communityId = rustgramSupportChat.linked_community_id;
             communityLinkView.setOnClickListener(v -> showDialog(new CommunitySheet(this, communityId)));
             communityGroupItem = communityItem;
         } else {

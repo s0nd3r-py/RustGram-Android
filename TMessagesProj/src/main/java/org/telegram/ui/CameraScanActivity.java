@@ -1507,8 +1507,8 @@ public class CameraScanActivity extends BaseFragment {
         return themeDescriptions;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static final int TYPE_QR_UNIVERSAL = 1390;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

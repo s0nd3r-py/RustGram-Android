@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.donates
@@ -127,7 +127,7 @@ enum class BadgeHelper {
         fun getCherrygramStatusId(user: TLRPC.User?): Long {
             if (user == null) return 0L
             return when {
-                user.id == Constants.Cherrygram_Owner -> Constants.CHERRY_EMOJI_ID_VERIFIED_BRA
+                user.id == Constants.RustGram_Owner -> Constants.CHERRY_EMOJI_ID_VERIFIED_BRA
                 DonatesManager.didUserDonate(user.id) -> Constants.CHERRY_EMOJI_ID_VERIFIED
                 else -> 0L
             }
@@ -136,7 +136,7 @@ enum class BadgeHelper {
         @JvmStatic
         fun hasCherrygramStatusParticles(user: TLRPC.User?): Boolean {
             if (user == null || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return false
-            return user.id == Constants.Cherrygram_Owner
+            return user.id == Constants.RustGram_Owner
                     || DonatesManager.didUserDonateForMarketplace(user.id)
         }
 

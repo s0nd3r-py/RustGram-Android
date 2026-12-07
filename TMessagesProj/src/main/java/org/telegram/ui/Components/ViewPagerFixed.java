@@ -2469,7 +2469,7 @@ public class ViewPagerFixed extends FrameLayout {
         this.allowDisallowInterceptTouch = allowDisallowInterceptTouch;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean pixelManualScroll;
     private boolean pixelScrolling;
     private float pixelScrollProgress;
@@ -2477,6 +2477,6 @@ public class ViewPagerFixed extends FrameLayout {
     public void setPixelManualScroll(boolean pixelManualScroll) {
         this.pixelManualScroll = pixelManualScroll;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

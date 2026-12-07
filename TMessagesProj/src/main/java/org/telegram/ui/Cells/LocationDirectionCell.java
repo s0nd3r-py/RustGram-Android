@@ -82,7 +82,7 @@ public class LocationDirectionCell extends FrameLayout implements Theme.Colorabl
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public ButtonsBox buttonsBox;
     private SimpleTextView buttonTextView2;
     private FrameLayout frameLayout2;
@@ -140,6 +140,6 @@ public class LocationDirectionCell extends FrameLayout implements Theme.Colorabl
         Theme.setSelectorDrawableColor(frameLayout2.getBackground(), Theme.AdaptiveRipple.calcRippleColor(color), true);
         frameLayout2.invalidate();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

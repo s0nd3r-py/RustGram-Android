@@ -120,7 +120,7 @@ public class Localization {
             return new Localization(this);
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         /**
          * Like {@link #addResLocalization}, but never overwrites a key that's already present.
          * Use this when merging a broader/fallback asset (e.g. one that bundles both your own
@@ -141,7 +141,7 @@ public class Localization {
                 }
             } catch (Exception ignored) {}
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private static SparseArray<String> load(Context context, String localizationAssetPath, @Nullable SparseArray<String> result) throws IOException {

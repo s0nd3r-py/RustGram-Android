@@ -3700,13 +3700,13 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         @Override
         protected void searchText(CharSequence text) {
             chatActivity.hideActionMode();
             chatActivity.openSearchWithText(text.toString());
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private Runnable justForTest;
@@ -6889,7 +6889,7 @@ public class ChatActivity extends BaseFragment implements
                 return super.createAccessibilityNodeInfo();
             }
 
-            /** Cherrygram start */
+            /** RustGram start */
             private boolean cgTouchDown;
 
             @Override
@@ -6917,7 +6917,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 return super.canHighlightChildAt(child, x, y);
             }
-            /** Cherrygram finish */
+            /** RustGram finish */
         };
         if (currentEncryptedChat != null) {
             chatListView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -21156,8 +21156,8 @@ public class ChatActivity extends BaseFragment implements
         if (currentEncryptedChat != null) {
             leftIcon = getThemedDrawable(Theme.key_drawable_lockIconDrawable);
         } else if (currentChat != null) {
-            if (currentChat.id == Constants.Cherrygram_Channel || currentChat.id == Constants.Cherrygram_APKs
-                    || currentChat.id == Constants.Cherrygram_Support || currentChat.id == Constants.Cherrygram_Beta
+            if (currentChat.id == Constants.RustGram_Channel || currentChat.id == Constants.RustGram_APKs
+                    || currentChat.id == Constants.RustGram_Support || currentChat.id == Constants.RustGram_Beta
             ) {
                 leftIcon = avatarContainer.getBotVerificationDrawable(Constants.CHERRY_EMOJI_ID, false, true);
             } else {
@@ -44579,7 +44579,7 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         @Override
         public void didLongPressReply(ChatMessageCell cell) {
             if (getParentActivity() == null) {
@@ -44593,7 +44593,7 @@ public class ChatActivity extends BaseFragment implements
 
             cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     };
 
     public void openThisProfile() {
@@ -49854,7 +49854,7 @@ public class ChatActivity extends BaseFragment implements
         keys.add(Theme.key_actionBarDefaultIcon);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final Stack<Integer> returnToMessageIdStack = new Stack<>();
     private Boolean useAdsGramForCurrentChat;
 
@@ -50006,6 +50006,6 @@ public class ChatActivity extends BaseFragment implements
     public void invalidateGlassBlurSources() {
         invalidateBlurCaptures(GlassEngine.FLAG_INVALIDATED_SCROLL);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

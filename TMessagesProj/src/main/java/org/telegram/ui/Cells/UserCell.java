@@ -1031,7 +1031,7 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private ImageView mutualView;
     private ImageView noteView;
 
@@ -1231,6 +1231,6 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
                 .setBlur(true)
                 .show();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

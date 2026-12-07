@@ -414,7 +414,7 @@ public class ProfileHoursCell extends LinearLayout {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void updateThemedColors() {
         updateColors();
         final int grayColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
@@ -430,6 +430,6 @@ public class ProfileHoursCell extends LinearLayout {
         arrowView.setColorFilter(new PorterDuffColorFilter(grayColor, PorterDuff.Mode.SRC_IN));
         invalidate();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

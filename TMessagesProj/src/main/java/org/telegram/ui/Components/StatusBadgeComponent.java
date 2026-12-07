@@ -67,12 +67,12 @@ public class StatusBadgeComponent {
             statusDrawable.setColor(null);
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         if (BadgeHelper.setCherrygramStatus(cherrygramStatusDrawable, user, animated)) {
             cherrygramStatusDrawable.setColor(BadgeHelper.getEmojiStatusColor(user.id, colorFilter, false));
         }
         return badgesDrawable.update();
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     public Drawable getDrawable() {
@@ -89,7 +89,7 @@ public class StatusBadgeComponent {
         cherrygramStatusDrawable.detach();
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable cherrygramStatusDrawable;
     private final BadgesDrawable badgesDrawable;
 
@@ -166,6 +166,6 @@ public class StatusBadgeComponent {
             return PixelFormat.TRANSPARENT;
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

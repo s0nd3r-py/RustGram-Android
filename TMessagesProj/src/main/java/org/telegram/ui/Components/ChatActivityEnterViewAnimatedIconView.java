@@ -190,7 +190,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
             this.resource = resource;
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         TransitState(State firstState, State secondState) {
             this(firstState, secondState, 0);
         }
@@ -210,7 +210,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
 
             return resource;
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     public enum State {
@@ -222,7 +222,7 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
         GIF
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void reloadState() {
         stateMap.clear();
         animatingState = null;
@@ -231,6 +231,6 @@ public class ChatActivityEnterViewAnimatedIconView extends RLottieImageView {
             setState(currentState, false);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.updater;
@@ -156,9 +156,9 @@ public abstract class BaseRemoteHelper {
 
     public static long getUpdateChannelID() {
         if (CherrygramCoreConfig.INSTANCE.getInstallBetas() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-            return Constants.Cherrygram_Beta;
+            return Constants.RustGram_Beta;
         } else {
-            return Constants.Cherrygram_APKs;
+            return Constants.RustGram_APKs;
         }
     }
 

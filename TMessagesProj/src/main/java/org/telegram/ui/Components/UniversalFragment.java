@@ -134,7 +134,7 @@ public abstract class UniversalFragment extends BaseFragment {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean isMD3Enabled = false;
     private boolean isGilroyEnabled = false;
 
@@ -145,6 +145,6 @@ public abstract class UniversalFragment extends BaseFragment {
     public void setGilroy(boolean set) {
         this.isGilroyEnabled = set;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

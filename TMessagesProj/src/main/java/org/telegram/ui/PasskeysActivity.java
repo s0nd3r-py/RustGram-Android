@@ -492,7 +492,7 @@ public class PasskeysActivity extends BaseFragment {
         return listView;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static String getBitwardenUrl() {
         if (ApplicationLoader.checkPlayServices()) {
             return "https://play.google.com/store/apps/details?id=com.x8bit.bitwarden";
@@ -508,6 +508,6 @@ public class PasskeysActivity extends BaseFragment {
             return "https://github.com/Kunzisoft/KeePassDX";
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

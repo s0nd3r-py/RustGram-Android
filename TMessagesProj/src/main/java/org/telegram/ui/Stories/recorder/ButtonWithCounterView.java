@@ -743,7 +743,7 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         return super.onInterceptTouchEvent(ev);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public boolean useStroke;
 
     public ButtonWithCounterView setNeutral(boolean md3) {
@@ -753,6 +753,6 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         updateColors();
         return this;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -954,10 +954,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             return null;
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         default void didLongPressReply(ChatMessageCell cell) {
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     @Nullable
@@ -16398,7 +16398,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     currentNameStatusDrawable.set((Drawable) currentNameStatus, false);
                 }
             }
-            /** Cherrygram start */
+            /** RustGram start */
             if (cherrygramNameStatusDrawable == null && currentNameCherrygramStatus != 0) {
                 cherrygramNameStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, true, dp(20));
                 if (attachedToWindow) {
@@ -16408,7 +16408,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (cherrygramNameStatusDrawable != null) {
                 BadgeHelper.setCherrygramStatus(cherrygramNameStatusDrawable, currentNameCherrygramStatus != 0 ? currentUser : null, false);
             }
-            /** Cherrygram finish */
+            /** RustGram finish */
             if (currentNameEmojiStatusDrawable == null && currentNameBotVerificationId != 0) {
                 currentNameEmojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, true, dp(18));
                 if (attachedToWindow) {
@@ -24454,7 +24454,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private Runnable cgPressStartRunnable, cgLongPressRunnable;
 
     private CharSequence cgTimeString(MessageObject messageObject, boolean edited, CharSequence upstream) {
@@ -24610,6 +24610,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         return false;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

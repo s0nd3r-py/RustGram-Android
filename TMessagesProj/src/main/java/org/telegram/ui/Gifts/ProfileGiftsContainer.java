@@ -2234,10 +2234,10 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         });
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private Theme.ResourcesProvider getDialogsResourcesProvider() {
         return fragment != null ? fragment.getResourceProvider() : resourcesProvider;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

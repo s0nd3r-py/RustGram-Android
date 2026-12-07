@@ -9744,7 +9744,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private CGUIResources res = null;
     private AssetManager assetManager = null;
 
@@ -9785,6 +9785,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         if (CherrygramFirebaseConfig.INSTANCE.getAllow_CommandsListener()) CommandsListener.INSTANCE.register();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

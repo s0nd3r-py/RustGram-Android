@@ -894,10 +894,10 @@ public class TranscribeButton {
         return mc.transcribeAudioTrialCooldownUntil != 0 && cc.getCurrentTime() <= mc.transcribeAudioTrialCooldownUntil && mc.transcribeAudioTrialCurrentNumber <= 0;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static boolean useGeminiTranscription() {
         return GeminiButtonsLayout.geminiButtonsVisible() && CherrygramMessagesConfig.INSTANCE.getVoiceTranscriptionProvider() == CherrygramMessagesConfig.TRANSCRIPTION_PROVIDER_GEMINI;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

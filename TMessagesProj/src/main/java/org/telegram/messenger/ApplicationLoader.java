@@ -792,7 +792,7 @@ public class ApplicationLoader extends Application {
         return null;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static boolean hasPlayServices;
 
     public boolean showUpdaterBottomSheet(BaseFragment fragment, boolean available, TLRPC.TL_help_appUpdate update) {
@@ -841,6 +841,6 @@ public class ApplicationLoader extends Application {
             memoryMonitor.start();
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

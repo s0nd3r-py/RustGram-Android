@@ -1620,7 +1620,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private float sizeTranslationY;
 
     private final RoundVideoSession.CameraFacing initialFacing =
@@ -1928,6 +1928,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             textureView.post(() -> flashViews.setCircleCutout(textureView));
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

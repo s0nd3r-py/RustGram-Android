@@ -1535,7 +1535,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         keys.add(Theme.key_windowBackgroundWhite);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final static int export = 1000;
     private final static int select_all = 1001;
 
@@ -1605,6 +1605,6 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         }
         return count;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

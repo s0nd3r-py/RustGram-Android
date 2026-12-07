@@ -2731,7 +2731,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         return starSelectedGradientPaint;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private float glassHandoff = -1f;
 
     public void setGlassHandoff(float handoff) {
@@ -2744,6 +2744,6 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     public float getGlassHandoff() {
         return glassHandoff;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

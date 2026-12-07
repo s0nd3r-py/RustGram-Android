@@ -542,12 +542,12 @@ public class SearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean addMutualIcon;
 
     public void setAddMutualIcon(boolean value) {
         addMutualIcon = value;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

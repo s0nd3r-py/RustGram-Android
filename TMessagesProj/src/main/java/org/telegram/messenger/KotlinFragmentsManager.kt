@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package org.telegram.messenger
@@ -185,11 +185,11 @@ object KotlinFragmentsManager {
     }
 
     fun nfweioufwehr117() {
-        // Disabled CherryGram anti-fork restart hook.
+        // Guard hook disabled in RustGram.
     }
 
     suspend fun iooewwfueuewu121(messageObject: MessageObject?) {
-        // Disabled CherryGram remote wipe/logout hook.
+        // Guard hook disabled in RustGram.
     }
 
 }

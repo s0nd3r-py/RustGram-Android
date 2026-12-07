@@ -787,7 +787,7 @@ public class TelegramMediaSession {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void clearPlaybackState() {
         try {
             session.setPlaybackState(new PlaybackStateCompat.Builder()
@@ -800,6 +800,6 @@ public class TelegramMediaSession {
             FileLog.e(e);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

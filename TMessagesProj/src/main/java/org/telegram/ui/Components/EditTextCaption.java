@@ -1054,7 +1054,7 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
         return super.onTextContextMenuItem(id);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void makeSelectedCode() {
         final int start;
         final int end;
@@ -1157,6 +1157,6 @@ public class EditTextCaption extends EditTextBoldCursor implements FloatingToolb
                 }
         );
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -14009,7 +14009,7 @@ public class MessageObject {
         return total;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public Boolean messageBlocked;
 
     private boolean forceDrawDirectShare = false;
@@ -14084,6 +14084,6 @@ public class MessageObject {
         }
         return 40;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

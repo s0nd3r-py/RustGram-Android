@@ -422,7 +422,7 @@ public class WalletRecipientView extends FrameLayout {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean custom;
 
     public void setCustom(CharSequence name, int iconResId, String address) {
@@ -449,6 +449,6 @@ public class WalletRecipientView extends FrameLayout {
         addressInfoIcon.setVisibility(View.GONE);
         requestLayout();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

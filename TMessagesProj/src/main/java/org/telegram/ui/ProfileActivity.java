@@ -4315,13 +4315,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 updateBottomButtonY();
             }
 
-            /** Cherrygram start */
+            /** RustGram start */
             @Override
             public void onDraw(Canvas canvas) {
                 drawPeerListBackground(this, canvas);
                 super.onDraw(canvas);
             }
-            /** Cherrygram finish */
+            /** RustGram finish */
         };
         listView.setLegacySections(false);
         listView.setSections();
@@ -12421,9 +12421,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             peerColor = MessagesController.PeerColor.fromCollectible(chat.emoji_status);
             if (peerColor == null) {
                 int colorId = ChatObject.getProfileColorId(chat);
-                if (chat.id == Constants.Cherrygram_Channel || chat.id == Constants.Cherrygram_APKs) {
+                if (chat.id == Constants.RustGram_Channel || chat.id == Constants.RustGram_APKs) {
                     colorId = Constants.PROFILE_BACKGROUND_COLOR_ID_RED;
-                } else if (chat.id == Constants.Cherrygram_Support || chat.id == Constants.Cherrygram_Beta) {
+                } else if (chat.id == Constants.RustGram_Support || chat.id == Constants.RustGram_Beta) {
                     colorId = Constants.PROFILE_BACKGROUND_COLOR_ID_GREEN_BLUE;
                 }
                 MessagesController.PeerColors peerColors = MessagesController.getInstance(currentAccount).profilePeerColors;
@@ -12588,10 +12588,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable(null);
                 }
 
-                if (chat.id == Constants.Cherrygram_Channel || chat.id == Constants.Cherrygram_APKs) {
+                if (chat.id == Constants.RustGram_Channel || chat.id == Constants.RustGram_APKs) {
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(Constants.CHERRY_EMOJI_ID, false, true, 18));
                     nameTextView.setRightDrawableOutside(true);
-                } else if (chat.id == Constants.Cherrygram_Support || chat.id == Constants.Cherrygram_Beta) {
+                } else if (chat.id == Constants.RustGram_Support || chat.id == Constants.RustGram_Beta) {
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(Constants.CHERRY_EMOJI_ID_BRA, false, true, 18));
                     nameTextView.setRightDrawableOutside(true);
                 }
@@ -15209,9 +15209,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return 0;
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private final Theme.ResourcesProvider resourcesProvider = peerResourcesProvider;
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     public static class SearchAdapter extends RecyclerListView.SelectionAdapter {
@@ -17744,9 +17744,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             colors.add(Theme.key_windowBackgroundWhiteBlackText);
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private final Theme.ResourcesProvider resourcesProvider = peerResourcesProvider;
-        /** Cherrygram finish */
+        /** RustGram finish */
 
     }
 
@@ -17888,7 +17888,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         keys.add(Theme.key_avatar_actionBarSelectorBlue);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private float prevAvatarTranslationY;
     private float prevTitleTranslation;
     private float prevSubtitleTranslation;
@@ -18308,9 +18308,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return collectibleColor;
             }
             int colorId = ChatObject.getProfileColorId(chat);
-            if (chat.id == Constants.Cherrygram_Channel || chat.id == Constants.Cherrygram_APKs) {
+            if (chat.id == Constants.RustGram_Channel || chat.id == Constants.RustGram_APKs) {
                 colorId = Constants.PROFILE_BACKGROUND_COLOR_ID_RED;
-            } else if (chat.id == Constants.Cherrygram_Support || chat.id == Constants.Cherrygram_Beta) {
+            } else if (chat.id == Constants.RustGram_Support || chat.id == Constants.RustGram_Beta) {
                 colorId = Constants.PROFILE_BACKGROUND_COLOR_ID_GREEN_BLUE;
             }
             final MessagesController.PeerColors peerColors = getMessagesController().profilePeerColors;
@@ -18449,6 +18449,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final float amount = PeerColorResourcesProvider.getCardDarkenAmount();
         return ColorUtils.compositeColors(Color.argb(Math.round(255 * amount), 0, 0, 0), btnColor);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

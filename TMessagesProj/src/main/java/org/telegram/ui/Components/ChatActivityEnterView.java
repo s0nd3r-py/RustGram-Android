@@ -6066,7 +6066,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private Uri lastPasteUri;
         private long lastPasteTime;
 
@@ -6099,7 +6099,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             }
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     protected void onKeyboardShown() {
@@ -16660,7 +16660,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         editText.setFilters(newFilters);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private FrameLayout attachBubble;
     private ChatInputViewsContainer chatInputViewsContainer;
 
@@ -17211,6 +17211,6 @@ public class ChatActivityEnterView extends FrameLayout implements
             );
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

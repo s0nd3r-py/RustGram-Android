@@ -2174,7 +2174,7 @@ public class FilterTabsView extends FrameLayout {
     protected void onDefaultTabMoved() {
 
     }
-    /** Cherrygram start */
+    /** RustGram start */
     int tabMode = CherrygramAppearanceConfig.INSTANCE.getTabMode();
 
     public int getCurrentPosition() {
@@ -2244,6 +2244,6 @@ public class FilterTabsView extends FrameLayout {
         }
         scrollToTab(tab, nextPosition);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

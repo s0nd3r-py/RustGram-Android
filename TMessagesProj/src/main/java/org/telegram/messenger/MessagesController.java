@@ -25961,7 +25961,7 @@ public class MessagesController extends BaseController implements NotificationCe
         setWebBrowserSettings(webBrowserSettings);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private LongSparseArray<SponsoredMessagesInfo> sponsoredMessagesForADSgram = new LongSparseArray<>();
 
     public SponsoredMessagesInfo getSponsoredMessagesForADSgram(long dialogId) {
@@ -26142,6 +26142,6 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
         );
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

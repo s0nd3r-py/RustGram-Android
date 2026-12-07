@@ -4545,7 +4545,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
         keys.add(Theme.key_actionBarDefault);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean isTitleCentered() {
         return CherrygramChatsConfig.INSTANCE.getCenterChatTitle();
     }
@@ -4559,6 +4559,6 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
         actionBar.backButtonImageView.checkUnreadView(unreadCount);
         actionBar.updateBackPillWidth(true);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

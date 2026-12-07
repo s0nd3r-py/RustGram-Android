@@ -1351,7 +1351,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     @Nullable private GlassRim cgRim;
     @Nullable private GlassRim cgRimFrom;
     private int cgRimType = -1;
@@ -1373,6 +1373,6 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         }
         return cgRim;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

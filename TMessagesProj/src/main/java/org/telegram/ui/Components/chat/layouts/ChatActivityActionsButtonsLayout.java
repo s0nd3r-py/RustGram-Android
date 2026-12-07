@@ -194,7 +194,7 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean noForwards;
 
     public void setNoForwards(boolean b) {
@@ -229,6 +229,6 @@ public class ChatActivityActionsButtonsLayout extends LinearLayout {
         holder.textView.invalidate();
         holder.button.invalidate();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -93,13 +93,13 @@ public class LauncherIconController {
             this.premium = premium;
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         public final int splashThemeLight;
         public final int splashThemeNight;
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static int appliedSplashTheme;
 
     public static LauncherIcon getCurrentIcon() {
@@ -126,6 +126,6 @@ public class LauncherIconController {
             FileLog.e(e);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

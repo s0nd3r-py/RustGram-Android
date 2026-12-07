@@ -1266,13 +1266,13 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
         colors.add(Theme.key_windowBackgroundWhiteBlueText3);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable cherrygramStatusDrawable;
     private boolean allowCherrygramStatus = true;
 
     private int getCherrygramStatusOffset() {
         return statusDrawable.isEmpty() ? 0 : statusDrawable.getIntrinsicWidth() + dp(3);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

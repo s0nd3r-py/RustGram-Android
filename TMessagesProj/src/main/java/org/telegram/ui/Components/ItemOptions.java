@@ -2411,7 +2411,7 @@ public class ItemOptions {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean fullyRounded = false;
 
     public static ItemOptions makeOptions(@NonNull ViewGroup container, @Nullable Theme.ResourcesProvider resourcesProvider, @NonNull View scrimView, boolean swipeback, boolean shownFromBottom, boolean useScrollView, boolean fullyRounded) {
@@ -2604,6 +2604,6 @@ public class ItemOptions {
         layout.addView(lastLayout, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, !vertical ? -8 : 0, vertical ? -8 : 0, 0, 0));
         return this;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

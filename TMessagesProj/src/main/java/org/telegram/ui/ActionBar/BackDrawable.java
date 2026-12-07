@@ -218,7 +218,7 @@ public class BackDrawable extends Drawable {
         return AndroidUtilities.dp(24);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean showStick = true;
 
     private float moveBackProgress = 1f;
@@ -284,6 +284,6 @@ public class BackDrawable extends Drawable {
             return 1.0f;
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

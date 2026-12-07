@@ -320,7 +320,7 @@ public class TextCheckCell2 extends FrameLayout {
         info.setChecked(checkBox.isChecked());
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final Theme.ResourcesProvider resourcesProvider;
     private final ImageView imageView;
     private boolean checkBoxHidden;
@@ -362,6 +362,6 @@ public class TextCheckCell2 extends FrameLayout {
         }
         textView.setLayoutParams(lp);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -821,7 +821,7 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final AudioEnhance.MonoMixer audioMixer = new AudioEnhance.MonoMixer();
     private int outChannels = 1;
     private volatile AmplitudeListener amplitudeListener;
@@ -849,6 +849,6 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
         }
         l.onAmplitude(Math.sqrt(sum / (double) samples / 4.0));
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

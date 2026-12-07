@@ -6111,13 +6111,13 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         return ssb;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static void createSafeStars(String customTitle, String userName, int type) {
         final BaseFragment lastFragment = LaunchActivity.getLastFragment();
         if (lastFragment != null) {
             CherrygramPreferencesNavigator.INSTANCE.createStars(lastFragment, customTitle, userName, type);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -849,7 +849,7 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         this.moreButtonDisabled = moreButtonDisabled;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private int applyThemedTextColor() {
         final int globalColor = Theme.profile_aboutTextPaint.getColor();
         if (resourcesProvider != null) {
@@ -875,6 +875,6 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         invalidate();
         container.invalidate();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash icon for the palms bra launcher icon (icon_background_palms + icon_foreground_cherry_bra), animated like cg_splash_animated.
-     Background is mapped so its launcher mask circle (center 96, r 64 in 192 viewport) fills the 320 circle,
-     the foreground uses the same placement as the cherry in cg_splash_animated. -->
+<!-- Splash icon for launcher theme -->
 <animated-vector
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">

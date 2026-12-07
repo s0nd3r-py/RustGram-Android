@@ -4083,7 +4083,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         return WindowInsetsCompat.CONSUMED;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private SpringAnimation currentSpringAnimation;
 
     private final boolean USE_SPRING_ANIMATION = CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_SPRING;
@@ -4208,6 +4208,6 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
         return backgroundFragment;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -705,7 +705,7 @@ public class DualCameraView extends CameraView {
         edit.apply();
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private float lastTextureWidth, lastTextureHeight;
     private final Matrix dualScreenMatrix = new Matrix();
 
@@ -752,6 +752,6 @@ public class DualCameraView extends CameraView {
         }
         return 9 / 16f;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

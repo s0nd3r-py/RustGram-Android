@@ -94,10 +94,10 @@ public class BlurredRecyclerView extends RecyclerListView {
         super.setPadding(left, topPadding + blurTopPadding, right, bottomPadding);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public BlurredRecyclerView(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context, resourcesProvider);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

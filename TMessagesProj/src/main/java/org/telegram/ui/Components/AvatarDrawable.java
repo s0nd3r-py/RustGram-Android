@@ -840,11 +840,11 @@ public class AvatarDrawable extends Drawable {
         this.roundRadius = roundRadius;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     boolean ignorePaintAlpha = false;
     public void setIgnorePaintAlpha(boolean ignorePaintAlpha) {
         this.ignorePaintAlpha = ignorePaintAlpha;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

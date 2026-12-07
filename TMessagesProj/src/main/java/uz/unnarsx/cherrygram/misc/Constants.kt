@@ -50,12 +50,12 @@ object Constants {
 
     const val PACKAGE_NAME = "me.s0nd3r.rustgram"
 
-    const val Cherrygram_Owner = 0L
-    const val Cherrygram_Channel = 0L
-    const val Cherrygram_Support = 0L
-    const val Cherrygram_APKs = 0L
-    const val Cherrygram_Beta = 0L
-    const val Cherrygram_Archive = 0L
+    const val RustGram_Owner = 0L
+    const val RustGram_Channel = 0L
+    const val RustGram_Support = 0L
+    const val RustGram_APKs = 0L
+    const val RustGram_Beta = 0L
+    const val RustGram_Archive = 0L
 
     const val Yuki = 0L
     const val Alina = 0L

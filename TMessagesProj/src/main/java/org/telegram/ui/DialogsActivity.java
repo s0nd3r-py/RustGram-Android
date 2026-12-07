@@ -1648,7 +1648,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private boolean ignoreTabsGestureForCurrentTouch;
         private final Rect tabsGestureHitRect = new Rect();
 
@@ -1667,7 +1667,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             return ignoreTabsGestureForCurrentTouch;
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private float getSearchFieldAdditionOffset() {
@@ -14534,7 +14534,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return true;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final RectF iBlur3PositionFolders = new RectF();
     private CharSequence actionBarDefaultTitle;
 
@@ -14630,7 +14630,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             NotificationCenter.getInstance(a).postNotificationName(NotificationCenter.dialogsNeedReload, true);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 
     @Override

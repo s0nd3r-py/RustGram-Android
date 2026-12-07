@@ -428,7 +428,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         colors.add(Theme.key_windowBackgroundWhiteBlueHeader);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public ProfileChannelCell(BaseFragment fragment, boolean isFromUser, boolean isFromGroup) {
         this(fragment, isFromUser, isFromGroup, fragment.getResourceProvider());
     }
@@ -470,6 +470,6 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
         set = true;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

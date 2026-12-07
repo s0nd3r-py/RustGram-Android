@@ -27,7 +27,7 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
         return BuildConfig.APPLICATION_ID;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     @Override
     public boolean checkApkInstallPermissions(final Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ApplicationLoader.applicationContext.getPackageManager().canRequestPackageInstalls()) {
@@ -101,6 +101,6 @@ public class ApplicationLoaderImpl extends ApplicationLoader {
     public boolean playUpdaterCheckPendingDownload() {
         return false;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

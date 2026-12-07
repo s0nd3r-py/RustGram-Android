@@ -2354,7 +2354,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private void updateTextureScale() {
             updateScale();
             GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight);
@@ -2384,7 +2384,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 sendMessage(handler.obtainMessage(DO_SETORIENTATION_MESSAGE), 0);
             }
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private static final int MSG_START_RECORDING = 0;
@@ -4052,7 +4052,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private InstantCameraSwitchTransition switchTransition;
         private final Runnable switchFrameRunnable = this::drawSwitchFrame;
         private long lastFrameNanoTime;
@@ -4121,7 +4121,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 blendEnabled = false;
             }
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private String createFragmentShader(Size previewSize) {
@@ -4442,14 +4442,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             return false;
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         default boolean hasReplyMessage() {
             return false;
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private volatile boolean lensSwitchHold;
 
     private boolean circleSizeFrozen;
@@ -4595,6 +4595,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     public boolean isLensSwitchHold() {
         return lensSwitchHold;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

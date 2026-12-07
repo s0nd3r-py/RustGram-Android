@@ -386,7 +386,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         return captured;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final Rect tmpRect2 = new Rect();
 
     public BlurredBackgroundDrawable leftBubbleDrawable;
@@ -429,6 +429,6 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             invalidate();
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

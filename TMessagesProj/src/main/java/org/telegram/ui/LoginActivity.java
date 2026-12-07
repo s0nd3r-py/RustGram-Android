@@ -2504,7 +2504,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 return false;
             });
 
-            /** Cherrygram start */
+            /** RustGram start */
             ButtonsBox buttonsBox = new ButtonsBox(context);
 
             ButtonWithCounterView proxyButton = new ButtonWithCounterView(context, getResourceProvider()) {
@@ -2556,7 +2556,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             buttonsBox.addView(qrButton);
 
             addView(buttonsBox, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM, 22, 15, 22, 14));
-            /** Cherrygram finish */
+            /** RustGram finish */
 
 
             int bottomMargin = 72;
@@ -2580,12 +2580,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 });
             }
 
-            /** Cherrygram start */
+            /** RustGram start */
             if (activityMode == MODE_LOGIN) {
                 addPrivacyBox(this, context);
                 bottomMargin -= 24;
             }
-            /** Cherrygram finish */
+            /** RustGram finish */
 
             /*final boolean allowTestBackend = (BuildVars.DEBUG_VERSION || TEST_BACKEND_IN_STORE && !BuildConfig.BUNDLE) || getConnectionsManager().isTestBackend();
             if (allowTestBackend && activityMode == MODE_LOGIN) {
@@ -3850,7 +3850,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private class ButtonsBox extends FrameLayout {
 
             private Paint paint = new Paint();
@@ -4100,7 +4100,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             if (!clickedButton && privacyBox != null && !privacyAccepted) return;
             requestPasskey(clickedButton, false);
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     private HashSet<String> getUserPhoneNumbers() {
@@ -11073,7 +11073,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         parentLayout = null;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     @Override
     public int getNavigationBarColor() {
         return getThemedColor(Theme.key_windowBackgroundWhite);
@@ -11140,6 +11140,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 .show();
         return false;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

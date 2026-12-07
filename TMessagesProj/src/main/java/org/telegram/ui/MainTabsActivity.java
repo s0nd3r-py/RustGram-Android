@@ -1558,7 +1558,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         keys.add(Theme.key_windowBackgroundWhite);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private LinearLayout tabsContainer;
     private GlassTabView searchButton;
     private BlurredBackgroundDrawable searchButtonBackground;
@@ -2042,6 +2042,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         return true;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

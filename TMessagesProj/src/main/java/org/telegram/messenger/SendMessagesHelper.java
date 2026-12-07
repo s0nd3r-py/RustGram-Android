@@ -667,9 +667,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         public long livePhotoTimestampUs;
         public int pollIndex;
 
-        /** Cherrygram start */
+        /** RustGram start */
         public boolean deleteAfterPrepare;
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     @SuppressLint("MissingPermission")

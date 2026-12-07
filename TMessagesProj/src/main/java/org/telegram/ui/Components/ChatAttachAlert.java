@@ -7515,7 +7515,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private void openCameraLayout() {
         if (!photosEnabled && !videosEnabled) {
             showLayout(restrictedLayout = new ChatAttachRestrictedLayout(1, this, getContext(), resourcesProvider));
@@ -7534,6 +7534,6 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             });
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

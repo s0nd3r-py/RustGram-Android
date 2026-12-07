@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.configs
@@ -200,7 +200,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
 
     /** Misc finish */
 
-    /** Cherrygram build types start */
+    /** RustGram build types start */
     @JvmStatic
     fun isStandaloneStableBuild(): Boolean {
         return !isPlayStoreBuild() && !isDevBuild() && !isStandalonePremiumBuild() && !isStandaloneBetaBuild()
@@ -225,7 +225,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     fun isPlayStoreBuild(): Boolean {
         return !ApplicationLoader.isStandaloneBuild()
     }
-    /** Cherrygram build types finish */
+    /** RustGram build types finish */
 
     /** Misc start */
     var lastDonatesCheckTime by sharedPreferences.long("CG_LastDonatesCheckTime", 0)

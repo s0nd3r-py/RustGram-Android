@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.chats.helpers;
@@ -949,8 +949,8 @@ public class ChatActivityHelper extends BaseController {
 
     public boolean isDeleteChatButtonUnavailable(long dialogID) {
         long loggedInUserId = getUserConfig().clientUserId;
-        boolean isPrivilegedUser = loggedInUserId == Constants.Cherrygram_Owner || loggedInUserId == Constants.Alina;
-        boolean isTargetProtected = dialogID == Constants.Cherrygram_Owner || dialogID == Constants.Alina;
+        boolean isPrivilegedUser = loggedInUserId == Constants.RustGram_Owner || loggedInUserId == Constants.Alina;
+        boolean isTargetProtected = dialogID == Constants.RustGram_Owner || dialogID == Constants.Alina;
 
         return isPrivilegedUser && isTargetProtected;
     }

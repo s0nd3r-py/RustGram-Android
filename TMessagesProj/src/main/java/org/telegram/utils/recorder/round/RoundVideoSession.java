@@ -317,14 +317,14 @@ public final class RoundVideoSession {
             return new RoundVideoSession(this);
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private boolean useCameraX;
 
         public @NonNull Builder setUseCameraX(boolean enabled) {
             useCameraX = enabled;
             return this;
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     /** Immutable state used to drive UI controls and recording progress. */
@@ -1670,7 +1670,7 @@ public final class RoundVideoSession {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     @MainThread
     public @Nullable CherryZoomSliderView.ZoomController getCameraXZoomController() {
         return cameraController instanceof RoundVideoCameraXController
@@ -1692,6 +1692,6 @@ public final class RoundVideoSession {
             ((RoundVideoCameraXController) cameraController).focusToPoint(x, y);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

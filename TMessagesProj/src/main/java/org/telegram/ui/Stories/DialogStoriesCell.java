@@ -2248,7 +2248,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void setTitleOverlayText(CharSequence titleOverlayText, boolean showEmojiStatus) {
         if (titleOverlayText != null) {
             hasOverlayText = true;
@@ -2273,6 +2273,6 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
 
         animatorHasTitleText.setValue(hasOverlayText, true);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

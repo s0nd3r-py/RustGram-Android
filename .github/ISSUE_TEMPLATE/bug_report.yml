@@ -1,0 +1,49 @@
+name: Отчёт об ошибке (Bug Report)
+description: Сообщить о падении, визуальном баге или проблеме синхронизации в RustGram
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт! Пожалуйста, заполните поля ниже — это поможет быстрее воспроизвести и исправить проблему.
+  - type: input
+    id: version
+    attributes:
+      label: Версия сборки / Релиз
+      description: Например, build-56 (arm64-v8a / universal)
+      placeholder: build-56 (arm64-v8a)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и прошивка Android
+      description: Модель телефона, версия Android и оболочка (HyperOS, MIUI, OneUI, Pixel и т.д.)
+      placeholder: Xiaomi 14 / Android 16 / HyperOS 3
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      description: Что именно нужно сделать, чтобы ошибка повторилась?
+      placeholder: |
+        1. Открыть...
+        2. Нажать...
+        3. Происходит вылет / баг...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое и фактическое поведение
+      description: Как должно работать и что происходит на самом деле?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи / Скриншоты (если есть)
+      description: Вставьте фрагмент `adb logcat` или прикрепите скриншот.
+      render: shell

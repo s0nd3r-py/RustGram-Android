@@ -3305,7 +3305,7 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
         keys.add(Theme.key_actionBarDefault);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static final int kaboom_id = 1390;
 
     private boolean isInKaboomMode;
@@ -3410,6 +3410,6 @@ public class CacheControlActivity extends BaseFragment implements NotificationCe
                 }
         );
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

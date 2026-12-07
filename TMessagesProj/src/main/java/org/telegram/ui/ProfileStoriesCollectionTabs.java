@@ -396,11 +396,11 @@ public class ProfileStoriesCollectionTabs extends FrameLayout implements Notific
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void onStoriesOrGiftsSelected(boolean showTabs) {
         if (!showTabs) return;
         setVisibility(!collections.collections.isEmpty(), false, true);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

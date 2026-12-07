@@ -1742,7 +1742,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private int cgBackGlassExtra;
 
     private boolean titleGilroy;
@@ -1806,6 +1806,6 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     public Drawable cgGetBackButtonDrawable() {
         return backButton.drawable;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

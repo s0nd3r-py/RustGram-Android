@@ -165,7 +165,7 @@ android {
         variant.outputs.configureEach { output ->
             def abi = output.getFilter('ABI')
             if (abi == null) abi = 'universal'
-            outputFileName = "Cherrygram-Huawei-${APP_VERSION_NAME_CHERRY}-TG-${defaultConfig.versionName}-${abi}.apk"
+            outputFileName = "RustGram-Huawei-${APP_VERSION_NAME_CHERRY}-TG-${defaultConfig.versionName}-${abi}.apk"
             output.versionCodeOverride = defaultConfig.versionCode * 10
         }
     }
@@ -301,13 +301,13 @@ tasks.register('copyFiles', Copy) {
     into desktopPath
 }
 
-def fileName = "Cherrygram-Huawei-${APP_VERSION_NAME_CHERRY}-TG-${APP_VERSION_NAME}-arm64-v8a.apk"
+def fileName = "RustGram-Huawei-${APP_VERSION_NAME_CHERRY}-TG-${APP_VERSION_NAME}-arm64-v8a.apk"
 def apkFilePath = "${projectDir}/afat/release/${fileName}"
 
-def fileName2 = "Cherrygram-Huawei-${APP_VERSION_NAME_CHERRY}-TG-${APP_VERSION_NAME}-armeabi-v7a.apk"
+def fileName2 = "RustGram-Huawei-${APP_VERSION_NAME_CHERRY}-TG-${APP_VERSION_NAME}-armeabi-v7a.apk"
 def apkFilePath2 = "${projectDir}/afat/release/${fileName2}"
 
-def fileName3 = "Cherrygram-Huawei-Beta-${APP_VERSION_NAME_CHERRY}-TG-${APP_VERSION_NAME}-universal.apk"
+def fileName3 = "RustGram-Huawei-Beta-${APP_VERSION_NAME_CHERRY}-TG-${APP_VERSION_NAME}-universal.apk"
 def apkFilePath3 = "${projectDir}/afat/release/${fileName3}"
 
 tasks.register('sendApk') {
@@ -323,7 +323,7 @@ tasks.register('sendApk') {
             return
         }
 
-        println "Sending APKs to Cherrygram Support..."
+        println "Sending APKs to RustGram Releases..."
 
         try {
             sendApkGroupToTelegram(files)
@@ -417,7 +417,7 @@ void sendApkGroupToTelegram(List<File> files) {
     manifestFile.delete()
 
     if (exitCode == 0) {
-        println "APKs successfully sent to Cherrygram Support!"
+        println "APKs successfully sent to RustGram Releases!"
         println output.toString()
     } else {
         throw new RuntimeException("""

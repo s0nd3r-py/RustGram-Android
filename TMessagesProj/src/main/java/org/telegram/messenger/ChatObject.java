@@ -2637,7 +2637,7 @@ public class ChatObject {
         return chat != null && (chat.forum && chat.forum_sidebar || chat.monoforum);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static boolean isChannelCG(TLRPC.Chat chat) {
         return (chat instanceof TLRPC.TL_channel || chat instanceof TLRPC.TL_channelForbidden) && !chat.megagroup && !chat.gigagroup;
     }
@@ -2646,6 +2646,6 @@ public class ChatObject {
         TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogID);
         return isChannelCG(chat);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

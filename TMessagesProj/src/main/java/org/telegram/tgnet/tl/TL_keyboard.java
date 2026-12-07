@@ -610,7 +610,7 @@ public class TL_keyboard {
             return null;
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         public default long getUserID() {
             final ButtonTypeProto type = getType();
             if (type instanceof TL_inlineButtonTypeUserProfile) {
@@ -628,7 +628,7 @@ public class TL_keyboard {
 
             return null;
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     public static abstract class KeyboardInlineButtonRow extends TLObject {

@@ -1100,7 +1100,7 @@ public final class QrScanOverlay extends FrameLayout {
         }, outlined ? FOUND_DELAY : 0);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private @Nullable CameraXView cameraXView;
 
     private boolean previewRect(RectF out) {
@@ -1144,6 +1144,6 @@ public final class QrScanOverlay extends FrameLayout {
             scanHandler.postDelayed(scanFrame, SCAN_INTERVAL);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

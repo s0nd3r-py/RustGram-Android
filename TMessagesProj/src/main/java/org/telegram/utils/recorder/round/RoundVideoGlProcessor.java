@@ -1179,7 +1179,7 @@ final class RoundVideoGlProcessor {
         return elapsedNs <= 0 ? "n/a" : String.valueOf(frames * 1_000_000_000.0 / elapsedNs);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private Runnable switchFirstFrameListener;
 
     public void setSwitchHold(boolean hold) {
@@ -1205,6 +1205,6 @@ final class RoundVideoGlProcessor {
         }
         return true;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

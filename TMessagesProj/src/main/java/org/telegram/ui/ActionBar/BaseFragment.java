@@ -1717,7 +1717,7 @@ public abstract class BaseFragment {
         AndroidUtilities.dumpCanvas(fragmentView);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public MessageHelper getMessageHelper() {
         return MessageHelper.getInstance(currentAccount);
     }
@@ -1745,6 +1745,6 @@ public abstract class BaseFragment {
     public ProfileActivityHelper getProfileActivityHelper() {
         return ProfileActivityHelper.getInstance(currentAccount);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

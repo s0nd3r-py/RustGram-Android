@@ -929,7 +929,7 @@ public class UItem extends AdapterWithDiffUtils.Item {
         return factory;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public String slug;
 
     public boolean checkboxHidden;
@@ -943,6 +943,6 @@ public class UItem extends AdapterWithDiffUtils.Item {
         this.slug = slug;
         return this;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

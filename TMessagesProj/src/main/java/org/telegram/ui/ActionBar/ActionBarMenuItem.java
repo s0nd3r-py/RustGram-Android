@@ -2900,7 +2900,7 @@ public class ActionBarMenuItem extends FrameLayout {
         return cell;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean forceHidden;
 
     public void setForceHidden(boolean value) {
@@ -2929,6 +2929,6 @@ public class ActionBarMenuItem extends FrameLayout {
         popupLayout.addView(gap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
         return gap;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

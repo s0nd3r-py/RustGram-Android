@@ -1918,7 +1918,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean noForwards;
 
     private void processCopyText(TLRPC.InputPeer peer) {
@@ -1939,6 +1939,6 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                     .show();
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

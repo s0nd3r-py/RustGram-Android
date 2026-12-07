@@ -402,10 +402,10 @@ public class InstantCameraVideoEncoderOverlayHelper {
         buffer[offset + 7] = top;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public int getFrameTexture() {
         return glTextures[TEXTURE_INDEX_FULL_SAMPLE];
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

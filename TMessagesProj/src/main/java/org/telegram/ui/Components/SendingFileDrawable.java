@@ -145,9 +145,9 @@ public class SendingFileDrawable extends StatusDrawable {
         return AndroidUtilities.dp(14);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean centerChatTitle = CherrygramChatsConfig.INSTANCE.getCenterChatTitle();
     private ChatActivity chatActivity;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

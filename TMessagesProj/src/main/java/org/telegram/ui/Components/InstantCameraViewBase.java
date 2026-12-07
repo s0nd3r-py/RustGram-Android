@@ -197,7 +197,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         public abstract void setImageReceiver(ImageReceiver imageReceiver);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public abstract View getZoomControlView();
 
     public abstract View getEvControlView();
@@ -234,6 +234,6 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     public abstract Theme.ResourcesProvider getCameraResourcesProvider();
 
     public abstract Activity getParentActivity();
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

@@ -424,8 +424,8 @@ public class RecordedAudioPlayerView extends View {
         return playPressed || leftPressed || rightPressed || progressPressed || super.dispatchTouchEvent(e);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     boolean roundy;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

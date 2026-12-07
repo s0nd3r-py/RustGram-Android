@@ -271,10 +271,10 @@ public class UnreadCounterTextView extends View {
         invalidate();
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public CharSequence getText() {
         return lastText;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

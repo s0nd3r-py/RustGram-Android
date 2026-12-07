@@ -218,12 +218,12 @@ public class ChatActivityFadeView extends View implements Theme.Colorable {
         colors.add(colorKey);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public void copyFadeZones(ChatActivityFadeView from) {
         setFadeZoneTop(from.fadeZoneTop);
         setFadeZoneBottom(from.fadeZoneBottom);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }
 

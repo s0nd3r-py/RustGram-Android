@@ -1197,9 +1197,9 @@ public class CustomEmojiReactionsWindow {
         return selectAnimatedEmojiDialog;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private static final long GLASS_HANDOFF_DURATION = 200;
     private static final long WINDOW_REMOVE_DELAY = 48;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

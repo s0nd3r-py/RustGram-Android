@@ -1273,7 +1273,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             showZoomControls(true, true);
         });
 
-        /** Cherrygram start */
+        /** RustGram start */
         lockAnimationView = new LockAnimationView(context);
         lockAnimationView.setVisibility(GONE);
         lockAnimationView.setAlpha(0.0f);
@@ -1312,7 +1312,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         cherryZoomControlView = new CherryZoomSliderView(context, resourcesProvider, true);
         cherryZoomControlView.hideImmediately();
         container.addView(cherryZoomControlView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 56, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 0, 0, 0, 130));
-        /** Cherrygram finish */
+        /** RustGram finish */
 
         shutterButton = new ShutterButton(context);
         cameraPanel.addView(shutterButton, LayoutHelper.createFrame(84, 84, Gravity.CENTER));
@@ -5535,7 +5535,7 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final CherryZoomSliderView cherryZoomControlView;
 
     private final SlideControlView evControlView;
@@ -5651,6 +5651,6 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
             Bulletin.removeDelegate(this);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

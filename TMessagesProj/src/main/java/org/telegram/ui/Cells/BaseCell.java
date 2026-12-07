@@ -173,7 +173,7 @@ public abstract class BaseCell extends ViewGroup implements SizeNotifierFrameLay
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private void applyRippleIfNeeded() { // Huawei tablets crash, tnx to ChatGPT for help || java.lang.IllegalStateException: Cannot start this animator on a detached view!
         Drawable background = getBackground();
         if (!(background instanceof RippleDrawableSafe)) {
@@ -209,6 +209,6 @@ public abstract class BaseCell extends ViewGroup implements SizeNotifierFrameLay
         super.onAttachedToWindow();
         if (AndroidUtilities.isTablet()) applyRippleIfNeeded();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

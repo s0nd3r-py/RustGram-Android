@@ -2707,7 +2707,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private SpannableStringBuilder getPremiumTextCG() {
         SpannableStringBuilder text = AndroidUtilities.replaceTags(getString(R.string.CG_Stars_TOS), AndroidUtilities.FLAG_TAG_BOLD);
 
@@ -2746,6 +2746,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
 
         return text;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

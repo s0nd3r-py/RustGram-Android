@@ -125,9 +125,9 @@ public class RoundStatusDrawable extends StatusDrawable {
         return AndroidUtilities.dp(10);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean centerChatTitle = CherrygramChatsConfig.INSTANCE.getCenterChatTitle();
     private ChatActivity chatActivity;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

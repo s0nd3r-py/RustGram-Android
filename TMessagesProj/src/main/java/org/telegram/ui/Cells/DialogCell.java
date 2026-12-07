@@ -1593,14 +1593,14 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 emojiStatus.setParticles(false, false);
                             }
                         }
-                        /** Cherrygram start */
+                        /** RustGram start */
                         drawCherrygramStatus = UserConfig.getInstance(currentAccount).clientUserId != user.id && BadgeHelper.setCherrygramStatus(cherrygramStatus, user, false);
                         if (drawCherrygramStatus) {
                             drawCherrygramStatusOnly = !drawPremium;
                             drawPremium = true;
                             nameLayoutEllipsizeByGradient = true;
                         }
-                        /** Cherrygram finish */
+                        /** RustGram finish */
                     }
                     if (dialogBotVerificationIcon != 0 && drawBotVerified) {
                         botVerification.set(dialogBotVerificationIcon, false);
@@ -3357,11 +3357,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
 
             if (customDialog.id == 1390) {
-                chat = MessagesController.getInstance(currentAccount).getChat(Constants.Cherrygram_Channel);
+                chat = MessagesController.getInstance(currentAccount).getChat(Constants.RustGram_Channel);
                 avatarImage.setForUserOrChat(chat, avatarDrawable);
             }
             if (customDialog.id == 2003) {
-                user = MessagesController.getInstance(currentAccount).getUser(Constants.Cherrygram_Owner);
+                user = MessagesController.getInstance(currentAccount).getUser(Constants.RustGram_Owner);
                 if (user != null && user.photo != null) avatarImage.setForUserOrChat(user, avatarDrawable, null, true, VectorAvatarThumbDrawable.TYPE_SMALL, false);
             }
             for (int i = 0; i < thumbImage.length; ++i) {
@@ -3641,7 +3641,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 if (CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList()) {
                     dialogMuted = true;
                     drawUnmute = false;
-                    dialogId = Constants.Cherrygram_Channel;
+                    dialogId = Constants.RustGram_Channel;
                 } else {
                     dialogMuted = false;
                     drawUnmute = false;
@@ -6681,7 +6681,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean isSearchView = false;
 
     @Override
@@ -6735,6 +6735,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             cherrygramStatus.draw(canvas);
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

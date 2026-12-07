@@ -3534,7 +3534,7 @@ public class CameraView extends BaseCameraView implements TextureView.SurfaceTex
 
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final boolean largePhotos = CherrygramExtras.largePhotosSupported();
 
     private final CameraXDualSource cameraXSource;
@@ -3583,6 +3583,6 @@ public class CameraView extends BaseCameraView implements TextureView.SurfaceTex
         crop[12] = .5f - .5f / kx;
         crop[13] = .5f - .5f / ky;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

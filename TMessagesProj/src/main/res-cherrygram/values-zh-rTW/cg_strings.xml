@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- by t.me/arsLan-->
+    <!-- RustGram localization -->
     <string name="CG_FollowChannelTitle">訂閱官方頻道</string>
     <string name="CG_FollowChannelInfo">加入頻道，隨時掌握 RustGram 的最新資訊和功能！</string>
     <string name="CG_DoNotRemindAgain">下次不要顯示</string>

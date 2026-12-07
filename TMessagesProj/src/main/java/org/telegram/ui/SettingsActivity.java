@@ -1377,14 +1377,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private void checkCherrygramBadge(TLRPC.User user) {
             if (user == null) return;
 
             long emojiDocumentId;
             boolean isCGPremium = false; // cgPremium
             boolean isDonated = DonatesManager.INSTANCE.didUserDonate(user.id);
-            boolean forceBra = user.id == Constants.Cherrygram_Owner;
+            boolean forceBra = user.id == Constants.RustGram_Owner;
             boolean showParticles = isCGPremium || forceBra || DonatesManager.INSTANCE.didUserDonateForMarketplace(user.id);
 
             if (isCGPremium && isDonated) {
@@ -1443,7 +1443,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             updateColors();
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
 
     }
 
@@ -1789,7 +1789,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         public static final int FLAG_CG_SETTINGS = 1;
         public static final int FLAG_NO_MONET    = 1 << 1; // 0 по умолчанию => monet разрешён
 
@@ -1914,7 +1914,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             item.intValue |= FLAG_NO_MONET;
             return item;
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
 
     }
 
@@ -2261,10 +2261,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showDialog(builder.create());
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public TelegramSettingsHelper telegramSettingsHelper;
 
     private boolean hidePhoneNumber = true;
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

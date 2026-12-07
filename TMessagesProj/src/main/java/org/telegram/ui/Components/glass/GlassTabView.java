@@ -708,7 +708,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private final boolean foldersAtBottom = FoldersHelper.INSTANCE.moveFoldersToBottom();
 
     public static GlassTabView createMainTabCG(Context context, Theme.ResourcesProvider resourcesProvider, TabAnimation tabAnimation, @StringRes int stringRes) {
@@ -762,6 +762,6 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 //        setSelected(enabled, true);
         invalidate();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

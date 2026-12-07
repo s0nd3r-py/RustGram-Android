@@ -576,10 +576,10 @@ public class CodeHighlighting {
         return new SyntaxFontSpan(((SyntaxFontSpan) span).flags);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static void requestStyledRanges(String text, String language, Utilities.Callback<int[]> whenDone) {
         SERVICE.request(text, language, answer -> whenDone.run(answer.tokens == null ? new int[0] : answer.tokens.copyStyledRanges()));
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

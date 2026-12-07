@@ -1803,7 +1803,7 @@ public class DownloadController extends BaseController implements NotificationCe
         return preset.preloadStories;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean checkCanDownloadMedia(TLRPC.Message message, MessageObject messageObject) {
         if (CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters()) {
             if (messageObject == null) {
@@ -1814,6 +1814,6 @@ public class DownloadController extends BaseController implements NotificationCe
 
         return true;
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

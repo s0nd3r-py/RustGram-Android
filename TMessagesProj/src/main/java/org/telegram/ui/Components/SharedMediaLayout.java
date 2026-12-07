@@ -13255,7 +13255,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         colors.add(Theme.key_chat_mediaTimeBackground);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean showStoriesCG() {
         return isSelf() || !CherrygramCoreConfig.INSTANCE.getHideStories();
     }
@@ -13416,6 +13416,6 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             .setStrokeWidth(dpf2(0.55f), dpf2(0.55f))
             .build();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

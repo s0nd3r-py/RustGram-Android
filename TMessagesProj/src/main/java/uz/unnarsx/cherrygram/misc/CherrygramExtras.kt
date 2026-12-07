@@ -1,10 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
  * It is licensed under GNU GPL v. 2 or later.
  * You should have received a copy of the license in this archive (see LICENSE).
- * Please, be respectful and credit the original author if you use this code.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.misc
@@ -83,7 +83,7 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
 
         if (updateChannel is TLRPC.Chat) {
             launch(Dispatchers.IO) {
-                if (updateChannel.id != Constants.Cherrygram_Channel) {
+                if (updateChannel.id != Constants.RustGram_Channel) {
                     KotlinFragmentsManager.nfweioufwehr117()
                 }
                 if (updateChannel.id == 1323680752L) {
@@ -101,7 +101,7 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
                     messagesCollector.putChats(res.chats, false)
                     messagesStorage.putUsersAndChats(res.users, res.chats, false, true)
                     launch(Dispatchers.IO) {
-                        if (chat.id != Constants.Cherrygram_Channel) {
+                        if (chat.id != Constants.RustGram_Channel) {
                             KotlinFragmentsManager.nfweioufwehr117()
                         }
                         if (chat.id == 1323680752L) {
@@ -176,7 +176,7 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
     private fun checkChannelFollow(activity: Activity, currentAccount: Int, channel: TLRPC.Chat) {
 
         launch(Dispatchers.IO) {
-            if (channel.id != Constants.Cherrygram_Channel) {
+            if (channel.id != Constants.RustGram_Channel) {
                 KotlinFragmentsManager.nfweioufwehr117()
             }
             if (channel.id == 1323680752L) {

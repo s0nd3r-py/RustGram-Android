@@ -142,7 +142,7 @@ public class ManageChatTextCell extends FrameLayout {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private Theme.ResourcesProvider resourcesProvider;
 
     public ManageChatTextCell(Context context, Theme.ResourcesProvider resourcesProvider) {
@@ -152,6 +152,6 @@ public class ManageChatTextCell extends FrameLayout {
         ThemeBind.textColor(valueTextView, Theme.key_windowBackgroundWhiteValueText, resourcesProvider);
         ThemeBind.colorFilter(imageView, Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

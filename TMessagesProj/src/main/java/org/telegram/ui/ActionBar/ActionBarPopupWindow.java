@@ -707,7 +707,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             invalidate();
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         private final boolean rounded_corners;
         private final int cornerRadius;
         private final Paint roundedBackgroundPaint = new Paint();
@@ -730,7 +730,7 @@ public class ActionBarPopupWindow extends PopupWindow {
             }
             requestLayout();
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
     }
 
     public ActionBarPopupWindow() {
@@ -1178,12 +1178,12 @@ public class ActionBarPopupWindow extends PopupWindow {
             this(context, Theme.getColor(colorKey, resourcesProvider), Theme.getColor(Theme.key_windowBackgroundGrayShadow, resourcesProvider));
         }
 
-        /** Cherrygram start */
+        /** RustGram start */
         public GapView(Context context, int color) {
             super(context != null ? context : ApplicationLoader.applicationContext);
             setBackgroundColor(color);
         }
-        /** Cherrygram finish */
+        /** RustGram finish */
 
         public void setColor(int color) {
             setBackgroundColor(color);
@@ -1199,7 +1199,7 @@ public class ActionBarPopupWindow extends PopupWindow {
         }
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static class SpaceGapView extends GapView {
         public SpaceGapView(Context context, Theme.ResourcesProvider resourcesProvider) {
             super(context, resourcesProvider);
@@ -1221,6 +1221,6 @@ public class ActionBarPopupWindow extends PopupWindow {
             return false;
         }
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

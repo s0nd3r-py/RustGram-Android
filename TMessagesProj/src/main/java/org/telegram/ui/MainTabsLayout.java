@@ -727,7 +727,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         return v.getX() + v.getWidth() * 0.5f;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     private boolean isForMainTabsCG = false;
 
     public void setForMainTabsCG(boolean cherrygramMainTabs) {
@@ -855,6 +855,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         calculateTotalSizesAfterMeasure();
     }
 
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

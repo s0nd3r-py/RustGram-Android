@@ -1336,7 +1336,7 @@ public class ProfileActionsView extends View {
         return accessibilityNodeProvider;
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public static final int KEY_OPEN_CHANNEL = 1390;
     public static final int KEY_QR_BUTTON = 1391;
 
@@ -1456,6 +1456,6 @@ public class ProfileActionsView extends View {
         drawLoading(canvas, action, alpha);
         canvas.restore();
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }

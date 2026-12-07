@@ -3739,7 +3739,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         keys.add(Theme.key_chat_inLoader);
     }
 
-    /** Cherrygram start */
+    /** RustGram start */
     public boolean hideBottomButtons;
 
     private final ButtonWithCounterView sleepTimerButton;
@@ -3880,6 +3880,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         shadowLayoutParams.bottomMargin = dp(179);
         playerShadow.setLayoutParams(shadowLayoutParams);
     }
-    /** Cherrygram finish */
+    /** RustGram finish */
 
 }
