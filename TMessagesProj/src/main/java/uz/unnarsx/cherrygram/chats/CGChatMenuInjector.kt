@@ -187,6 +187,27 @@ object CGChatMenuInjector {
             )
         }
 
+        if (!me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+            headerItem.lazilyAddColoredGap()
+            headerItem.lazilyAddSubItem(
+                ChatActivityHelper.OPTION_RUSTGRAM_CHAT_OVERRIDES,
+                R.drawable.msg_customize,
+                getString(R.string.RG_PerChat_DialogTitle)
+            )
+            headerItem.lazilyAddSubItem(
+                ChatActivityHelper.OPTION_RUSTGRAM_SNIPPETS,
+                R.drawable.msg_edit,
+                getString(R.string.RG_Snippets_Title)
+            )
+            if (CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF) {
+                headerItem.lazilyAddSubItem(
+                    ChatActivityHelper.OPTION_RUSTGRAM_BRING_PET_HOME,
+                    R.drawable.ic_ab_back,
+                    getString(R.string.RG_ClawdPet_BringHome)
+                )
+            }
+        }
+
     }
 
     fun injectAdminShortcuts(headerItem: ActionBarMenuItem, currentChat: TLRPC.Chat) {

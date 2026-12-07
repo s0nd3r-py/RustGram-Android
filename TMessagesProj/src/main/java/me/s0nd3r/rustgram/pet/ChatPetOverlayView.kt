@@ -65,6 +65,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var hitRight: Float = -1000f
     private var hitBottom: Float = -1000f
     private var companionVisible: Boolean = false
+    private var boundDialogId: Long = 0L
     private var compHitLeft: Float = -1000f
     private var compHitTop: Float = -1000f
     private var compHitRight: Float = -1000f
@@ -396,9 +397,19 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
+    fun setBoundDialogId(dialogId: Long) {
+        if (boundDialogId != dialogId) {
+            boundDialogId = dialogId
+            refreshVisibility()
+        }
+    }
+
     protected open fun shouldRender(): Boolean {
         if (previewMode) {
             return true
+        }
+        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isPetSuppressed(boundDialogId)) {
+            return false
         }
         val mode = CherrygramAppearanceConfig.clawdPetMode
         if (mode == CherrygramAppearanceConfig.CLAWD_MODE_OFF) {
@@ -588,9 +599,16 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
         drawShadowFromMeta(canvas, 4)
 
+        val idlePct = if (isSettledIdle) CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100) else 100
         for (i in 0 until lastRectCount) {
             val base = i * 4
-            pixelPaint.color = colorsIntBuf.get(i)
+            var col = colorsIntBuf.get(i)
+            if (idlePct < 100) {
+                val origAlpha = (col ushr 24) and 0xFF
+                val scaledAlpha = (origAlpha * idlePct) / 100
+                col = (col and 0x00FFFFFF) or (scaledAlpha shl 24)
+            }
+            pixelPaint.color = col
             canvas.drawRect(
                 rectsFloatBuf.get(base),
                 rectsFloatBuf.get(base + 1),

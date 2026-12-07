@@ -99,6 +99,7 @@ object CherrygramAppearanceConfig {
     }
 
     var petRealtimeSync by sharedPreferences.boolean("RG_PetRealtimeSync_v1", true)
+    var petIdleOpacityPct by sharedPreferences.int("RG_PetIdleOpacity_v1", 100)
 
     /** Profile Banner & Live Presence start */
     const val BANNER_MODE_AUTO = 0
@@ -127,7 +128,9 @@ object CherrygramAppearanceConfig {
     var presenceShareGames by sharedPreferences.boolean("RG_PresenceGames_v1", true)
     var presenceShareMusic by sharedPreferences.boolean("RG_PresenceMusic_v1", true)
     var presenceManualStatus by sharedPreferences.string("RG_PresenceManual_v1", "")
+    var presenceManualExpireAtSec by sharedPreferences.long("RG_PresenceManualExpire_v1", 0L)
     var presenceExcludedGames by sharedPreferences.string("RG_PresenceExcludedGames_v1", "")
+    var presenceExcludedMusic by sharedPreferences.string("RG_PresenceExcludedMusic_v1", "")
     /** Profile Banner & Live Presence finish */
     /** Appearance finish */
 

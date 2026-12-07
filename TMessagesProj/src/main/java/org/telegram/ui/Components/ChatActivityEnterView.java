@@ -6460,6 +6460,19 @@ public class ChatActivityEnterView extends FrameLayout implements
                     isReplacing = false;
                 }
 
+                if (me.s0nd3r.rustgram.features.RustControlCenterConfig.getEnableTextMacros()
+                        && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                        && !isReplacing && editable.length() >= 2) {
+                    String expanded = me.s0nd3r.rustgram.features.RustControlCenterConfig.expandTextMacroIfMatched(editable.toString());
+                    if (expanded != null && !expanded.equals(editable.toString())) {
+                        isReplacing = true;
+                        editable.replace(0, editable.length(), expanded);
+                        Selection.setSelection(editable, editable.length());
+                        isReplacing = false;
+                        return;
+                    }
+                }
+
                 if (prevText != null) {
                     ignorePrevTextChange = true;
                     editable.replace(0, editable.length(), prevText);
@@ -6485,6 +6498,9 @@ public class ChatActivityEnterView extends FrameLayout implements
                 int beforeLimit;
                 codePointCount = Character.codePointCount(editable, 0, editable.length());
                 boolean doneButtonEnabledLocal = true;
+                boolean showRustCounter = me.s0nd3r.rustgram.features.RustControlCenterConfig.getShowCharCounter()
+                        && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                        && codePointCount > 0;
                 if (currentLimit > 0 && (beforeLimit = currentLimit - codePointCount) <= (isLiveComment ? 5 : 100)) {
                     if (beforeLimit < -9999) {
                         beforeLimit = -9999;
@@ -6505,6 +6521,18 @@ public class ChatActivityEnterView extends FrameLayout implements
                     } else {
                         captionLimitView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
                     }
+                } else if (showRustCounter) {
+                    createCaptionLimitView();
+                    captionLimitView.setNumber(codePointCount, captionLimitView.getVisibility() == View.VISIBLE);
+                    if (captionLimitView.getVisibility() != View.VISIBLE) {
+                        captionLimitView.setVisibility(View.VISIBLE);
+                        captionLimitView.setAlpha(0);
+                        captionLimitView.setScaleX(0.5f);
+                        captionLimitView.setScaleY(0.5f);
+                    }
+                    captionLimitView.animate().setListener(null).cancel();
+                    captionLimitView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(100).start();
+                    captionLimitView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
                 } else if (captionLimitView != null) {
                     captionLimitView.animate().alpha(0).scaleX(0.5f).scaleY(0.5f).setDuration(100).setListener(new AnimatorListenerAdapter() {
                         @Override
@@ -7784,6 +7812,22 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (iOSMessageInputFieldAvailable()) disableAttachButton(attachDisabledBySlowMode);
     }
 
+    public void insertRustGramSnippet(String snippet) {
+        if (snippet == null || snippet.isEmpty() || messageEditText == null) {
+            return;
+        }
+        Editable editable = messageEditText.getText();
+        if (editable == null) {
+            messageEditText.setText(snippet);
+            return;
+        }
+        int start = Math.max(0, messageEditText.getSelectionStart());
+        int end = Math.max(0, messageEditText.getSelectionEnd());
+        int from = Math.min(start, end);
+        int to = Math.max(start, end);
+        editable.replace(from, to, snippet);
+    }
+
     public boolean sendMessage() {
         if (richDraftActive && !UserConfig.getInstance(currentAccount).isPremium()) {
             RichEditor.openConversionSheet(getContext(), this::openRichEditorWithoutFormatting, () -> {
@@ -7959,6 +8003,44 @@ public class ChatActivityEnterView extends FrameLayout implements
             updateSendButtonPaid();
         };
         if (allowConfirmFinal) {
+            me.s0nd3r.rustgram.features.RustControlCenterConfig.ChatOverride chatOv =
+                    me.s0nd3r.rustgram.features.RustControlCenterConfig.getChatOverride(dialog_id);
+            if (!me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode() && chatOv.getInputLocked()) {
+                if (parentFragment != null) {
+                    BulletinFactory.of(parentFragment).createErrorBulletin(LocaleController.getString(R.string.RG_Override_InputLockedMsg)).show();
+                }
+                return false;
+            }
+            boolean needLargeConfirm = parentFragment != null && me.s0nd3r.rustgram.features.RustChatOverrideDialog.needsLargeChatConfirmation(
+                    parentFragment.getCurrentChat(), parentFragment.getChatInfo());
+            boolean needNightGuard = me.s0nd3r.rustgram.features.RustControlCenterConfig.getNightSendGuard()
+                    && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                    && me.s0nd3r.rustgram.features.RustAutomationManager.isNightHoursNow()
+                    && scheduleDate == 0 && notify;
+            boolean needChatConfirm = !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode() && chatOv.getConfirmBeforeSend();
+            if (needLargeConfirm || needNightGuard || needChatConfirm) {
+                String guardMsg = needNightGuard
+                        ? LocaleController.getString(R.string.RG_SendGuard_NightMsg)
+                        : (needLargeConfirm
+                            ? LocaleController.getString(R.string.RG_SendGuard_LargeChatMsg)
+                            : LocaleController.getString(R.string.RG_SendGuard_CustomMsg));
+                AlertDialog.Builder gb = new AlertDialog.Builder(getContext(), resourcesProvider);
+                gb.setTitle(LocaleController.getString(R.string.RG_SendGuard_ConfirmTitle));
+                gb.setMessage(guardMsg);
+                gb.setPositiveButton(LocaleController.getString(R.string.Send), (d, w) ->
+                        sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, payStars, false));
+                if (needNightGuard) {
+                    gb.setNeutralButton(LocaleController.getString(R.string.RG_SendGuard_SendSilent), (d, w) ->
+                            sendMessageInternal(false, scheduleDate, scheduleRepeatPeriod, payStars, false));
+                }
+                gb.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                if (parentFragment != null) {
+                    parentFragment.showDialog(gb.create());
+                } else {
+                    gb.show();
+                }
+                return true;
+            }
             boolean alertShown = AlertsCreator.ensurePaidMessageConfirmation(currentAccount, dialog_id, getMessagesCount(), starsPrice -> sendMessageInternal(notify, scheduleDate, scheduleRepeatPeriod, starsPrice, false), payStars);
             if (alertShown && sendButtonVisible) {
                 if (isInVideoMode()) {

@@ -2,18 +2,31 @@ package me.s0nd3r.rustgram.presence
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import org.telegram.messenger.Utilities
 
 /**
- * Lightweight passive NotificationListenerService declaration required by Android
- * MediaSessionManager.getActiveSessions(ComponentName) to read third-party players
- * (Spotify, Yandex Music, YouTube Music, Apple Music, SoundCloud, etc.) cleanly.
+ * Lightweight NotificationListenerService required by MediaSessionManager.getActiveSessions
+ * and triggers fast throttled media presence updates when external players pause/stop/change track.
  */
 class RustMediaNotificationListenerService : NotificationListenerService() {
+
+    private var lastTriggerMs: Long = 0L
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        // Intentionally passive; MediaSessionManager reads active playback directly when needed.
+        maybeTriggerMediaRefresh(sbn?.packageName)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        // Intentionally passive.
+        maybeTriggerMediaRefresh(sbn?.packageName)
+    }
+
+    private fun maybeTriggerMediaRefresh(pkg: String?) {
+        if (pkg.isNullOrEmpty() || !RustPresenceManager.isCandidateMusicPackage(pkg)) return
+        val now = System.currentTimeMillis()
+        if (now - lastTriggerMs < 1500L) return
+        lastTriggerMs = now
+        Utilities.globalQueue.postRunnable({
+            RustPresenceManager.detectAndSyncNow()
+        }, 350L)
     }
 }

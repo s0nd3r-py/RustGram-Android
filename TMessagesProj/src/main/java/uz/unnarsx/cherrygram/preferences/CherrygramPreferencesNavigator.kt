@@ -70,6 +70,12 @@ object CherrygramPreferencesNavigator {
     fun createBannerAndActivity(fragment: BaseFragment): BaseFragment =
         BannerAndActivityPreferencesEntry().also(fragment::presentFragment)
 
+    fun createControlCenter(fragment: BaseFragment): BaseFragment =
+        RustControlCenterEntry().also(fragment::presentFragment)
+
+    fun createDiagnostics(fragment: BaseFragment): BaseFragment =
+        RustDiagnosticsEntry().also(fragment::presentFragment)
+
     @JvmOverloads
     fun createDonate(fragment: BaseFragment, force: Boolean = false): BaseFragment =
         DonatesPreferencesEntry().forceShowDonates(force).also(fragment::presentFragment)

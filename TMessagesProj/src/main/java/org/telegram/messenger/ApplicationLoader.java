@@ -247,6 +247,7 @@ public class ApplicationLoader extends Application {
         }
 
         LiteMode.registerBatteryReceiver();
+        me.s0nd3r.rustgram.features.RustAutomationManager.init(applicationContext);
 
         try {
             PowerManager pm = (PowerManager) ApplicationLoader.applicationContext.getSystemService(Context.POWER_SERVICE);

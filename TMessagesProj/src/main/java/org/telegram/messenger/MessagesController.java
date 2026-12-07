@@ -11560,7 +11560,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
-        if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping()) {
+        if (!me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                && (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping()
+                || me.s0nd3r.rustgram.features.RustControlCenterConfig.getChatOverride(dialogId).getDontSendTyping())) {
             return false;
         }
         if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
@@ -14744,6 +14746,11 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void completeReadTask(ReadTask task) {
+        if (task != null && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                && (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages()
+                || me.s0nd3r.rustgram.features.RustControlCenterConfig.getChatOverride(task.dialogId).getDontRead())) {
+            return;
+        }
         if (task.replyId != 0 && task.monoForumPeerId == 0) {
             TLRPC.TL_messages_readDiscussion req = new TLRPC.TL_messages_readDiscussion();
             req.msg_id = (int) task.replyId;

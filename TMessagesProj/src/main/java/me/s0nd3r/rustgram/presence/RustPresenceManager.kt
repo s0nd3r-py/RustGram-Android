@@ -24,6 +24,7 @@ import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import org.telegram.messenger.Utilities
 import org.telegram.messenger.voip.VoIPService
+import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 
 object RustPresenceManager {
@@ -146,6 +147,56 @@ object RustPresenceManager {
     }
 
     @JvmStatic
+    fun isCandidateMusicPackage(pkg: String): Boolean {
+        return knownMusicPackages.contains(pkg) ||
+            pkg.contains("music", ignoreCase = true) ||
+            pkg.contains("spotify", ignoreCase = true) ||
+            pkg.contains("soundcloud", ignoreCase = true) ||
+            pkg.contains("deezer", ignoreCase = true) ||
+            pkg.contains("player", ignoreCase = true)
+    }
+
+    @JvmStatic
+    fun isMusicExcluded(pkg: String): Boolean {
+        val raw = CherrygramAppearanceConfig.presenceExcludedMusic
+        if (raw.isEmpty()) return false
+        return raw.split(',').any { it.trim().equals(pkg, ignoreCase = true) }
+    }
+
+    @JvmStatic
+    fun toggleMusicExcluded(pkg: String) {
+        val set = CherrygramAppearanceConfig.presenceExcludedMusic
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        if (!set.add(pkg)) {
+            set.remove(pkg)
+        }
+        CherrygramAppearanceConfig.presenceExcludedMusic = set.joinToString(",")
+        detectAndSyncNow()
+    }
+
+    @JvmStatic
+    fun listInstalledMusicApps(context: Context = ApplicationLoader.applicationContext): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val list = ArrayList<Pair<String, String>>()
+        try {
+            val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+            for (info in apps) {
+                val isAudioCat = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && info.category == ApplicationInfo.CATEGORY_AUDIO
+                if (knownMusicPackages.contains(info.packageName) || isAudioCat) {
+                    val label = pm.getApplicationLabel(info).toString()
+                    list.add(info.packageName to label)
+                }
+            }
+            list.sortBy { it.second.lowercase() }
+        } catch (_: Throwable) {
+        }
+        return list
+    }
+
+    @JvmStatic
     fun isGameExcluded(pkg: String): Boolean {
         val raw = CherrygramAppearanceConfig.presenceExcludedGames
         if (raw.isEmpty()) return false
@@ -203,7 +254,7 @@ object RustPresenceManager {
     fun detectAndSyncNow(account: Int = UserConfig.selectedAccount) {
         if (UserConfig.getInstance(account).clientUserId <= 0L) return
 
-        if (!CherrygramAppearanceConfig.sharePresenceEnabled) {
+        if (!CherrygramAppearanceConfig.sharePresenceEnabled || RustControlCenterConfig.isPresenceSuppressedByAutomation()) {
             if (lastSubmittedDedup != "none") {
                 lastSubmittedDedup = "none"
                 RustPresenceSync.syncPresenceAsync(account, kind = "none")
@@ -291,7 +342,12 @@ object RustPresenceManager {
                 }
             }
 
-            // Priority 4: Quick Manual Status
+            // Priority 4: Quick Manual Status (with auto-clear expiration timer)
+            val expSec = CherrygramAppearanceConfig.presenceManualExpireAtSec
+            if (expSec > 0L && nowSec >= expSec) {
+                CherrygramAppearanceConfig.presenceManualStatus = ""
+                CherrygramAppearanceConfig.presenceManualExpireAtSec = 0L
+            }
             val manual = CherrygramAppearanceConfig.presenceManualStatus.trim()
             if (manual.isNotEmpty()) {
                 val dedup = "manual|$manual"
@@ -397,6 +453,7 @@ object RustPresenceManager {
                         ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                         ?: ""
                     val pkg = ctrl.packageName ?: ""
+                    if (isMusicExcluded(pkg)) continue
                     if (knownMusicPackages.contains(pkg) || meta.getString(MediaMetadata.METADATA_KEY_ARTIST) != null) {
                         return Triple(title.trim(), artist.trim(), pkg)
                     }

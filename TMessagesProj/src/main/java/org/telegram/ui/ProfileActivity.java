@@ -10054,7 +10054,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void maybeUpdateBannerFromAvatarBitmap(android.graphics.Bitmap bmp) {
-        if (bmp == null || userId == 0) {
+        if (bmp == null || userId == 0 || me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
             return;
         }
         boolean isSelf = userId == getUserConfig().getClientUserId();
@@ -10084,6 +10084,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private void fetchRustProfileBannerAndPresence(boolean force) {
         if (userId == 0) {
+            return;
+        }
+        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+            rustBannerVisible = false;
+            rustBannerBitmap = null;
+            rustRemoteProfile = null;
+            if (topView != null) topView.invalidate();
             return;
         }
         boolean isSelf = userId == getUserConfig().getClientUserId();
