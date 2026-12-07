@@ -8012,7 +8012,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 return false;
             }
             boolean needLargeConfirm = parentFragment != null && me.s0nd3r.rustgram.features.RustChatOverrideDialog.needsLargeChatConfirmation(
-                    parentFragment.getCurrentChat(), parentFragment.getChatInfo());
+                    parentFragment.getCurrentChat(), parentFragment.getCurrentChatInfo());
             boolean needNightGuard = me.s0nd3r.rustgram.features.RustControlCenterConfig.getNightSendGuard()
                     && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
                     && me.s0nd3r.rustgram.features.RustAutomationManager.isNightHoursNow()
