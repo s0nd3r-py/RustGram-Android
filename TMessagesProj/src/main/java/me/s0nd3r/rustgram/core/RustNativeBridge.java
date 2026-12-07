@@ -103,6 +103,8 @@ public final class RustNativeBridge {
 
     public static native String nativeExtractBannerGradient(Bitmap bitmap);
 
+    public static native boolean nativeResizeBannerRgba(Bitmap srcBitmap, Bitmap dstBitmap);
+
     public static native int nativePetStep(
             long handle,
             float dtSec,

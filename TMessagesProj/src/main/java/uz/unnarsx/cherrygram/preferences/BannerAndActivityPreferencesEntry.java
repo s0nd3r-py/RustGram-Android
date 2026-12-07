@@ -231,11 +231,20 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
 
     private void openGalleryPicker() {
         try {
-            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.setType("image/*");
             intent.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(Intent.createChooser(intent, getString(R.string.RG_Banner_Mode_Custom)), REQ_PICK_BANNER);
-        } catch (Throwable ignored) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQ_PICK_BANNER);
+        } catch (Throwable t) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.setType("image/*");
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(Intent.createChooser(fallback, getString(R.string.RG_Banner_Mode_Custom)), REQ_PICK_BANNER);
+            } catch (Throwable t2) {
+                android.util.Log.e("RustBanner", "openGalleryPicker failed", t2);
+            }
         }
     }
 

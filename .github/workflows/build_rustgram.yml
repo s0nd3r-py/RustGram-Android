@@ -92,6 +92,7 @@ jobs:
         run: |
           mkdir -p TMessagesProj/src/main/jniLibs
           (cd rustgram-core && \
+            cargo test --lib --quiet && \
             cargo ndk -t arm64-v8a -t armeabi-v7a -o ../TMessagesProj/src/main/jniLibs build --release && \
             cargo run --release --bin uniffi-bindgen -- generate --library --config uniffi.toml --language kotlin --out-dir ../TMessagesProj/src/main/java --no-format ../TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so)
           LLVM_STRIP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
