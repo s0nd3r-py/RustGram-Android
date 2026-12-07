@@ -2,8 +2,8 @@ use crate::pet_engine::{PetPaletteMode, PetWorldState, PlatformBubble};
 use crate::presence_sync;
 use crate::profile_presence;
 use dashmap::DashMap;
-use jni::objects::{JByteBuffer, JClass, JObject, JString};
-use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JObject, JString};
+use jni::sys::{jboolean, jbyteArray, jdouble, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -118,6 +118,38 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDr
     if let Some(entry) = worlds().get(&handle) {
         if let Ok(mut world) = entry.lock() {
             world.on_drag_end(vx, vy);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDragMoveTarget(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    target_companion: jboolean,
+    x: jfloat,
+    y: jfloat,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_drag_move_target(target_companion != 0, x, y);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetDragEndTarget(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    target_companion: jboolean,
+    vx: jfloat,
+    vy: jfloat,
+) {
+    if let Some(entry) = worlds().get(&handle) {
+        if let Ok(mut world) = entry.lock() {
+            world.on_drag_end_target(target_companion != 0, vx, vy);
         }
     }
 }
@@ -457,6 +489,108 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetBu
 ) -> jstring {
     let packet = presence_sync::build_throw_packet(target_peer != 0, px, py, vx, vy, vw, top_inset, floor_y);
     new_jstring_or_null(&env, Some(packet))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetApplyRemoteBinary(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    frame_bytes: JByteArray,
+) {
+    if frame_bytes.is_null() {
+        return;
+    }
+    let Ok(raw) = env.convert_byte_array(&frame_bytes) else {
+        return;
+    };
+    let Some(decoded) = presence_sync::decode_pet_binary_frame(&raw) else {
+        return;
+    };
+    let Some(entry) = worlds().get(&handle) else {
+        return;
+    };
+    let Ok(mut world) = entry.lock() else {
+        return;
+    };
+    match decoded.op {
+        presence_sync::PET_OP_GRAB => {
+            world.apply_remote_grab(decoded.target_primary, decoded.nx, decoded.ny);
+        }
+        presence_sync::PET_OP_THROW | presence_sync::PET_OP_RELEASE => {
+            world.apply_remote_throw(
+                decoded.target_primary,
+                decoded.nx,
+                decoded.ny,
+                decoded.nvx,
+                decoded.nvy,
+            );
+        }
+        presence_sync::PET_OP_TAP_PEER => {
+            world.apply_remote_tap_peer();
+        }
+        _ => {}
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetBuildGrabBinary(
+    env: JNIEnv,
+    _class: JClass,
+    target_peer: jboolean,
+    px: jfloat,
+    py: jfloat,
+    vw: jfloat,
+    top_inset: jfloat,
+    floor_y: jfloat,
+) -> jbyteArray {
+    let Some(frame) =
+        presence_sync::try_build_grab_binary(target_peer != 0, px, py, vw, top_inset, floor_y)
+    else {
+        return std::ptr::null_mut();
+    };
+    env.byte_array_from_slice(&frame)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetBuildThrowBinary(
+    env: JNIEnv,
+    _class: JClass,
+    target_peer: jboolean,
+    px: jfloat,
+    py: jfloat,
+    vx: jfloat,
+    vy: jfloat,
+    vw: jfloat,
+    top_inset: jfloat,
+    floor_y: jfloat,
+) -> jbyteArray {
+    let frame = presence_sync::build_throw_binary(
+        target_peer != 0,
+        px,
+        py,
+        vx,
+        vy,
+        vw,
+        top_inset,
+        floor_y,
+    );
+    env.byte_array_from_slice(&frame)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetBuildTapBinary(
+    env: JNIEnv,
+    _class: JClass,
+) -> jbyteArray {
+    let frame = presence_sync::build_tap_peer_binary();
+    env.byte_array_from_slice(&frame)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }
 
 #[no_mangle]

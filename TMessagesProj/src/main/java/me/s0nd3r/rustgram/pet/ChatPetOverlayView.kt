@@ -87,6 +87,9 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var touchedCompanion: Boolean = false
     private var realtimeSyncEnabled: Boolean = false
     private var wsPacketSender: ((String) -> Unit)? = null
+    private var wsBinarySender: ((ByteArray) -> Unit)? = null
+    private var remotePeerJoined: Boolean = false
+    private var requireRemotePeerForCompanion: Boolean = true
     private var downX: Float = 0f
     private var downY: Float = 0f
     private var lastTapMs: Long = 0L
@@ -230,9 +233,63 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
-    fun setRealtimeTransport(enabled: Boolean, sender: ((String) -> Unit)?) {
+    @JvmOverloads
+    fun setRealtimeTransport(
+        enabled: Boolean,
+        sender: ((String) -> Unit)?,
+        binarySender: ((ByteArray) -> Unit)? = null
+    ) {
         realtimeSyncEnabled = enabled
         wsPacketSender = sender
+        wsBinarySender = binarySender
+        if (!enabled) {
+            remotePeerJoined = false
+        }
+    }
+
+    private fun effectiveCompanionActive(): Boolean {
+        if (previewMode) return cachedCompActive
+        return if (requireRemotePeerForCompanion) {
+            cachedCompActive && remotePeerJoined
+        } else {
+            cachedCompActive
+        }
+    }
+
+    fun setRemotePeerPresence(present: Boolean) {
+        if (remotePeerJoined == present) return
+        remotePeerJoined = present
+        if (nativeHandle != 0L) {
+            try {
+                RustNativeBridge.nativePetSetCompanion(
+                    nativeHandle,
+                    effectiveCompanionActive(),
+                    cachedCompTyping,
+                    cachedPairSeed,
+                    cachedIsLowerId,
+                    cachedServerTimeSec
+                )
+            } catch (_: Throwable) {
+            }
+        }
+        isSettledIdle = false
+        lastStepNs = 0L
+        if (shouldRender() && isAttachedToWindow) {
+            startTicker()
+        }
+    }
+
+    fun applyRemoteBinary(frameBytes: ByteArray) {
+        if (nativeHandle == 0L || frameBytes.size != 16) return
+        try {
+            RustNativeBridge.nativePetApplyRemoteBinary(nativeHandle, frameBytes)
+            isSettledIdle = false
+            lastStepNs = 0L
+            if (isAttachedToWindow && shouldRender()) {
+                startTicker()
+            }
+        } catch (_: Throwable) {
+        }
     }
 
     fun applyRemotePacket(packetJson: String) {
@@ -279,19 +336,21 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         isLowerId: Boolean = true,
         serverTimeSec: Double = 0.0
     ) {
+        val effActive = effectiveCompanionActive()
         val stateChanged = cachedCompActive != active || cachedCompTyping != companionTyping || cachedPairSeed != pairSeed
         cachedCompActive = active
         cachedCompTyping = companionTyping
         cachedPairSeed = pairSeed
         cachedIsLowerId = isLowerId
         cachedServerTimeSec = serverTimeSec
+        val nextEffActive = effectiveCompanionActive()
         if (nativeHandle != 0L) {
             try {
-                RustNativeBridge.nativePetSetCompanion(nativeHandle, active, companionTyping, pairSeed, isLowerId, serverTimeSec)
+                RustNativeBridge.nativePetSetCompanion(nativeHandle, nextEffActive, companionTyping, pairSeed, isLowerId, serverTimeSec)
             } catch (_: Throwable) {
             }
         }
-        if (stateChanged) {
+        if (stateChanged || effActive != nextEffActive) {
             isSettledIdle = false
             lastStepNs = 0L
             if (shouldRender() && isAttachedToWindow) {
@@ -595,15 +654,21 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 }
                 if (draggingPet && nativeHandle != 0L) {
                     try {
-                        RustNativeBridge.nativePetDragMove(nativeHandle, x, y)
+                        RustNativeBridge.nativePetDragMoveTarget(nativeHandle, draggingCompanionPet, x, y)
                         if (realtimeSyncEnabled) {
+                            val binSender = wsBinarySender
                             val sender = wsPacketSender
-                            if (sender != null && width > 0 && height > 0) {
+                            if (width > 0 && height > 0) {
                                 val topI = topInsetProvider?.invoke() ?: 0f
                                 val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
                                 val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
-                                val pkt = RustNativeBridge.nativePetBuildGrabJson(draggingCompanionPet, x, y, width.toFloat(), topI, floorY)
-                                if (pkt != null) sender(pkt)
+                                if (binSender != null) {
+                                    val bin = RustNativeBridge.nativePetBuildGrabBinary(draggingCompanionPet, x, y, width.toFloat(), topI, floorY)
+                                    if (bin != null) binSender(bin)
+                                } else if (sender != null) {
+                                    val pkt = RustNativeBridge.nativePetBuildGrabJson(draggingCompanionPet, x, y, width.toFloat(), topI, floorY)
+                                    if (pkt != null) sender(pkt)
+                                }
                             }
                         }
                     } catch (_: Throwable) {
@@ -629,15 +694,21 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                     velocityTracker = null
                     try {
                         if (nativeHandle != 0L) {
-                            RustNativeBridge.nativePetDragEnd(nativeHandle, vx, vy)
+                            RustNativeBridge.nativePetDragEndTarget(nativeHandle, draggingCompanionPet, vx, vy)
                             if (realtimeSyncEnabled) {
+                                val binSender = wsBinarySender
                                 val sender = wsPacketSender
-                                if (sender != null && width > 0 && height > 0) {
+                                if (width > 0 && height > 0) {
                                     val topI = topInsetProvider?.invoke() ?: 0f
                                     val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
                                     val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
-                                    val pkt = RustNativeBridge.nativePetBuildThrowJson(draggingCompanionPet, x, y, vx, vy, width.toFloat(), topI, floorY)
-                                    sender(pkt)
+                                    if (binSender != null) {
+                                        val bin = RustNativeBridge.nativePetBuildThrowBinary(draggingCompanionPet, x, y, vx, vy, width.toFloat(), topI, floorY)
+                                        if (bin != null) binSender(bin)
+                                    } else if (sender != null) {
+                                        val pkt = RustNativeBridge.nativePetBuildThrowJson(draggingCompanionPet, x, y, vx, vy, width.toFloat(), topI, floorY)
+                                        sender(pkt)
+                                    }
                                 }
                             }
                         }
@@ -656,7 +727,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                             } else if (touchedCompanion) {
                                 RustNativeBridge.nativePetTapCompanion(nativeHandle)
                                 if (realtimeSyncEnabled) {
-                                    wsPacketSender?.invoke("{\"type\":\"tap_peer\"}")
+                                    val binSender = wsBinarySender
+                                    if (binSender != null) {
+                                        val bin = RustNativeBridge.nativePetBuildTapBinary()
+                                        if (bin != null) binSender(bin)
+                                    } else {
+                                        wsPacketSender?.invoke("{\"type\":\"tap_peer\"}")
+                                    }
                                 }
                             } else {
                                 RustNativeBridge.nativePetTap(nativeHandle)

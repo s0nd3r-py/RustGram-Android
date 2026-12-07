@@ -64,6 +64,10 @@ public final class RustNativeBridge {
 
     public static native void nativePetDragEnd(long handle, float vx, float vy);
 
+    public static native void nativePetDragMoveTarget(long handle, boolean targetCompanion, float x, float y);
+
+    public static native void nativePetDragEndTarget(long handle, boolean targetCompanion, float vx, float vy);
+
     public static native void nativePetNotifyEvent(long handle, int eventKind);
 
     public static native void nativePetTapCompanion(long handle);
@@ -81,9 +85,17 @@ public final class RustNativeBridge {
 
     public static native void nativePetApplyRemotePacket(long handle, String packetJson);
 
+    public static native void nativePetApplyRemoteBinary(long handle, byte[] frameBytes);
+
     public static native String nativePetBuildGrabJson(boolean targetPeer, float px, float py, float vw, float topInset, float floorY);
 
     public static native String nativePetBuildThrowJson(boolean targetPeer, float px, float py, float vx, float vy, float vw, float topInset, float floorY);
+
+    public static native byte[] nativePetBuildGrabBinary(boolean targetPeer, float px, float py, float vw, float topInset, float floorY);
+
+    public static native byte[] nativePetBuildThrowBinary(boolean targetPeer, float px, float py, float vx, float vy, float vw, float topInset, float floorY);
+
+    public static native byte[] nativePetBuildTapBinary();
 
     public static native String nativePresenceBuildWsUrl(String baseUrl, long uidA, long uidB, String token);
 

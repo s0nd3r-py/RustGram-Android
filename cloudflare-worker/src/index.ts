@@ -144,12 +144,49 @@ export class PetRoomDO extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
+    const existing = this.ctx.getWebSockets();
     this.ctx.acceptWebSocket(server, [uid]);
+
+    const joinedNotice = JSON.stringify({ type: "peer_joined", user_id: uid, ts: Date.now() });
+    for (const peer of existing) {
+      const peerUid = this.ctx.getTags(peer)[0] ?? "";
+      if (peerUid && peerUid !== uid) {
+        try {
+          peer.send(joinedNotice);
+          server.send(JSON.stringify({ type: "peer_joined", user_id: peerUid, ts: Date.now() }));
+        } catch {
+          // ignore stale peer
+        }
+      }
+    }
+
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (message instanceof ArrayBuffer) {
+      if (message.byteLength !== 16) {
+        return;
+      }
+      for (const peer of this.ctx.getWebSockets()) {
+        if (peer === ws) continue;
+        try {
+          peer.send(message);
+        } catch {
+          // runtime cleans up stale sockets
+        }
+      }
+      return;
+    }
     if (typeof message !== "string" || message.length > 2048) {
+      return;
+    }
+    if (message === "ping") {
+      try {
+        ws.send("pong");
+      } catch {
+        // ignore
+      }
       return;
     }
     const tags = this.ctx.getTags(ws);
@@ -158,6 +195,14 @@ export class PetRoomDO extends DurableObject<Env> {
     try {
       parsed = JSON.parse(message) as Record<string, unknown>;
     } catch {
+      return;
+    }
+    if (parsed.type === "ping") {
+      try {
+        ws.send(JSON.stringify({ type: "pong", client_ts: parsed.ts ?? 0, server_ts: Date.now() }));
+      } catch {
+        // ignore
+      }
       return;
     }
     parsed.sender_id = senderId;
@@ -173,7 +218,30 @@ export class PetRoomDO extends DurableObject<Env> {
     }
   }
 
+  private broadcastPeerLeft(ws: WebSocket): void {
+    const senderId = this.ctx.getTags(ws)[0] ?? "";
+    if (!senderId) return;
+    let stillPresent = false;
+    for (const peer of this.ctx.getWebSockets()) {
+      if (peer !== ws && (this.ctx.getTags(peer)[0] ?? "") === senderId) {
+        stillPresent = true;
+        break;
+      }
+    }
+    if (stillPresent) return;
+    const msg = JSON.stringify({ type: "peer_left", user_id: senderId, ts: Date.now() });
+    for (const peer of this.ctx.getWebSockets()) {
+      if (peer === ws) continue;
+      try {
+        peer.send(msg);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    this.broadcastPeerLeft(ws);
     try {
       ws.close(code, reason);
     } catch {
@@ -182,6 +250,7 @@ export class PetRoomDO extends DurableObject<Env> {
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
+    this.broadcastPeerLeft(ws);
     try {
       ws.close(1011, "WebSocket error");
     } catch {
@@ -242,7 +311,7 @@ export default {
       if (uid !== match[1] && uid !== match[2]) {
         return jsonResponse({ ok: false, error: "Forbidden room access" }, 403);
       }
-      const stub = env.PET_ROOM.get(env.PET_ROOM.idFromName(roomId));
+      const stub = env.PET_ROOM.get(env.PET_ROOM.idFromName(roomId), { locationHint: "eeur" });
       const fwdHeaders = new Headers(request.headers);
       fwdHeaders.set("X-RustGram-User-Id", uid);
       return stub.fetch(new Request(request.url, { headers: fwdHeaders, method: request.method }));

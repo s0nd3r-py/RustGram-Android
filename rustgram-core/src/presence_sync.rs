@@ -8,8 +8,25 @@ use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_WORKER_URL: &str = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
-const GRAB_THROTTLE_MS: u64 = 55; // ~18 Hz cap per spec (15-20 Hz)
+const GRAB_THROTTLE_MS: u64 = 33; // ~30 Hz low-latency cap
 const PRESENCE_RESEND_SEC: u64 = 45; // Coalesce identical presence payloads for 45s
+static BINARY_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+pub const PET_OP_GRAB: u8 = 1;
+pub const PET_OP_THROW: u8 = 2;
+pub const PET_OP_TAP_PEER: u8 = 3;
+pub const PET_OP_RELEASE: u8 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecodedPetFrame {
+    pub op: u8,
+    pub target_primary: bool,
+    pub nx: f32,
+    pub ny: f32,
+    pub nvx: f32,
+    pub nvy: f32,
+    pub seq: u32,
+}
 
 #[derive(Clone, Debug)]
 struct SentPresenceRecord {
@@ -357,6 +374,119 @@ pub fn build_tap_peer_packet() -> &'static str {
     "{\"type\":\"tap_peer\"}"
 }
 
+pub fn encode_pet_binary_frame(
+    op: u8,
+    target_peer: bool,
+    px: f32,
+    py: f32,
+    vx: f32,
+    vy: f32,
+    vw: f32,
+    top_inset: f32,
+    floor_y: f32,
+) -> [u8; 16] {
+    let work_h = (floor_y - top_inset).max(48.0);
+    let w = vw.max(64.0);
+    let nx = (px / w).clamp(0.0, 1.0);
+    let ny = ((py - top_inset) / work_h).clamp(0.0, 1.0);
+    let nvx = (vx / w).clamp(-4.0, 4.0);
+    let nvy = (vy / work_h).clamp(-4.0, 4.0);
+
+    let nx_u16 = (nx * 65535.0).round() as u16;
+    let ny_u16 = (ny * 65535.0).round() as u16;
+    let vx_i16 = (nvx * 4096.0).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+    let vy_i16 = (nvy * 4096.0).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+    let seq = BINARY_SEQ.fetch_add(1, Ordering::Relaxed);
+
+    let mut buf = [0u8; 16];
+    buf[0] = op;
+    buf[1] = if target_peer { 1 } else { 0 };
+    buf[2..4].copy_from_slice(&0u16.to_le_bytes());
+    buf[4..6].copy_from_slice(&nx_u16.to_le_bytes());
+    buf[6..8].copy_from_slice(&ny_u16.to_le_bytes());
+    buf[8..10].copy_from_slice(&vx_i16.to_le_bytes());
+    buf[10..12].copy_from_slice(&vy_i16.to_le_bytes());
+    buf[12..16].copy_from_slice(&seq.to_le_bytes());
+    buf
+}
+
+pub fn try_build_grab_binary(
+    target_peer: bool,
+    px: f32,
+    py: f32,
+    vw: f32,
+    top_inset: f32,
+    floor_y: f32,
+) -> Option<[u8; 16]> {
+    let now_ms = now_epoch_ms();
+    let prev = LAST_GRAB_SEND_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(prev) < GRAB_THROTTLE_MS {
+        return None;
+    }
+    LAST_GRAB_SEND_MS.store(now_ms, Ordering::Relaxed);
+    Some(encode_pet_binary_frame(
+        PET_OP_GRAB,
+        target_peer,
+        px,
+        py,
+        0.0,
+        0.0,
+        vw,
+        top_inset,
+        floor_y,
+    ))
+}
+
+pub fn build_throw_binary(
+    target_peer: bool,
+    px: f32,
+    py: f32,
+    vx: f32,
+    vy: f32,
+    vw: f32,
+    top_inset: f32,
+    floor_y: f32,
+) -> [u8; 16] {
+    encode_pet_binary_frame(
+        PET_OP_THROW,
+        target_peer,
+        px,
+        py,
+        vx,
+        vy,
+        vw,
+        top_inset,
+        floor_y,
+    )
+}
+
+pub fn build_tap_peer_binary() -> [u8; 16] {
+    encode_pet_binary_frame(PET_OP_TAP_PEER, true, 0.0, 0.0, 0.0, 0.0, 100.0, 0.0, 100.0)
+}
+
+pub fn decode_pet_binary_frame(buf: &[u8]) -> Option<DecodedPetFrame> {
+    if buf.len() != 16 {
+        return None;
+    }
+    let op = buf[0];
+    let target_primary = buf[1] == 1;
+    let nx_u16 = u16::from_le_bytes([buf[4], buf[5]]);
+    let ny_u16 = u16::from_le_bytes([buf[6], buf[7]]);
+    let vx_i16 = i16::from_le_bytes([buf[8], buf[9]]);
+    let vy_i16 = i16::from_le_bytes([buf[10], buf[11]]);
+    let seq = u32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]);
+
+    Some(DecodedPetFrame {
+        op,
+        target_primary,
+        nx: (nx_u16 as f32) / 65535.0,
+        ny: (ny_u16 as f32) / 65535.0,
+        nvx: (vx_i16 as f32) / 4096.0,
+        nvy: (vy_i16 as f32) / 4096.0,
+        seq,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +527,18 @@ mod tests {
     fn dedup_hash_matches_identically() {
         assert_eq!(fnv1a_hex("voice|Chat|Live"), fnv1a_hex("voice|Chat|Live"));
         assert_ne!(fnv1a_hex("voice|Chat|Live"), fnv1a_hex("music|Track|Artist"));
+    }
+
+    #[test]
+    fn binary_16_byte_frame_roundtrips() {
+        let frame = build_throw_binary(true, 180.0, 320.0, 360.0, -560.0, 360.0, 40.0, 600.0);
+        assert_eq!(frame.len(), 16);
+        let decoded = decode_pet_binary_frame(&frame).expect("valid 16-byte frame");
+        assert_eq!(decoded.op, PET_OP_THROW);
+        assert!(decoded.target_primary);
+        assert!((decoded.nx - 0.5).abs() < 0.001);
+        assert!((decoded.ny - 0.5).abs() < 0.001);
+        assert!((decoded.nvx - 1.0).abs() < 0.01);
+        assert!((decoded.nvy + 1.0).abs() < 0.01);
     }
 }
