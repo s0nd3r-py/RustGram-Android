@@ -99,9 +99,9 @@ object Extra {
     @JvmField
     val FILE_NAME_TON_RATE_HASH = arrayOf("dG9uX3JhdGUuanNvbg==")
 
-    fun getAppID(): Int = 33113944
+    fun getAppID(): Int = 4
 
-    fun getAppHash(): String = "bfe6df7c573eb7cfb9c1f5ecea0f8fc1"
+    fun getAppHash(): String = "014b35b6184100b085b0d0572f9b5103"
 
     fun getProfileDC(fragment: BaseFragment, user: TLRPC.User?, chat: TLRPC.Chat?): StringBuilder? {
         if (!CherrygramAppearanceConfig.showIDDC) {

@@ -8376,7 +8376,8 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (task != null) {
                     for (int a = 0, N = task.size(); a < N; a++) {
                         ArrayList<Integer> mids = task.valueAt(a);
-                        deleteMessages(mids, null, null, task.keyAt(a), 0, true, 0, !mids.isEmpty() && mids.get(0) > 0);
+                        long tid = task.keyAt(a);
+                        runWithUserDeleteConfirmation(() -> deleteMessages(mids, null, null, tid, 0, true, 0, !mids.isEmpty() && mids.get(0) > 0));
                     }
                 }
                 if (taskMedia != null) {
@@ -9394,6 +9395,63 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
+    private static final ThreadLocal<Integer> userDeleteConfirmDepth = ThreadLocal.withInitial(() -> 0);
+    private static volatile long authorizedServiceBannerDialogId = 0L;
+    private static volatile int authorizedServiceBannerMsgId = 0;
+
+    public static void runWithUserDeleteConfirmation(Runnable action) {
+        if (action == null) {
+            return;
+        }
+        Integer prev = userDeleteConfirmDepth.get();
+        int depth = prev != null ? prev : 0;
+        userDeleteConfirmDepth.set(depth + 1);
+        try {
+            action.run();
+        } finally {
+            userDeleteConfirmDepth.set(depth);
+        }
+    }
+
+    public static void authorizeServiceBannerDelete(long clientUserId, int msgId) {
+        if (clientUserId > 0 && msgId > 0) {
+            authorizedServiceBannerDialogId = clientUserId;
+            authorizedServiceBannerMsgId = msgId;
+        }
+    }
+
+    private boolean isAuthorizedDeleteCall(ArrayList<Integer> messages, long dialogId, boolean cacheOnly, long taskId, boolean movedToScheduled) {
+        if (cacheOnly || taskId != 0 || movedToScheduled) {
+            return true;
+        }
+        Integer depth = userDeleteConfirmDepth.get();
+        if (depth != null && depth > 0) {
+            return true;
+        }
+        if (messages != null && !messages.isEmpty()) {
+            boolean allLocalTempIds = true;
+            for (int i = 0; i < messages.size(); i++) {
+                Integer mid = messages.get(i);
+                if (mid != null && mid > 0) {
+                    allLocalTempIds = false;
+                    break;
+                }
+            }
+            if (allLocalTempIds) {
+                return true;
+            }
+            if (messages.size() == 1 && dialogId != 0 && dialogId == getUserConfig().getClientUserId()) {
+                Integer mid = messages.get(0);
+                if (mid != null && mid > 0 && dialogId == authorizedServiceBannerDialogId && mid == authorizedServiceBannerMsgId) {
+                    authorizedServiceBannerDialogId = 0L;
+                    authorizedServiceBannerMsgId = 0;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public void deleteMessages(ArrayList<Integer> messages, ArrayList<Long> randoms, TLRPC.EncryptedChat encryptedChat, long dialogId, int topicId, boolean forAll, int mode) {
         deleteMessages(messages, randoms, encryptedChat, dialogId, forAll, mode, false, 0, null, topicId);
     }
@@ -9411,6 +9469,10 @@ public class MessagesController extends BaseController implements NotificationCe
         final boolean quickReplies = mode == ChatActivity.MODE_QUICK_REPLIES;
         final boolean welcomeMessages = mode == ChatActivity.MODE_WELCOME_MESSAGES;
         if ((messages == null || messages.isEmpty()) && taskId == 0) {
+            return;
+        }
+        if (!isAuthorizedDeleteCall(messages, dialogId, cacheOnly, taskId, movedToScheduled)) {
+            FileLog.e("RustGram Security: blocked unconfirmed deleteMessages call dialogId=" + dialogId + " count=" + (messages != null ? messages.size() : 0));
             return;
         }
         ArrayList<Integer> toSend = null;
