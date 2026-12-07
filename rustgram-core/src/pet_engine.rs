@@ -132,6 +132,8 @@ pub struct PetActor {
     appear_progress: f32,
     last_px: f32,
     remote_target: Option<(f32, f32)>,
+    remote_vel: (f32, f32),
+    remote_age_sec: f32,
     particles: [FloatingParticle; 12],
     rng: u32,
 }
@@ -169,6 +171,8 @@ impl PetActor {
             appear_progress: 1.0,
             last_px: 2.0,
             remote_target: None,
+            remote_vel: (0.0, 0.0),
+            remote_age_sec: 0.0,
             particles: [FloatingParticle::default(); 12],
             rng: if seed == 0 { 0x6D2B_79F5 } else { seed },
         }
@@ -747,13 +751,16 @@ impl PetActor {
 
         if self.state == PetAnimationState::Carried {
             if let Some((tx, ty)) = self.remote_target {
-                let lerp = 1.0 - (-24.0 * dt).exp();
-                let dx = tx - self.x;
+                self.remote_age_sec = (self.remote_age_sec + dt).min(0.14);
+                let ex = tx + self.remote_vel.0 * self.remote_age_sec;
+                let ey = (ty + self.remote_vel.1 * self.remote_age_sec).min(floor_y);
+                let lerp = 1.0 - (-28.0 * dt).exp();
+                let dx = ex - self.x;
                 if dx.abs() > 0.5 {
                     self.facing_left = dx < 0.0;
                 }
                 self.x += dx * lerp;
-                self.y += (ty - self.y) * lerp;
+                self.y += (ey - self.y) * lerp;
             }
             self.advance_sequence(dt, &DANCE_SEQUENCE, 1.0);
         } else if self.grounded {
@@ -1278,6 +1285,13 @@ pub struct PetWorldState {
     last_vw: f32,
     last_top_y: f32,
     last_floor_y: f32,
+    sim_time_ms: u64,
+    local_dragging_primary: bool,
+    local_dragging_companion: bool,
+    primary_local_lock_until_ms: u64,
+    companion_local_lock_until_ms: u64,
+    primary_remote_lock_until_ms: u64,
+    companion_remote_lock_until_ms: u64,
 }
 
 impl Default for PetWorldState {
@@ -1322,6 +1336,13 @@ impl PetWorldState {
             last_vw: 360.0,
             last_top_y: 48.0,
             last_floor_y: 560.0,
+            sim_time_ms: 0,
+            local_dragging_primary: false,
+            local_dragging_companion: false,
+            primary_local_lock_until_ms: 0,
+            companion_local_lock_until_ms: 0,
+            primary_remote_lock_until_ms: 0,
+            companion_remote_lock_until_ms: 0,
         }
     }
 
@@ -1392,30 +1413,61 @@ impl PetWorldState {
         self.social_active = false;
         let pick_comp = self.companion_active
             && self.companion.initialized
+            && !self.is_primary_hit(px_x, px_y)
             && (px_x - self.companion.x).hypot(px_y - (self.companion.y - 12.0 * self.companion.last_px))
                 < (px_x - self.primary.x).hypot(px_y - (self.primary.y - 12.0 * self.primary.last_px));
         self.on_drag_start_target(pick_comp, px_x, px_y);
     }
 
+    fn is_primary_hit(&self, px_x: f32, px_y: f32) -> bool {
+        let px = self.primary.last_px.max(1.0);
+        (px_x - self.primary.x).abs() <= 16.0 * px
+            && px_y >= self.primary.y - 24.0 * px
+            && px_y <= self.primary.y + 4.0 * px
+    }
+
     pub fn on_drag_start_target(&mut self, target_companion: bool, px_x: f32, px_y: f32) {
+        const LOCK_TTL_MS: u64 = 250;
         self.social_active = false;
         if target_companion && self.companion_active && self.companion.initialized {
+            self.local_dragging_companion = true;
+            self.companion_local_lock_until_ms = self.sim_time_ms.saturating_add(LOCK_TTL_MS);
+            self.companion_remote_lock_until_ms = 0;
             self.companion.remote_target = None;
+            self.companion.remote_vel = (0.0, 0.0);
             self.companion.on_drag_start(px_x, px_y);
         } else {
+            self.local_dragging_primary = true;
+            self.primary_local_lock_until_ms = self.sim_time_ms.saturating_add(LOCK_TTL_MS);
+            self.primary_remote_lock_until_ms = 0;
             self.primary.remote_target = None;
+            self.primary.remote_vel = (0.0, 0.0);
             self.primary.on_drag_start(px_x, px_y);
         }
     }
 
     pub fn apply_remote_grab(&mut self, target_primary: bool, nx: f32, ny: f32) {
+        const LOCK_TTL_MS: u64 = 250;
+        let target_is_prim = target_primary || !self.companion_active;
+        if (target_is_prim && self.local_dragging_primary)
+            || (!target_is_prim && self.local_dragging_companion)
+        {
+            // Local finger holds authority over this pet; never allow incoming sync to steal it.
+            return;
+        }
         let vw = self.last_vw.max(64.0);
         let top_y = self.last_top_y;
         let work_h = (self.last_floor_y - top_y).max(48.0);
         let tx = nx.clamp(0.0, 1.0) * vw;
         let ty = (top_y + ny.clamp(0.0, 1.0) * work_h).min(self.last_floor_y);
         self.social_active = false;
-        let actor = if target_primary || !self.companion_active {
+        let sim_now = self.sim_time_ms;
+        if target_is_prim {
+            self.primary_remote_lock_until_ms = sim_now.saturating_add(LOCK_TTL_MS);
+        } else {
+            self.companion_remote_lock_until_ms = sim_now.saturating_add(LOCK_TTL_MS);
+        }
+        let actor = if target_is_prim {
             &mut self.primary
         } else {
             &mut self.companion
@@ -1425,6 +1477,16 @@ impl PetWorldState {
             actor.y = ty;
             actor.initialized = true;
         }
+        if let Some((prev_x, prev_y)) = actor.remote_target {
+            let dt_est = actor.remote_age_sec.max(0.025);
+            actor.remote_vel = (
+                ((tx - prev_x) / dt_est).clamp(-4.0 * vw, 4.0 * vw),
+                ((ty - prev_y) / dt_est).clamp(-4.0 * work_h, 4.0 * work_h),
+            );
+        } else {
+            actor.remote_vel = (0.0, 0.0);
+        }
+        actor.remote_age_sec = 0.0;
         actor.state = PetAnimationState::Carried;
         actor.grounded = false;
         actor.anchored_to_bubble = false;
@@ -1435,6 +1497,12 @@ impl PetWorldState {
     }
 
     pub fn apply_remote_throw(&mut self, target_primary: bool, nx: f32, ny: f32, nvx: f32, nvy: f32) {
+        let target_is_prim = target_primary || !self.companion_active;
+        if (target_is_prim && self.local_dragging_primary)
+            || (!target_is_prim && self.local_dragging_companion)
+        {
+            return;
+        }
         let vw = self.last_vw.max(64.0);
         let top_y = self.last_top_y;
         let work_h = (self.last_floor_y - top_y).max(48.0);
@@ -1443,12 +1511,18 @@ impl PetWorldState {
         let vx = nvx.clamp(-4.0, 4.0) * vw;
         let vy = nvy.clamp(-4.0, 4.0) * work_h;
         self.social_active = false;
-        let actor = if target_primary || !self.companion_active {
+        if target_is_prim {
+            self.primary_remote_lock_until_ms = 0;
+        } else {
+            self.companion_remote_lock_until_ms = 0;
+        }
+        let actor = if target_is_prim {
             &mut self.primary
         } else {
             &mut self.companion
         };
         actor.remote_target = None;
+        actor.remote_vel = (0.0, 0.0);
         actor.x = px_x;
         actor.y = px_y;
         actor.on_drag_end(vx, vy);
@@ -1463,17 +1537,34 @@ impl PetWorldState {
     }
 
     pub fn on_drag_move(&mut self, px_x: f32, px_y: f32) {
-        if self.companion.state == PetAnimationState::Carried {
+        let target_comp = self.local_dragging_companion && !self.local_dragging_primary;
+        self.on_drag_move_target(target_comp, px_x, px_y);
+    }
+
+    pub fn on_drag_move_target(&mut self, target_companion: bool, px_x: f32, px_y: f32) {
+        const LOCK_TTL_MS: u64 = 250;
+        if target_companion && self.local_dragging_companion {
+            self.companion_local_lock_until_ms = self.sim_time_ms.saturating_add(LOCK_TTL_MS);
             self.companion.on_drag_move(px_x, px_y);
-        } else {
+        } else if !target_companion && self.local_dragging_primary {
+            self.primary_local_lock_until_ms = self.sim_time_ms.saturating_add(LOCK_TTL_MS);
             self.primary.on_drag_move(px_x, px_y);
         }
     }
 
     pub fn on_drag_end(&mut self, vel_x: f32, vel_y: f32) {
-        if self.companion.state == PetAnimationState::Carried {
+        let target_comp = self.local_dragging_companion && !self.local_dragging_primary;
+        self.on_drag_end_target(target_comp, vel_x, vel_y);
+    }
+
+    pub fn on_drag_end_target(&mut self, target_companion: bool, vel_x: f32, vel_y: f32) {
+        if target_companion && self.local_dragging_companion {
+            self.local_dragging_companion = false;
+            self.companion_local_lock_until_ms = 0;
             self.companion.on_drag_end(vel_x, vel_y);
-        } else {
+        } else if !target_companion && self.local_dragging_primary {
+            self.local_dragging_primary = false;
+            self.primary_local_lock_until_ms = 0;
             self.primary.on_drag_end(vel_x, vel_y);
         }
     }
@@ -1963,6 +2054,44 @@ impl PetWorldState {
 
             self.step_social(dt, vw, floor_y, px, gravity);
 
+            // Advance monotonic lock clock and release expired remote holds (>250ms TTL)
+            self.sim_time_ms = self.sim_time_ms.saturating_add((dt * 1000.0).round().max(1.0) as u64);
+            if self.primary.remote_target.is_some() && self.sim_time_ms > self.primary_remote_lock_until_ms {
+                self.primary.remote_target = None;
+                self.primary.on_drag_end(self.primary.remote_vel.0 * 0.4, self.primary.remote_vel.1 * 0.4);
+            }
+            if self.companion.remote_target.is_some() && self.sim_time_ms > self.companion_remote_lock_until_ms {
+                self.companion.remote_target = None;
+                self.companion.on_drag_end(self.companion.remote_vel.0 * 0.4, self.companion.remote_vel.1 * 0.4);
+            }
+
+            // Momentum transfer when throwing one pet into the other
+            if self.primary.initialized && self.companion.initialized {
+                let dx = self.companion.x - self.primary.x;
+                let dy = self.companion.y - self.primary.y;
+                if dx.hypot(dy) <= 22.0 * px {
+                    let p_speed = self.primary.vx.hypot(self.primary.vy);
+                    let c_speed = self.companion.vx.hypot(self.companion.vy);
+                    if !self.primary.grounded && p_speed > 95.0 * px && !self.local_dragging_companion && self.companion.state != PetAnimationState::Carried {
+                        self.companion.grounded = false;
+                        self.companion.anchored_to_bubble = false;
+                        self.companion.vx += self.primary.vx * 0.65;
+                        self.companion.vy = (self.primary.vy * 0.55).min(-180.0 * px);
+                        self.primary.vx *= -0.35;
+                        self.primary.vy *= -0.35;
+                        self.companion.spawn_particle(4, self.companion.x, self.companion.y - 16.0 * px);
+                    } else if !self.companion.grounded && c_speed > 95.0 * px && !self.local_dragging_primary && self.primary.state != PetAnimationState::Carried {
+                        self.primary.grounded = false;
+                        self.primary.anchored_to_bubble = false;
+                        self.primary.vx += self.companion.vx * 0.65;
+                        self.primary.vy = (self.companion.vy * 0.55).min(-180.0 * px);
+                        self.companion.vx *= -0.35;
+                        self.companion.vy *= -0.35;
+                        self.primary.spawn_particle(4, self.primary.x, self.primary.y - 16.0 * px);
+                    }
+                }
+            }
+
             // Both typing behind laptops on bottom bar -> periodic heart between them!
             if self.user_typing && self.companion_typing && (self.primary.effect_phase % 1.9) < dt * 1.2 {
                 let mid_x = (self.primary.x + self.companion.x) * 0.5;
@@ -2385,5 +2514,29 @@ mod tests {
 
         assert_eq!(alice.primary.state, bob.companion.state);
         assert_eq!(bob.primary.state, alice.companion.state);
+    }
+
+    #[test]
+    fn simultaneous_dual_pet_locks_never_steal_local_drag() {
+        let mut world = PetWorldState::new(77);
+        world.set_companion_sync(true, false, 999, true, 1.0);
+        let mut rects = [0.0f32; 1024 * 4];
+        let mut colors = [0i32; 1024];
+        for _ in 0..30 {
+            world.step(0.05, 0.0, &[], 360.0, 640.0, 40.0, 56.0, 2.0, &mut rects, &mut colors, PetPaletteMode::Classic, 0);
+        }
+
+        // Player grabs primary locally while peer remotely grabs companion
+        world.on_drag_start_target(false, 120.0, 300.0);
+        world.apply_remote_grab(false, 0.75, 0.25);
+
+        // Remote attempt to grab primary must NOT override active local drag
+        world.apply_remote_grab(true, 0.1, 0.1);
+        world.on_drag_move_target(false, 150.0, 280.0);
+        assert!((world.primary.x - 150.0).abs() < 1.0);
+        assert!(world.companion.remote_target.is_some());
+
+        world.on_drag_end_target(false, 200.0, -300.0);
+        assert_eq!(world.local_dragging_primary, false);
     }
 }

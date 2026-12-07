@@ -3732,17 +3732,8 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         int mode = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode();
-        boolean active;
-        if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_OFF) {
-            active = false;
-        } else if (mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS) {
-            active = true;
-        } else {
-            boolean byToggle = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.isCompanionEnabledForDialog(dialog_id);
-            boolean byUsername = currentUser.username != null && currentUser.username.toLowerCase(java.util.Locale.US).contains("rustgram");
-            boolean byBio = userInfo != null && userInfo.about != null && userInfo.about.toLowerCase(java.util.Locale.US).contains("rustgram");
-            active = byToggle || byUsername || byBio;
-        }
+        boolean active = mode != uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_OFF
+                && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
         if (!active) {
             petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
             me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
@@ -3766,7 +3757,7 @@ public class ChatActivity extends BaseFragment implements
         }
         double subSec = Math.max(0.0, Math.min(0.99, (nowMs - lastPetServerSecMs) / 1000.0));
         petOverlayView.setCompanionSync(true, peerTyping, pairSeed, isLowerId, srvSec + subSec);
-        if (!paused && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync()) {
+        if (!paused) {
             me.s0nd3r.rustgram.presence.RustPresenceSync.connectPetRoom(currentAccount, myId, peerId, petOverlayView);
         } else {
             me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
