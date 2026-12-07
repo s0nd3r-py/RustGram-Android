@@ -906,6 +906,11 @@
             android:name=".voip.CallNotificationSoundProvider"
             android:exported="true"/>
 
+        <provider
+            android:name="androidx.car.app.connection.provider"
+            android:authorities="${applicationId}.car.connection"
+            tools:replace="android:authorities" />
+
         <receiver android:name=".ChatsWidgetProvider" android:exported="false">
             <meta-data android:name="android.appwidget.provider"
                 android:resource="@xml/chats_widget_info" />
