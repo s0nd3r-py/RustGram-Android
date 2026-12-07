@@ -49,6 +49,7 @@ fn token_map() -> &'static DashMap<i64, String> {
 fn http_agent() -> &'static ureq::Agent {
     HTTP_AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
+            .user_agent("RustGram-Android/13.2.2")
             .timeout_connect(Duration::from_secs(4))
             .timeout_read(Duration::from_secs(6))
             .timeout_write(Duration::from_secs(6))
@@ -174,11 +175,17 @@ pub fn register_session_token(base_url: &str, user_id: i64, cached_token: &str) 
     }
     let url = format!("{}/v1/auth/register", normalize_worker_base(base_url));
     let body = format!("{{\"user_id\":{user_id}}}");
-    let resp = http_agent()
+    let resp = match http_agent()
         .post(&url)
         .set("Content-Type", "application/json")
         .send_string(&body)
-        .ok()?;
+    {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("rustgram_sync auth/register failed: {e}");
+            return None;
+        }
+    };
     let txt = resp.into_string().ok()?;
     let tok = extract_json_string_field(&txt, "session_token")?;
     token_map().insert(user_id, tok.clone());
@@ -188,11 +195,13 @@ pub fn register_session_token(base_url: &str, user_id: i64, cached_token: &str) 
 pub fn check_worker_health(base_url: &str) -> i64 {
     let start = now_epoch_ms();
     let url = format!("{}/v1/health", normalize_worker_base(base_url));
-    let ok = http_agent()
-        .get(&url)
-        .call()
-        .map(|r| r.status() == 200)
-        .unwrap_or(false);
+    let ok = match http_agent().get(&url).call() {
+        Ok(r) => r.status() == 200,
+        Err(e) => {
+            log::warn!("rustgram_sync health check failed: {e}");
+            false
+        }
+    };
     if ok {
         let rtt = (now_epoch_ms().saturating_sub(start)).max(1) as i64;
         PING_CACHE_MS.store(rtt, Ordering::Relaxed);
@@ -213,13 +222,18 @@ pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_
         }
     }
     let url = format!("{}/v1/banner/update", normalize_worker_base(base_url));
-    let ok = http_agent()
+    let ok = match http_agent()
         .post(&url)
         .set("Authorization", &format!("Bearer {token}"))
         .set("Content-Type", "application/json")
         .send_string(banner_json)
-        .map(|r| r.status() >= 200 && r.status() < 300)
-        .unwrap_or(false);
+    {
+        Ok(r) => r.status() >= 200 && r.status() < 300,
+        Err(e) => {
+            log::warn!("rustgram_sync banner/update failed: {e}");
+            false
+        }
+    };
     if ok {
         sent_banner_hash().insert(user_id, hash);
         profile_cache().invalidate(&user_id);
@@ -239,13 +253,18 @@ pub fn sync_presence_dedup(base_url: &str, user_id: i64, token: &str, dedup_key:
         }
     }
     let url = format!("{}/v1/presence/update", normalize_worker_base(base_url));
-    let ok = http_agent()
+    let ok = match http_agent()
         .post(&url)
         .set("Authorization", &format!("Bearer {token}"))
         .set("Content-Type", "application/json")
         .send_string(presence_json)
-        .map(|r| r.status() >= 200 && r.status() < 300)
-        .unwrap_or(false);
+    {
+        Ok(r) => r.status() >= 200 && r.status() < 300,
+        Err(e) => {
+            log::warn!("rustgram_sync presence/update failed: {e}");
+            false
+        }
+    };
     if ok {
         sent_presence().insert(user_id, SentPresenceRecord { hash, sent_at_sec: now });
         profile_cache().invalidate(&user_id);
@@ -267,7 +286,13 @@ pub fn fetch_profile_cached(base_url: &str, user_id: i64, force_refresh: bool) -
         }
     }
     let url = format!("{}/v1/profile/{user_id}", normalize_worker_base(base_url));
-    let body = http_agent().get(&url).call().ok()?.into_string().ok()?;
+    let body = match http_agent().get(&url).call() {
+        Ok(r) => r.into_string().ok()?,
+        Err(e) => {
+            log::warn!("rustgram_sync profile/{user_id} failed: {e}");
+            return None;
+        }
+    };
     profile_cache().insert(user_id, body.clone());
     Some(body)
 }

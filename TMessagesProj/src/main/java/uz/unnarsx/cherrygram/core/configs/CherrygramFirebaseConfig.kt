@@ -45,23 +45,23 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
 
     /** SafeStars start */
     var allowSafeStars by sharedPreferences.boolean("CG_AllowSafeStarsUI1", true)
-    var safe_stars_URL by sharedPreferences.string("CP_SafeStarsURL", "https://safe-stars.com/?partner=cherrygram")
-    var safe_stars_URL_RU by sharedPreferences.string("CP_SafeStarsURL_RU", "https://safe-stars.com/ru/?partner=cherrygram")
+    var safe_stars_URL by sharedPreferences.string("CP_SafeStarsURL", "https://safe-stars.com/?partner=rustgram")
+    var safe_stars_URL_RU by sharedPreferences.string("CP_SafeStarsURL_RU", "https://safe-stars.com/ru/?partner=rustgram")
     /** SafeStars finish */
 
     /** SafeSurf start */
     var allowSafeSurf by sharedPreferences.boolean("CG_AllowSafeSurfUI", true)
-    var safe_surf_URL by sharedPreferences.string("CP_SafeSurfURL", "https://t.me/safe_surfbot?start=cherrygram")
+    var safe_surf_URL by sharedPreferences.string("CP_SafeSurfURL", "https://t.me/safe_surfbot?start=rustgram")
     /** SafeSurf finish */
 
     /** SafePay start */
     var allowSafePay by sharedPreferences.boolean("CG_AllowSafePayUI", true)
-    var safe_pay_URL by sharedPreferences.string("CP_SafePayURL", "https://t.me/safepaycard_bot?start=cherrygram")
+    var safe_pay_URL by sharedPreferences.string("CP_SafePayURL", "https://t.me/safepaycard_bot?start=rustgram")
     /** SafePay finish */
 
     /** Edify start */
     var allowEdify by sharedPreferences.boolean("CG_AllowEdify", true)
-    var edify_URL by sharedPreferences.string("CP_EdifyURL", "https://t.me/edify_reels_bot?start=cherrygram")
+    var edify_URL by sharedPreferences.string("CP_EdifyURL", "https://t.me/edify_reels_bot?start=rustgram")
     /** Edify finish */
 
     /** AdsGram start */

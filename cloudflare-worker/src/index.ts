@@ -12,6 +12,8 @@ interface BannerPayload {
   access_hash?: string;
   file_ref_b64?: string;
   dc_id?: number;
+  doc_size?: number;
+  preview_b64?: string;
   gradient_hex_1: string;
   gradient_hex_2: string;
   updated_at: number;
@@ -263,6 +265,8 @@ export default {
         access_hash: body.access_hash ? String(body.access_hash).slice(0, 64) : undefined,
         file_ref_b64: body.file_ref_b64 ? String(body.file_ref_b64).slice(0, 256) : undefined,
         dc_id: typeof body.dc_id === "number" ? body.dc_id : undefined,
+        doc_size: typeof body.doc_size === "number" ? body.doc_size : undefined,
+        preview_b64: body.preview_b64 ? String(body.preview_b64).slice(0, 16384) : undefined,
         gradient_hex_1: String(body.gradient_hex_1 ?? "#3390EC").slice(0, 16),
         gradient_hex_2: String(body.gradient_hex_2 ?? "#1C5A99").slice(0, 16),
         updated_at: Math.floor(Date.now() / 1000),

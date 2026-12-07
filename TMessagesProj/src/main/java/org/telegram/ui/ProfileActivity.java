@@ -687,8 +687,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private me.s0nd3r.rustgram.presence.RemoteProfileData rustRemoteProfile;
     private android.graphics.Bitmap rustBannerBitmap;
     private long rustLoadedBannerDocId;
-    private int rustBannerGradColor1;
-    private int rustBannerGradColor2;
+    private int rustBannerGradColor1 = 0xFF2C6FB8;
+    private int rustBannerGradColor2 = 0xFF163B66;
     private boolean rustBannerVisible;
     private int channelInfoRow;
     private int usernameRow;
@@ -5538,6 +5538,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
         avatarImage.createBlurEffect(getActionsExtraHeight());
         avatarImage.getImageReceiver().setAllowDecodeSingleFrame(true);
+        avatarImage.getImageReceiver().setDelegate((imageReceiver, set, thumb, memCache) -> {
+            if (set && !thumb && userId != 0) {
+                maybeUpdateBannerFromAvatarBitmap(imageReceiver.getBitmap());
+            }
+        });
         avatarImage.setRoundRadiusForExpand(getSmallAvatarRoundRadius());
         avatarImage.setPivotX(0);
         avatarImage.setPivotY(0);
@@ -10048,6 +10053,35 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void maybeUpdateBannerFromAvatarBitmap(android.graphics.Bitmap bmp) {
+        if (bmp == null || userId == 0) {
+            return;
+        }
+        boolean isSelf = userId == getUserConfig().getClientUserId();
+        if (isSelf) {
+            me.s0nd3r.rustgram.presence.RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, bmp);
+        }
+        if (CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled() && rustBannerBitmap == null) {
+            int mode = isSelf ? CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() : CherrygramAppearanceConfig.BANNER_MODE_AUTO;
+            boolean hasRemoteOff = rustRemoteProfile != null && rustRemoteProfile.getBanner() != null && "off".equals(rustRemoteProfile.getBanner().getBannerType());
+            if (!hasRemoteOff && mode != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
+                String gradRaw = me.s0nd3r.rustgram.core.RustNativeBridge.nativeExtractBannerGradient(bmp);
+                if (gradRaw != null) {
+                    String[] parts = gradRaw.split("\\|");
+                    if (parts.length == 2) {
+                        try {
+                            rustBannerGradColor1 = Color.parseColor(parts[0]);
+                            rustBannerGradColor2 = Color.parseColor(parts[1]);
+                            rustBannerVisible = true;
+                            if (topView != null) topView.invalidate();
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private void fetchRustProfileBannerAndPresence(boolean force) {
         if (userId == 0) {
             return;
@@ -10099,7 +10133,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } catch (Throwable ignored) {
                     rustBannerGradColor2 = 0xFF163B66;
                 }
-                if ("custom".equals(b.getBannerType()) && b.getTgDocId() != 0 && b.getTgDocId() != rustLoadedBannerDocId) {
+                if ("custom".equals(b.getBannerType()) && (b.getTgDocId() != rustLoadedBannerDocId || rustBannerBitmap == null)) {
                     rustLoadedBannerDocId = b.getTgDocId();
                     me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerBitmap(currentAccount, b, bmp -> {
                         if (bmp != null) {
@@ -10121,6 +10155,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } catch (Throwable ignored) {
                     rustBannerGradColor2 = 0xFF163B66;
                 }
+            } else if (showBanners && avatarImage != null && avatarImage.getImageReceiver() != null) {
+                maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
             }
             if (topView != null) {
                 topView.invalidate();
@@ -12390,13 +12426,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 updatedPeerColor();
             }
             if (topView != null) {
-                if (chat.id == Constants.Cherrygram_Channel || chat.id == Constants.Cherrygram_APKs) {
-                    topView.setBackgroundEmojiId(Constants.CHERRY_EMOJI_ID, true, true);
-                } else if (chat.id == Constants.Cherrygram_Support || chat.id == Constants.Cherrygram_Beta) {
-                    topView.setBackgroundEmojiId(Constants.CHERRY_EMOJI_ID_BRA, true, true);
-                }else {
-                    topView.setBackgroundEmojiId(ChatObject.getProfileEmojiId(chat), chat != null && chat.emoji_status instanceof TLRPC.TL_emojiStatusCollectible, true);
-                }
+                topView.setBackgroundEmojiId(ChatObject.getProfileEmojiId(chat), chat != null && chat.emoji_status instanceof TLRPC.TL_emojiStatusCollectible, true);
             }
             setCollectibleGiftStatus(chat.emoji_status instanceof TLRPC.TL_emojiStatusCollectible ? (TLRPC.TL_emojiStatusCollectible) chat.emoji_status : null);
 

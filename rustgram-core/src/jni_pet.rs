@@ -601,3 +601,52 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeExtra
         new_jstring_or_null(&env, Some("#2C6FB8|#163B66".to_string()))
     }
 }
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeResizeBannerRgba(
+    env: JNIEnv,
+    _class: JClass,
+    src_bitmap: JObject,
+    dst_bitmap: JObject,
+) -> jboolean {
+    #[cfg(target_os = "android")]
+    {
+        use crate::jni_image::{LockedBitmap, ANDROID_BITMAP_FORMAT_RGBA_8888};
+        if src_bitmap.is_null() || dst_bitmap.is_null() {
+            return JNI_FALSE;
+        }
+        let Some(src_info) = (unsafe { LockedBitmap::get_info(&env, &src_bitmap) }) else {
+            return JNI_FALSE;
+        };
+        let Some(dst_info) = (unsafe { LockedBitmap::get_info(&env, &dst_bitmap) }) else {
+            return JNI_FALSE;
+        };
+        if src_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+            || dst_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+        {
+            return JNI_FALSE;
+        }
+        let Some(src_locked) = (unsafe { LockedBitmap::lock(&env, &src_bitmap, src_info) }) else {
+            return JNI_FALSE;
+        };
+        let Some(mut dst_locked) = (unsafe { LockedBitmap::lock(&env, &dst_bitmap, dst_info) }) else {
+            return JNI_FALSE;
+        };
+        let Some(src_slice) = (unsafe { src_locked.as_slice() }) else {
+            return JNI_FALSE;
+        };
+        let Some(dst_slice) = (unsafe { dst_locked.as_slice_mut() }) else {
+            return JNI_FALSE;
+        };
+        let (_, _, resized) =
+            profile_presence::resize_banner_rgba(src_slice, src_info.width, src_info.height);
+        let copy_len = resized.len().min(dst_slice.len());
+        dst_slice[..copy_len].copy_from_slice(&resized[..copy_len]);
+        return JNI_TRUE;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (env, src_bitmap, dst_bitmap);
+        JNI_FALSE
+    }
+}

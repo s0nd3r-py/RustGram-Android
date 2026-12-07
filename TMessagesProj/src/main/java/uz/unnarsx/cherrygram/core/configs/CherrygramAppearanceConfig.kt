@@ -115,6 +115,9 @@ object CherrygramAppearanceConfig {
     var bannerTgAccessHash by sharedPreferences.string("RG_BannerTgHash_v1", "")
     var bannerTgFileRefB64 by sharedPreferences.string("RG_BannerTgRef_v1", "")
     var bannerTgDcId by sharedPreferences.int("RG_BannerTgDc_v1", 0)
+    var bannerTgDocSize by sharedPreferences.long("RG_BannerTgSize_v1", 0L)
+    var bannerPreviewB64 by sharedPreferences.string("RG_BannerPreviewB64_v1", "")
+    var bannerServiceMsgId by sharedPreferences.int("RG_BannerSvcMsgId_v1", 0)
     var bannerLocalCachePath by sharedPreferences.string("RG_BannerLocalPath_v1", "")
 
     var sharePresenceEnabled by sharedPreferences.boolean("RG_SharePresence_v1", true)

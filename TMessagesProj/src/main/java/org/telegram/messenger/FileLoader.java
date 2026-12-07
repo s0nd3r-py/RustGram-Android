@@ -1969,12 +1969,12 @@ public class FileLoader extends BaseController {
         };
         observer[0] = (id, account, args) -> {
             if (id == NotificationCenter.fileUploaded) {
-                if (args[0] == path) {
+                if (path != null && path.equals(args[0])) {
                     done.run((TLRPC.InputFile) args[1]);
                     unlisten.run();
                 }
             } else if (id == NotificationCenter.fileUploadFailed) {
-                if (args[0] == path) {
+                if (path != null && path.equals(args[0])) {
                     done.run(null);
                     unlisten.run();
                 }
