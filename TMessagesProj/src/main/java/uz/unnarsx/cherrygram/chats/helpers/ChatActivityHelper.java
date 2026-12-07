@@ -151,6 +151,9 @@ public class ChatActivityHelper extends BaseController {
     public final static int OPTION_ADVANCED_SEARCH = 2034;
     public final static int OPTION_SELECT_MESSAGE = 2035;
     public final static int OPTION_TOGGLE_COMPANION_CLAWD = 2036;
+    public final static int OPTION_RUSTGRAM_CHAT_OVERRIDES = 2037;
+    public final static int OPTION_RUSTGRAM_SNIPPETS = 2038;
+    public final static int OPTION_RUSTGRAM_BRING_PET_HOME = 2039;
     /** Cherrygram chat options constant id's finish */
 
     /** ActionBar options start */
@@ -175,6 +178,19 @@ public class ChatActivityHelper extends BaseController {
                     R.raw.info,
                     LocaleController.getString(next ? R.string.RG_ClawdPet_Companion_ChatEnabled : R.string.RG_ClawdPet_Companion_ChatDisabled)
             ).show();
+        } else if (id == OPTION_RUSTGRAM_CHAT_OVERRIDES) {
+            me.s0nd3r.rustgram.features.RustChatOverrideDialog.showForDialog(chatActivity, chatActivity.getDialogId(), () -> {
+                if (chatActivity.getPetOverlayView() != null) {
+                    chatActivity.getPetOverlayView().refreshVisibility();
+                }
+                chatActivity.syncClawdCompanionState();
+            });
+        } else if (id == OPTION_RUSTGRAM_SNIPPETS) {
+            me.s0nd3r.rustgram.features.RustChatOverrideDialog.showSnippetsPicker(chatActivity, chatActivity.getChatActivityEnterView());
+        } else if (id == OPTION_RUSTGRAM_BRING_PET_HOME) {
+            if (chatActivity.getPetOverlayView() != null) {
+                chatActivity.getPetOverlayView().resetPet();
+            }
         } else if (id == OPTION_DELETE_ALL_FROM_SELF) {
             chatActivity.getMessageHelper().createDeleteHistoryAlert(chatActivity, currentChat, forumTopic, mergeDialogId, chatActivity.getResourceProvider());
         } else if (id == OPTION_UPGRADE_GROUP) {

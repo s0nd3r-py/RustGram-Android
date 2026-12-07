@@ -47,6 +47,20 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     private var needDivider = false
     private var currentKind = "none"
+    private var boundInfo: RemotePresenceInfo? = null
+    private var tickerScheduled = false
+
+    private val tickerRunnable = object : Runnable {
+        override fun run() {
+            tickerScheduled = false
+            val info = boundInfo ?: return
+            if (isAttachedToWindow && visibility == VISIBLE && info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
+                updateSubtitle(info)
+                tickerScheduled = true
+                postDelayed(this, 1000L)
+            }
+        }
+    }
 
     init {
         setWillNotDraw(false)
@@ -96,9 +110,53 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         indicatorView.setAccentColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider))
     }
 
+    private fun formatElapsed(elapsedSec: Long): String {
+        val sec = elapsedSec.coerceAtLeast(0L)
+        val hours = sec / 3600L
+        val mins = (sec % 3600L) / 60L
+        val rem = sec % 60L
+        return if (hours > 0L) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, rem)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", mins, rem)
+        }
+    }
+
+    private fun updateSubtitle(info: RemotePresenceInfo) {
+        val elapsedSuffix = if (info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
+            val elapsed = (System.currentTimeMillis() / 1000L - info.startedAtSec).coerceAtLeast(0L)
+            " · ${formatElapsed(elapsed)}"
+        } else {
+            ""
+        }
+        subtitleView.text = if (info.kind == "voice" && info.username.isNotEmpty()) {
+            "${info.subtitle} (@${info.username})$elapsedSuffix"
+        } else {
+            "${info.subtitle}$elapsedSuffix"
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val info = boundInfo
+        if (!tickerScheduled && info != null && info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
+            tickerScheduled = true
+            postDelayed(tickerRunnable, 1000L)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(tickerRunnable)
+        tickerScheduled = false
+    }
+
     fun bind(info: RemotePresenceInfo?, divider: Boolean) {
         updateThemeColors()
         needDivider = divider
+        boundInfo = info
+        removeCallbacks(tickerRunnable)
+        tickerScheduled = false
         if (info == null) {
             currentKind = "none"
             indicatorView.setMode(0)
@@ -108,17 +166,10 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
         currentKind = info.kind
         titleView.text = info.title.ifEmpty { info.subtitle }
-
-        val elapsedSuffix = if (info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
-            val mins = ((System.currentTimeMillis() / 1000L - info.startedAtSec) / 60L).coerceAtLeast(0L)
-            if (mins > 0L) " · ${mins}m" else ""
-        } else {
-            ""
-        }
-        subtitleView.text = if (info.kind == "voice" && info.username.isNotEmpty()) {
-            "${info.subtitle} (@${info.username})$elapsedSuffix"
-        } else {
-            "${info.subtitle}$elapsedSuffix"
+        updateSubtitle(info)
+        if (isAttachedToWindow && info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
+            tickerScheduled = true
+            postDelayed(tickerRunnable, 1000L)
         }
 
         avatarView.visibility = GONE

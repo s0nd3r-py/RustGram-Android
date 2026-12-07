@@ -73,6 +73,8 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     private final int realtimePetSyncRow = 9;
     private final int workerUrlRow = 10;
     private final int checkPingRow = 11;
+    private final int excludedMusicRow = 12;
+    private final int manualDurationRow = 13;
 
     private BannerPreviewCard previewCard;
     private String lastPingText = "";
@@ -126,10 +128,14 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(shareMusicRow, getString(R.string.RG_Presence_ShareMusic), musicDesc)
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic())
                 .slug("shareMusic"));
+        items.add(UItem.asButton(excludedMusicRow, R.drawable.msg_block, getString(R.string.RG_Presence_MusicExclusions))
+                .slug("excludedMusic"));
 
         String manualVal = CherrygramAppearanceConfig.INSTANCE.getPresenceManualStatus();
         items.add(UItem.asButton(manualStatusRow, R.drawable.msg_edit, getString(R.string.RG_Presence_ManualStatus), TextUtils.isEmpty(manualVal) ? getString(R.string.RG_Presence_Preset_None) : manualVal)
                 .slug("manualStatus"));
+        items.add(UItem.asButton(manualDurationRow, R.drawable.msg_autodelete, getString(R.string.RG_Presence_ManualDuration), getManualDurationLabel())
+                .slug("manualDuration"));
         items.add(SettingsHelper.asSwitchCG(realtimePetSyncRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
                 .slug("petRealtimeSync"));
@@ -174,7 +180,11 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             RustPresenceManager.detectAndSyncNow(currentAccount);
             updateRows(true);
         } else if (item.id == excludedGamesRow) {
-            showExcludedGamesDialog();
+            showExcludedAppsDialog(true);
+        } else if (item.id == excludedMusicRow) {
+            showExcludedAppsDialog(false);
+        } else if (item.id == manualDurationRow) {
+            showManualDurationDialog(view);
         } else if (item.id == shareMusicRow) {
             boolean next = !CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic();
             if (next && !RustPresenceManager.hasMediaListenerPermission(getContext())) {
@@ -295,26 +305,34 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         }
     }
 
-    private void showExcludedGamesDialog() {
-        List<Pair<String, String>> games = RustPresenceManager.listInstalledGames(getContext());
-        if (games.isEmpty()) {
+    private void showExcludedAppsDialog(boolean gamesMode) {
+        List<Pair<String, String>> apps = gamesMode
+                ? RustPresenceManager.listInstalledGames(getContext())
+                : RustPresenceManager.listInstalledMusicApps(getContext());
+        if (apps.isEmpty()) {
             BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.NoResult)).show();
             return;
         }
         LinearLayout list = new LinearLayout(getContext());
         list.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < games.size(); i++) {
-            final int idx = i;
-            final String pkg = games.get(i).getFirst();
-            final String label = games.get(i).getSecond();
-            final boolean divider = i < games.size() - 1;
-            final boolean[] checked = new boolean[]{RustPresenceManager.isGameExcluded(pkg)};
+        for (int i = 0; i < apps.size(); i++) {
+            final String pkg = apps.get(i).getFirst();
+            final String label = apps.get(i).getSecond();
+            final boolean divider = i < apps.size() - 1;
+            final boolean[] checked = new boolean[]{
+                    gamesMode ? RustPresenceManager.isGameExcluded(pkg) : RustPresenceManager.isMusicExcluded(pkg)
+            };
             CheckBoxCell cell = new CheckBoxCell(getContext(), CheckBoxCell.TYPE_CHECK_BOX_DEFAULT, 21, getResourceProvider());
             cell.setBackground(Theme.getSelectorDrawable(false));
             cell.setText(label, "", checked[0], divider);
             cell.setOnClickListener(v -> {
-                RustPresenceManager.toggleGameExcluded(pkg);
-                checked[0] = RustPresenceManager.isGameExcluded(pkg);
+                if (gamesMode) {
+                    RustPresenceManager.toggleGameExcluded(pkg);
+                    checked[0] = RustPresenceManager.isGameExcluded(pkg);
+                } else {
+                    RustPresenceManager.toggleMusicExcluded(pkg);
+                    checked[0] = RustPresenceManager.isMusicExcluded(pkg);
+                }
                 cell.setText(label, "", checked[0], divider, true);
             });
             list.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
@@ -322,10 +340,33 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         ScrollView scroll = new ScrollView(getContext());
         scroll.addView(list);
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
-        builder.setTitle(getString(R.string.RG_Presence_GameExclusions));
+        builder.setTitle(getString(gamesMode ? R.string.RG_Presence_GameExclusions : R.string.RG_Presence_MusicExclusions));
         builder.setView(scroll);
         builder.setPositiveButton(getString(R.string.OK), null);
         showDialog(builder.create());
+    }
+
+    private void showManualDurationDialog(View view) {
+        ArrayList<String> titles = new ArrayList<>();
+        titles.add(getString(R.string.RG_Presence_Dur_Unlimited));
+        titles.add(getString(R.string.RG_Presence_Dur_15m));
+        titles.add(getString(R.string.RG_Presence_Dur_1h));
+        titles.add(getString(R.string.RG_Presence_Dur_4h));
+        final long[] durations = new long[]{0L, 15 * 60L, 3600L, 4 * 3600L};
+        PopupHelper.show(titles, getString(R.string.RG_Presence_ManualDuration), 0, getContext(), idx -> {
+            long dur = durations[Math.max(0, Math.min(idx, durations.length - 1))];
+            long exp = dur == 0L ? 0L : (System.currentTimeMillis() / 1000L + dur);
+            CherrygramAppearanceConfig.INSTANCE.setPresenceManualExpireAtSec(exp);
+            SettingsHelper.updateButtonValue(view, getManualDurationLabel());
+            RustPresenceManager.detectAndSyncNow(currentAccount);
+        });
+    }
+
+    private String getManualDurationLabel() {
+        long exp = CherrygramAppearanceConfig.INSTANCE.getPresenceManualExpireAtSec();
+        if (exp <= 0L) return getString(R.string.RG_Presence_Dur_Unlimited);
+        long remMin = Math.max(1L, (exp - System.currentTimeMillis() / 1000L) / 60L);
+        return remMin >= 60L ? ((remMin / 60L) + "h") : (remMin + "m");
     }
 
     private void showManualStatusDialog(View rowView) {

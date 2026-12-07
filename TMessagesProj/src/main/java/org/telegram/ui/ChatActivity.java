@@ -3715,6 +3715,10 @@ public class ChatActivity extends BaseFragment implements
         return parentChatActivity != null ? parentChatActivity.getGlassEngine() : glassEngine;
     }
 
+    public me.s0nd3r.rustgram.pet.ChatPetOverlayView getPetOverlayView() {
+        return petOverlayView;
+    }
+
     public void syncClawdCompanionState() {
         if (petOverlayView == null) {
             return;
@@ -7525,6 +7529,7 @@ public class ChatActivity extends BaseFragment implements
         contentView.addView(chatActivityFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         petOverlayView = new me.s0nd3r.rustgram.pet.ChatPetOverlayView(context);
+        petOverlayView.setBoundDialogId(dialog_id);
         petOverlayView.bindChatList(
                 chatListView,
                 () -> actionBar != null && actionBar.getHeight() > 0

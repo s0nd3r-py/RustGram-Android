@@ -61,6 +61,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int rustEngineRow = 11;
     private final int pluginsRow = 12;
     private final int bannerActivityRow = 13;
+    private final int controlCenterRow = 14;
+    private final int diagnosticsRow = 15;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -124,6 +126,31 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        items.add(UItem.asHeader(getString(R.string.RG_ControlCenter_Title)));
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
+                        controlCenterRow,
+                        0xFF1E9688, 0xFF0E6E63,
+                        R.drawable.settings_customize_filled_solar,
+                        getString(R.string.RG_ControlCenter_Title),
+                        getString(R.string.RG_ControlCenter_Desc),
+                        true
+                )
+                .slug("rg_control_center")
+        );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
+                        diagnosticsRow,
+                        0xFF5D6B7A, 0xFF36414D,
+                        R.drawable.bug_solar,
+                        getString(R.string.RG_Diagnostics_Title),
+                        getString(R.string.RG_Diagnostics_Desc),
+                        true
+                )
+                .slug("rg_diagnostics")
+        );
+        items.add(UItem.asShadow(null));
+
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_UI)));
         Pair<Integer, Integer> colors = TelegramSettingsHelper.Helper.INSTANCE.getProfileButtonColor(getUserConfig().getCurrentUser(), true);
         items.add(
@@ -277,6 +304,10 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
         } else if (item.id == bannerActivityRow) {
             CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(this);
+        } else if (item.id == controlCenterRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createControlCenter(this);
+        } else if (item.id == diagnosticsRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(this);
         } else if (item.id == pluginsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createPlugins(this);
         } else if (item.id == supportRow) {
