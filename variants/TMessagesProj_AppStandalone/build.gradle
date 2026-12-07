@@ -36,7 +36,7 @@ dependencies {
     implementation 'androidx.fragment:fragment-ktx:1.9.0'
     implementation 'androidx.core:core-ktx:1.18.0'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
-    implementation files('../TMessagesProj/libs/libgsaverification-client.aar')
+    implementation files('../../TMessagesProj/libs/libgsaverification-client.aar')
 }
 
 proguardDictGenerator {
@@ -80,14 +80,14 @@ android {
 
     signingConfigs {
         debug {
-            storeFile file('../TMessagesProj/config/release.keystore')
+            storeFile file('../../TMessagesProj/config/release.keystore')
             storePassword RELEASE_STORE_PASSWORD
             keyAlias RELEASE_KEY_ALIAS
             keyPassword RELEASE_KEY_PASSWORD
         }
 
         release {
-            storeFile file('../TMessagesProj/config/release.keystore')
+            storeFile file('../../TMessagesProj/config/release.keystore')
             storePassword RELEASE_STORE_PASSWORD
             keyAlias RELEASE_KEY_ALIAS
             keyPassword RELEASE_KEY_PASSWORD
@@ -108,7 +108,7 @@ android {
             applicationIdSuffix ".debug"
             minifyEnabled false
             multiDexEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../../TMessagesProj/proguard-rules.pro'
             ndk.debugSymbolLevel = 'FULL'
         }
         standalone {
@@ -120,16 +120,16 @@ android {
             minifyEnabled true
             shrinkResources true
             multiDexEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../TMessagesProj/proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), '../../TMessagesProj/proguard-rules.pro'
             ndk.debugSymbolLevel = 'NONE'
         }
     }
 
     sourceSets.debug {
-        manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
+        manifest.srcFile '../../TMessagesProj/config/release/AndroidManifest_standalone.xml'
     }
     sourceSets.standalone {
-        manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
+        manifest.srcFile '../../TMessagesProj/config/release/AndroidManifest_standalone.xml'
     }
 
     flavorDimensions = ["minApi"]
@@ -144,7 +144,7 @@ android {
                 abiVersionCode = 9
             }
             sourceSets.standalone {
-                manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
+                manifest.srcFile '../../TMessagesProj/config/release/AndroidManifest_standalone.xml'
             }
         }
     }

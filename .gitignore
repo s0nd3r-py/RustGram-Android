@@ -15,9 +15,9 @@ TMessagesProj/jniRes/
 **/.DS_Store
 TMessagesProj/afat/
 TMessagesProj_App/afat/
-TMessagesProj_AppHockeyApp/afat/
-TMessagesProj_AppStandalone/afat/
-TMessagesProj_AppHuawei/afat/
+variants/TMessagesProj_AppHockeyApp/afat/
+variants/TMessagesProj_AppStandalone/afat/
+variants/TMessagesProj_AppHuawei/afat/
 TMessagesProj/jni/ffmpeg/build_android
 Keytool.zip
 RustGram.jks

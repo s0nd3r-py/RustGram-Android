@@ -1,9 +1,13 @@
 include ':TMessagesProj'
 include ':TMessagesProj_App'
 include ':TMessagesProj_AppHuawei'
+project(':TMessagesProj_AppHuawei').projectDir = new File(rootDir, 'variants/TMessagesProj_AppHuawei')
 include ':TMessagesProj_AppHockeyApp'
+project(':TMessagesProj_AppHockeyApp').projectDir = new File(rootDir, 'variants/TMessagesProj_AppHockeyApp')
 include ':TMessagesProj_AppStandalone'
+project(':TMessagesProj_AppStandalone').projectDir = new File(rootDir, 'variants/TMessagesProj_AppStandalone')
 include ':TMessagesProj_AppTests'
+project(':TMessagesProj_AppTests').projectDir = new File(rootDir, 'variants/TMessagesProj_AppTests')
 include ':jlatexmath'
 project(':jlatexmath').projectDir = new File(rootDir, 'TMessagesProj/lib/jlatexmath/jlatexmath')
 
