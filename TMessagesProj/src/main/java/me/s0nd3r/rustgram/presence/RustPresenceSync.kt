@@ -694,10 +694,10 @@ object RustPresenceSync {
                             }
                             if (response is TLRPC.Updates) {
                                 for (upd in response.updates) {
-                                    if (upd is TLRPC.TL_updateNewMessage && upd.message != null) {
+                                    if (upd is org.telegram.tgnet.tl.TL_update.TL_updateNewMessage && upd.message != null) {
                                         newMsgId = upd.message.id
                                         doc = upd.message.media?.document
-                                    } else if (upd is TLRPC.TL_updateMessageID && newMsgId == 0) {
+                                    } else if (upd is org.telegram.tgnet.tl.TL_update.TL_updateMessageID && newMsgId == 0) {
                                         newMsgId = upd.id
                                     }
                                 }
