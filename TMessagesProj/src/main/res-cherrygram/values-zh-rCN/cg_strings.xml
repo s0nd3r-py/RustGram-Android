@@ -145,7 +145,6 @@
     <string name="CGP_ToChannel">官方频道</string>
     <string name="CGP_ToChat">官方群组</string>
     <string name="CGP_Source">开源代码</string>
-    <string name="CGP_Crowdin">帮助翻译</string>
 <!--General Preferences-->
     <string name="AP_Header_General">通用</string>
     <string name="CG_ResidentNotification">显示常驻通知</string>
@@ -156,7 +155,6 @@
     <string name="AP_IconReplacements">图标包</string>
     <string name="AP_Old_Notification_Icon">默认通知图标 (Telegram)</string>
     <string name="AP_Tablet_Mode">平板模式</string>
-    <string name="AP_ChangeIcon_Cherry_NY">新年</string>
     <string name="AP_ChangeIcon_Dark">深色</string>
     <string name="AP_ChangeIcon_White">白色</string>
     <string name="AP_ChangeIcon_Laguna">Laguna</string>

@@ -1,3 +1,11 @@
+/**
+ * This file is part of RustGram for Android.
+ * It is licensed under GNU GPL v. 2 or later.
+ * You should have received a copy of the license in this archive (see LICENSE).
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ */
+
 package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -20,26 +28,17 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.BuildConfig;
-import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
-import org.telegram.messenger.SharedConfig;
-import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.LauncherIconController;
-import org.telegram.ui.LaunchActivity;
-import org.telegram.ui.community.CommunitySheet;
-import org.telegram.ui.community.cells.CommunityLinkView;
 
 import java.util.ArrayList;
 
-import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.misc.Constants;
@@ -48,63 +47,33 @@ import uz.unnarsx.cherrygram.preferences.cells.LauncherIconTint;
 
 public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
-    private final int channelRow = 1;
-    private final int betaChannelRow = 2;
-    private final int chatRow = 3;
-    private final int offtopicChatRow = 4;
+    private static final int ROW_ENGINE = 1;
+    private static final int ROW_CLOUD_SYNC = 2;
+    private static final int ROW_DIAGNOSTICS = 3;
+    private static final int ROW_GITHUB = 4;
+    private static final int ROW_SUPPORT = 5;
 
-    private final int tikTokRow = 5;
-
-    private final int githubRow = 6;
-    private final int crowdinRow = 7;
-
-    private final int headerItem = 8;
-    private final int chatsItem = 9;
-    private final int communityItem = 10;
-    private final int projectItem = 11;
-    private final int footerItem = 12;
-    private final int tikTokShadowItem = 13;
-    private final int tikTokItem = 14;
-
-    private final Theme.ResourcesProvider darkResourcesProvider = new AppIconsPreferencesEntry.DefaultDarkThemeProvider();
-
-    private TLRPC.Chat rustgramSupportChat;
-    private boolean rustgramSupportChatLoaded;
+    private static final int ITEM_HEADER = 10;
+    private static final int ITEM_MODULES = 11;
+    private static final int ITEM_PROJECT = 12;
+    private static final int ITEM_FOOTER = 13;
 
     private AboutHeaderView headerView;
-    private LinearLayout communityGroup;
-    private int communityGroupItem;
-    private LinearLayout tikTokGroup;
+    private LinearLayout modulesGroup;
     private LinearLayout projectGroup;
     private LinearLayout footerView;
-    private TextView websiteView;
-    private TextView policyView;
-    private TextView donateView;
-
-    @Override
-    public boolean onFragmentCreate() {
-        setResourceProvider(darkResourcesProvider);
-        return super.onFragmentCreate();
-    }
-
-    @Override
-    public Theme.ResourcesProvider getResourceProvider() {
-        return darkResourcesProvider;
-    }
+    private TextView githubFooterBtn;
+    private TextView policyFooterBtn;
+    private TextView supportFooterBtn;
 
     @Override
     public int getThemedColor(int key) {
         if (key == Theme.key_windowBackgroundGray) {
             int base = super.getThemedColor(key);
             int tint = LauncherIconTint.getColor(LauncherIconController.getCurrentIcon());
-            return ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint, 28), base);
+            return ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint, 20), base);
         }
         return super.getThemedColor(key);
-    }
-
-    @Override
-    public boolean isLightStatusBar() {
-        return false;
     }
 
     @Override
@@ -120,21 +89,11 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (headerView == null) {
-            return;
-        }
-        items.add(asFullyCustom(headerItem, headerView));
-        if (communityGroup != null) {
-            items.add(asFullyCustom(communityGroupItem, communityGroup));
-        }
-        UItem tikTokShadow = UItem.asShadow(null);
-        tikTokShadow.id = tikTokShadowItem;
-        items.add(tikTokShadow);
-        items.add(asFullyCustom(tikTokItem, tikTokGroup));
-        if (projectGroup != null) {
-            items.add(asFullyCustom(projectItem, projectGroup));
-        }
-        items.add(asFullyCustom(footerItem, footerView));
+        if (headerView == null) return;
+        items.add(asFullyCustom(ITEM_HEADER, headerView));
+        if (modulesGroup != null) items.add(asFullyCustom(ITEM_MODULES, modulesGroup));
+        if (projectGroup != null) items.add(asFullyCustom(ITEM_PROJECT, projectGroup));
+        items.add(asFullyCustom(ITEM_FOOTER, footerView));
     }
 
     private static UItem asFullyCustom(int id, View view) {
@@ -147,80 +106,60 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     public View createView(Context context) {
         headerView = null;
         View view = super.createView(context);
-        contentView.setBackgroundColor(darkResourcesProvider.getColor(Theme.key_windowBackgroundGray));
         listView.setSectionsDrawBackground(false);
 
         headerView = new AboutHeaderView(context, getResourceProvider(), new AboutHeaderView.Delegate() {
             @Override
             public void onUpdatesClick() {
-                if (LaunchActivity.instance == null) return;
-                LaunchActivity.instance.showUpdaterBottomSheet(AboutPreferencesEntry.this, false, null);
+                CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(AboutPreferencesEntry.this);
             }
 
             @Override
             public void onUpdatesLongClick() {
-                AndroidUtilities.addToClipboard("https://" + getMessagesController().linkPrefix + "/cgSettings/" + DeeplinkHelper.DeepLinksRepo.CG_Updater_Bottom_Sheet);
-                BulletinFactory.of(AboutPreferencesEntry.this).createCopyLinkBulletin().show();
+                AndroidUtilities.addToClipboard(Constants.CG_APKS_CHANNEL_URL);
             }
 
             @Override
             public void onLinkClick(int id) {
-                if (id == channelRow) {
-                    getMessagesController().openByUserName(Constants.CG_CHANNEL_USERNAME, AboutPreferencesEntry.this, 1);
-                } else if (id == betaChannelRow) {
-                    getMessagesController().openByUserName(Constants.CG_BETA_APKS_CHANNEL_USERNAME, AboutPreferencesEntry.this, 1);
-                } else if (id == chatRow) {
-                    getMessagesController().openByUserName(Constants.CG_CHAT_USERNAME, AboutPreferencesEntry.this, 1);
-                } else if (id == offtopicChatRow) {
-                    getMessagesController().openByUserName(Constants.CG_OFFTOPIC_CHAT_USERNAME, AboutPreferencesEntry.this, 1);
-                } else if (id == tikTokRow) {
-                    Browser.openUrl(getContext(), Constants.TIKTOK_URL);
-                } else if (id == githubRow) {
-                    if (CherrygramCoreConfig.isStandaloneBetaBuild() || CherrygramCoreConfig.isDevBuild()) {
-                        Browser.openInTelegramBrowser(getContext(), Constants.CG_GITHUB_URL, null);
-                    } else {
-                        Browser.openInTelegramBrowser(getContext(), Constants.CG_GITHUB_URL + "/commit/" + BuildConfig.GIT_COMMIT_HASH, null);
-                    }
-                } else if (id == crowdinRow) {
-                    Browser.openInTelegramBrowser(getContext(), Constants.CG_CROWDIN_URL, null);
+                if (id == ROW_ENGINE || id == ROW_DIAGNOSTICS) {
+                    CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(AboutPreferencesEntry.this);
+                } else if (id == ROW_CLOUD_SYNC) {
+                    CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(AboutPreferencesEntry.this);
+                } else if (id == ROW_GITHUB) {
+                    Browser.openInTelegramBrowser(getContext(), Constants.CG_GITHUB_URL, null);
+                } else if (id == ROW_SUPPORT) {
+                    CherrygramPreferencesNavigator.INSTANCE.createDonate(AboutPreferencesEntry.this);
                 }
             }
 
             @Override
             public boolean onLinkLongClick(int id) {
-                if (id == channelRow) {
-                    AndroidUtilities.addToClipboard("@" + Constants.CG_CHANNEL_USERNAME);
-                } else if (id == betaChannelRow) {
-                    AndroidUtilities.addToClipboard("@" + Constants.CG_BETA_APKS_CHANNEL_USERNAME);
-                } else if (id == chatRow) {
-                    AndroidUtilities.addToClipboard("@" + Constants.CG_CHAT_USERNAME);
-                } else if (id == offtopicChatRow) {
-                    AndroidUtilities.addToClipboard("@" + Constants.CG_OFFTOPIC_CHAT_USERNAME);
-                } else if (id == tikTokRow) {
-                    AndroidUtilities.addToClipboard(Constants.TIKTOK_URL);
-                } else if (id == githubRow) {
-                    AndroidUtilities.addToClipboard(BuildConfig.GIT_COMMIT_HASH);
-                } else if (id == crowdinRow) {
-                    AndroidUtilities.addToClipboard(Constants.CG_CROWDIN_URL);
-                } else {
-                    return false;
+                if (id == ROW_GITHUB) {
+                    AndroidUtilities.addToClipboard(Constants.CG_GITHUB_URL);
+                    return true;
                 }
-                return true;
+                return false;
             }
         });
 
         listView.addItemDecoration(headerView.new Background(), 0);
 
+        ArrayList<AboutHeaderView.Link> modules = new ArrayList<>();
+        modules.add(new AboutHeaderView.Link(ROW_ENGINE, R.drawable.msg_speed, "RustGram Core", "tgnet · AES-CTR · Moka"));
+        modules.add(new AboutHeaderView.Link(ROW_CLOUD_SYNC, R.drawable.msg_link, "Cloud Sync", "Cloudflare Workers · DO SQLite"));
+        modules.add(new AboutHeaderView.Link(ROW_DIAGNOSTICS, R.drawable.msg_info, getString(R.string.RG_Engine_Diagnostics), getString(R.string.RG_Engine_Diagnostics_Open)));
+        modulesGroup = headerView.createGroup(getString(R.string.RG_About_Modules), null, modules, 8);
+
         ArrayList<AboutHeaderView.Link> project = new ArrayList<>();
-        String source = "commit " + BuildConfig.GIT_COMMIT_HASH.substring(0, 8);
-        if (CherrygramCoreConfig.isStandaloneBetaBuild() || CherrygramCoreConfig.isDevBuild()) {
-            source = "GitHub";
-        }
-        project.add(new AboutHeaderView.Link(githubRow, R.drawable.github_cat, getString(R.string.CGP_Source), source));
-        projectGroup = headerView.createGroup(getString(R.string.CGP_About_Project), null, project, 11);
+        String commitShort = !TextUtils.isEmpty(BuildConfig.GIT_COMMIT_HASH) && BuildConfig.GIT_COMMIT_HASH.length() >= 7
+                ? BuildConfig.GIT_COMMIT_HASH.substring(0, 7)
+                : "main";
+        project.add(new AboutHeaderView.Link(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub · " + commitShort));
+        project.add(new AboutHeaderView.Link(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportProject), getString(R.string.DP_SupportBadgeShort)));
+        projectGroup = headerView.createGroup(getString(R.string.CGP_About_Project), null, project, 12);
 
         footerView = new AboutHeaderView.FullWidthLayout(context);
-        footerView.setPadding(0, 0, 0, dp(16));
+        footerView.setPadding(0, 0, 0, dp(20));
 
         TextView creditsView = new TextView(context);
         creditsView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
@@ -228,24 +167,27 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         creditsView.setGravity(Gravity.CENTER_HORIZONTAL);
         creditsView.setLineSpacing(dp(2), 1f);
         creditsView.setText(getString(R.string.CGP_About_Credits));
-        footerView.addView(creditsView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 14, 32, 0));
+        footerView.addView(creditsView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 32, 16, 32, 0));
 
         LinearLayout footerLinks = new LinearLayout(context);
         footerLinks.setOrientation(LinearLayout.HORIZONTAL);
         footerLinks.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        websiteView = createFooterLink(context, R.drawable.msg_language, getString(R.string.CGP_About_Website),
-                () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_WEB_SITE_URL, null), Constants.CG_WEB_SITE_URL);
-        footerLinks.addView(websiteView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36));
+        githubFooterBtn = createFooterLink(context, R.drawable.github_cat, "GitHub",
+                () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_GITHUB_URL, null), Constants.CG_GITHUB_URL);
+        footerLinks.addView(githubFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36));
 
-        policyView = createFooterLink(context, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy),
+        policyFooterBtn = createFooterLink(context, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy),
                 () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_PRIVACY_URL, null), Constants.CG_PRIVACY_URL);
-        footerLinks.addView(policyView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 8, 0, 0, 0));
+        footerLinks.addView(policyFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 8, 0, 0, 0));
+
+        supportFooterBtn = createFooterLink(context, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn),
+                () -> CherrygramPreferencesNavigator.INSTANCE.createDonate(AboutPreferencesEntry.this), null);
+        footerLinks.addView(supportFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 8, 0, 0, 0));
 
         footerView.addView(footerLinks, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 14, 16, 0));
 
-        updateCommunity(false);
-
+        updateRows(false);
         return view;
     }
 
@@ -282,6 +224,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void setFooterLinkColor(TextView link, int color) {
+        if (link == null) return;
         link.setTextColor(color);
         Drawable drawable = link.getCompoundDrawables()[0];
         if (drawable != null) {
@@ -294,73 +237,20 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         super.onResume();
         if (headerView != null) {
             headerView.update();
-            if (websiteView != null) setFooterLinkColor(websiteView, headerView.getAccentTextColor());
-            if (policyView != null) setFooterLinkColor(policyView, headerView.getAccentTextColor());
+            setFooterLinkColor(githubFooterBtn, headerView.getAccentTextColor());
+            setFooterLinkColor(policyFooterBtn, headerView.getAccentTextColor());
+            setFooterLinkColor(supportFooterBtn, headerView.getAccentTextColor());
         }
     }
 
-    private void updateCommunity(boolean animated) {
-        TLRPC.Chat linkedCommunity = null;
-        if (rustgramSupportChatLoaded && rustgramSupportChat != null && rustgramSupportChat.linked_community_id != 0) {
-            linkedCommunity = getMessagesController().getChat(rustgramSupportChat.linked_community_id);
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        if (headerView != null) {
+            headerView.update();
+            setFooterLinkColor(githubFooterBtn, headerView.getAccentTextColor());
+            setFooterLinkColor(policyFooterBtn, headerView.getAccentTextColor());
+            setFooterLinkColor(supportFooterBtn, headerView.getAccentTextColor());
         }
-
-        ArrayList<AboutHeaderView.Link> chats = new ArrayList<>();
-        CommunityLinkView communityLinkView = null;
-        if (linkedCommunity != null && getParentActivity() != null) {
-            communityLinkView = new CommunityLinkView(getParentActivity(), getResourceProvider());
-            communityLinkView.setChat(currentAccount, linkedCommunity);
-            long communityId = rustgramSupportChat.linked_community_id;
-            communityLinkView.setOnClickListener(v -> showDialog(new CommunitySheet(this, communityId)));
-            communityGroupItem = communityItem;
-        } else {
-            chats.add(new AboutHeaderView.Link(channelRow, R.drawable.msg_channel_solar, getString(R.string.CGP_ToChannel), "@" + Constants.CG_CHANNEL_USERNAME));
-            chats.add(new AboutHeaderView.Link(betaChannelRow, R.drawable.msg_channel_solar, getString(R.string.CGP_ToBetaChannel), "@" + Constants.CG_BETA_APKS_CHANNEL_USERNAME));
-            chats.add(new AboutHeaderView.Link(chatRow, R.drawable.msg_discuss_solar, getString(R.string.CGP_ToChat), "@" + Constants.CG_CHAT_USERNAME));
-            chats.add(new AboutHeaderView.Link(offtopicChatRow, R.drawable.msg_discuss_solar, getString(R.string.CGP_ToOfftopicChat), "@" + Constants.CG_OFFTOPIC_CHAT_USERNAME));
-            communityGroupItem = chatsItem;
-        }
-        communityGroup = headerView.createGroup(getString(R.string.CGP_About_Community), communityLinkView, chats, 4);
-        updateRows(animated);
     }
-
-    public static String getLastCheckUpdateTime() {
-        return getString(R.string.UP_LastCheck) + ": " + LocaleController.formatDateTime(SharedConfig.lastUpdateCheckTime / 1000, true);
-    }
-
-    protected void getChatWithFallback(
-            long chatID,
-            String username,
-            Utilities.Callback<TLRPC.Chat> callback
-    ) {
-        TLRPC.Chat chat = getMessagesController().getChat(-chatID);
-
-        if (chat != null) {
-            callback.run(chat);
-            return;
-        }
-
-        TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
-        req.username = username;
-
-        getConnectionsManager().sendRequest(req, (res, err) -> {
-            if (err != null || !(res instanceof TLRPC.TL_contacts_resolvedPeer resolvedPeer)) {
-                AndroidUtilities.runOnUIThread(() -> callback.run(null));
-                return;
-            }
-
-            if (resolvedPeer.chats == null || resolvedPeer.chats.isEmpty()) {
-                AndroidUtilities.runOnUIThread(() -> callback.run(null));
-                return;
-            }
-
-            getMessagesController().putUsers(resolvedPeer.users, false);
-            getMessagesController().putChats(resolvedPeer.chats, false);
-            getMessagesStorage().putUsersAndChats(resolvedPeer.users, resolvedPeer.chats, false, true);
-
-            TLRPC.Chat loadedChat = resolvedPeer.chats.get(0);
-            AndroidUtilities.runOnUIThread(() -> callback.run(loadedChat));
-        });
-    }
-
 }

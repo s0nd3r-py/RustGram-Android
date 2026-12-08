@@ -194,7 +194,6 @@
     <string name="CGP_About_Credits">Основано на Telegram для Android и нативном ядре RustGram Core.</string>
     <string name="CGP_About_Community">Сообщество</string>
     <string name="CGP_Source">Исходный код</string>
-    <string name="CGP_Crowdin">Помогите нам с переводом</string>
 
     <string name="CGP_General_Desc">Анимации, уведомления, сеть и поведение</string>
     <string name="CGP_Appearance_Desc">Темы, шрифты, эмодзи, стиль и питомец</string>
@@ -232,7 +231,6 @@
     <string name="AP_IconReplacements">Пакет иконок</string>
     <string name="AP_Old_Notification_Icon">Старая иконка уведомлений</string>
     <string name="AP_Tablet_Mode">Режим планшета</string>
-    <string name="AP_ChangeIcon_Cherry_NY">Новогодняя</string>
     <string name="AP_ChangeIcon_Dark">Тёмная</string>
     <string name="AP_ChangeIcon_White">Белая</string>
     <string name="AP_ChangeIcon_Laguna">Лагуна</string>
@@ -874,4 +872,42 @@
     <string name="RG_SendGuard_NightMsg">Сейчас ночное время (23:00–07:00). Отправить сейчас или без звука?</string>
     <string name="RG_SendGuard_CustomMsg">Для этого чата включено подтверждение отправки. Отправить?</string>
     <string name="RG_SendGuard_SendSilent">Тихо</string>
+
+    <!-- О приложении и диагностика -->
+    <string name="RG_Engine_Diagnostics">Диагностика Rust Engine</string>
+    <string name="RG_Engine_Diagnostics_Open">Состояние нативного ядра и метрики модулей</string>
+    <string name="RG_About_Modules">Модули ядра</string>
+
+    <!-- Поддержка RustGram и значок саппортера -->
+    <string name="DP_SupportProject">Поддержать RustGram</string>
+    <string name="DP_SupportBadgeShort">Значок саппортера</string>
+    <string name="DP_SupportBtn">Поддержать звёздами, подарками или NFT</string>
+    <string name="RG_Badge_Sheet_Title">Саппортер RustGram</string>
+    <string name="RG_Badge_Sheet_Desc">Значок саппортера синхронизируется через RustGram Cloud и отображается рядом с вашим именем в профилях и чатах у всех пользователей RustGram.</string>
+    <string name="RG_Badge_Reason_Stars">Поддержал проект реакцией Telegram Stars в официальном канале</string>
+    <string name="RG_Badge_Reason_Gift">Поддержал проект подарком Telegram</string>
+    <string name="RG_Badge_Reason_Nft">Поддержал проект коллекционным NFT-подарком</string>
+    <string name="RG_Badge_Reason_Supporter">Подтверждённый саппортер RustGram</string>
+    <string name="RG_Badge_Open_Nft">Открыть коллекционный NFT</string>
+    <string name="RG_Badge_Support_Action">Получить значок саппортера</string>
+    <string name="RG_Badge_Claimed_At">Значок активен с %1$s</string>
+    <string name="RG_Support_Hero_Title">Добровольная поддержка проекта</string>
+    <string name="RG_Support_Hero_Desc">Все функции RustGram открыты и бесплатны для всех. Если вам нравится клиент, поддержите разработку Telegram Stars, подарком или коллекционным NFT и получите значок в профиле.</string>
+    <string name="RG_Support_Current_Badge">Ваш значок саппортера</string>
+    <string name="RG_Support_No_Badge">Значок пока не активен — выберите способ поддержки ниже</string>
+    <string name="RG_Support_Stars_Title">Реакция Telegram Stars</string>
+    <string name="RG_Support_Stars_Desc">Откройте официальный канал RustGram и поставьте платную звёздную реакцию на закреплённый пост.</string>
+    <string name="RG_Support_Gift_Title">Отправить подарок Telegram</string>
+    <string name="RG_Support_Gift_Desc">Отправьте любой подарок Telegram напрямую @s0nd3r в поддержку разработки.</string>
+    <string name="RG_Support_Nft_Title">Отправить коллекционный NFT-подарок</string>
+    <string name="RG_Support_Nft_Desc">Отправьте коллекционный подарок / NFT, чтобы получить переливающийся значок.</string>
+    <string name="RG_Support_Claim_Section">Активация и синхронизация значка</string>
+    <string name="RG_Support_Claim_Stars">Активировать значок за Stars</string>
+    <string name="RG_Support_Claim_Gift">Активировать значок за подарок</string>
+    <string name="RG_Support_Claim_Nft">Активировать значок за NFT-подарок</string>
+    <string name="RG_Support_Claim_Dialog_Hint">Вставьте ссылку на NFT-подарок (например t.me/nft/...) или заметку</string>
+    <string name="RG_Support_Claim_Success">Значок саппортера синхронизирован в RustGram Cloud!</string>
+    <string name="RG_Support_Claim_Failed">Не удалось синхронизировать значок. Проверьте подключение к сети.</string>
+    <string name="RG_Support_Remove_Badge">Скрыть значок саппортера</string>
+    <string name="RG_Support_Removed">Значок саппортера удалён из профиля.</string>
 </resources>

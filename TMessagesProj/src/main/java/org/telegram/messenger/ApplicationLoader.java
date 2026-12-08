@@ -342,6 +342,8 @@ public class ApplicationLoader extends Application {
             return;
         }
 
+        me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.install(this);
+
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
 

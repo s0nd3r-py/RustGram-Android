@@ -125,7 +125,6 @@
     <string name="CGP_ToChannel">Canal oficial</string>
     <string name="CGP_ToChat">Chat oficial</string>
     <string name="CGP_Source">Código fuente</string>
-    <string name="CGP_Crowdin">Ayuda con la traducción</string>
 <!--General Preferences-->
     <string name="AP_Header_General">General</string>
     <string name="CG_ResidentNotification">Mostrar una notificación permanente</string>
@@ -135,7 +134,6 @@
     <string name="AP_IconReplacements">Reemplazo de icono</string>
     <string name="AP_Old_Notification_Icon">Icono de notificación por defecto (Telegram)</string>
     <string name="AP_Tablet_Mode">Modo tablet</string>
-    <string name="AP_ChangeIcon_Cherry_NY">Año Nuevo</string>
     <string name="AP_ChangeIcon_Dark">Oscuro</string>
     <string name="AP_ChangeIcon_White">Blanco</string>
     <string name="AP_ChangeIcon_Laguna">Laguna</string>

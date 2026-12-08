@@ -195,7 +195,6 @@
     <string name="CGP_About_Credits">Based on Telegram for Android with native RustGram Core engine.</string>
     <string name="CGP_About_Community">Community</string>
     <string name="CGP_Source">Source code</string>
-    <string name="CGP_Crowdin">Help with translation</string>
 
     <string name="CGP_General_Desc">Animations, notifications, network &amp; behavior</string>
     <string name="CGP_Appearance_Desc">Themes, fonts, emojis, UI style &amp; pet</string>
@@ -233,10 +232,8 @@
     <string name="AP_IconReplacements">Icon pack</string>
     <string name="AP_Old_Notification_Icon">Default notification icon (Telegram)</string>
     <string name="AP_Tablet_Mode">Tablet mode</string>
-    <string name="AP_ChangeIcon_Cherry_NY">New Year</string>
     <string name="AP_ChangeIcon_Dark">Dark</string>
     <string name="AP_ChangeIcon_White">White</string>
-    <string name="AP_ChangeIcon_Bra" translatable="false">Bra</string>
     <string name="AP_ChangeIcon_Laguna">Laguna</string>
     <string name="AP_ChangeIcon_Green">Green</string>
     <string name="AP_ChangeIcon_Lavanda">Lavanda</string>
@@ -884,4 +881,42 @@
     <string name="RG_SendGuard_NightMsg">It is currently night time (23:00–07:00). Send now or silently?</string>
     <string name="RG_SendGuard_CustomMsg">Per-chat send confirmation is enabled. Send message?</string>
     <string name="RG_SendGuard_SendSilent">Send Silently</string>
+
+    <!-- About & Engine Diagnostics -->
+    <string name="RG_Engine_Diagnostics">Rust Engine Diagnostics</string>
+    <string name="RG_Engine_Diagnostics_Open">Inspect native core status and module metrics</string>
+    <string name="RG_About_Modules">Core Modules</string>
+
+    <!-- Support RustGram & Supporter Badges -->
+    <string name="DP_SupportProject">Support RustGram</string>
+    <string name="DP_SupportBadgeShort">Supporter Badge</string>
+    <string name="DP_SupportBtn">Support via Stars, Gifts &amp; Collectibles</string>
+    <string name="RG_Badge_Sheet_Title">RustGram Supporter</string>
+    <string name="RG_Badge_Sheet_Desc">Supporter badges are synced via RustGram Cloud and visible next to your name in profiles and chats for all RustGram users.</string>
+    <string name="RG_Badge_Reason_Stars">Supported via Telegram Stars reaction on the official channel</string>
+    <string name="RG_Badge_Reason_Gift">Supported with a Telegram Gift</string>
+    <string name="RG_Badge_Reason_Nft">Supported with a Collectible NFT Gift</string>
+    <string name="RG_Badge_Reason_Supporter">Verified RustGram project supporter</string>
+    <string name="RG_Badge_Open_Nft">View Collectible NFT</string>
+    <string name="RG_Badge_Support_Action">Get Supporter Badge</string>
+    <string name="RG_Badge_Claimed_At">Badge active since %1$s</string>
+    <string name="RG_Support_Hero_Title">Voluntary Project Support</string>
+    <string name="RG_Support_Hero_Desc">All features in RustGram are free and unlocked for everyone. If you love the client, support development with Telegram Stars, Gifts, or Collectible NFTs to unlock a synced profile badge.</string>
+    <string name="RG_Support_Current_Badge">Your Supporter Badge</string>
+    <string name="RG_Support_No_Badge">No badge active yet — tap a support option below</string>
+    <string name="RG_Support_Stars_Title">React with Telegram Stars</string>
+    <string name="RG_Support_Stars_Desc">Open the official RustGram channel and leave a Stars reaction on the pinned post.</string>
+    <string name="RG_Support_Gift_Title">Send a Telegram Gift</string>
+    <string name="RG_Support_Gift_Desc">Send any Telegram Gift directly to @s0nd3r to support development.</string>
+    <string name="RG_Support_Nft_Title">Send a Collectible NFT Gift</string>
+    <string name="RG_Support_Nft_Desc">Send a collectible Telegram gift / NFT for the iridescent Collectible badge.</string>
+    <string name="RG_Support_Claim_Section">Activate &amp; Sync Badge</string>
+    <string name="RG_Support_Claim_Stars">Claim Stars Supporter Badge</string>
+    <string name="RG_Support_Claim_Gift">Claim Gift Supporter Badge</string>
+    <string name="RG_Support_Claim_Nft">Claim Collectible NFT Badge</string>
+    <string name="RG_Support_Claim_Dialog_Hint">Paste your Telegram gift link (e.g. t.me/nft/...) or optional note</string>
+    <string name="RG_Support_Claim_Success">Supporter badge synced to RustGram Cloud!</string>
+    <string name="RG_Support_Claim_Failed">Could not sync supporter badge right now. Please check your connection.</string>
+    <string name="RG_Support_Remove_Badge">Hide Supporter Badge</string>
+    <string name="RG_Support_Removed">Supporter badge removed from your profile.</string>
 </resources>

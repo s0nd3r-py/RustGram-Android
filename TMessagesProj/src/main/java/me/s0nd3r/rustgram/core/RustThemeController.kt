@@ -1,19 +1,38 @@
 package me.s0nd3r.rustgram.core
 
+import android.content.res.Configuration
+import android.os.Build
 import android.util.SparseIntArray
+import android.view.View
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.LiteMode
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.MessagesController
+import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.R
 import org.telegram.messenger.SharedConfig
 import org.telegram.ui.ActionBar.BaseFragment
+import org.telegram.ui.ActionBar.INavigationLayout
 import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.LaunchActivity
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
+
+data class PickerPresetItem(
+    val id: String,
+    val name: String,
+    val dark: Boolean,
+    val canvasArgb: Int,
+    val surfaceArgb: Int,
+    val actionBarArgb: Int,
+    val bubbleInArgb: Int,
+    val bubbleOutArgb: Int,
+    val accentArgb: Int
+)
 
 object RustThemeController {
 
@@ -41,10 +60,27 @@ object RustThemeController {
     }
 
     @JvmStatic
+    fun getPickerPresetItems(): List<PickerPresetItem> {
+        return getAvailablePresets().map {
+            PickerPresetItem(
+                id = it.id,
+                name = it.name,
+                dark = it.dark,
+                canvasArgb = it.canvasArgb.toInt(),
+                surfaceArgb = it.surfaceArgb.toInt(),
+                actionBarArgb = it.actionBarArgb.toInt(),
+                bubbleInArgb = it.bubbleInArgb.toInt(),
+                bubbleOutArgb = it.bubbleOutArgb.toInt(),
+                accentArgb = it.accentArgb.toInt()
+            )
+        }
+    }
+
+    @JvmStatic
     fun getActiveSchemeName(): String {
         val id = CherrygramAppearanceConfig.colorSchemeId
         if (id == SCHEME_AUTO_RUST) {
-            return if (Theme.isCurrentThemeDark()) "OLED Black (Rust)" else "Catppuccin Latte (Auto)"
+            return if (Theme.isCurrentThemeDark()) "OLED Black (Auto)" else "Catppuccin Latte (Auto)"
         }
         if (id.isEmpty()) {
             return getString(R.string.Default)
@@ -60,7 +96,7 @@ object RustThemeController {
             styleId,
             Theme.isCurrentThemeDark(),
             CherrygramAppearanceConfig.colorSchemeId,
-            0
+            CherrygramAppearanceConfig.customAccentArgb
         )
         when (styleId) {
             UI_STYLE_MUIUX -> {
@@ -102,13 +138,8 @@ object RustThemeController {
                 applyBubbleRadius(17, false)
             }
         }
-        Theme.refreshThemeColors(true, false)
-        AndroidUtilities.runOnUIThread {
-            if (fragment != null) {
-                fragment.getSimpleActionBar()?.updateColors()
-            }
-            fragment?.parentLayout?.rebuildAllFragmentViews(true, true)
-        }
+        val activeTheme = Theme.getActiveTheme()
+        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
 
     @JvmStatic
@@ -127,49 +158,148 @@ object RustThemeController {
     }
 
     @JvmStatic
-    fun applyColorScheme(presetId: String, fragment: BaseFragment?) {
-        CherrygramAppearanceConfig.colorSchemeId = presetId
-        if (presetId == SCHEME_AUTO_RUST) {
-            Theme.selectedAutoNightType = if (android.os.Build.VERSION.SDK_INT >= 29) {
-                Theme.AUTO_NIGHT_TYPE_SYSTEM
-            } else {
-                Theme.AUTO_NIGHT_TYPE_NONE
-            }
-            Theme.saveAutoNightThemeConfig()
-            val systemDark = if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) {
-                val cfg = org.telegram.messenger.ApplicationLoader.applicationContext?.resources?.configuration
-                val mode = (cfg?.uiMode ?: 0) and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-                mode == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            } else {
-                false
-            }
-            Theme.applyRustPresetPolarity(systemDark, false)
-        } else if (presetId.isNotEmpty()) {
-            val preset = RustEventDispatcher.themePreset(presetId)
-            if (preset != null) {
-                Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
-                Theme.saveAutoNightThemeConfig()
-                Theme.applyRustPresetPolarity(preset.dark, true)
-            }
-        } else {
-            Theme.selectedAutoNightType = if (android.os.Build.VERSION.SDK_INT >= 29) {
-                Theme.AUTO_NIGHT_TYPE_SYSTEM
-            } else {
-                Theme.AUTO_NIGHT_TYPE_NONE
-            }
-            Theme.saveAutoNightThemeConfig()
+    fun hasFixedRustScheme(): Boolean {
+        val id = CherrygramAppearanceConfig.colorSchemeId
+        return id.isNotEmpty() && id != SCHEME_AUTO_RUST
+    }
+
+    @JvmStatic
+    fun clearCustomSchemeForStockTheme() {
+        CherrygramAppearanceConfig.colorSchemeId = ""
+        CherrygramAppearanceConfig.customAccentArgb = 0
+    }
+
+    @JvmStatic
+    fun prepareForDayNightToggle() {
+        val id = CherrygramAppearanceConfig.colorSchemeId
+        if (id.isNotEmpty() && id != SCHEME_AUTO_RUST) {
+            CherrygramAppearanceConfig.colorSchemeId = SCHEME_AUTO_RUST
         }
-        Theme.refreshThemeColors(true, false)
-        AndroidUtilities.runOnUIThread {
-            if (fragment != null) {
-                fragment.getSimpleActionBar()?.updateColors()
+    }
+
+    private fun isSystemDark(): Boolean {
+        val cfg = ApplicationLoader.applicationContext?.resources?.configuration
+        val mode = (cfg?.uiMode ?: 0) and Configuration.UI_MODE_NIGHT_MASK
+        return mode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    @JvmStatic
+    fun applyColorScheme(presetId: String, fragment: BaseFragment?) {
+        applyColorScheme(presetId, fragment, null, false)
+    }
+
+    @JvmStatic
+    @JvmOverloads
+    fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView: View?, useReveal: Boolean = true) {
+        CherrygramAppearanceConfig.colorSchemeId = presetId
+        val targetDark: Boolean
+        val targetTheme: Theme.ThemeInfo?
+        if (presetId == SCHEME_AUTO_RUST || presetId.isEmpty()) {
+            Theme.selectedAutoNightType = if (Build.VERSION.SDK_INT >= 29) {
+                Theme.AUTO_NIGHT_TYPE_SYSTEM
+            } else {
+                Theme.AUTO_NIGHT_TYPE_NONE
             }
-            fragment?.parentLayout?.rebuildAllFragmentViews(true, true)
+            Theme.saveAutoNightThemeConfig()
+            targetDark = if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) isSystemDark() else false
+            targetTheme = Theme.resolveTargetThemeForDark(targetDark)
+        } else {
+            val preset = RustEventDispatcher.themePreset(presetId)
+            Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
+            Theme.saveAutoNightThemeConfig()
+            targetDark = preset?.dark ?: Theme.isCurrentThemeDark()
+            targetTheme = Theme.resolveTargetThemeForDark(targetDark)
+            if (targetTheme != null) {
+                Theme.currentDayTheme = targetTheme
+            }
+        }
+        if (targetTheme == null) {
+            Theme.refreshThemeColors(true, false)
+            return
+        }
+        val launch = LaunchActivity.instance
+        if (useReveal && anchorView != null && anchorView.isAttachedToWindow && launch != null) {
+            Theme.switchThemeWithReveal(targetTheme, false, -1, anchorView)
+        } else {
+            animateSmoothCrossfade(fragment, targetTheme, false)
         }
     }
 
     @JvmStatic
-    fun showUiStyleDialog(fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
+    fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
+        CherrygramAppearanceConfig.customAccentArgb = accentArgb
+        if (CherrygramAppearanceConfig.colorSchemeId.isEmpty()) {
+            CherrygramAppearanceConfig.colorSchemeId = SCHEME_AUTO_RUST
+        }
+        val activeTheme = Theme.getActiveTheme() ?: Theme.resolveTargetThemeForDark(Theme.isCurrentThemeDark()) ?: return
+        animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
+    }
+
+    @JvmStatic
+    fun toggleDayNightSmooth(fragment: BaseFragment?, toDark: Boolean, anchorView: View?) {
+        prepareForDayNightToggle()
+        val targetTheme = Theme.resolveTargetThemeForDark(toDark) ?: return
+        Theme.turnOffAutoNight(fragment)
+        if (anchorView != null && anchorView.isAttachedToWindow && LaunchActivity.instance != null) {
+            val pos = IntArray(2)
+            anchorView.getLocationInWindow(pos)
+            pos[0] += anchorView.measuredWidth / 2
+            pos[1] += anchorView.measuredHeight / 2
+            NotificationCenter.getGlobalInstance().postNotificationName(
+                NotificationCenter.needSetDayNightTheme,
+                targetTheme, false, pos, -1, toDark, anchorView
+            )
+        } else {
+            animateSmoothCrossfade(fragment, targetTheme, false)
+        }
+    }
+
+    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean) {
+        val theme = targetTheme ?: Theme.getActiveTheme()
+        val launch = LaunchActivity.instance
+        val layout = fragment?.parentLayout ?: launch?.actionBarLayout
+        if (layout == null || theme == null) {
+            Theme.refreshThemeColors(true, false)
+            return
+        }
+        val settings = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
+            applyTheme = true
+            applyTrulyTheme = true
+            duration = 260L
+            afterAnimationRunnable = Runnable {
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeAccentListUpdated)
+                launch?.checkSystemBarColors(false, true, true)
+            }
+        }
+        layout.animateThemedValues(settings) {
+            launch?.checkSystemBarColors(false, true, true)
+        }
+        if (AndroidUtilities.isTablet() && launch != null) {
+            launch.rightActionBarLayout?.let { right ->
+                if (right !== layout) {
+                    val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
+                        applyTheme = true
+                        applyTrulyTheme = true
+                        duration = 260L
+                    }
+                    right.animateThemedValues(s, null)
+                }
+            }
+            launch.layersActionBarLayout?.let { layers ->
+                if (layers !== layout) {
+                    val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
+                        applyTheme = true
+                        applyTrulyTheme = true
+                        duration = 260L
+                    }
+                    layers.animateThemedValues(s, null)
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun showUiStyleDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
         val context = fragment.context ?: return
         val keys = ArrayList<String>().apply {
             add(getString(R.string.Default))
@@ -189,136 +319,8 @@ object RustThemeController {
     }
 
     @JvmStatic
-    fun showColorSchemeDialog(fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
-        val context = fragment.context ?: return
-        val resourcesProvider = fragment.resourceProvider
-        val sheet = org.telegram.ui.ActionBar.BottomSheet(context, false, resourcesProvider)
-        val container = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(0, AndroidUtilities.dp(6f), 0, AndroidUtilities.dp(8f))
-        }
-        val titleView = android.widget.TextView(context).apply {
-            text = getString(R.string.RG_ColorScheme)
-            textSize = 20f
-            typeface = AndroidUtilities.bold()
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider))
-            setPadding(AndroidUtilities.dp(22f), AndroidUtilities.dp(14f), AndroidUtilities.dp(22f), AndroidUtilities.dp(10f))
-        }
-        container.addView(titleView)
-
-        val scrollView = android.widget.ScrollView(context).apply {
-            isVerticalScrollBarEnabled = true
-        }
-        val listLayout = android.widget.LinearLayout(context).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(0, 0, 0, AndroidUtilities.dp(20f))
-        }
-
-        val presets = getAvailablePresets()
-        val currentId = CherrygramAppearanceConfig.colorSchemeId
-
-        fun addSchemeRow(id: String, name: String, subtitle: String?, canvasCol: Int, surfaceCol: Int, accentCol: Int) {
-            val row = android.widget.LinearLayout(context).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                background = Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), Theme.RIPPLE_MASK_ALL)
-                setPadding(AndroidUtilities.dp(20f), AndroidUtilities.dp(10f), AndroidUtilities.dp(20f), AndroidUtilities.dp(10f))
-            }
-            val swatch = object : android.view.View(context) {
-                private val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    style = android.graphics.Paint.Style.STROKE
-                    strokeWidth = AndroidUtilities.dpf2(1.2f)
-                }
-                override fun onDraw(canvas: android.graphics.Canvas) {
-                    val cx = width / 2f
-                    val cy = height / 2f
-                    val r = Math.min(cx, cy) - AndroidUtilities.dpf2(1.5f)
-                    fillPaint.color = canvasCol
-                    canvas.drawCircle(cx, cy, r, fillPaint)
-                    fillPaint.color = surfaceCol
-                    canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -45f, 180f, true, fillPaint)
-                    fillPaint.color = accentCol
-                    canvas.drawCircle(cx, cy, r * 0.44f, fillPaint)
-                    strokePaint.color = Theme.multAlpha(Theme.getColor(Theme.key_divider, resourcesProvider), 0.9f)
-                    canvas.drawCircle(cx, cy, r, strokePaint)
-                }
-            }
-            row.addView(swatch, org.telegram.ui.Components.LayoutHelper.createLinear(32, 32, 0f, 0f, 14f, 0f))
-
-            val textCol = android.widget.LinearLayout(context).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-            }
-            val nameTv = android.widget.TextView(context).apply {
-                text = name
-                textSize = 15.5f
-                typeface = if (currentId == id) AndroidUtilities.bold() else AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
-                setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider))
-            }
-            textCol.addView(nameTv)
-            if (!subtitle.isNullOrEmpty()) {
-                val subTv = android.widget.TextView(context).apply {
-                    text = subtitle
-                    textSize = 12.5f
-                    setTextColor(Theme.getColor(Theme.key_dialogTextGray2, resourcesProvider))
-                }
-                textCol.addView(subTv)
-            }
-            row.addView(textCol, org.telegram.ui.Components.LayoutHelper.createLinear(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-            val selected = currentId == id
-            val checkView = org.telegram.ui.Components.RadioButton(context).apply {
-                setSize(AndroidUtilities.dp(20f))
-                setColor(
-                    Theme.getColor(Theme.key_radioBackground, resourcesProvider),
-                    Theme.getColor(Theme.key_radioBackgroundChecked, resourcesProvider)
-                )
-                setChecked(selected, false)
-            }
-            row.addView(checkView, org.telegram.ui.Components.LayoutHelper.createLinear(22, 22, 12f, 0f, 0f, 0f))
-
-            row.setOnClickListener {
-                sheet.dismiss()
-                applyColorScheme(id, fragment)
-                if (view != null) {
-                    SettingsHelper.updateButtonValue(view, getActiveSchemeName())
-                }
-                onUpdated?.run()
-            }
-            listLayout.addView(row, org.telegram.ui.Components.LayoutHelper.createLinear(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-
-        fun addGroupLabel(label: String) {
-            val tv = android.widget.TextView(context).apply {
-                text = label
-                textSize = 13f
-                typeface = AndroidUtilities.bold()
-                setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, resourcesProvider))
-                setPadding(AndroidUtilities.dp(22f), AndroidUtilities.dp(10f), AndroidUtilities.dp(22f), AndroidUtilities.dp(4f))
-            }
-            listLayout.addView(tv)
-        }
-
-        addSchemeRow(SCHEME_AUTO_RUST, "Rust Auto", "OLED Black / Catppuccin Latte", 0xFF000000.toInt(), 0xFFEFF1F5.toInt(), 0xFFF48444.toInt())
-        addSchemeRow("", getString(R.string.Default), "Telegram System", 0xFF1D2733.toInt(), 0xFFFFFFFF.toInt(), 0xFF2481CC.toInt())
-
-        addGroupLabel(getString(R.string.RG_Themes_Dark))
-        for (preset in presets) {
-            if (preset.dark) {
-                addSchemeRow(preset.id, preset.name, null, preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.accentArgb.toInt())
-            }
-        }
-        addGroupLabel(getString(R.string.RG_Themes_Light))
-        for (preset in presets) {
-            if (!preset.dark) {
-                addSchemeRow(preset.id, preset.name, null, preset.canvasArgb.toInt(), preset.surfaceArgb.toInt(), preset.accentArgb.toInt())
-            }
-        }
-
-        scrollView.addView(listLayout)
-        container.addView(scrollView, org.telegram.ui.Components.LayoutHelper.createLinear(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT))
-        sheet.setCustomView(container)
-        fragment.showDialog(sheet)
+    fun showColorSchemeDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
+        fragment.presentFragment(RustThemePickerActivity())
     }
 
     @JvmStatic
@@ -335,13 +337,14 @@ object RustThemeController {
     fun applyActiveColorSchemeToSparseArray(colors: SparseIntArray) {
         val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
         val uiStyle = CherrygramAppearanceConfig.uiStyle
+        val customAccent = CherrygramAppearanceConfig.customAccentArgb
         val currentDark = Theme.isCurrentThemeDark()
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             if (currentDark) "oled_black" else "catppuccin_latte"
         } else {
             rawPresetId
         }
-        if (presetId.isEmpty() && uiStyle == UI_STYLE_DEFAULT) {
+        if (presetId.isEmpty() && uiStyle == UI_STYLE_DEFAULT && customAccent == 0) {
             return
         }
         if (!RustEventDispatcher.ensureInitialized()) {
@@ -356,7 +359,7 @@ object RustThemeController {
             uiStyle,
             effectiveDark,
             presetId,
-            0
+            customAccent
         ) ?: return
 
         val canvas = sheet.canvasArgb.toInt()

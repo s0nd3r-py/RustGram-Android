@@ -150,7 +150,6 @@ as configurações do sistema. Esta característica apaga completamente todas as
     <string name="CGP_ToChannel">Canal oficial</string>
     <string name="CGP_ToChat">Chat oficial</string>
     <string name="CGP_Source">Código-fonte</string>
-    <string name="CGP_Crowdin">Ajudar com a tradução</string>
     <string name="CGP_General_Desc">Configurações e recursos principais do aplicativo não relacionados a seções específicas sections</string>
     <string name="CGP_Appearance_Desc">Personalização da aparência e da interface do aplicativo</string>
     <string name="CGP_Folders_Desc">Configurações de aparência da pasta, personalização do layout e movimentação da barra de pastas para a parte inferior</string>
@@ -175,7 +174,6 @@ as configurações do sistema. Esta característica apaga completamente todas as
     <string name="AP_IconReplacements">Pacote de ícones</string>
     <string name="AP_Old_Notification_Icon">Ícone de notificação padrão (Telegram)</string>
     <string name="AP_Tablet_Mode">Modo tablet</string>
-    <string name="AP_ChangeIcon_Cherry_NY">Ano Novo</string>
     <string name="AP_ChangeIcon_Dark">Escuro</string>
     <string name="AP_ChangeIcon_White">Branco</string>
     <string name="AP_ChangeIcon_Laguna">Lagoa</string>

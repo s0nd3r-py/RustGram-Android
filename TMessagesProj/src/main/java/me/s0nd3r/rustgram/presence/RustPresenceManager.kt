@@ -114,14 +114,22 @@ object RustPresenceManager {
 
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (!started) return
+            if (!started || me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused()) {
+                started = false
+                return
+            }
             detectAndSyncNow()
-            AndroidUtilities.runOnUIThread(this, POLL_INTERVAL_MS)
+            if (started && me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isActiveForeground()) {
+                AndroidUtilities.runOnUIThread(this, POLL_INTERVAL_MS)
+            }
         }
     }
 
     @JvmStatic
     fun startPolling() {
+        if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused()) {
+            return
+        }
         val acc = UserConfig.selectedAccount
         if (Looper.myLooper() == Looper.getMainLooper()) {
             ensureObserversRegisteredOnMain(acc)
@@ -180,11 +188,17 @@ object RustPresenceManager {
 
     @JvmStatic
     fun onForegroundPause() {
+        pauseForBackground()
+    }
+
+    @JvmStatic
+    fun pauseForBackground() {
         val voip = VoIPService.getSharedInstance()
         if (voip != null && voip.groupCall != null) {
-            // Keep reporting active public voice chat in background
+            // Sync active public voice chat once before pausing periodic background polling
             detectAndSyncNow()
         }
+        stopPolling()
     }
 
     @JvmStatic
@@ -321,6 +335,11 @@ object RustPresenceManager {
     @JvmStatic
     fun detectAndSyncNow(account: Int = UserConfig.selectedAccount) {
         if (UserConfig.getInstance(account).clientUserId <= 0L) return
+
+        val voipActive = VoIPService.getSharedInstance()?.groupCall != null
+        if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused() && !voipActive) {
+            return
+        }
 
         if (!CherrygramAppearanceConfig.sharePresenceEnabled || RustControlCenterConfig.isPresenceSuppressedByAutomation()) {
             if (lastSubmittedDedup != "none") {

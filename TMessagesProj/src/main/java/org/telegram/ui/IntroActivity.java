@@ -800,11 +800,9 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
                         android.graphics.Shader.TileMode.CLAMP
                 ));
                 c.drawRect(0, 0, size, size, bgPaint);
-                Drawable logo = getParentActivity().getResources().getDrawable(R.drawable.cg_splash_static_foreground);
-                float scale = size / 159f;
-                int left = Math.round(size / 2f - 133.5f * scale);
-                int top = Math.round(size / 2f - 132.5f * scale);
-                logo.setBounds(left, top, left + Math.round(266 * scale), top + Math.round(266 * scale));
+                org.telegram.ui.LauncherIconController.LauncherIcon activeIcon = org.telegram.ui.LauncherIconController.getCurrentIcon();
+                Drawable logo = new uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(getParentActivity(), activeIcon, size);
+                logo.setBounds(0, 0, size, size);
                 logo.draw(c);
                 return bm;
             }, 22);

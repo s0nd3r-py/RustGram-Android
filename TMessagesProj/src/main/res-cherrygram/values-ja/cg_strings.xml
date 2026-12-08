@@ -125,7 +125,6 @@
     <string name="CGP_ToChannel">公式チャンネル</string>
     <string name="CGP_ToChat">公式チャット</string>
     <string name="CGP_Source">ソースコード</string>
-    <string name="CGP_Crowdin">翻訳を手伝う</string>
 <!--General Preferences-->
     <string name="AP_Header_General">一般</string>
     <string name="CG_ResidentNotification">Show a resident notification</string>
@@ -135,7 +134,6 @@
     <string name="AP_IconReplacements">アイコンの置換</string>
     <string name="AP_Old_Notification_Icon">デフォルトの通知アイコン (Telegram)</string>
     <string name="AP_Tablet_Mode">タブレットモード</string>
-    <string name="AP_ChangeIcon_Cherry_NY">新年</string>
     <string name="AP_ChangeIcon_Dark">ダーク</string>
     <string name="AP_ChangeIcon_White">ホワイト</string>
     <string name="AP_ChangeIcon_Laguna">ラグナ</string>

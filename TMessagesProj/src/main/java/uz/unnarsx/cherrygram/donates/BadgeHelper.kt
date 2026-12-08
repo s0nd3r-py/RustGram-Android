@@ -9,9 +9,17 @@
 
 package uz.unnarsx.cherrygram.donates
 
+import android.content.Context
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.Drawable
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.toColorInt
+import me.s0nd3r.rustgram.presence.RemoteBadgeInfo
+import me.s0nd3r.rustgram.presence.RustPresenceSync
+import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.LiteMode
+import org.telegram.messenger.R
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AnimatedEmojiDrawable
@@ -21,12 +29,13 @@ import uz.unnarsx.cherrygram.misc.Constants
 enum class BadgeHelper {
 
     /** Colors start */
-    DONATES(-9051393, -8854529), // Cyan (Blue + Green)
-    GOLD(-15514), // Gold (Yellow)
-    PREMIUM(-92501, -23362), // Red (Peach)
-    PURPLE(-1074689, -609281), // Purple (Purple + Pink)
+    DONATES(-9051393, -8854529), // Cyan (NFT / Verified Collectible)
+    GOLD(-15514, -2514426), // Gold (Telegram Stars)
+    PREMIUM(-92501, -23362), // Coral / Rose (Telegram Gift)
+    PURPLE(-1074689, -609281), // Purple
     BROWN(-1192753, -1192753), // Burgundy
-    PINK(0, 0); // Mexican Pink
+    SUPPORTER(0xFFF97316.toInt(), 0xFFEA580C.toInt()), // RustGram Orange
+    PINK(0, 0);
     /** Colors finish */
 
     private val darkColor: Int?
@@ -61,6 +70,9 @@ enum class BadgeHelper {
     )
 
     companion object {
+        const val SUPPORTER_BADGE_SLUG = "__rg_supporter_badge__"
+        private const val SUPPORTER_STATUS_MARKER = 1L
+
         private val badgeColors = mutableMapOf<Long, UserColor>()
 
         fun updateBadgeColorsMap(map: Map<Long, UserColor>) {
@@ -84,12 +96,25 @@ enum class BadgeHelper {
         }
 
         @JvmStatic
+        fun getBadgeInfo(userId: Long): RemoteBadgeInfo? {
+            if (userId <= 0L) return null
+            return RustPresenceSync.getCachedBadge(userId)
+        }
+
+        @JvmStatic
+        fun getTierColor(tier: String?): Int {
+            return when (tier) {
+                "nft" -> DONATES.forTheme()
+                "stars" -> GOLD.forTheme()
+                "gift" -> PREMIUM.forTheme()
+                else -> SUPPORTER.forTheme()
+            }
+        }
+
+        @JvmStatic
         fun getEmojiStatusColor(userId: Long, defaultColor: Int, forceDonates: Boolean): Int {
             if (userId == 0L) return defaultColor
             if (forceDonates) return DONATES.forTheme()
-
-            val isCGPremium = false; // cgPremium
-            val isDonated = DonatesManager.didUserDonateForMarketplace(userId)
 
             getUserColor(userId)?.let { uc ->
                 val color = if (Theme.isCurrentThemeDay()) uc.lightColor else uc.darkColor
@@ -97,58 +122,79 @@ enum class BadgeHelper {
                 return color
             }
 
-            return when {
-                isCGPremium && isDonated -> DONATES.forTheme()
-                isCGPremium -> PREMIUM.forTheme()
-                isDonated -> DONATES.forTheme()
-                else -> defaultColor
+            val badge = RustPresenceSync.getCachedBadge(userId)
+            if (badge != null) {
+                return getTierColor(badge.tier)
             }
+
+            return if (userId == Constants.RustGram_Owner) SUPPORTER.forTheme() else defaultColor
         }
 
         fun convertColor(color: String, alpha: Int = 255): Int {
             val hex = if (color.startsWith("#")) color else "#$color"
-
             val rgb = hex.toColorInt() and 0x00FFFFFF
-
             return (alpha.coerceIn(0, 255) shl 24) or rgb
         }
 
         fun getUserColorString(userId: Long): String? {
             val uc = getUserColor(userId) ?: return null
-
             val color = if (Theme.isCurrentThemeDay()) uc.lightColor else uc.darkColor
             val alpha = (color ushr 24) and 0xFF
             val rgb = color and 0x00FFFFFF
-
             return "#%06X, %d".format(rgb, alpha)
         }
 
         @JvmStatic
         fun getCherrygramStatusId(user: TLRPC.User?): Long {
-            if (user == null) return 0L
+            if (user == null || user.id <= 0L) return 0L
             return when {
-                user.id == Constants.RustGram_Owner -> Constants.CHERRY_EMOJI_ID_VERIFIED_BRA
-                DonatesManager.didUserDonate(user.id) -> Constants.CHERRY_EMOJI_ID_VERIFIED
+                (Constants.RustGram_Owner != 0L && user.id == Constants.RustGram_Owner) -> SUPPORTER_STATUS_MARKER
+                RustPresenceSync.hasSupporterBadge(user.id) -> SUPPORTER_STATUS_MARKER
                 else -> 0L
             }
         }
 
         @JvmStatic
+        fun hasSupporterBadge(user: TLRPC.User?): Boolean = getCherrygramStatusId(user) != 0L
+
+        @JvmStatic
         fun hasCherrygramStatusParticles(user: TLRPC.User?): Boolean {
-            if (user == null || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return false
-            return user.id == Constants.RustGram_Owner
-                    || DonatesManager.didUserDonateForMarketplace(user.id)
+            if (user == null || user.id <= 0L || !LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) return false
+            if (Constants.RustGram_Owner != 0L && user.id == Constants.RustGram_Owner) return true
+            return RustPresenceSync.isPremiumTierBadge(user.id)
+        }
+
+        @JvmStatic
+        fun createSupporterDrawable(context: Context = ApplicationLoader.applicationContext): Drawable? {
+            return try {
+                ContextCompat.getDrawable(context, R.drawable.rg_supporter_badge)?.mutate()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        @JvmStatic
+        fun createTintedSupporterDrawable(context: Context, color: Int): Drawable? {
+            val d = createSupporterDrawable(context) ?: return null
+            d.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+            return d
         }
 
         @JvmStatic
         fun setCherrygramStatus(drawable: AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable, user: TLRPC.User?, animated: Boolean): Boolean {
-            val statusId = getCherrygramStatusId(user)
-            if (statusId == 0L) {
+            if (getCherrygramStatusId(user) == 0L || user == null) {
                 drawable.set(null as Drawable?, animated)
                 drawable.setParticles(false, animated)
                 return false
             }
-            drawable.set(statusId, animated)
+            val badgeDrawable = createSupporterDrawable()
+            if (badgeDrawable == null) {
+                drawable.set(null as Drawable?, animated)
+                drawable.setParticles(false, animated)
+                return false
+            }
+            drawable.set(badgeDrawable, animated)
+            drawable.setColor(getEmojiStatusColor(user.id, SUPPORTER.forTheme(), false))
             drawable.setParticles(hasCherrygramStatusParticles(user), animated)
             return true
         }

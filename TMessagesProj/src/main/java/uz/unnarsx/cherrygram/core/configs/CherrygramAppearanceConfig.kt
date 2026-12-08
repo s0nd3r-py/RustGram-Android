@@ -37,7 +37,8 @@ object CherrygramAppearanceConfig {
     /** Header finish */
 
     /** Appearance start */
-    var iconBasedSplash by sharedPreferences.boolean("AP_IconBasedSplash", false)
+    var iconBasedSplash by sharedPreferences.boolean("RG_IconBasedSplash_v1", true)
+    var selectedLauncherIconKey by sharedPreferences.string("RG_LauncherIconKey_v1", "")
 
     const val ICON_REPLACE_NONE = 0
     const val ICON_REPLACE_SOLAR = 1
@@ -63,6 +64,7 @@ object CherrygramAppearanceConfig {
     const val UI_STYLE_AIOS = 2
     var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
     var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId_v2", "rust_auto")
+    var customAccentArgb by sharedPreferences.int("RG_CustomAccentArgb_v1", 0)
     var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
     var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
@@ -186,37 +188,10 @@ object CherrygramAppearanceConfig {
     var marketPlaceDrawerButton by sharedPreferences.boolean("AP_MarketplaceDrawerButton", true)
     /** Drawer items finish */
 
-    val lD = mutableSetOf<String>()
-    fun ola(): Boolean {
-        lD.clear()
+    fun ola(): Boolean = true
 
-        val res = aV()
-        val intact = lD.contains(DonatesManager.decodeBase64Array(VERIF_LOG))
+    fun vI(userId: Long): Boolean = DonatesManager.didUserDonate(userId)
 
-        return res && intact
-    }
-
-    fun vI(userId: Long): Boolean {
-        synchronized(verifiedUserIds) {
-            return verifiedUserIds.contains(userId)
-        }
-    }
-
-    fun aV(): Boolean {
-        for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
-            val cU = AccountInstance.getInstance(i).userConfig
-            val usC = cU?.currentUser
-            val uID = usC?.id ?: 0L
-
-            if (cU != null && cU.isClientActivated && uID != 0L) {
-                if (vI(uID)) {
-                    if (verifiedUserIds.contains(uID)) lD.add(DonatesManager.decodeBase64Array(VERIF_LOG))
-                    CherrygramCoreConfig.showNotifications = true
-                    return true
-                }
-            }
-        }
-        return false
-    }
+    fun aV(): Boolean = true
 
 }

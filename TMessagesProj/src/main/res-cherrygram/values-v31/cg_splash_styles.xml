@@ -38,7 +38,10 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_dark_bra</item>
     </style>
 
-    <!-- White icon circle blends into the light splash background, light theme uses Base.Light -->
+    <style name="Theme.CG.Splash.White.Light" parent="Theme.CG.Splash.Base.Light">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_white</item>
+    </style>
+
     <style name="Theme.CG.Splash.White.Night" parent="Theme.CG.Splash.Base.Night">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_white</item>
     </style>
@@ -142,6 +145,14 @@
 
     <style name="Theme.CG.Splash.Palms_Bra.Night" parent="Theme.CG.Splash.Base.Night">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_palms_bra</item>
+    </style>
+
+    <style name="Theme.CG.Splash.Turbo.Light" parent="Theme.CG.Splash.Base.Light">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo</item>
+    </style>
+
+    <style name="Theme.CG.Splash.Turbo.Night" parent="Theme.CG.Splash.Base.Night">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo</item>
     </style>
 
     <!-- Telegram icons, animation follows the Telegram splash -->

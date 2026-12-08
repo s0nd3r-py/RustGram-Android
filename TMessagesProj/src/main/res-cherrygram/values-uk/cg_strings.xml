@@ -167,7 +167,6 @@
     <string name="CGP_About_Credits">Based on Telegram for Android with native RustGram Core engine.</string>
     <string name="CGP_About_Community">Спільнота</string>
     <string name="CGP_Source">Вихідний код</string>
-    <string name="CGP_Crowdin">Допомогти з перекладом</string>
     <string name="CGP_General_Desc">Основні налаштування та функції додатку, що не стосуються певних розділів</string>
     <string name="CGP_Appearance_Desc">Зовнішній вигляд програми та налаштування інтерфейсу</string>
     <string name="CGP_Folders_Desc">Налаштування зовнішнього вигляду тек, налаштування макета та переміщення панелі тек униз</string>
@@ -200,7 +199,6 @@
     <string name="AP_IconReplacements">Набір іконок</string>
     <string name="AP_Old_Notification_Icon">Стандартна іконка повідомлень (Telegram)</string>
     <string name="AP_Tablet_Mode">Режим планшета</string>
-    <string name="AP_ChangeIcon_Cherry_NY">Новий Рік</string>
     <string name="AP_ChangeIcon_Dark">Темнота</string>
     <string name="AP_ChangeIcon_White">Біла іконка</string>
     <string name="AP_ChangeIcon_Laguna">Лагуна</string>

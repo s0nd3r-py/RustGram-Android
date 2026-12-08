@@ -211,7 +211,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
                 message1.overrideLinkColor = Constants.REPLY_BACKGROUND_COLOR_ID;
             }
             if (UserObject.getEmojiId(UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser()) == 0) {
-                message1.overrideLinkEmoji = Constants.CHERRY_EMOJI_ID;
+                message1.overrideLinkEmoji = 0;
             }
         } else if (type == TYPE_REACTIONS_DOUBLE_TAP)  {
             TLRPC.Message message = new TLRPC.TL_message();

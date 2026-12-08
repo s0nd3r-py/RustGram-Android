@@ -794,7 +794,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                 if (user.premium && UserObject.getProfileEmojiId(user) != 0) {
                     selectedEmoji = CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundEmoji() ? UserObject.getProfileEmojiId(user) : 0;
                 } else {
-                    selectedEmoji = CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundEmoji() ? Constants.CHERRY_EMOJI_ID : 0;
+                    selectedEmoji = 0;
                 }
             } else {
                 selectedEmojiCollectible = null;
@@ -809,7 +809,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                 if (user.premium && UserObject.getEmojiId(user) != 0) {
                     selectedEmoji = CherrygramAppearanceConfig.INSTANCE.getReplyBackgroundEmoji() ? UserObject.getEmojiId(user) : 0;
                 } else {
-                    selectedEmoji = CherrygramAppearanceConfig.INSTANCE.getReplyBackgroundEmoji() ? Constants.CHERRY_EMOJI_ID : 0;
+                    selectedEmoji = 0;
                 }
             }
             if (selectedEmojiCollectible != null || selectedPeerCollectible != null) {

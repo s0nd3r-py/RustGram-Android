@@ -149,7 +149,7 @@ public class PopupHelper {
                 textCell.getCheckBox().setVisibility(View.INVISIBLE);
             }
 
-            boolean requireDonate = donateLock != null && donateLock.get(a) && !DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
+            boolean requireDonate = false;
             if (requireDonate) textCell.setCheckBoxIcon(R.drawable.permission_locked);
 
             linearLayout.addView(textCell);

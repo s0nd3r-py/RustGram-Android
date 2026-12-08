@@ -100,7 +100,7 @@ class TelegramSettingsHelper(
 
     fun updateOtherItem() {
         val gift = otherItemGift ?: return
-        val show = DonatesManager.checkAllDonatedAccountsForMarketplace()
+        val show = true
         gift.visibility = if (show) View.VISIBLE else View.GONE
         otherItemGiftGap?.visibility = if (show && fragment.messageMenuHelper.showGap()) View.VISIBLE else View.GONE
         gift.setText(
@@ -449,7 +449,7 @@ class TelegramSettingsHelper(
             )
         )
 
-        if (CherrygramAppearanceConfig.marketPlaceDrawerButton && DonatesManager.checkAllDonatedAccountsForMarketplace()) {
+        if (CherrygramAppearanceConfig.marketPlaceDrawerButton) {
             val giftsItem = SettingsActivity.SettingCell.Factory.of(
                 1394,
                 0xFFF38B31.toInt(), 0xFFE26314.toInt(),

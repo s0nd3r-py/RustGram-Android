@@ -10,74 +10,65 @@
 package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
-import static org.telegram.messenger.LocaleController.formatPluralString;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
-import android.os.Build;
-import android.text.SpannableString;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.Toast;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
-import androidx.annotation.NonNull;
-
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.NotificationCenter;
-import org.telegram.messenger.R;
-import org.telegram.messenger.browser.Browser;
-import org.telegram.ui.ActionBar.ActionBarMenu;
-import org.telegram.ui.ActionBar.ActionBarMenuItem;
-import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Cells.TextInfoPrivacyCell;
-import org.telegram.ui.Components.ColoredImageSpan;
-import org.telegram.ui.Components.ItemOptions;
-import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.StickerImageView;
-import org.telegram.ui.Components.TableView;
-import org.telegram.ui.Components.UItem;
-import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.SettingsActivity;
-import org.telegram.ui.Wallet.WalletRecipientView;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 
 import java.util.ArrayList;
 
-import kotlin.coroutines.Continuation;
-import kotlin.coroutines.CoroutineContext;
-import kotlin.coroutines.EmptyCoroutineContext;
-import uz.unnarsx.cherrygram.chats.ui.WindowBlurHelper;
-import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
-import uz.unnarsx.cherrygram.core.firebase.remoteConfig.RemoteConfigHelper;
+import me.s0nd3r.rustgram.presence.RemoteBadgeInfo;
+import me.s0nd3r.rustgram.presence.RustPresenceSync;
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.UItem;
+import org.telegram.ui.Components.UniversalAdapter;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
-import uz.unnarsx.cherrygram.donates.DonatesManager;
+import uz.unnarsx.cherrygram.donates.BadgeHelper;
+import uz.unnarsx.cherrygram.donates.SupporterBadgeSheet;
 import uz.unnarsx.cherrygram.misc.Constants;
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements NotificationCenter.NotificationCenterDelegate {
 
-    private final boolean isTestBackend = getConnectionsManager().isTestBackend();
-    private boolean didDonate = DonatesManager.INSTANCE.checkAllDonatedAccounts() || DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
-    private boolean showDonates = !isTestBackend && (ApplicationLoader.isStandaloneBuild() || didDonate);
+    private final int heroRow = 1;
+    private final int starsSupportRow = 2;
+    private final int giftSupportRow = 3;
+    private final int nftSupportRow = 4;
+    private final int claimStarsRow = 5;
+    private final int claimGiftRow = 6;
+    private final int claimNftRow = 7;
+    private final int removeBadgeRow = 8;
+
+    @SuppressWarnings("unused")
     public DonatesPreferencesEntry forceShowDonates(boolean force) {
-        if (force) this.showDonates = !isTestBackend;
         return this;
     }
 
-    private static final float BADGE_BLUR_RADIUS_DP = 10f;
-
-    private FrameLayout stickerFrame;
-    private StickerImageView stickerImageView;
-
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("donates_screen");
-        return getString(R.string.DP_SupportOptions);
+        return getString(R.string.DP_SupportProject);
     }
 
     @Override
@@ -87,331 +78,206 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
 
     @Override
     public boolean onFragmentCreate() {
-        getNotificationCenter().addObserver(this, NotificationCenter.cgDonatesLoaded);
+        getNotificationCenter().addObserver(this, NotificationCenter.updateInterfaces);
+        RustPresenceSync.refreshSelfBadgeAsync(currentAccount);
         return super.onFragmentCreate();
     }
 
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
-        getNotificationCenter().removeObserver(this, NotificationCenter.cgDonatesLoaded);
-    }
-
-    @Override
-    public View createView(Context context) {
-        if (!isTestBackend) {
-            ActionBarMenu menu = actionBar.createMenu();
-            ActionBarMenuItem otherItem = menu.addItem(1, R.drawable.ic_ab_other);
-            otherItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
-            otherItem.setOnClickListener(v -> ItemOptions.makeOptions(this, otherItem)
-                .add(R.drawable.msg_retry, getString(R.string.Refresh), () -> {
-                    Continuation<Object> suspendResult = new Continuation<>() {
-                        @NonNull
-                        @Override
-                        public CoroutineContext getContext() {
-                            return EmptyCoroutineContext.INSTANCE;
-                        }
-
-                        @Override
-                        public void resumeWith(@NonNull Object o) {
-
-                        }
-                    };
-                    DonatesManager.INSTANCE.startAutoRefresh(getContext(), true, false, suspendResult);
-                    RemoteConfigHelper.INSTANCE.fetchAndActivate(true, suspendResult);
-                })
-                .setDrawScrim(false)
-                .translate(0F, -dp(48F))
-                .show()
-            );
-        }
-
-        return super.createView(context);
-    }
-
-    @Override
-    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (stickerFrame == null) {
-            stickerFrame = new FrameLayout(getContext()) {
-                @Override
-                protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                    super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), heightMeasureSpec);
-                }
-            };
-            stickerImageView = new StickerImageView(getContext(), getCurrentAccount());
-            stickerImageView.setStickerPackName(AndroidUtilities.STICKERS_PLACEHOLDER_PACK_NAME);
-            stickerImageView.getImageReceiver().setAutoRepeat(1);
-            stickerFrame.addView(stickerImageView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
-        }
-        int width = 180, height = 180, top = dp(4), bottom = dp(4);
-        if (showDonates && DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace()) {
-            stickerImageView.setStickerNum(33);
-            width = dp(65);
-            height = dp(55);
-            top = 0;
-            bottom = dp(2);
-        } else if (showDonates && DonatesManager.INSTANCE.checkAllDonatedAccounts()) {
-            stickerImageView.setStickerNum(24);
-        } else {
-            stickerImageView.setStickerNum(7);
-        }
-        stickerImageView.setLayoutParams(LayoutHelper.createFrame(width, height, Gravity.CENTER, 0, top, 0, bottom));
-        stickerImageView.invalidate();
-        items.add(UItem.asFullyCustom(stickerFrame));
-
-        TableView stickerInfoTable = new TableView(getContext(), getResourceProvider());
-        stickerInfoTable.setPadding(dp(15), 0, dp(15), dp(10));
-        CharSequence moreInfoText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_DonatesMoreInfo),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), Constants.CG_CHAT_URL)
-        );
-        stickerInfoTable.addFullRow(
-                didDonate && !isTestBackend ? getString(R.string.DP_DonatesThanks) : moreInfoText,
-                false, true, 15, true
-        );
-        items.add(UItem.asFullyCustom(stickerInfoTable));
-
-        if (!showDonates) return;
-
-        items.add(UItem.asHeader(getString(R.string.DP_DonateBadge)));
-        TextInfoPrivacyCell bonusesInfoCell = new TextInfoPrivacyCell(getContext(), 18);
-        bonusesInfoCell.setTopPadding(dp(1));
-        bonusesInfoCell.setBottomPadding(dp(2));
-        bonusesInfoCell.setText(getString(R.string.DP_Donate_Desc));
-//        items.add(SettingsHelper.asCustomWithBackground(bonusesInfoCell));
-
-        TableView bonusesPriceTable = new TableView(getContext(), getResourceProvider());
-        bonusesPriceTable.setPadding(dp(15), 0, dp(15), dp(10));
-        bonusesPriceTable.addRow(getString(R.string.GiftValue2), getString(R.string.Gift2UniqueTitle2), null);
-        String amount2 = DonatesManager.INSTANCE.getTonAmountForUsd(getContext(), 3.0, false) + " TON (GRAM)";
-        bonusesPriceTable.addRow(getTonSpanned("$3 / €3 / 300₽ \n\n" + amount2), generateDescForDonates(bonusesPriceTable));
-        String amount5 = DonatesManager.INSTANCE.getTonAmountForUsd(getContext(), 6.0, true) + " TON (GRAM)";
-        bonusesPriceTable.addRow(getTonSpanned("$6 / €6 / 600₽ \n\n" + amount5), generateDescForMarketplace(bonusesPriceTable));
-        bonusesPriceTable.addFullRow(AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_Cheque),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/s0nd3r")
-        ));
-        int counter = DonatesManager.INSTANCE.donatesCounter(2);
-        if (counter > 1) {
-            CharSequence countText = AndroidUtilities.replaceSingleTag(formatPluralString("DP_Donate_Counter", counter) + " \uD83C\uDF52",
-                    Theme.key_windowBackgroundWhiteLinkText,
-                    AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                    null
-            );
-            bonusesPriceTable.addFullRow(countText, false, true, 15, false);
-        }
-        items.add(SettingsHelper.asCustomWithBackground(bonusesPriceTable));
-        items.add(UItem.asShadow(AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_Terms),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), Constants.CG_DONATIONS_AND_TERMS_URL)
-        )));
-
-        CharSequence personalDataText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_Method_Surname),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/s0nd3r")
-        );
-
-        items.add(UItem.asHeader(getString(R.string.DP_Donate_Method_Int)));
-        items.add(asPaymentCell("MasterCard (MoneySend)", R.drawable.card_master_light, R.drawable.card_master_dark, CardsRepo.Card_Kapital_Master_UZS, true));
-        items.add(asPaymentCell("VISA USD (Visa Direct)", R.drawable.card_visa_light, R.drawable.card_visa_dark, CardsRepo.Card_Kapital_Visa_USD, true));
-        items.add(UItem.asShadow(personalDataText));
-
-        items.add(UItem.asHeader(getString(R.string.DP_Donate_Method_Rus)));
-        items.add(asPaymentCell("Альфа-Банк", R.drawable.card_alfa_light, R.drawable.card_alfa_dark, CardsRepo.Card_Kapital_Visa_USD, true));
-        items.add(asPaymentCell("ВТБ", R.drawable.card_vtb_light, R.drawable.card_vtb_dark, CardsRepo.Card_T_Bank, true)); // Card_Humo
-        items.add(asPaymentCell("СберБанк", R.drawable.card_sber_light, R.drawable.card_sber_dark, CardsRepo.Card_T_Bank, true)); // Card_Anor_UzCard
-        items.add(asPaymentCell("МИР", R.drawable.card_mir_light, R.drawable.card_mir_dark, CardsRepo.Card_Yoomoney_MIR, true));
-        items.add(asPaymentCell("Т-Банк", R.drawable.card_tinkoff_light, R.drawable.card_tinkoff_dark, CardsRepo.Card_T_Bank, true)); // Card_Anor_UzCard_Kids
-        items.add(asPaymentCell("YooMoney", R.drawable.card_ym_light, R.drawable.card_ym_dark, CardsRepo.Card_Yoomoney_Account, false));
-        items.add(UItem.asShadow(personalDataText));
-
-        items.add(UItem.asHeader(getString(R.string.DP_Donate_Method_Uzb)));
-        items.add(asPaymentCell("HUMO", R.drawable.card_humo_light, R.drawable.card_humo_dark, CardsRepo.Card_Humo, true));
-        items.add(asPaymentCell("UzCard", R.drawable.card_uzcard_light, R.drawable.card_uzcard_dark, CardsRepo.Card_Anor_UzCard_Kids, true));
-        items.add(asPaymentCell("UzCard-MIR Co-Badge", R.drawable.card_uzcard_mir_light, R.drawable.card_uzcard_mir_dark, CardsRepo.Card_Anor_UzCard, true));
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader("Crypto // w5"));
-        items.add(asPaymentCell("GRAM (ex. TON Coin)", R.drawable.card_ton_light, R.drawable.card_ton_dark, CryptoWalletsRepo.Tonkeeper_TON, false));
-        items.add(asPaymentCell("USDT (TON Network)", R.drawable.card_usdt_light, R.drawable.card_usdt_dark, CryptoWalletsRepo.Tonkeeper_USDT, false));
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader("Crypto // @walt"));
-        items.add(asPaymentCell("GRAM (ex. TON Coin)", R.drawable.card_ton_light, R.drawable.card_ton_dark, CryptoWalletsRepo.Wallet_TON, false));
-        items.add(asPaymentCell("USDT (TON Network)", R.drawable.card_usdt_light, R.drawable.card_usdt_dark, CryptoWalletsRepo.Wallet_USDT, false));
-        items.add(asPaymentCell("Bitcoin (BTC)", R.drawable.card_btc_light, R.drawable.card_btc_dark, CryptoWalletsRepo.Wallet_Bitcoin, false));
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader("Crypto // Binance"));
-        items.add(asPaymentCell("Binance ID", R.drawable.card_binance_light, R.drawable.card_binance_dark, CryptoWalletsRepo.Binance_Account, false));
-        items.add(asPaymentCell("Bitcoin (BTC)", R.drawable.card_btc_light, R.drawable.card_btc_dark, CryptoWalletsRepo.Binance_Bitcoin, false));
-        if (CherrygramCoreConfig.isDevBuild()) {
-            items.add(asPaymentCell("Ethereum (ERC20)", R.drawable.card_eth_light, R.drawable.card_eth_dark, CryptoWalletsRepo.Binance_Ethereum, false));
-        }
-        items.add(asPaymentCell("TetherUS - USDT (TRC20)", R.drawable.card_usdt_light, R.drawable.card_usdt_dark, CryptoWalletsRepo.Binance_USDT, false));
-        items.add(UItem.asShadow(null));
+        getNotificationCenter().removeObserver(this, NotificationCenter.updateInterfaces);
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.cgDonatesLoaded) {
-            didDonate = DonatesManager.INSTANCE.checkAllDonatedAccounts() || DonatesManager.INSTANCE.checkAllDonatedAccountsForMarketplace();
-            updateRows(true);
+        if (id == NotificationCenter.updateInterfaces && listView != null && listView.adapter != null) {
+            listView.adapter.update(true);
         }
     }
 
-    private UItem asPaymentCell(CharSequence title, int iconLight, int iconDark, String address, boolean isCard) {
-        WalletRecipientView recipientView = new WalletRecipientView(getContext(), getResourceProvider(), null, null, true);
-        recipientView.setCustom(title, Theme.isCurrentThemeDay() ? iconLight : iconDark, address);
-        recipientView.setOnClickListener(v -> {
-            AndroidUtilities.addToClipboard(address);
-            Toast.makeText(getParentActivity(), getString(isCard ? R.string.CardNumberCopied : R.string.TextCopied), Toast.LENGTH_SHORT).show();
-        });
+    @Override
+    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        TLRPC.User me = getUserConfig().getCurrentUser();
+        long uid = me != null ? me.id : 0L;
+        RemoteBadgeInfo badge = RustPresenceSync.getCachedBadge(uid);
 
-        FrameLayout frame = new FrameLayout(getContext()) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), heightMeasureSpec);
+        items.add(UItem.asCustom(heroRow, buildStatusCard(getContext(), me, badge)));
+        items.add(UItem.asShadow(getString(R.string.RG_Support_Hero_Desc)));
+
+        items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
+        items.add(SettingsHelper.asTextDetail(
+                starsSupportRow,
+                R.drawable.filled_star_plus,
+                getString(R.string.RG_Support_Stars_Title),
+                getString(R.string.RG_Support_Stars_Desc)
+        ));
+        items.add(SettingsHelper.asTextDetail(
+                giftSupportRow,
+                R.drawable.msg_gift_premium,
+                getString(R.string.RG_Support_Gift_Title),
+                getString(R.string.RG_Support_Gift_Desc)
+        ));
+        items.add(SettingsHelper.asTextDetail(
+                nftSupportRow,
+                R.drawable.menu_gift,
+                getString(R.string.RG_Support_Nft_Title),
+                getString(R.string.RG_Support_Nft_Desc)
+        ));
+        items.add(UItem.asShadow(null));
+
+        items.add(UItem.asHeader(getString(R.string.RG_Support_Claim_Section)));
+        items.add(UItem.asButton(claimStarsRow, R.drawable.filled_star_plus, getString(R.string.RG_Support_Claim_Stars)));
+        items.add(UItem.asButton(claimGiftRow, R.drawable.msg_gift_premium, getString(R.string.RG_Support_Claim_Gift)));
+        items.add(UItem.asButton(claimNftRow, R.drawable.menu_gift, getString(R.string.RG_Support_Claim_Nft)));
+        if (badge != null) {
+            UItem removeBtn = UItem.asButton(removeBadgeRow, R.drawable.msg_delete, getString(R.string.RG_Support_Remove_Badge));
+            removeBtn.red = true;
+            items.add(removeBtn);
+        }
+        items.add(UItem.asShadow(getString(R.string.RG_Badge_Sheet_Desc)));
+    }
+
+    @Override
+    protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == heroRow) {
+            TLRPC.User me = getUserConfig().getCurrentUser();
+            if (me != null) {
+                SupporterBadgeSheet.show(this, me);
             }
-        };
-        frame.setPadding(dp(12), dp(4), dp(12), dp(4));
-        frame.addView(recipientView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        return UItem.asCustom(frame);
-    }
-
-    private SpannableStringBuilder generateDescForDonates(TableView tableView) {
-        CharSequence badgeTitle = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_Badge_desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> {
-                    WindowBlurHelper.setWindowBlur(getParentActivity(), true, true, BADGE_BLUR_RADIUS_DP, 0f);
-                    ItemOptions.makeOptions(DonatesPreferencesEntry.this, tableView)
-                            .addEmojiStatus(getUserConfig().getCurrentUser(), Constants.CHERRY_EMOJI_ID_VERIFIED, false)
-                            .forceTop(true)
-                            .setDrawScrim(false)
-                            .setGravity(Gravity.RIGHT)
-                            .translate(-dp(30), dp(50))
-                            .setOnDismiss(() -> WindowBlurHelper.setWindowBlur(getParentActivity(), false, false))
-                            .show();
+        } else if (item.id == starsSupportRow) {
+            MessagesController.getInstance(currentAccount).openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
+        } else if (item.id == giftSupportRow || item.id == nftSupportRow) {
+            MessagesController.getInstance(currentAccount).openByUserName("s0nd3r", this, 1);
+        } else if (item.id == claimStarsRow) {
+            showClaimDialog("stars", "stars_reaction", getString(R.string.RG_Support_Claim_Stars));
+        } else if (item.id == claimGiftRow) {
+            showClaimDialog("gift", "gift", getString(R.string.RG_Support_Claim_Gift));
+        } else if (item.id == claimNftRow) {
+            showClaimDialog("nft", "nft", getString(R.string.RG_Support_Claim_Nft));
+        } else if (item.id == removeBadgeRow) {
+            RustPresenceSync.revokeSupporterBadgeAsync(currentAccount, ok -> {
+                if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
+                if (ok) {
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Support_Removed)).show();
+                    if (listView != null && listView.adapter != null) {
+                        listView.adapter.update(true);
+                    }
+                } else {
+                    BulletinFactory.of(this).createSimpleBulletin(R.raw.error, getString(R.string.RG_Support_Claim_Failed)).show();
                 }
-        );
-
-        CharSequence compactMessageMenuText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_MsgMenuCompactView_Desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> Browser.openUrl(getContext(), "https://t.me/cgSettings/message_menu?r=compactMsgMenu")
-        );
-
-        CharSequence foldersAtTheBottomText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_FoldersAtBottom_Desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> CherrygramPreferencesNavigator.INSTANCE.createAppearance(DonatesPreferencesEntry.this)
-        );
-
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        sb.append(badgeTitle);
-        sb.append("\n");
-        sb.append(compactMessageMenuText);
-        sb.append("\n");
-        sb.append(foldersAtTheBottomText);
-
-        return sb;
-    }
-
-    private SpannableStringBuilder generateDescForMarketplace(TableView tableView) {
-        CharSequence epicBadgeTitle = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_EpicBadge_desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> {
-                    WindowBlurHelper.setWindowBlur(getParentActivity(), true, true, BADGE_BLUR_RADIUS_DP, 0f);
-                    ItemOptions.makeOptions(DonatesPreferencesEntry.this, tableView)
-                            .addEmojiStatus(getUserConfig().getCurrentUser(), Constants.CHERRY_EMOJI_ID_VERIFIED, true)
-                            .forceTop(true)
-                            .setDrawScrim(false)
-                            .setGravity(Gravity.RIGHT)
-                            .translate(-dp(30), dp(100))
-                            .setOnDismiss(() -> WindowBlurHelper.setWindowBlur(getParentActivity(), false, false))
-                            .show();
-                }
-        );
-        CharSequence marketPlaceText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_GiftMarket_Desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> presentFragment(new SettingsActivity())
-        );
-        CharSequence filterText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_MessageFilter_Desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> CherrygramPreferencesNavigator.INSTANCE.createMessageFilter(DonatesPreferencesEntry.this)
-        );
-        CharSequence messageMenuText = AndroidUtilities.replaceSingleTag(getString(R.string.DP_Donate_MessageMenu_Desc),
-                Theme.key_windowBackgroundWhiteLinkText,
-                AndroidUtilities.REPLACING_TAG_TYPE_LINKBOLD,
-                () -> CherrygramPreferencesNavigator.INSTANCE.createChats(DonatesPreferencesEntry.this)
-        );
-
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        sb.append(epicBadgeTitle);
-        sb.append("\n");
-        sb.append(marketPlaceText);
-        sb.append("\n");
-        sb.append(filterText);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            sb.append("\n");
-            sb.append(messageMenuText);
+                return kotlin.Unit.INSTANCE;
+            });
         }
-
-        return sb;
     }
 
-    private CharSequence getTonSpanned(String textWithTon) {
-        SpannableString tonIcon = new SpannableString("TON");
-        ColoredImageSpan span = new ColoredImageSpan(R.drawable.mini_gram_16);
-        span.setWidth(dp(13));
-        tonIcon.setSpan(span, 0, tonIcon.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    private void showClaimDialog(String tier, String method, String title) {
+        if (getParentActivity() == null) return;
+        Theme.ResourcesProvider rp = getResourceProvider();
+        LinearLayout box = new LinearLayout(getParentActivity());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), dp(4));
 
-        return AndroidUtilities.replaceCharSequence("TON", textWithTon, tonIcon);
+        EditTextBoldCursor edit = new EditTextBoldCursor(getParentActivity());
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        edit.setHint(getString(R.string.RG_Support_Claim_Dialog_Hint));
+        edit.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint, rp));
+        edit.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, rp));
+        edit.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack, rp));
+        edit.setCursorSize(dp(20));
+        edit.setSingleLine(true);
+        edit.setBackground(Theme.createEditTextDrawable(getParentActivity(), true));
+        box.addView(edit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46));
+
+        new AlertDialog.Builder(getParentActivity(), rp)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton(getString(R.string.OK), (d, w) -> {
+                    String rawInput = edit.getText() != null ? edit.getText().toString().trim() : "";
+                    String ref = rawInput.contains("t.me/") ? rawInput : "";
+                    String note = ref.isEmpty() ? rawInput : "";
+                    RustPresenceSync.claimSupporterBadgeAsync(currentAccount, tier, method, ref, note, (ok, badge) -> {
+                        if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
+                        if (ok && badge != null) {
+                            BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check, getString(R.string.RG_Support_Claim_Success)).show();
+                            if (listView != null && listView.adapter != null) {
+                                listView.adapter.update(true);
+                            }
+                        } else {
+                            BulletinFactory.of(this).createSimpleBulletin(R.raw.error, getString(R.string.RG_Support_Claim_Failed)).show();
+                        }
+                        return kotlin.Unit.INSTANCE;
+                    });
+                })
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .show();
     }
 
-    private static class CardsRepo {
+    private View buildStatusCard(Context context, TLRPC.User me, RemoteBadgeInfo badge) {
+        Theme.ResourcesProvider rp = getResourceProvider();
+        int accent = badge != null
+                ? BadgeHelper.getTierColor(badge.getTier())
+                : Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon, rp);
 
-        public static String Card_Anor_Humo = "9860600408892476";
-        public static String Card_Anor_UzCard = "5614683516520707";
-        public static String Card_Anor_UzCard_Kids = "5614683588301333";
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, rp));
 
-        public static String Card_Humo = CherrygramFirebaseConfig.INSTANCE.getHumoCardNumber();
+        ImageView iconView = new ImageView(context);
+        GradientDrawable halo = new GradientDrawable();
+        halo.setShape(GradientDrawable.OVAL);
+        halo.setColor(ColorUtils.setAlphaComponent(accent, 30));
+        iconView.setBackground(halo);
+        Drawable d = ContextCompat.getDrawable(context, R.drawable.rg_supporter_badge);
+        if (d != null) {
+            d = d.mutate();
+            d.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
+            iconView.setImageDrawable(d);
+        }
+        iconView.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.addView(iconView, LayoutHelper.createLinear(52, 52, 0, 0, 14, 0));
 
-        public static String Card_Kapital_Humo = "9860100128256904";
-        public static String Card_Kapital_Visa_USD = "4278310028377794";
-        public static String Card_Kapital_Master_UZS = "5397170005511325";
+        LinearLayout texts = new LinearLayout(context);
+        texts.setOrientation(LinearLayout.VERTICAL);
 
-        public static String Card_T_Bank = CherrygramFirebaseConfig.INSTANCE.getTbankCardNumber();
+        TextView titleTv = new TextView(context);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        titleTv.setTypeface(AndroidUtilities.bold());
+        titleTv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp));
+        titleTv.setText(getString(R.string.RG_Support_Current_Badge));
+        texts.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 3));
 
-        public static String Card_TBC_Humo = "9860350143344678";
+        TextView subTv = new TextView(context);
+        subTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+        subTv.setTextColor(badge != null ? accent : Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, rp));
+        if (badge == null) {
+            subTv.setText(getString(R.string.RG_Support_No_Badge));
+        } else {
+            String tierText;
+            switch (badge.getTier()) {
+                case "nft":
+                    tierText = "Collectible NFT Badge";
+                    break;
+                case "stars":
+                    tierText = "Telegram Stars Badge";
+                    break;
+                case "gift":
+                    tierText = "Telegram Gift Badge";
+                    break;
+                default:
+                    tierText = "RustGram Supporter";
+                    break;
+            }
+            if (!TextUtils.isEmpty(badge.getNote())) {
+                tierText = tierText + " · " + badge.getNote();
+            }
+            subTv.setText(tierText);
+        }
+        texts.addView(subTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        card.addView(texts, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
 
-        public static String Card_Yoomoney_MIR = "2204120134366927";
-        public static String Card_Yoomoney_Account = "4100116983696293";
-
+        return card;
     }
-
-    private static class CryptoWalletsRepo {
-
-        public static String Binance_Account = "220943480";
-        public static String Binance_Bitcoin = "1Pr6GqqWakgKWW1nDjVyHUYo1AcWbSN453";
-        public static String Binance_Ethereum = "0xa8392346f426443ef7e3d98047bace6dbcc0e7d8";
-        public static String Binance_USDT = "TKnPT5rojMf851ejov2Xu4pxKcMfSh4Ws9";
-
-        public static String Tonkeeper_TON = "UQBG--q68OfxTQNE_-wcWIWTWxSSL1GxYGUW75CyrTrTUUCT";
-        public static String Tonkeeper_USDT = "UQBG--q68OfxTQNE_-wcWIWTWxSSL1GxYGUW75CyrTrTUUCT";
-
-        public static String Wallet_Bitcoin = "bc1ql4f7nuxv44y6tc72zy5z4h2sucqzk93nnmpyrl";
-        public static String Wallet_TON = "UQCK2zt2pHa9ag-lUFTCuvsxW4lqPmkX6eSYFhS5xCKBwKAN";
-        public static String Wallet_USDT = "UQCK2zt2pHa9ag-lUFTCuvsxW4lqPmkX6eSYFhS5xCKBwKAN";
-
-    }
-
 }

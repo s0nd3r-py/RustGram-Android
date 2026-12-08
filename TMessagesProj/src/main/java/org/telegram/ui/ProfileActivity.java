@@ -10122,9 +10122,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return kotlin.Unit.INSTANCE;
             }
             me.s0nd3r.rustgram.presence.RemotePresenceInfo oldPresence = rustRemoteProfile != null ? rustRemoteProfile.getPresence() : null;
+            me.s0nd3r.rustgram.presence.RemoteBadgeInfo oldBadge = rustRemoteProfile != null ? rustRemoteProfile.getBadge() : null;
             boolean hadPresence = oldPresence != null;
             rustRemoteProfile = data;
             me.s0nd3r.rustgram.presence.RemotePresenceInfo newPresence = data != null ? data.getPresence() : null;
+            me.s0nd3r.rustgram.presence.RemoteBadgeInfo newBadge = data != null ? data.getBadge() : null;
             boolean hasPresence = newPresence != null;
 
             me.s0nd3r.rustgram.presence.RemoteBannerInfo b = data != null ? data.getBanner() : null;
@@ -10197,6 +10199,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else if (listAdapter != null) {
                     listAdapter.notifyItemChanged(liveActivityRow);
                 }
+            }
+            if (!java.util.Objects.equals(oldBadge, newBadge)) {
+                updateProfileData(false);
             }
             return kotlin.Unit.INSTANCE;
         });
@@ -12612,11 +12617,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable(null);
                 }
 
-                if (chat.id == Constants.RustGram_Channel || chat.id == Constants.RustGram_APKs) {
-                    nameTextView.setRightDrawable(getEmojiStatusDrawable(Constants.CHERRY_EMOJI_ID, false, true, 18));
-                    nameTextView.setRightDrawableOutside(true);
-                } else if (chat.id == Constants.RustGram_Support || chat.id == Constants.RustGram_Beta) {
-                    nameTextView.setRightDrawable(getEmojiStatusDrawable(Constants.CHERRY_EMOJI_ID_BRA, false, true, 18));
+                if (chat.id == Constants.RustGram_Channel || chat.id == Constants.RustGram_APKs
+                        || chat.id == Constants.RustGram_Support || chat.id == Constants.RustGram_Beta) {
+                    nameTextView.setRightDrawable(getSupporterStatusDrawable(null, false, 18));
                     nameTextView.setRightDrawableOutside(true);
                 }
 
@@ -17942,6 +17945,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         cherrygramStatusDrawable.set(document_id, animated);
         cherrygramStatusDrawable.setParticles(showParticles, animated);
 
+        updateEmojiStatusDrawableColor();
+        return cherrygramStatusDrawable;
+    }
+
+    public Drawable getSupporterStatusDrawable(TLRPC.User user, boolean animated, int size) {
+        if (cherrygramStatusDrawable == null) {
+            cherrygramStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameTextView, AndroidUtilities.dp(size), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
+            if (fragmentViewAttached) {
+                cherrygramStatusDrawable.attach();
+            }
+        }
+        if (user != null) {
+            BadgeHelper.setCherrygramStatus(cherrygramStatusDrawable, user, animated);
+        } else {
+            Drawable badgeDrawable = BadgeHelper.createSupporterDrawable(getParentActivity() != null ? getParentActivity() : ApplicationLoader.applicationContext);
+            cherrygramStatusDrawable.set(badgeDrawable, animated);
+            cherrygramStatusDrawable.setParticles(false, animated);
+        }
         updateEmojiStatusDrawableColor();
         return cherrygramStatusDrawable;
     }

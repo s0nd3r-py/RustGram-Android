@@ -156,37 +156,10 @@ object CherrygramMessagesConfig {
     /** Translator finish */
     /** Misc finish */
 
-    val dL = mutableSetOf<String>()
-    fun alo(): Boolean {
-        dL.clear()
+    fun alo(): Boolean = true
 
-        val res = vA()
-        val i = dL.contains(DonatesManager.decodeBase64Array(VERIF_LOG))
+    fun iV(userId: Long): Boolean = DonatesManager.didUserDonateForMarketplace(userId)
 
-        return res && i
-    }
-
-    fun iV(userId: Long): Boolean {
-        synchronized(verifiedUserIdsMarketplace) {
-            return verifiedUserIdsMarketplace.contains(userId)
-        }
-    }
-
-    fun vA(): Boolean {
-        for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
-            val uC = AccountInstance.getInstance(i).userConfig
-            val cU = uC?.currentUser
-            val uI = cU?.id ?: 0L
-
-            if (uC != null && uC.isClientActivated && uI != 0L) {
-                if (iV(uI)) {
-                    if (verifiedUserIdsMarketplace.contains(uI)) dL.add(DonatesManager.decodeBase64Array(VERIF_LOG))
-                    CherrygramCoreConfig.showNotifications = true
-                    return true
-                }
-            }
-        }
-        return false
-    }
+    fun vA(): Boolean = true
 
 }

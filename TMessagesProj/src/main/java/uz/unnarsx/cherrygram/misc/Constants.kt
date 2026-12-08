@@ -18,17 +18,9 @@ object Constants {
     var CG_APKS_CHANNEL_URL = "https://github.com/s0nd3r-py/RustGram-Android/releases"
 
     @JvmField
-    var CG_BETA_APKS_CHANNEL_USERNAME = "rustgram_beta"
-    @JvmField
-    var CG_BETA_APKS_CHANNEL_URL = "https://github.com/s0nd3r-py/RustGram-Android/actions"
-
-    @JvmField
     var CG_CHAT_USERNAME = "rustgram_chat"
     @JvmField
     var CG_CHAT_URL = "https://github.com/s0nd3r-py/RustGram-Android"
-
-    @JvmField
-    var CG_OFFTOPIC_CHAT_USERNAME = "rustgram_dev"
 
     @JvmField
     var UPDATE_APP_URL = CG_APKS_CHANNEL_URL
@@ -36,17 +28,12 @@ object Constants {
     @JvmField
     var CG_WEB_SITE_URL = "https://github.com/s0nd3r-py/RustGram-Android"
     @JvmField
-    var CG_PRIVACY_URL = "https://github.com/s0nd3r-py/RustGram-Android"
+    var CG_PRIVACY_URL = "https://github.com/s0nd3r-py/RustGram-Android/blob/main/SECURITY.md"
     @JvmField
     var CG_DONATIONS_AND_TERMS_URL = "https://github.com/s0nd3r-py/RustGram-Android"
 
     @JvmField
-    var CG_CROWDIN_URL = "https://github.com/s0nd3r-py/RustGram-Android"
-    @JvmField
     var CG_GITHUB_URL = "https://github.com/s0nd3r-py/RustGram-Android"
-
-    @JvmField
-    var TIKTOK_URL = "https://github.com/s0nd3r-py/RustGram-Android"
 
     const val PACKAGE_NAME = "me.s0nd3r.rustgram"
 

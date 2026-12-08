@@ -60,6 +60,7 @@ public class MemoryMonitor implements Application.ActivityLifecycleCallbacks, Co
 
     private volatile WeakReference<Activity> currentActivityRef;
     private volatile boolean isMonitoring = false;
+    private volatile boolean powerPaused = false;
 
     private long lastCleanupAt = 0L;
 
@@ -70,8 +71,11 @@ public class MemoryMonitor implements Application.ActivityLifecycleCallbacks, Co
     private final Runnable memoryCheckRunnable = new Runnable() {
         @Override
         public void run() {
+            if (!isMonitoring || powerPaused) {
+                return;
+            }
             checkMemoryUsage();
-            if (isMonitoring) {
+            if (isMonitoring && !powerPaused) {
                 workerHandler.postDelayed(this, checkIntervalMs);
             }
         }
@@ -110,7 +114,24 @@ public class MemoryMonitor implements Application.ActivityLifecycleCallbacks, Co
         lastCleanupAt = 0L;
 
         instance = this;
-        workerHandler.post(memoryCheckRunnable);
+        this.powerPaused = me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused();
+        if (!powerPaused) {
+            workerHandler.post(memoryCheckRunnable);
+        }
+    }
+
+    public void setPowerPaused(boolean paused) {
+        if (this.powerPaused == paused) {
+            return;
+        }
+        this.powerPaused = paused;
+        if (workerHandler == null) {
+            return;
+        }
+        workerHandler.removeCallbacks(memoryCheckRunnable);
+        if (!paused && isMonitoring) {
+            workerHandler.postDelayed(memoryCheckRunnable, checkIntervalMs);
+        }
     }
 
     // --- Геттеры для отображения на отдельном экране (таблица метрик и т.п.) ---

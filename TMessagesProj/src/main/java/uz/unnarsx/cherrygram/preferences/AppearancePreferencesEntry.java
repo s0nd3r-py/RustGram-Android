@@ -409,6 +409,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        updateRows(false);
+    }
+
     private void syncClawdPetState() {
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();

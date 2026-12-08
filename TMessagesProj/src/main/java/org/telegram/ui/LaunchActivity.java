@@ -7828,8 +7828,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             LauncherIconController.applySplashTheme(this, LauncherIconController.getCurrentIcon());
         } else if (id == NotificationCenter.needSetDayNightTheme) {
             debugInstantThemeSwitch = false;
-            // theme colors never fade: a switch either plays the reveal from a point or recolors everything in one frame
-            boolean instant = true;
+            // Play radial circular reveal when an anchor point is provided; otherwise crossfade smoothly when explicit false is passed.
+            boolean instant = args.length <= 9 || !(args[9] instanceof Boolean) || (Boolean) args[9];
             if (args[2] != null && themeSwitchImageView.getVisibility() != View.VISIBLE) {
                 try {
                     int[] pos = (int[]) args[2];

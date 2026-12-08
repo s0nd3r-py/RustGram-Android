@@ -36,11 +36,14 @@ import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.SimpleActionBar;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.SimpleThemeDescription;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.Components.UniversalFragment;
@@ -64,11 +67,13 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     protected View actionBarFadeView;
     protected FrameLayout actionBarContainer;
     protected ActionBarMenuItem searchItem;
+    private int lastThemeGeneration = -1;
 
     @Override
     public View createView(Context context) {
+        lastThemeGeneration = ThemeBind.generation();
         contentView = new FrameLayout(context);
-        contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+        ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray);
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, (item, view, position, x, y) -> handleItemLongClick(listView, item, view, position, x, y));
         listView.setCaptureSectionsDecoratorAllowed(true);
@@ -377,6 +382,67 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     @Override
     protected boolean useFadeDrawableForActionBar() {
         return false;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        int currentGen = ThemeBind.generation();
+        if (lastThemeGeneration != currentGen) {
+            lastThemeGeneration = currentGen;
+            onThemeColorsChanged();
+            updateRows(false);
+        }
+    }
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        if (contentView != null) {
+            contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+        }
+        if (actionBarFadeView != null) {
+            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        }
+        if (simpleActionBar != null) {
+            simpleActionBar.updateColors();
+        }
+        if (listView != null) {
+            for (int i = 0; i < listView.getChildCount(); i++) {
+                View child = listView.getChildAt(i);
+                if (child instanceof Theme.Colorable) {
+                    ((Theme.Colorable) child).updateColors();
+                }
+            }
+            if (listView.adapter != null) {
+                listView.adapter.notifyDataSetChanged();
+            }
+            listView.invalidate();
+        }
+        glassEngine.invalidate();
+    }
+
+    @Override
+    public ArrayList<ThemeDescription> getThemeDescriptions() {
+        return SimpleThemeDescription.createThemeDescriptions(
+                this::onThemeColorsChanged,
+                Theme.key_windowBackgroundGray,
+                Theme.key_windowBackgroundWhite,
+                Theme.key_windowBackgroundWhiteBlackText,
+                Theme.key_windowBackgroundWhiteGrayText,
+                Theme.key_windowBackgroundWhiteGrayText2,
+                Theme.key_windowBackgroundWhiteBlueText,
+                Theme.key_windowBackgroundWhiteBlueText4,
+                Theme.key_windowBackgroundWhiteBlueHeader,
+                Theme.key_windowBackgroundWhiteValueText,
+                Theme.key_actionBarDefault,
+                Theme.key_actionBarDefaultTitle,
+                Theme.key_actionBarDefaultIcon,
+                Theme.key_switchTrack,
+                Theme.key_switchTrackChecked,
+                Theme.key_divider,
+                Theme.key_listSelector
+        );
     }
 
     @Nullable

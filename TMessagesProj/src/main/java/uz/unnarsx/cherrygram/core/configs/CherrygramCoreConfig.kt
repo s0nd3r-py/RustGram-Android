@@ -247,31 +247,8 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     }
 
     private suspend fun initAsync() {
-        if (autoUpdateComponents) {
-            DonatesManager.startAutoRefresh(ApplicationLoader.applicationContext, force = false, fromIntegrityChecker = false)
-        } else {
-            DonatesManager.loadLocalTonUsdtRateSync(ApplicationLoader.applicationContext)
-        }
-
-        if (
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(getString(R.string.CG_FollowChannelInfo)) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(getString(R.string.CG_FollowChannelTitle)) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_APKS_CHANNEL_URL) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_APKS_CHANNEL_USERNAME) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_AUTHOR) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_CHANNEL_URL) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_CHAT_URL) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_CHANNEL_USERNAME) ||
-            KotlinFragmentsManager.vreg42r2r2r1r3q1rq3(Constants.CG_CHAT_USERNAME)
-        ) {
-            KotlinFragmentsManager.nfweioufwehr117()
-        }
-
+        DonatesManager.startAutoRefresh(ApplicationLoader.applicationContext, force = false, fromIntegrityChecker = false)
         migratePreferences()
-
-        if (autoUpdateComponents) {
-            loadMessages()
-        }
     }
 
     private fun loadMessages() {

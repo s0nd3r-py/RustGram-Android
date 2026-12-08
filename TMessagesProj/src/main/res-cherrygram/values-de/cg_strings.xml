@@ -97,7 +97,6 @@
     <string name="CGP_ToChannel">Offizieller Kanal</string>
     <string name="CGP_ToChat">Offizieller Chat</string>
     <string name="CGP_Source">Quellcode</string>
-    <string name="CGP_Crowdin">Hilf beim Übersetzen</string>
 <!--General Preferences-->
     <string name="AP_Header_General">Allgemein</string>
     <!--General Preferences-->
@@ -105,7 +104,6 @@
     <string name="AP_Header_Appearance">Erscheinungsbild</string>
     <string name="AP_IconReplacements">Icon-Ersetzungen</string>
     <string name="AP_Old_Notification_Icon">Standard-Benachrichtigungssymbol (Telegram)</string>
-    <string name="AP_ChangeIcon_Cherry_NY">Neujahr</string>
     <string name="AP_ChangeIcon_Dark">Dunkel</string>
     <string name="AP_ChangeIcon_White">Weiß</string>
     <string name="AP_ChangeIcon_Laguna">Laguna</string>

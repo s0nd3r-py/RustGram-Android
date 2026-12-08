@@ -121,8 +121,8 @@ public class AboutHeaderView extends LinearLayout {
         addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
         ChipsLayout chipsLayout = new ChipsLayout(context);
-        versionChip = createChip(context, CGResourcesHelper.getCherryVersion());
-        telegramChip = createChip(context, "Telegram " + BuildVars.BUILD_VERSION_STRING + " (" + CGResourcesHelper.getSourceCodeVersion() + ")");
+        versionChip = createChip(context, "v" + CGResourcesHelper.getCherryVersion());
+        telegramChip = createChip(context, "Telegram " + BuildVars.BUILD_VERSION_STRING + " · " + CGResourcesHelper.getAbiCode());
         buildChip = createChip(context, CGResourcesHelper.getBuildType());
         chipsLayout.addView(versionChip);
         chipsLayout.addView(telegramChip);
@@ -136,7 +136,7 @@ public class AboutHeaderView extends LinearLayout {
         updateView.setSingleLine(true);
         updateView.setPadding(dp(12), 0, dp(14), 0);
         updateView.setCompoundDrawablePadding(dp(6));
-        updateView.setText(getString(R.string.UP_Category_Updates));
+        updateView.setText(getString(R.string.RG_Engine_Diagnostics));
         updateView.setOnClickListener(v -> delegate.onUpdatesClick());
         updateView.setOnLongClickListener(v -> {
             delegate.onUpdatesLongClick();
@@ -305,7 +305,8 @@ public class AboutHeaderView extends LinearLayout {
     private void updateColors() {
         int text = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
         int gray = getThemedColor(Theme.key_windowBackgroundWhiteGrayText);
-        accentText = ColorUtils.blendARGB(tint, 0xFFFFFFFF, 0.35f);
+        boolean darkTheme = ColorUtils.calculateLuminance(getThemedColor(Theme.key_windowBackgroundGray)) < 0.5;
+        accentText = darkTheme ? ColorUtils.blendARGB(tint, 0xFFFFFFFF, 0.35f) : ColorUtils.blendARGB(tint, 0xFF1C1C1E, 0.25f);
 
         titleView.setTextColor(text);
         int chip = ColorUtils.setAlphaComponent(text, 0x17);

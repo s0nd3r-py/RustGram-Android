@@ -14344,6 +14344,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         optionsItem.getLocationInWindow(pos);
         pos[0] += optionsItem.getIconView().getMeasuredWidth() / 2;
         pos[1] += optionsItem.getIconView().getMeasuredHeight() / 2;
+        me.s0nd3r.rustgram.core.RustThemeController.prepareForDayNightToggle();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, null, null, null, true);
     }
 

@@ -163,7 +163,6 @@
     <string name="CGP_ToChat">一般對話</string>
     <string name="CGP_ToOfftopicChat">離題對話</string>
     <string name="CGP_Source">開放原始碼</string>
-    <string name="CGP_Crowdin">協助翻譯</string>
     <string name="CGP_General_Desc">與特定部分無關的主要應用程式設定和功能</string>
     <string name="CGP_Appearance_Desc">應用程式外觀與介面自訂</string>
     <string name="CGP_Folders_Desc">資料夾外觀設定、佈局自訂，以及將資料夾列移至底部</string>
@@ -196,7 +195,6 @@
     <string name="AP_IconReplacements">圖示包</string>
     <string name="AP_Old_Notification_Icon">預設通知圖示 (Telegram)</string>
     <string name="AP_Tablet_Mode">平板模式</string>
-    <string name="AP_ChangeIcon_Cherry_NY">新年</string>
     <string name="AP_ChangeIcon_Dark">深色</string>
     <string name="AP_ChangeIcon_White">白色</string>
     <string name="AP_ChangeIcon_Laguna">Laguna</string>

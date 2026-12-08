@@ -3763,6 +3763,7 @@ public class ChatActivity extends BaseFragment implements
         petOverlayView.setCompanionSync(true, peerTyping, pairSeed, isLowerId, srvSec + subSec);
         if (!paused) {
             me.s0nd3r.rustgram.presence.RustPresenceSync.connectPetRoom(currentAccount, myId, peerId, petOverlayView);
+            me.s0nd3r.rustgram.presence.RustPresenceSync.fetchBadgesBatchIfStaleAsync(java.util.Collections.singletonList(peerId));
         } else {
             me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
         }
@@ -21159,7 +21160,7 @@ public class ChatActivity extends BaseFragment implements
             if (currentChat.id == Constants.RustGram_Channel || currentChat.id == Constants.RustGram_APKs
                     || currentChat.id == Constants.RustGram_Support || currentChat.id == Constants.RustGram_Beta
             ) {
-                leftIcon = avatarContainer.getBotVerificationDrawable(Constants.CHERRY_EMOJI_ID, false, true);
+                leftIcon = avatarContainer.getBotVerificationDrawable(0L, false, true);
             } else {
                 leftIcon = avatarContainer.getBotVerificationDrawable(DialogObject.getBotVerificationIcon(currentChat), false);
             }
@@ -41830,20 +41831,8 @@ public class ChatActivity extends BaseFragment implements
             if (cell == null) {
                 return;
             }
-            if (document != null && (document.id == Constants.CHERRY_EMOJI_ID_VERIFIED || document.id == Constants.CHERRY_EMOJI_ID_VERIFIED_BRA)) {
-                SpannableStringBuilder stringBuilder = new SpannableStringBuilder(
-                        AndroidUtilities.replaceTags(
-                                LocaleController.formatString(R.string.DP_Donate_Bulletin, UserObject.getUserName(user))
-                        )
-                );
-
-                BulletinFactory.of(ChatActivity.this).createDonatesBulletin(
-                        document,
-                        stringBuilder,
-                        LocaleController.getString(R.string.LearnMore),
-                        Bulletin.DURATION_PROLONG,
-                        () -> CherrygramPreferencesNavigator.INSTANCE.createDonate(ChatActivity.this)
-                ).show();
+            if (BadgeHelper.SUPPORTER_BADGE_SLUG.equals(giftSlug) || (document != null && (document.id == Constants.CHERRY_EMOJI_ID_VERIFIED || document.id == Constants.CHERRY_EMOJI_ID_VERIFIED_BRA))) {
+                uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(ChatActivity.this, user);
                 return;
             }
             if (!TextUtils.isEmpty(giftSlug)) {

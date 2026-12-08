@@ -18,6 +18,25 @@ import org.telegram.messenger.Utilities
  */
 class RustMediaNotificationListenerService : NotificationListenerService() {
 
+    companion object {
+        @Volatile
+        private var instance: RustMediaNotificationListenerService? = null
+
+        @JvmStatic
+        fun setPowerPaused(paused: Boolean) {
+            val svc = instance ?: return
+            svc.mainHandler.post {
+                if (paused) {
+                    svc.mainHandler.removeCallbacks(svc.syncRunnable)
+                    svc.unregisterSessionListener()
+                } else if (svc.listenerConnected) {
+                    svc.registerSessionListener()
+                    svc.scheduleDebouncedSync(200L)
+                }
+            }
+        }
+    }
+
     private var lastTriggerMs: Long = 0L
     private var lastSyncedState: Int = -1
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -58,20 +77,25 @@ class RustMediaNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        instance = this
         listenerConnected = true
-        registerSessionListener()
-        scheduleDebouncedSync(250L)
+        if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isActiveForeground()) {
+            registerSessionListener()
+            scheduleDebouncedSync(250L)
+        }
     }
 
     override fun onListenerDisconnected() {
         listenerConnected = false
         unregisterSessionListener()
+        if (instance === this) instance = null
         super.onListenerDisconnected()
     }
 
     override fun onDestroy() {
         listenerConnected = false
         unregisterSessionListener()
+        if (instance === this) instance = null
         mainHandler.removeCallbacks(syncRunnable)
         super.onDestroy()
     }
@@ -144,11 +168,16 @@ class RustMediaNotificationListenerService : NotificationListenerService() {
     }
 
     private fun scheduleDebouncedSync(delayMs: Long) {
+        if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused()) {
+            mainHandler.removeCallbacks(syncRunnable)
+            return
+        }
         mainHandler.removeCallbacks(syncRunnable)
         mainHandler.postDelayed(syncRunnable, delayMs)
     }
 
     private fun maybeTriggerMediaRefresh(pkg: String?) {
+        if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused()) return
         if (pkg.isNullOrEmpty() || !RustPresenceManager.isCandidateMusicPackage(pkg)) return
         val now = System.currentTimeMillis()
         if (now - lastTriggerMs < 800L) return

@@ -760,9 +760,10 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             }
             Theme.setCurrentNightTheme(themeInfo);
         } else {
-            if (themeInfo == Theme.getCurrentTheme()) {
+            if (themeInfo == Theme.getCurrentTheme() && !me.s0nd3r.rustgram.core.RustThemeController.hasFixedRustScheme()) {
                 return;
             }
+            me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
             Theme.switchThemeWithReveal(themeInfo, false, -1, from);
         }
         updateRows();

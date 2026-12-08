@@ -115,6 +115,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 }
             }
 
+            me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
             Theme.switchThemeWithReveal(info, false, accentId, view);
 
             selectedPosition = position;
@@ -262,6 +263,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                         Theme.turnOffAutoNight(parentFragment);
                     };
 
+                    me.s0nd3r.rustgram.core.RustThemeController.prepareForDayNightToggle();
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, dayNightCell.getImageView(), dayNightCell, then);
                 }
             });
@@ -436,6 +438,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             if (themeInfo == Theme.getActiveTheme()) {
                 return;
             }
+            me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
             Theme.switchThemeWithReveal(themeInfo, false, -1, null);
         }
     }

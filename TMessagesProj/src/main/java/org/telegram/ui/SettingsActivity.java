@@ -1379,32 +1379,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         /** RustGram start */
         private void checkCherrygramBadge(TLRPC.User user) {
-            if (user == null) return;
-
-            long emojiDocumentId;
-            boolean isCGPremium = false; // cgPremium
-            boolean isDonated = DonatesManager.INSTANCE.didUserDonate(user.id);
-            boolean forceBra = user.id == Constants.RustGram_Owner;
-            boolean showParticles = isCGPremium || forceBra || DonatesManager.INSTANCE.didUserDonateForMarketplace(user.id);
-
-            if (isCGPremium && isDonated) {
-                emojiDocumentId = Constants.CHERRY_EMOJI_ID_VERIFIED_BRA;
-            } else if (isCGPremium || isDonated || forceBra) {
-                emojiDocumentId = isCGPremium || forceBra ? Constants.CHERRY_EMOJI_ID_VERIFIED_BRA : Constants.CHERRY_EMOJI_ID_VERIFIED;
-            } else {
-                emojiDocumentId = 0;
+            if (user == null) {
                 textView.setRightDrawable2(null);
+                textView.setRightDrawable2OnClick(null);
+                return;
             }
-
-            if (emojiDocumentId != 0) {
-                cherrygramStatusDrawable.set(emojiDocumentId, false);
-
+            if (BadgeHelper.setCherrygramStatus(cherrygramStatusDrawable, user, false)) {
                 int color = Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider);
-                cherrygramStatusDrawable.setColor(BadgeHelper.Companion.getEmojiStatusColor(user.id, color, false));
-                cherrygramStatusDrawable.setParticles(showParticles, showParticles);
-
+                cherrygramStatusDrawable.setColor(BadgeHelper.getEmojiStatusColor(user.id, color, false));
                 textView.setRightDrawable2(cherrygramStatusDrawable);
                 textView.setRightDrawableInside(true);
+                textView.setRightDrawable2OnClick(v -> uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(SettingsActivity.this, user));
+            } else {
+                textView.setRightDrawable2(null);
+                textView.setRightDrawable2OnClick(null);
             }
         }
 

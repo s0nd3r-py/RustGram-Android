@@ -42,10 +42,12 @@ object RustAutomationManager {
                 val filter = IntentFilter().apply {
                     addAction(Intent.ACTION_BATTERY_CHANGED)
                     addAction(ConnectivityManager.CONNECTIVITY_ACTION)
-                    addAction(Intent.ACTION_TIME_TICK)
                 }
                 context.applicationContext.registerReceiver(object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context, intent: Intent?) {
+                        if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused()) {
+                            return
+                        }
                         evaluate(ctx)
                     }
                 }, filter)

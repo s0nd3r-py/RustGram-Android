@@ -2253,7 +2253,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         String slug = nameStatusSlug;
                         if (currentNameCherrygramStatus != 0 && cherrygramNameStatusDrawable != null && (pressedStatus == null || getEventX(event) >= cherrygramNameStatusDrawable.getBounds().left - dp(2))) {
                             pressedStatus = cherrygramNameStatusDrawable;
-                            slug = null;
+                            slug = BadgeHelper.SUPPORTER_BADGE_SLUG;
                         }
                         TLRPC.Document document = null;
                         if (pressedStatus != null && pressedStatus.getDrawable() instanceof AnimatedEmojiDrawable) {

@@ -1876,77 +1876,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         FileLog.e("RustLogin PlayIntegrity sync exception", e);
                         resendCodeFromSafetyNet(params, res, "PLAYINTEGRITY_SYNC_ERROR");
                     }
-                } else if (!TextUtils.isEmpty(BuildVars.SAFETYNET_KEY) && r.nonce != null) {
-                    try {
-                        SafetyNet.getClient(ApplicationLoader.applicationContext).attest(res.type.nonce, BuildVars.SAFETYNET_KEY)
-                        .addOnSuccessListener(attestationResponse -> {
-                            String jws = attestationResponse.getJwsResult();
-
-                            if (jws != null) {
-                                TLRPC.TL_auth_requestFirebaseSms req = new TLRPC.TL_auth_requestFirebaseSms();
-                                req.phone_number = phone;
-                                req.phone_code_hash = res.phone_code_hash;
-                                req.safety_net_token = jws;
-                                req.flags |= 1;
-
-                                String[] spl = jws.split("\\.");
-                                if (spl.length > 0) {
-                                    try {
-                                        JSONObject obj = new JSONObject(new String(Base64.decode(spl[1].getBytes(StandardCharsets.UTF_8), 0)));
-                                        final boolean basicIntegrity = obj.optBoolean("basicIntegrity");
-                                        final boolean ctsProfileMatch = obj.optBoolean("ctsProfileMatch");
-                                        if (basicIntegrity && ctsProfileMatch) {
-                                            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-                                                if (response instanceof TLRPC.TL_boolTrue) {
-                                                    needHideProgress(false);
-                                                    isRequestingFirebaseSms = false;
-                                                    res.type.verifiedFirebase = true;
-                                                    AndroidUtilities.runOnUIThread(() -> fillNextCodeParams(params, res, animate));
-                                                } else {
-                                                    FileLog.d("{SAFETYNET_REQUESTFIREBASESMS_FALSE} Resend firebase sms because auth.requestFirebaseSms = false");
-                                                    resendCodeFromSafetyNet(params, res, "SAFETYNET_REQUESTFIREBASESMS_FALSE");
-                                                }
-                                            }, ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
-                                        } else {
-                                            if (!basicIntegrity && !ctsProfileMatch) {
-                                                FileLog.d("{SAFETYNET_BASICINTEGRITY_CTSPROFILEMATCH_FALSE} Resend firebase sms because ctsProfileMatch = false and basicIntegrity = false");
-                                                resendCodeFromSafetyNet(params, res, "SAFETYNET_BASICINTEGRITY_CTSPROFILEMATCH_FALSE");
-                                            } else if (!basicIntegrity) {
-                                                FileLog.d("{SAFETYNET_BASICINTEGRITY_FALSE} Resend firebase sms because basicIntegrity = false");
-                                                resendCodeFromSafetyNet(params, res, "SAFETYNET_BASICINTEGRITY_FALSE");
-                                            } else if (!ctsProfileMatch) {
-                                                FileLog.d("{SAFETYNET_CTSPROFILEMATCH_FALSE} Resend firebase sms because ctsProfileMatch = false");
-                                                resendCodeFromSafetyNet(params, res, "SAFETYNET_CTSPROFILEMATCH_FALSE");
-                                            }
-                                        }
-                                    } catch (JSONException e) {
-                                        FileLog.e(e);
-
-                                        FileLog.d("{SAFETYNET_JSON_EXCEPTION} Resend firebase sms because of exception");
-                                        resendCodeFromSafetyNet(params, res, "SAFETYNET_JSON_EXCEPTION");
-                                    }
-                                } else {
-                                    FileLog.d("{SAFETYNET_CANT_SPLIT} Resend firebase sms because can't split JWS token");
-                                    resendCodeFromSafetyNet(params, res, "SAFETYNET_CANT_SPLIT");
-                                }
-                            } else {
-                                FileLog.d("{SAFETYNET_NULL_JWS} Resend firebase sms because JWS = null");
-                                resendCodeFromSafetyNet(params, res, "SAFETYNET_NULL_JWS");
-                            }
-                        })
-                        .addOnFailureListener(e -> {
-                            FileLog.e(e);
-
-                            final String reason = "SAFETYNET_EXCEPTION_" + errorString(e);
-                            FileLog.d("{"+reason+"} Resend firebase sms because of safetynet exception");
-                            resendCodeFromSafetyNet(params, res, reason);
-                        });
-                    } catch (Throwable e) {
-                        FileLog.e("RustLogin SafetyNet sync exception", e);
-                        resendCodeFromSafetyNet(params, res, "SAFETYNET_SYNC_ERROR");
-                    }
                 } else {
-                    FileLog.d("RustLogin SafetyNet key unavailable, falling back via resendCode");
+                    FileLog.d("RustLogin PlayIntegrity nonce unavailable, falling back via resendCode");
                     resendCodeFromSafetyNet(params, res, "SAFETYNET_KEY_UNAVAILABLE");
                 }
             } else {

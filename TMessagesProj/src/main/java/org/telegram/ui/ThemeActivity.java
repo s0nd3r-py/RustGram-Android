@@ -1150,6 +1150,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                                 themesHorizontalListCell.selectTheme(themeInfo);
                                 themesHorizontalListCell.smoothScrollToPosition(0);
                             } else if (themeInfo.currentAccentId != Theme.DEFALT_THEME_ACCENT_ID) {
+                                me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
                                 Theme.switchThemeWithReveal(currentTheme, currentType == THEME_TYPE_NIGHT, Theme.DEFALT_THEME_ACCENT_ID, null);
                                 listAdapter.notifyItemChanged(themeAccentListRow);
                             } else {
@@ -1194,6 +1195,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     menuItem.getIconView().getLocationInWindow(pos);
                     pos[0] += menuItem.getIconView().getMeasuredWidth() / 2;
                     pos[1] += menuItem.getIconView().getMeasuredHeight() / 2;
+                    me.s0nd3r.rustgram.core.RustThemeController.prepareForDayNightToggle();
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, menuItem.getIconView());
                     updateRows(true);
                     //AndroidUtilities.updateVisibleRows(listView);
@@ -2433,7 +2435,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                                 Theme.PatternsLoader.createLoader(false);
                             }
 
-                            if (currentTheme.currentAccentId != accent.id) {
+                            if (currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasFixedRustScheme()) {
+                                me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
                                 Theme.switchThemeWithReveal(currentTheme, currentType == THEME_TYPE_NIGHT, accent.id, view1);
                                 EmojiThemes.saveCustomTheme(currentTheme, accent.id);
                                 Theme.turnOffAutoNight(ThemeActivity.this);

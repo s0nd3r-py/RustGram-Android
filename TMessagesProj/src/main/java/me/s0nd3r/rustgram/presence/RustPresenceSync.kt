@@ -56,10 +56,19 @@ data class RemotePresenceInfo(
     val artB64: String = ""
 )
 
+data class RemoteBadgeInfo(
+    val tier: String,
+    val method: String,
+    val note: String = "",
+    val ref: String = "",
+    val grantedAtSec: Long = 0L
+)
+
 data class RemoteProfileData(
     val userId: Long,
     val banner: RemoteBannerInfo?,
-    val presence: RemotePresenceInfo?
+    val presence: RemotePresenceInfo?,
+    val badge: RemoteBadgeInfo? = null
 )
 
 object RustPresenceSync {
@@ -123,6 +132,10 @@ object RustPresenceSync {
     private var activeWs: WebSocket? = null
     private var activeOverlay: ChatPetOverlayView? = null
     private var lastConnectAttemptMs: Long = 0L
+    private var pausedRoomAccount: Int = 0
+    private var pausedRoomMyUid: Long = 0L
+    private var pausedRoomPeerUid: Long = 0L
+    private var pausedRoomOverlay: ChatPetOverlayView? = null
 
     private val bannerBitmapCache = LruCache<String, Bitmap>(24)
     private val inFlightBannerDownloads = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
@@ -215,6 +228,10 @@ object RustPresenceSync {
         val key = "${lo}_${hi}"
         synchronized(lock) {
             activeOverlay = overlay
+            pausedRoomAccount = account
+            pausedRoomMyUid = myUid
+            pausedRoomPeerUid = peerUid
+            pausedRoomOverlay = overlay
             if (activeRoomKey == key && activeWs != null && activeWs?.isOpen == true) {
                 overlay.setRealtimeTransport(true, { pkt -> sendRoomPacket(key, pkt) }, { bin -> sendRoomBinary(key, bin) })
                 overlay.setRemotePeerPresence(peerPresentInActiveRoom)
@@ -377,8 +394,43 @@ object RustPresenceSync {
             overlay?.setRemotePeerPresence(false)
             overlay?.setRealtimeTransport(false, null, null)
             activeOverlay = null
+            pausedRoomOverlay = null
+            pausedRoomMyUid = 0L
+            pausedRoomPeerUid = 0L
             activeRoomKey = ""
             closeActiveSocketLocked()
+        }
+    }
+
+    @JvmStatic
+    fun disconnectAllPetRoomsForBackground() {
+        val overlayToReset: ChatPetOverlayView?
+        synchronized(lock) {
+            overlayToReset = activeOverlay
+            peerPresentInActiveRoom = false
+            activeRoomKey = ""
+            closeActiveSocketLocked()
+        }
+        overlayToReset?.post {
+            overlayToReset.setRemotePeerPresence(false)
+            overlayToReset.setRealtimeTransport(false, null, null)
+        }
+    }
+
+    @JvmStatic
+    fun reconnectPausedPetRoomIfAny() {
+        val acc: Int
+        val myUid: Long
+        val peerUid: Long
+        val overlay: ChatPetOverlayView?
+        synchronized(lock) {
+            acc = pausedRoomAccount
+            myUid = pausedRoomMyUid
+            peerUid = pausedRoomPeerUid
+            overlay = pausedRoomOverlay
+        }
+        if (overlay != null && myUid > 0L && peerUid > 0L && overlay.isAttachedToWindow) {
+            connectPetRoom(acc, myUid, peerUid, overlay)
         }
     }
 
@@ -476,9 +528,234 @@ object RustPresenceSync {
                 } else null
             } else null
 
-            RemoteProfileData(userId, banner, presence)
+            val badgeObj = root.optJSONObject("badge")
+            val badge = parseBadgeJson(badgeObj)
+            updateBadgeCacheEntry(userId, badge, hasBadgeField = root.has("badge"))
+
+            RemoteProfileData(userId, banner, presence, badge)
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    private const val BADGES_PREFS = "rustgram_badges_cache"
+    private const val BADGE_TTL_MS = 180_000L
+    private val badgeCache = ConcurrentHashMap<Long, RemoteBadgeInfo>()
+    private val badgeFetchAtMs = ConcurrentHashMap<Long, Long>()
+    @Volatile
+    private var badgePrefsLoaded = false
+
+    private fun ensureBadgePrefsLoaded() {
+        if (badgePrefsLoaded) return
+        synchronized(badgeCache) {
+            if (badgePrefsLoaded) return
+            badgePrefsLoaded = true
+            try {
+                val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
+                val all = prefs.all
+                for ((k, v) in all) {
+                    val uid = k.removePrefix("b_").toLongOrNull() ?: continue
+                    val jsonStr = v as? String ?: continue
+                    val obj = try { JSONObject(jsonStr) } catch (_: Throwable) { null } ?: continue
+                    val parsed = parseBadgeJson(obj) ?: continue
+                    badgeCache[uid] = parsed
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun parseBadgeJson(obj: JSONObject?): RemoteBadgeInfo? {
+        if (obj == null) return null
+        val tier = obj.optString("tier", "").trim()
+        val method = obj.optString("method", "").trim()
+        if (tier.isEmpty()) return null
+        return RemoteBadgeInfo(
+            tier = tier,
+            method = method.ifEmpty { "manual" },
+            note = obj.optString("note", ""),
+            ref = obj.optString("ref", ""),
+            grantedAtSec = obj.optLong("granted_at", 0L)
+        )
+    }
+
+    private fun persistBadge(userId: Long, badge: RemoteBadgeInfo?) {
+        try {
+            val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            if (badge == null) {
+                editor.remove("b_$userId")
+            } else {
+                val obj = JSONObject()
+                    .put("tier", badge.tier)
+                    .put("method", badge.method)
+                    .put("note", badge.note)
+                    .put("ref", badge.ref)
+                    .put("granted_at", badge.grantedAtSec)
+                editor.putString("b_$userId", obj.toString())
+            }
+            editor.apply()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun updateBadgeCacheEntry(userId: Long, badge: RemoteBadgeInfo?, hasBadgeField: Boolean = true): Boolean {
+        if (userId <= 0L || !hasBadgeField) return false
+        ensureBadgePrefsLoaded()
+        badgeFetchAtMs[userId] = System.currentTimeMillis()
+        val prev = badgeCache[userId]
+        val changed = prev != badge
+        if (badge == null) {
+            badgeCache.remove(userId)
+        } else {
+            badgeCache[userId] = badge
+        }
+        if (changed) {
+            persistBadge(userId, badge)
+        }
+        return changed
+    }
+
+    private fun notifyBadgeInterfacesChanged() {
+        AndroidUtilities.runOnUIThread {
+            try {
+                for (acc in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+                    if (UserConfig.getInstance(acc).isClientActivated) {
+                        org.telegram.messenger.NotificationCenter.getInstance(acc).postNotificationName(
+                            org.telegram.messenger.NotificationCenter.updateInterfaces,
+                            org.telegram.messenger.MessagesController.UPDATE_MASK_STATUS
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @JvmStatic
+    fun getCachedBadge(userId: Long): RemoteBadgeInfo? {
+        if (userId <= 0L) return null
+        ensureBadgePrefsLoaded()
+        return badgeCache[userId]
+    }
+
+    @JvmStatic
+    fun hasSupporterBadge(userId: Long): Boolean = getCachedBadge(userId) != null
+
+    @JvmStatic
+    fun isPremiumTierBadge(userId: Long): Boolean {
+        val tier = getCachedBadge(userId)?.tier ?: return false
+        return tier == "nft" || tier == "stars" || tier == "gift"
+    }
+
+    @JvmStatic
+    fun hasAnyAccountSupporterBadge(): Boolean {
+        ensureBadgePrefsLoaded()
+        for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            val uc = UserConfig.getInstance(i)
+            val uid = uc.clientUserId
+            if (uc.isClientActivated && uid > 0L && hasSupporterBadge(uid)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    @JvmStatic
+    fun refreshSelfBadgeAsync(account: Int) {
+        val uid = UserConfig.getInstance(account).clientUserId
+        if (uid <= 0L) return
+        fetchProfileAsync(uid, forceRefresh = true) { data ->
+            if (data != null) {
+                notifyBadgeInterfacesChanged()
+            }
+        }
+    }
+
+    @JvmStatic
+    fun fetchBadgesBatchIfStaleAsync(userIds: Collection<Long>) {
+        if (userIds.isEmpty()) return
+        ensureBadgePrefsLoaded()
+        val now = System.currentTimeMillis()
+        val stale = userIds.filter { uid ->
+            uid > 0L && (now - (badgeFetchAtMs[uid] ?: 0L) > BADGE_TTL_MS)
+        }.distinct().take(50)
+        if (stale.isEmpty()) return
+        for (uid in stale) {
+            badgeFetchAtMs[uid] = now
+        }
+        fetchPresenceBatchAsync(stale) {}
+    }
+
+    @JvmStatic
+    fun claimSupporterBadgeAsync(
+        account: Int,
+        tier: String,
+        method: String,
+        ref: String = "",
+        note: String = "",
+        callback: (Boolean, RemoteBadgeInfo?) -> Unit
+    ) {
+        val uid = UserConfig.getInstance(account).clientUserId
+        if (uid <= 0L) {
+            AndroidUtilities.runOnUIThread { callback(false, null) }
+            return
+        }
+        Utilities.globalQueue.postRunnable {
+            val token = ensureSessionTokenBlocking(account)
+            if (token.isNullOrEmpty()) {
+                AndroidUtilities.runOnUIThread { callback(false, null) }
+                return@postRunnable
+            }
+            val body = JSONObject()
+                .put("tier", tier)
+                .put("method", method)
+                .put("ref", ref)
+                .put("note", note)
+                .toString()
+            val raw = httpFallback("POST", "/v1/badge/claim", body, token)
+            var parsed: RemoteBadgeInfo? = null
+            var ok = false
+            if (!raw.isNullOrEmpty()) {
+                try {
+                    val obj = JSONObject(raw)
+                    ok = obj.optBoolean("ok", false)
+                    parsed = parseBadgeJson(obj.optJSONObject("badge"))
+                } catch (_: Throwable) {
+                }
+            }
+            if (ok && parsed != null) {
+                updateBadgeCacheEntry(uid, parsed, hasBadgeField = true)
+                notifyBadgeInterfacesChanged()
+            }
+            AndroidUtilities.runOnUIThread { callback(ok && parsed != null, parsed) }
+        }
+    }
+
+    @JvmStatic
+    fun revokeSupporterBadgeAsync(account: Int, callback: (Boolean) -> Unit) {
+        val uid = UserConfig.getInstance(account).clientUserId
+        if (uid <= 0L) {
+            AndroidUtilities.runOnUIThread { callback(false) }
+            return
+        }
+        Utilities.globalQueue.postRunnable {
+            val token = ensureSessionTokenBlocking(account)
+            if (token.isNullOrEmpty()) {
+                AndroidUtilities.runOnUIThread { callback(false) }
+                return@postRunnable
+            }
+            val raw = httpFallback("DELETE", "/v1/badge/claim", null, token)
+            val ok = try {
+                !raw.isNullOrEmpty() && JSONObject(raw).optBoolean("ok", false)
+            } catch (_: Throwable) {
+                false
+            }
+            if (ok) {
+                updateBadgeCacheEntry(uid, null, hasBadgeField = true)
+                notifyBadgeInterfacesChanged()
+            }
+            AndroidUtilities.runOnUIThread { callback(ok) }
         }
     }
 
@@ -569,7 +846,8 @@ object RustPresenceSync {
                     raw = httpFallback("POST", "/v1/presence/batch", body)
                 }
                 if (!raw.isNullOrEmpty()) {
-                    val items = JSONObject(raw).optJSONObject("items")
+                    val rootObj = JSONObject(raw)
+                    val items = rootObj.optJSONObject("items")
                     if (items != null) {
                         val keys = items.keys()
                         while (keys.hasNext()) {
@@ -595,6 +873,22 @@ object RustPresenceSync {
                                     outMap[uid] = null
                                 }
                             }
+                        }
+                    }
+                    val badgesObj = rootObj.optJSONObject("badges")
+                    if (badgesObj != null) {
+                        var anyBadgeChanged = false
+                        val bKeys = badgesObj.keys()
+                        while (bKeys.hasNext()) {
+                            val k = bKeys.next()
+                            val uid = k.toLongOrNull() ?: continue
+                            val parsedBadge = parseBadgeJson(badgesObj.optJSONObject(k))
+                            if (updateBadgeCacheEntry(uid, parsedBadge, hasBadgeField = true)) {
+                                anyBadgeChanged = true
+                            }
+                        }
+                        if (anyBadgeChanged) {
+                            notifyBadgeInterfacesChanged()
                         }
                     }
                 }

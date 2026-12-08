@@ -1,0 +1,844 @@
+/**
+ * This file is part of RustGram for Android.
+ * It is licensed under GNU GPL v. 2 or later.
+ * You should have received a copy of the license in this archive (see LICENSE).
+ *
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ */
+
+package me.s0nd3r.rustgram.core;
+
+import static org.telegram.messenger.AndroidUtilities.dp;
+import static org.telegram.messenger.LocaleController.getString;
+
+import android.animation.ObjectAnimator;
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+
+import androidx.annotation.Keep;
+import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.BaseFragment;
+import org.telegram.ui.ActionBar.SimpleActionBarMenu;
+import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.ActionBar.ThemeDescription;
+import org.telegram.ui.Cells.HeaderCell;
+import org.telegram.ui.Cells.ShadowSectionCell;
+import org.telegram.ui.Cells.TextCell;
+import org.telegram.ui.Cells.TextInfoPrivacyCell;
+import org.telegram.ui.Cells.ThemePreviewMessagesCell;
+import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.RLottieDrawable;
+import org.telegram.ui.Components.RecyclerListView;
+import org.telegram.ui.Components.SimpleThemeDescription;
+import org.telegram.ui.DialogsActivity;
+import org.telegram.ui.ThemeActivity;
+
+import java.util.ArrayList;
+
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
+
+public class RustThemePickerActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
+
+    private static final int MENU_DAY_NIGHT = 1;
+
+    private static final int[] CURATED_ACCENTS = new int[]{
+            0,          // Preset Default
+            0xFFF48444, // Rust Orange
+            0xFF2481CC, // Telegram Blue
+            0xFF00A8E8, // Cyan
+            0xFF5E6AD2, // Indigo
+            0xFF9B5DE5, // Violet
+            0xFFEC4899, // Rose
+            0xFF10B981, // Emerald
+            0xFFF59E0B, // Amber
+            0xFFEF4444  // Crimson
+    };
+
+    private static class PresetEntry {
+        final String id;
+        final String label;
+        final boolean dark;
+        final int wpTop;
+        final int wpBottom;
+        final int actionBar;
+        final int bubbleIn;
+        final int bubbleOut;
+        final int accent;
+
+        PresetEntry(String id, String label, boolean dark, int wpTop, int wpBottom, int actionBar, int bubbleIn, int bubbleOut, int accent) {
+            this.id = id;
+            this.label = label;
+            this.dark = dark;
+            this.wpTop = wpTop;
+            this.wpBottom = wpBottom;
+            this.actionBar = actionBar;
+            this.bubbleIn = bubbleIn;
+            this.bubbleOut = bubbleOut;
+            this.accent = accent;
+        }
+    }
+
+    private final ArrayList<PresetEntry> presetEntries = new ArrayList<>();
+
+    private RecyclerListView listView;
+    private ListAdapter listAdapter;
+    private RecyclerListView presetsRecyclerView;
+    private PresetsAdapter presetsAdapter;
+    private RecyclerListView accentsRecyclerView;
+    private AccentsAdapter accentsAdapter;
+    private ThemePreviewMessagesCell previewMessagesCell;
+
+    private RLottieDrawable sunDrawable;
+    private SimpleActionBarMenuItem dayNightItem;
+    private boolean lastIsDark;
+
+    private int selectThemeHeaderRow;
+    private int previewRow;
+    private int presetsRow;
+    private int accentsRow;
+    private int schemeInfoRow;
+    private int optionsHeaderRow;
+    private int uiStyleRow;
+    private int browseTelegramThemesRow;
+    private int autoNightRow;
+    private int lastShadowRow;
+    private int rowCount;
+
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
+    public boolean onFragmentCreate() {
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.didSetNewTheme);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.needSetDayNightTheme);
+        rebuildPresetEntries();
+        updateRows(false);
+        return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewTheme);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.needSetDayNightTheme);
+        super.onFragmentDestroy();
+    }
+
+    private void rebuildPresetEntries() {
+        presetEntries.clear();
+        boolean darkNow = Theme.isCurrentThemeDark();
+        int customAccent = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb();
+        int autoAccent = customAccent != 0 ? customAccent : 0xFFF48444;
+        presetEntries.add(new PresetEntry(
+                RustThemeController.SCHEME_AUTO_RUST,
+                getString(R.string.Auto),
+                darkNow,
+                darkNow ? 0xFF0A0A0D : 0xFFE6ECF5,
+                darkNow ? 0xFF1A1412 : 0xFFF5ECE6,
+                darkNow ? 0xFF000000 : 0xFFEFF1F5,
+                darkNow ? 0xFF1C1C20 : 0xFFFFFFFF,
+                darkNow ? 0xFFA84412 : 0xFFFCE8DA,
+                autoAccent
+        ));
+        int sysAccent = customAccent != 0 ? customAccent : 0xFF2481CC;
+        presetEntries.add(new PresetEntry(
+                "",
+                "Telegram",
+                darkNow,
+                darkNow ? 0xFF1A2634 : 0xFFCADBF0,
+                darkNow ? 0xFF111923 : 0xFFDAE8D5,
+                darkNow ? 0xFF212D3B : 0xFF517DA2,
+                darkNow ? 0xFF233040 : 0xFFFFFFFF,
+                darkNow ? 0xFF3E6189 : 0xFFEEFFDE,
+                sysAccent
+        ));
+
+        ArrayList<PickerPresetItem> raw = new ArrayList<>(RustThemeController.getPickerPresetItems());
+        // Show matching polarity presets first, then opposite polarity presets
+        for (int pass = 0; pass < 2; pass++) {
+            boolean targetDark = pass == 0 ? darkNow : !darkNow;
+            for (PickerPresetItem p : raw) {
+                if (p.getDark() != targetDark) continue;
+                int top = p.getCanvasArgb();
+                int bot = ColorUtils.blendARGB(p.getSurfaceArgb(), p.getAccentArgb(), 0.16f);
+                presetEntries.add(new PresetEntry(
+                        p.getId(),
+                        compactLabel(p.getName()),
+                        p.getDark(),
+                        top,
+                        bot,
+                        p.getActionBarArgb(),
+                        p.getBubbleInArgb(),
+                        p.getBubbleOutArgb(),
+                        p.getAccentArgb()
+                ));
+            }
+        }
+    }
+
+    private static String compactLabel(String name) {
+        return name.replace(" (Light)", "").trim();
+    }
+
+    private void updateRows(boolean notify) {
+        rowCount = 0;
+        selectThemeHeaderRow = rowCount++;
+        previewRow = rowCount++;
+        presetsRow = rowCount++;
+        accentsRow = rowCount++;
+        schemeInfoRow = rowCount++;
+        optionsHeaderRow = rowCount++;
+        uiStyleRow = rowCount++;
+        browseTelegramThemesRow = rowCount++;
+        autoNightRow = rowCount++;
+        lastShadowRow = rowCount++;
+        if (notify && listAdapter != null) {
+            listAdapter.notifyDataSetChanged();
+        }
+    }
+
+    @Override
+    public View createView(Context context) {
+        setHasOwnBackground(true);
+        lastIsDark = Theme.isCurrentThemeDark();
+
+        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        simpleActionBar.setTitle(getString(R.string.ColorTheme));
+        SimpleActionBarMenu menu = simpleActionBar.createMenu();
+        sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
+        sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
+        sunDrawable.setCurrentFrame(lastIsDark ? sunDrawable.getFramesCount() - 1 : 0);
+        dayNightItem = menu.addItem(MENU_DAY_NIGHT, sunDrawable);
+        updateSunTint();
+
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+            @Override
+            public void onItemClick(int id) {
+                if (id == -1) {
+                    finishFragment();
+                } else if (id == MENU_DAY_NIGHT) {
+                    toggleDayNight();
+                }
+            }
+        });
+
+        FrameLayout root = new FrameLayout(context);
+        ThemeBind.backgroundColor(root, Theme.key_windowBackgroundGray);
+        fragmentView = root;
+
+        listView = new RecyclerListView(context);
+        listView.setSections();
+        listView.setSectionsDrawBackground(true);
+        listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
+        listView.setVerticalScrollBarEnabled(false);
+        listView.setAdapter(listAdapter = new ListAdapter(context));
+        listView.setOnItemClickListener((view, position) -> {
+            if (position == uiStyleRow) {
+                RustThemeController.showUiStyleDialog(this, view, () -> {
+                    if (listAdapter != null) listAdapter.notifyItemChanged(uiStyleRow);
+                });
+            } else if (position == browseTelegramThemesRow) {
+                presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_THEMES_BROWSER));
+            } else if (position == autoNightRow) {
+                presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_NIGHT));
+            }
+        });
+
+        root.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        return fragmentView;
+    }
+
+    private void toggleDayNight() {
+        if (DialogsActivity.switchingTheme) {
+            return;
+        }
+        boolean toDark = !Theme.isCurrentThemeDark();
+        sunDrawable.setCustomEndFrame(toDark ? sunDrawable.getFramesCount() - 1 : 0);
+        if (dayNightItem != null && dayNightItem.getIconView() != null) {
+            dayNightItem.getIconView().playAnimation();
+        }
+        RustThemeController.toggleDayNightSmooth(this, toDark, dayNightItem != null ? dayNightItem.getIconView() : null);
+    }
+
+    private void updateSunTint() {
+        if (sunDrawable != null) {
+            sunDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon), PorterDuff.Mode.SRC_IN));
+        }
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.didSetNewTheme || id == NotificationCenter.needSetDayNightTheme) {
+            onThemeColorsChanged();
+        }
+    }
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        boolean darkNow = Theme.isCurrentThemeDark();
+        if (darkNow != lastIsDark) {
+            lastIsDark = darkNow;
+            rebuildPresetEntries();
+            if (presetsAdapter != null) {
+                presetsAdapter.notifyDataSetChanged();
+            }
+            if (sunDrawable != null && !sunDrawable.isRunning()) {
+                sunDrawable.setCurrentFrame(darkNow ? sunDrawable.getFramesCount() - 1 : 0);
+            }
+        }
+        updateSunTint();
+        if (simpleActionBar != null) {
+            simpleActionBar.updateColors();
+        }
+        if (listView != null) {
+            for (int i = 0; i < listView.getChildCount(); i++) {
+                View child = listView.getChildAt(i);
+                if (child instanceof Theme.Colorable) {
+                    ((Theme.Colorable) child).updateColors();
+                } else if (child instanceof TextCell) {
+                    ((TextCell) child).updateColors();
+                } else if (child instanceof HeaderCell) {
+                    child.invalidate();
+                }
+            }
+            listView.invalidate();
+        }
+        if (previewMessagesCell != null) {
+            previewMessagesCell.invalidate();
+        }
+        if (presetsRecyclerView != null) {
+            for (int i = 0; i < presetsRecyclerView.getChildCount(); i++) {
+                View c = presetsRecyclerView.getChildAt(i);
+                if (c instanceof PresetCardView) {
+                    ((PresetCardView) c).updateSelection(true);
+                }
+            }
+        }
+        if (accentsRecyclerView != null) {
+            for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
+                View c = accentsRecyclerView.getChildAt(i);
+                if (c instanceof AccentDotView) {
+                    ((AccentDotView) c).updateCheckedState(true);
+                }
+            }
+        }
+    }
+
+    @Override
+    public ArrayList<ThemeDescription> getThemeDescriptions() {
+        ArrayList<ThemeDescription> descriptions = new ArrayList<>();
+        descriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{TextCell.class, HeaderCell.class, RecyclerListView.class}, null, null, null, Theme.key_windowBackgroundWhite));
+        descriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_BACKGROUNDFILTER, new Class[]{ShadowSectionCell.class, TextInfoPrivacyCell.class}, null, null, null, Theme.key_windowBackgroundGrayShadow));
+        descriptions.add(new ThemeDescription(listView, 0, new Class[]{HeaderCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueHeader));
+        descriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlackText));
+        descriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCell.class}, new String[]{"valueTextView"}, null, null, null, Theme.key_windowBackgroundWhiteValueText));
+        descriptions.add(new ThemeDescription(listView, 0, new Class[]{TextCell.class}, new String[]{"imageView"}, null, null, null, Theme.key_windowBackgroundWhiteGrayIcon));
+        descriptions.add(new ThemeDescription(listView, 0, new Class[]{TextInfoPrivacyCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteGrayText4));
+        descriptions.addAll(SimpleThemeDescription.createThemeDescriptions(
+                this::onThemeColorsChanged,
+                Theme.key_windowBackgroundGray,
+                Theme.key_windowBackgroundWhite,
+                Theme.key_chat_wallpaper,
+                Theme.key_chat_wallpaper_gradient_to1,
+                Theme.key_chat_wallpaper_gradient_to2,
+                Theme.key_chat_inBubble,
+                Theme.key_chat_outBubble,
+                Theme.key_actionBarDefault,
+                Theme.key_actionBarDefaultTitle,
+                Theme.key_actionBarDefaultIcon,
+                Theme.key_windowBackgroundWhiteBlueText4
+        ));
+        return descriptions;
+    }
+
+    private class ListAdapter extends RecyclerListView.SelectionAdapter {
+        private static final int TYPE_HEADER = 0;
+        private static final int TYPE_PREVIEW = 1;
+        private static final int TYPE_PRESETS = 2;
+        private static final int TYPE_ACCENTS = 3;
+        private static final int TYPE_INFO = 4;
+        private static final int TYPE_TEXT = 5;
+        private static final int TYPE_SHADOW = 6;
+
+        private final Context mContext;
+
+        ListAdapter(Context context) {
+            mContext = context;
+        }
+
+        @Override
+        public int getItemCount() {
+            return rowCount;
+        }
+
+        @Override
+        public boolean isEnabled(RecyclerView.ViewHolder holder) {
+            return holder.getItemViewType() == TYPE_TEXT;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            if (position == selectThemeHeaderRow || position == optionsHeaderRow) return TYPE_HEADER;
+            if (position == previewRow) return TYPE_PREVIEW;
+            if (position == presetsRow) return TYPE_PRESETS;
+            if (position == accentsRow) return TYPE_ACCENTS;
+            if (position == schemeInfoRow) return TYPE_INFO;
+            if (position == lastShadowRow) return TYPE_SHADOW;
+            return TYPE_TEXT;
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View view;
+            switch (viewType) {
+                case TYPE_HEADER:
+                    view = new HeaderCell(mContext);
+                    break;
+                case TYPE_PREVIEW:
+                    ThemePreviewMessagesCell cell = new ThemePreviewMessagesCell(mContext, parentLayout, 0) {
+                        @Override
+                        public boolean onInterceptTouchEvent(MotionEvent e) {
+                            if (getParent() != null && getParent().getParent() != null) {
+                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
+                            }
+                            return super.onInterceptTouchEvent(e);
+                        }
+                    };
+                    cell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                    previewMessagesCell = cell;
+                    view = cell;
+                    break;
+                case TYPE_PRESETS: {
+                    presetsRecyclerView = new RecyclerListView(mContext) {
+                        @Override
+                        public boolean onInterceptTouchEvent(MotionEvent e) {
+                            if (getParent() != null && getParent().getParent() != null) {
+                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
+                            }
+                            return super.onInterceptTouchEvent(e);
+                        }
+
+                        @Override
+                        public Integer getSelectorColor(int position) {
+                            return 0;
+                        }
+                    };
+                    presetsRecyclerView.setSelectorDrawableColor(0);
+                    presetsRecyclerView.setClipChildren(false);
+                    presetsRecyclerView.setClipToPadding(false);
+                    presetsRecyclerView.setPadding(dp(11), dp(8), dp(11), dp(8));
+                    presetsRecyclerView.setLayoutManager(new LinearLayoutManager(mContext, LinearLayoutManager.HORIZONTAL, false));
+                    presetsRecyclerView.setAdapter(presetsAdapter = new PresetsAdapter(mContext));
+                    presetsRecyclerView.setOnItemClickListener((v, pos) -> {
+                        if (pos < 0 || pos >= presetEntries.size()) return;
+                        PresetEntry entry = presetEntries.get(pos);
+                        smoothScrollCenter(presetsRecyclerView, v);
+                        RustThemeController.applyColorScheme(entry.id, RustThemePickerActivity.this, v, true);
+                        for (int i = 0; i < presetsRecyclerView.getChildCount(); i++) {
+                            View child = presetsRecyclerView.getChildAt(i);
+                            if (child instanceof PresetCardView) {
+                                ((PresetCardView) child).updateSelection(true);
+                            }
+                        }
+                    });
+                    view = presetsRecyclerView;
+                    view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
+                    break;
+                }
+                case TYPE_ACCENTS: {
+                    accentsRecyclerView = new RecyclerListView(mContext) {
+                        @Override
+                        public boolean onInterceptTouchEvent(MotionEvent e) {
+                            if (getParent() != null && getParent().getParent() != null) {
+                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
+                            }
+                            return super.onInterceptTouchEvent(e);
+                        }
+
+                        @Override
+                        public Integer getSelectorColor(int position) {
+                            return 0;
+                        }
+                    };
+                    accentsRecyclerView.setSelectorDrawableColor(0);
+                    accentsRecyclerView.setPadding(dp(11), 0, dp(11), 0);
+                    accentsRecyclerView.setClipToPadding(false);
+                    accentsRecyclerView.setLayoutManager(new LinearLayoutManager(mContext, LinearLayoutManager.HORIZONTAL, false));
+                    accentsRecyclerView.setAdapter(accentsAdapter = new AccentsAdapter(mContext));
+                    accentsRecyclerView.setOnItemClickListener((v, pos) -> {
+                        if (pos < 0 || pos >= CURATED_ACCENTS.length) return;
+                        int selectedArgb = CURATED_ACCENTS[pos];
+                        smoothScrollCenter(accentsRecyclerView, v);
+                        RustThemeController.applyCustomAccent(selectedArgb, RustThemePickerActivity.this);
+                        for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
+                            View child = accentsRecyclerView.getChildAt(i);
+                            if (child instanceof AccentDotView) {
+                                ((AccentDotView) child).updateCheckedState(true);
+                            }
+                        }
+                        if (presetsAdapter != null) {
+                            presetsAdapter.notifyDataSetChanged();
+                        }
+                    });
+                    view = accentsRecyclerView;
+                    view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)));
+                    break;
+                }
+                case TYPE_INFO:
+                    view = new TextInfoPrivacyCell(mContext);
+                    break;
+                case TYPE_SHADOW:
+                    view = new ShadowSectionCell(mContext);
+                    break;
+                case TYPE_TEXT:
+                default:
+                    view = new TextCell(mContext);
+                    break;
+            }
+            return new RecyclerListView.Holder(view);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            switch (holder.getItemViewType()) {
+                case TYPE_HEADER: {
+                    HeaderCell cell = (HeaderCell) holder.itemView;
+                    cell.setText(position == selectThemeHeaderRow
+                            ? getString(R.string.SelectTheme)
+                            : getString(R.string.OtherSettings));
+                    break;
+                }
+                case TYPE_INFO: {
+                    ((TextInfoPrivacyCell) holder.itemView).setText(getString(R.string.RG_ColorScheme_Desc));
+                    break;
+                }
+                case TYPE_TEXT: {
+                    TextCell cell = (TextCell) holder.itemView;
+                    if (position == uiStyleRow) {
+                        cell.setTextAndValueAndIcon(
+                                getString(R.string.RG_UiStyle),
+                                RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()),
+                                R.drawable.msg_theme,
+                                true
+                        );
+                    } else if (position == browseTelegramThemesRow) {
+                        cell.setTextAndIcon(getString(R.string.BrowseThemes), R.drawable.msg_colors, true);
+                    } else if (position == autoNightRow) {
+                        boolean enabled = Theme.selectedAutoNightType != Theme.AUTO_NIGHT_TYPE_NONE;
+                        String val = enabled ? Theme.getCurrentNightThemeName() : getString(R.string.AutoNightThemeOff);
+                        cell.setTextAndValueAndIcon(getString(R.string.AutoNightTheme), val, R.drawable.menu_night_mode_24, false);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    private static void smoothScrollCenter(RecyclerListView rv, View child) {
+        int left = child.getLeft();
+        int right = child.getRight();
+        int extra = dp(48);
+        if (left - extra < 0) {
+            rv.smoothScrollBy(left - extra, 0);
+        } else if (right + extra > rv.getMeasuredWidth()) {
+            rv.smoothScrollBy(right + extra - rv.getMeasuredWidth(), 0);
+        }
+    }
+
+    private class PresetsAdapter extends RecyclerListView.SelectionAdapter {
+        private final Context context;
+
+        PresetsAdapter(Context context) {
+            this.context = context;
+        }
+
+        @Override
+        public boolean isEnabled(RecyclerView.ViewHolder holder) {
+            return false;
+        }
+
+        @Override
+        public int getItemCount() {
+            return presetEntries.size();
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new RecyclerListView.Holder(new PresetCardView(context));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            PresetCardView card = (PresetCardView) holder.itemView;
+            card.bind(presetEntries.get(position));
+        }
+    }
+
+    private class PresetCardView extends FrameLayout {
+        private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF cardRect = new RectF();
+        private final RectF innerRect = new RectF();
+        private final RectF bubbleRect = new RectF();
+
+        private PresetEntry entry;
+        private float selectionProgress;
+        private ObjectAnimator animator;
+
+        PresetCardView(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(dp(2.5f));
+            titlePaint.setTextSize(dp(11.5f));
+            titlePaint.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
+        }
+
+        void bind(PresetEntry e) {
+            this.entry = e;
+            updateSelection(false);
+            invalidate();
+        }
+
+        void updateSelection(boolean animated) {
+            if (entry == null) return;
+            boolean selected = TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id);
+            float target = selected ? 1f : 0f;
+            if (animator != null) {
+                animator.cancel();
+            }
+            if (animated && isAttachedToWindow()) {
+                animator = ObjectAnimator.ofFloat(this, "selectionProgress", target);
+                animator.setDuration(220);
+                animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+                animator.start();
+            } else {
+                setSelectionProgress(target);
+            }
+        }
+
+        @Keep
+        public void setSelectionProgress(float progress) {
+            this.selectionProgress = progress;
+            invalidate();
+        }
+
+        @Keep
+        public float getSelectionProgress() {
+            return selectionProgress;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(
+                    MeasureSpec.makeMeasureSpec(dp(86), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(dp(136), MeasureSpec.EXACTLY)
+            );
+        }
+
+        @Override
+        protected void onDraw(@NonNull Canvas canvas) {
+            if (entry == null) return;
+            int w = getMeasuredWidth();
+            float cardLeft = dp(4);
+            float cardTop = dp(4);
+            float cardRight = w - dp(4);
+            float cardBottom = dp(98);
+
+            innerRect.set(cardLeft + dp(3), cardTop + dp(3), cardRight - dp(3), cardBottom - dp(3));
+            cardPaint.setShader(new LinearGradient(
+                    innerRect.left, innerRect.top, innerRect.left, innerRect.bottom,
+                    entry.wpTop, entry.wpBottom, Shader.TileMode.CLAMP
+            ));
+            canvas.drawRoundRect(innerRect, dp(8), dp(8), cardPaint);
+
+            // Top miniature action bar band
+            barPaint.setColor(entry.actionBar);
+            canvas.save();
+            android.graphics.Path clip = new android.graphics.Path();
+            clip.addRoundRect(innerRect, dp(8), dp(8), android.graphics.Path.Direction.CW);
+            canvas.clipPath(clip);
+            canvas.drawRect(innerRect.left, innerRect.top, innerRect.right, innerRect.top + dp(14), barPaint);
+
+            // Incoming pill bubble (left)
+            bubblePaint.setColor(entry.bubbleIn);
+            bubbleRect.set(innerRect.left + dp(6), innerRect.top + dp(24), innerRect.left + dp(46), innerRect.top + dp(42));
+            canvas.drawRoundRect(bubbleRect, dp(8), dp(8), bubblePaint);
+
+            // Outgoing pill bubble (right)
+            int customAccent = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb();
+            int effectiveAccent = customAccent != 0 && entry.id.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId())
+                    ? customAccent : entry.accent;
+            bubblePaint.setColor(entry.bubbleOut);
+            bubbleRect.set(innerRect.right - dp(46), innerRect.top + dp(48), innerRect.right - dp(6), innerRect.top + dp(66));
+            canvas.drawRoundRect(bubbleRect, dp(8), dp(8), bubblePaint);
+
+            // Tiny subtle accent pill accent bottom-right of bubble
+            bubblePaint.setColor(effectiveAccent);
+            canvas.drawCircle(innerRect.left + dp(12), innerRect.bottom - dp(10), dp(4.5f), bubblePaint);
+            canvas.restore();
+
+            // Unselected subtle outline
+            strokePaint.setColor(entry.dark ? 0x26FFFFFF : 0x1F000000);
+            strokePaint.setStrokeWidth(dp(1));
+            canvas.drawRoundRect(innerRect, dp(8), dp(8), strokePaint);
+
+            // Selected stock-Telegram ring
+            if (selectionProgress > 0f) {
+                cardRect.set(cardLeft, cardTop, cardRight, cardBottom);
+                strokePaint.setColor(effectiveAccent);
+                strokePaint.setStrokeWidth(dp(2.5f));
+                strokePaint.setAlpha(Math.round(255 * selectionProgress));
+                canvas.drawRoundRect(cardRect, dp(10.5f), dp(10.5f), strokePaint);
+                strokePaint.setAlpha(255);
+            }
+
+            boolean selected = TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id);
+            titlePaint.setColor(Theme.getColor(selected ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteGrayText));
+            CharSequence label = TextUtils.ellipsize(entry.label, titlePaint, w - dp(4), TextUtils.TruncateAt.END);
+            float tw = titlePaint.measureText(label, 0, label.length());
+            canvas.drawText(label, 0, label.length(), (w - tw) / 2f, dp(116), titlePaint);
+        }
+    }
+
+    private class AccentsAdapter extends RecyclerListView.SelectionAdapter {
+        private final Context context;
+
+        AccentsAdapter(Context context) {
+            this.context = context;
+        }
+
+        @Override
+        public boolean isEnabled(RecyclerView.ViewHolder holder) {
+            return false;
+        }
+
+        @Override
+        public int getItemCount() {
+            return CURATED_ACCENTS.length;
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new RecyclerListView.Holder(new AccentDotView(context));
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            ((AccentDotView) holder.itemView).setColorArgb(CURATED_ACCENTS[position]);
+        }
+    }
+
+    private static class AccentDotView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int accentArgb;
+        private float checkedState;
+        private ObjectAnimator animator;
+
+        AccentDotView(Context context) {
+            super(context);
+        }
+
+        void setColorArgb(int argb) {
+            this.accentArgb = argb;
+            updateCheckedState(false);
+        }
+
+        void updateCheckedState(boolean animate) {
+            boolean checked = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb() == accentArgb;
+            float target = checked ? 1f : 0f;
+            if (animator != null) animator.cancel();
+            if (animate && isAttachedToWindow()) {
+                animator = ObjectAnimator.ofFloat(this, "checkedState", target);
+                animator.setDuration(200);
+                animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+                animator.start();
+            } else {
+                setCheckedState(target);
+            }
+        }
+
+        @Keep
+        public void setCheckedState(float v) {
+            checkedState = v;
+            invalidate();
+        }
+
+        @Keep
+        public float getCheckedState() {
+            return checkedState;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(MeasureSpec.makeMeasureSpec(dp(56), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(62), MeasureSpec.EXACTLY));
+        }
+
+        @Override
+        protected void onDraw(@NonNull Canvas canvas) {
+            float radius = dp(19);
+            float cx = getMeasuredWidth() * 0.5f;
+            float cy = getMeasuredHeight() * 0.5f;
+
+            int drawColor = accentArgb != 0 ? accentArgb : Theme.getColor(Theme.key_windowBackgroundWhiteBlueButton);
+            paint.setColor(drawColor);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2.5f));
+            paint.setAlpha(Math.round(255f * checkedState));
+            canvas.drawCircle(cx, cy, radius - 0.5f * paint.getStrokeWidth(), paint);
+
+            paint.setAlpha(255);
+            paint.setStyle(Paint.Style.FILL);
+            if (accentArgb == 0) {
+                // Default accent dot shows crisp two-tone neutral reset ring
+                canvas.drawCircle(cx, cy, radius - dp(4.5f) * checkedState, paint);
+                paint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                canvas.drawCircle(cx, cy, radius * 0.36f, paint);
+            } else {
+                canvas.drawCircle(cx, cy, radius - dp(4.5f) * checkedState, paint);
+            }
+            if (checkedState > 0.05f && accentArgb != 0) {
+                paint.setColor(ColorUtils.calculateLuminance(drawColor) > 0.55 ? 0xFF1C1C1E : Color.WHITE);
+                paint.setAlpha(Math.round(255 * checkedState));
+                canvas.drawCircle(cx, cy, dp(4) * checkedState, paint);
+                paint.setAlpha(255);
+            }
+        }
+    }
+}

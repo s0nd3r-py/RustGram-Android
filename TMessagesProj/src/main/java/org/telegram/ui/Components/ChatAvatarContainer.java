@@ -1180,11 +1180,16 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable getBotVerificationDrawable(long icon, boolean animated, boolean cherrygram) {
-        if (icon == 0) {
+        if (icon == 0 && !cherrygram) {
             return null;
         }
         botVerificationCherrygram = cherrygram;
-        botVerificationDrawable.set(icon, animated);
+        if (cherrygram) {
+            Drawable badgeDrawable = BadgeHelper.createSupporterDrawable(getContext());
+            botVerificationDrawable.set(badgeDrawable, animated);
+        } else {
+            botVerificationDrawable.set(icon, animated);
+        }
         botVerificationDrawable.setColor(getThemedColor(cherrygram ? Theme.key_cgGradient2 : Theme.key_profile_verifiedBackground));
         botVerificationDrawable.offset(0, dp(1));
         return botVerificationDrawable;
@@ -1238,22 +1243,29 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             final boolean showCherrygramStatus = emojiStatusId == 0 && cherryStatusId != 0;
             if (emojiStatusId != 0) {
                 emojiStatusDrawable.set(emojiStatusId, animated);
+                titleTextView.setRightDrawableOnClick(null);
             } else if (showCherrygramStatus) {
-                cherrygramStatusDrawable.set(cherryStatusId, animated);
-                cherrygramStatusDrawable.setParticles(BadgeHelper.hasCherrygramStatusParticles(parentFragment.getCurrentUser()), animated);
+                TLRPC.User currentUser = parentFragment != null ? parentFragment.getCurrentUser() : null;
+                BadgeHelper.setCherrygramStatus(cherrygramStatusDrawable, currentUser, animated);
+                titleTextView.setRightDrawableOnClick(currentUser != null ? v -> uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(parentFragment, currentUser) : null);
             } else {
                 int starDrawable = isCentered() ? R.drawable.msg_premium_badge : R.drawable.msg_premium_liststar;
                 emojiStatusDefaultDrawable = ContextCompat.getDrawable(ApplicationLoader.applicationContext, starDrawable).mutate();
                 ThemeBind.drawableColorFilter(this, emojiStatusDefaultDrawable, Theme.key_profile_verifiedBackground, resourcesProvider, PorterDuff.Mode.MULTIPLY);
                 emojiStatusDrawable.set(emojiStatusDefaultDrawable, animated);
+                titleTextView.setRightDrawableOnClick(null);
             }
             emojiStatusDrawable.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
-            cherrygramStatusDrawable.setColor(getThemedColor(Theme.key_profile_verifiedBackground));
+            TLRPC.User badgeUser = parentFragment != null ? parentFragment.getCurrentUser() : null;
+            cherrygramStatusDrawable.setColor(badgeUser != null
+                    ? BadgeHelper.getEmojiStatusColor(badgeUser.id, getThemedColor(Theme.key_profile_verifiedBackground), false)
+                    : getThemedColor(Theme.key_profile_verifiedBackground));
             titleTextView.setRightDrawable(showCherrygramStatus ? cherrygramStatusDrawable : emojiStatusDrawable);
             rightDrawableIsScamOrVerified = false;
             rightDrawableContentDescription = getString(R.string.AccDescrPremium);
         } else {
             titleTextView.setRightDrawable(null);
+            titleTextView.setRightDrawableOnClick(null);
             rightDrawableContentDescription = null;
         }
         checkActionBar(animated);

@@ -6854,6 +6854,14 @@ public class Theme {
         }
     }
 
+    public static ThemeInfo resolveTargetThemeForDark(boolean dark) {
+        ThemeInfo darkFallback = themesDict.get("Dark Blue");
+        if (dark) {
+            return currentNightTheme != null && currentNightTheme.isDark() ? currentNightTheme : darkFallback;
+        }
+        return defaultTheme != null ? defaultTheme : currentDayTheme;
+    }
+
     public static void applyRustPresetPolarity(boolean dark) {
         applyRustPresetPolarity(dark, true);
     }
@@ -6862,10 +6870,7 @@ public class Theme {
         if (persistPrimary) {
             selectedAutoNightType = AUTO_NIGHT_TYPE_NONE;
             saveAutoNightThemeConfig();
-            ThemeInfo darkFallback = themesDict.get("Dark Blue");
-            ThemeInfo target = dark
-                    ? (currentNightTheme != null && currentNightTheme.isDark() ? currentNightTheme : darkFallback)
-                    : (defaultTheme != null ? defaultTheme : currentDayTheme);
+            ThemeInfo target = resolveTargetThemeForDark(dark);
             if (target != null) {
                 currentDayTheme = target;
                 applyTheme(target, true, false, false);

@@ -4,6 +4,15 @@ export interface Env {
   PET_ROOM: DurableObjectNamespace<PetRoomDO>;
   USER_STATE: DurableObjectNamespace<UserStateDO>;
   JWT_SECRET: string;
+  ADMIN_SECRET?: string;
+}
+
+interface SupporterBadgePayload {
+  tier: "supporter" | "stars" | "gift" | "nft";
+  method: "stars_reaction" | "gift" | "nft" | "manual";
+  note: string;
+  ref: string;
+  granted_at: number;
 }
 
 interface BannerPayload {
@@ -175,12 +184,44 @@ export class UserStateDO extends DurableObject<Env> {
         data BLOB NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS user_badges (
+        user_id TEXT PRIMARY KEY,
+        tier TEXT NOT NULL,
+        method TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        ref TEXT NOT NULL DEFAULT '',
+        granted_at INTEGER NOT NULL
+      );
     `);
     this.initialized = true;
   }
 
-  private readProfile(userId: string, nowSec: number): { banner: BannerPayload | null; presence: PresencePayload | null } {
+  private readBadge(userId: string): SupporterBadgePayload | null {
     this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec<{ tier: string; method: string; note: string; ref: string; granted_at: number }>(
+        "SELECT tier, method, note, ref, granted_at FROM user_badges WHERE user_id = ? LIMIT 1",
+        userId
+      )
+      .toArray();
+    if (rows.length === 0) return null;
+    const r = rows[0];
+    return {
+      tier: (r.tier === "stars" || r.tier === "gift" || r.tier === "nft") ? r.tier : "supporter",
+      method: (r.method === "stars_reaction" || r.method === "gift" || r.method === "nft") ? r.method : "manual",
+      note: String(r.note ?? ""),
+      ref: String(r.ref ?? ""),
+      granted_at: Number(r.granted_at ?? 0),
+    };
+  }
+
+  private readProfile(userId: string, nowSec: number): {
+    banner: BannerPayload | null;
+    presence: PresencePayload | null;
+    badge: SupporterBadgePayload | null;
+  } {
+    this.ensureSchema();
+    const badge = this.readBadge(userId);
     const rows = this.ctx.storage.sql
       .exec<{ banner_json: string | null; presence_json: string | null; presence_expires_at: number }>(
         "SELECT banner_json, presence_json, presence_expires_at FROM user_profiles WHERE user_id = ? LIMIT 1",
@@ -188,7 +229,7 @@ export class UserStateDO extends DurableObject<Env> {
       )
       .toArray();
     if (rows.length === 0) {
-      return { banner: null, presence: null };
+      return { banner: null, presence: null, badge };
     }
     const row = rows[0];
     let banner: BannerPayload | null = null;
@@ -210,7 +251,7 @@ export class UserStateDO extends DurableObject<Env> {
         presence = null;
       }
     }
-    return { banner, presence };
+    return { banner, presence, badge };
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -221,18 +262,60 @@ export class UserStateDO extends DurableObject<Env> {
     if (request.method === "GET" && url.pathname.startsWith("/profile/")) {
       const uid = url.pathname.slice("/profile/".length);
       const data = this.readProfile(uid, nowSec);
-      return jsonResponse({ ok: true, user_id: uid, banner: data.banner, presence: data.presence });
+      return jsonResponse({ ok: true, user_id: uid, banner: data.banner, presence: data.presence, badge: data.badge });
+    }
+
+    if (request.method === "POST" && url.pathname.startsWith("/badge/")) {
+      const uid = url.pathname.slice("/badge/".length);
+      const body = (await request.json()) as Partial<SupporterBadgePayload>;
+      const tier: SupporterBadgePayload["tier"] =
+        body.tier === "stars" || body.tier === "gift" || body.tier === "nft" ? body.tier : "supporter";
+      const method: SupporterBadgePayload["method"] =
+        body.method === "stars_reaction" || body.method === "gift" || body.method === "nft" ? body.method : "manual";
+      const note = String(body.note ?? "").trim().slice(0, 140);
+      const ref = String(body.ref ?? "").trim().slice(0, 200);
+      this.ctx.storage.sql.exec(
+        `INSERT INTO user_badges (user_id, tier, method, note, ref, granted_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           tier = excluded.tier,
+           method = excluded.method,
+           note = excluded.note,
+           ref = excluded.ref,
+           granted_at = excluded.granted_at`,
+        uid,
+        tier,
+        method,
+        note,
+        ref,
+        nowSec
+      );
+      const badge: SupporterBadgePayload = { tier, method, note, ref, granted_at: nowSec };
+      return jsonResponse({ ok: true, user_id: uid, badge });
+    }
+
+    if (request.method === "DELETE" && url.pathname.startsWith("/badge/")) {
+      const uid = url.pathname.slice("/badge/".length);
+      this.ctx.storage.sql.exec("DELETE FROM user_badges WHERE user_id = ?", uid);
+      return jsonResponse({ ok: true, user_id: uid, removed: true });
     }
 
     if (request.method === "POST" && url.pathname === "/batch") {
       const body = (await request.json()) as { user_ids?: string[] };
       const ids = Array.isArray(body.user_ids) ? body.user_ids : [];
       const items: Record<string, PresencePayload | null> = {};
+      const badges: Record<string, SupporterBadgePayload | null> = {};
       if (ids.length > 0) {
         const placeholders = ids.map(() => "?").join(",");
         const rows = this.ctx.storage.sql
           .exec<{ user_id: string; presence_json: string | null; presence_expires_at: number }>(
             `SELECT user_id, presence_json, presence_expires_at FROM user_profiles WHERE user_id IN (${placeholders})`,
+            ...ids
+          )
+          .toArray();
+        const badgeRows = this.ctx.storage.sql
+          .exec<{ user_id: string; tier: string; method: string; note: string; ref: string; granted_at: number }>(
+            `SELECT user_id, tier, method, note, ref, granted_at FROM user_badges WHERE user_id IN (${placeholders})`,
             ...ids
           )
           .toArray();
@@ -251,11 +334,22 @@ export class UserStateDO extends DurableObject<Env> {
           }
           found.set(r.user_id, p);
         }
+        const foundBadges = new Map<string, SupporterBadgePayload>();
+        for (const b of badgeRows) {
+          foundBadges.set(b.user_id, {
+            tier: (b.tier === "stars" || b.tier === "gift" || b.tier === "nft") ? b.tier : "supporter",
+            method: (b.method === "stars_reaction" || b.method === "gift" || b.method === "nft") ? b.method : "manual",
+            note: String(b.note ?? ""),
+            ref: String(b.ref ?? ""),
+            granted_at: Number(b.granted_at ?? 0),
+          });
+        }
         for (const id of ids) {
           items[id] = found.get(id) ?? null;
+          badges[id] = foundBadges.get(id) ?? null;
         }
       }
-      return jsonResponse({ ok: true, items });
+      return jsonResponse({ ok: true, items, badges });
     }
 
     if (request.method === "POST" && url.pathname.startsWith("/presence/")) {
@@ -499,7 +593,7 @@ export default {
         status: 204,
         headers: {
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gradient-1, X-Gradient-2",
         },
       });
@@ -679,7 +773,63 @@ export default {
       return new Response(res.body, { status: res.status, headers });
     }
 
-    if (request.method === "POST" && path === "/v1/presence/batch") {
+      if (request.method === "POST" && path === "/v1/badge/claim") {
+        const uid = await verifySessionToken(request, env.JWT_SECRET);
+        if (!uid) {
+          return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+        }
+        let body: Partial<SupporterBadgePayload>;
+        try {
+          body = (await request.json()) as Partial<SupporterBadgePayload>;
+        } catch {
+          return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+        }
+        const stub = shardStubForUser(env, uid);
+        return stub.fetch(
+          new Request(`https://user-state.internal/badge/${uid}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          })
+        );
+      }
+
+      if (request.method === "DELETE" && path === "/v1/badge/claim") {
+        const uid = await verifySessionToken(request, env.JWT_SECRET);
+        if (!uid) {
+          return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+        }
+        const stub = shardStubForUser(env, uid);
+        return stub.fetch(new Request(`https://user-state.internal/badge/${uid}`, { method: "DELETE" }));
+      }
+
+      if (request.method === "POST" && path === "/v1/badge/grant") {
+        const adminSecret = env.ADMIN_SECRET || env.JWT_SECRET;
+        const auth = request.headers.get("Authorization") ?? "";
+        if (!adminSecret || auth !== `Bearer ${adminSecret}`) {
+          return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+        }
+        let body: { user_id?: string | number } & Partial<SupporterBadgePayload>;
+        try {
+          body = (await request.json()) as { user_id?: string | number } & Partial<SupporterBadgePayload>;
+        } catch {
+          return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
+        }
+        const targetId = String(body.user_id ?? "").trim();
+        if (!isValidUserId(targetId) || targetId === "0") {
+          return jsonResponse({ ok: false, error: "Invalid user_id" }, 400);
+        }
+        const stub = shardStubForUser(env, targetId);
+        return stub.fetch(
+          new Request(`https://user-state.internal/badge/${targetId}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          })
+        );
+      }
+
+      if (request.method === "POST" && path === "/v1/presence/batch") {
       let body: { user_ids?: Array<string | number> };
       try {
         body = (await request.json()) as { user_ids?: Array<string | number> };
@@ -712,6 +862,7 @@ export default {
       }
 
       const items: Record<string, PresencePayload | null> = {};
+      const badges: Record<string, SupporterBadgePayload | null> = {};
       await Promise.all(
         Array.from(byShard.entries()).map(async ([shard, ids]) => {
           const stub = env.USER_STATE.get(env.USER_STATE.idFromName(`dir-${shard.toString()}`), { locationHint: "eeur" });
@@ -723,15 +874,21 @@ export default {
             })
           );
           if (res.ok) {
-            const parsed = (await res.json()) as { items?: Record<string, PresencePayload | null> };
+            const parsed = (await res.json()) as {
+              items?: Record<string, PresencePayload | null>;
+              badges?: Record<string, SupporterBadgePayload | null>;
+            };
             if (parsed.items) {
               Object.assign(items, parsed.items);
+            }
+            if (parsed.badges) {
+              Object.assign(badges, parsed.badges);
             }
           }
         })
       );
 
-      return jsonResponse({ ok: true, items }, 200, { "Cache-Control": "no-store" });
+      return jsonResponse({ ok: true, items, badges }, 200, { "Cache-Control": "no-store" });
     }
 
     return jsonResponse({ ok: false, error: "Not found" }, 404);

@@ -320,34 +320,10 @@ public class ProfileActivityHelper extends BaseController {
             float[] expandAnimatorValues,
             TLRPC.User user
     ) {
-        final long emojiDocumentId = BadgeHelper.getCherrygramStatusId(user);
-
-        if (emojiDocumentId != 0) {
-            nameTextView.setRightDrawable2(profileActivity.getEmojiStatusDrawable(emojiDocumentId, false, BadgeHelper.hasCherrygramStatusParticles(user), 22));
+        if (BadgeHelper.hasSupporterBadge(user)) {
+            nameTextView.setRightDrawable2(profileActivity.getSupporterStatusDrawable(user, false, 22));
             nameTextView.setRightDrawableInside(true);
-
-            nameTextView.setRightDrawable2OnClick(v -> {
-                TLRPC.Document document = AnimatedEmojiDrawable.findDocument(currentAccount, emojiDocumentId);
-                SpannableStringBuilder stringBuilder = new SpannableStringBuilder(AndroidUtilities.replaceTags(formatString(R.string.DP_Donate_Bulletin, UserObject.getUserName(user))));
-
-                BulletinFactory.of(profileActivity).createDonatesBulletin(
-                        document,
-                        stringBuilder,
-                        getString(R.string.LearnMore),
-                        Bulletin.DURATION_PROLONG,
-                        () -> CherrygramPreferencesNavigator.INSTANCE.createDonate(profileActivity)
-                ).show();
-                showDonatorHint(
-                        profileActivity,
-                        nameTextView,
-                        peerColor,
-                        avatarContainer2,
-                        extraHeight,
-                        currentExpanAnimatorFracture,
-                        expandAnimatorValues,
-                        user
-                );
-            });
+            nameTextView.setRightDrawable2OnClick(v -> uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(profileActivity, user));
         }
     }
 
