@@ -243,6 +243,10 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         }
     }
 
+    public static String getLastCheckUpdateTime() {
+        return getString(R.string.UP_LastCheck) + ": " + org.telegram.messenger.LocaleController.formatDateTime(org.telegram.messenger.SharedConfig.lastUpdateCheckTime / 1000, true);
+    }
+
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
