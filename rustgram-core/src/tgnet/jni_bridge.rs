@@ -105,7 +105,7 @@ thread_local! {
 /// `InternalAttachGuard` TLS-replacement race (which calls `DetachCurrentThread`
 /// when replacing a stale guard after attaching).
 fn attach_daemon_env<'a>(vm: &'a JavaVM) -> Option<JNIEnv<'a>> {
-    if let Ok(env) = vm.get_env(jni::JNIVersion::V1_4) {
+    if let Ok(env) = vm.get_env() {
         return Some(env);
     }
     let vm_ptr = vm.get_java_vm_pointer();
