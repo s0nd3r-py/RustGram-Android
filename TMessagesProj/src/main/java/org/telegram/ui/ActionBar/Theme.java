@@ -6862,6 +6862,12 @@ public class Theme {
         return defaultTheme != null ? defaultTheme : currentDayTheme;
     }
 
+    public static void setCurrentDayTheme(ThemeInfo themeInfo) {
+        if (themeInfo != null) {
+            currentDayTheme = themeInfo;
+        }
+    }
+
     public static void applyRustPresetPolarity(boolean dark) {
         applyRustPresetPolarity(dark, true);
     }

@@ -210,7 +210,7 @@ object RustThemeController {
             targetDark = preset?.dark ?: Theme.isCurrentThemeDark()
             targetTheme = Theme.resolveTargetThemeForDark(targetDark)
             if (targetTheme != null) {
-                Theme.currentDayTheme = targetTheme
+                Theme.setCurrentDayTheme(targetTheme)
             }
         }
         if (targetTheme == null) {
@@ -239,15 +239,18 @@ object RustThemeController {
     fun toggleDayNightSmooth(fragment: BaseFragment?, toDark: Boolean, anchorView: View?) {
         prepareForDayNightToggle()
         val targetTheme = Theme.resolveTargetThemeForDark(toDark) ?: return
-        Theme.turnOffAutoNight(fragment)
+        if (fragment != null) {
+            Theme.turnOffAutoNight(fragment)
+        }
         if (anchorView != null && anchorView.isAttachedToWindow && LaunchActivity.instance != null) {
             val pos = IntArray(2)
             anchorView.getLocationInWindow(pos)
             pos[0] += anchorView.measuredWidth / 2
             pos[1] += anchorView.measuredHeight / 2
+            val lottieAnchor = anchorView as? org.telegram.ui.Components.RLottieImageView
             NotificationCenter.getGlobalInstance().postNotificationName(
                 NotificationCenter.needSetDayNightTheme,
-                targetTheme, false, pos, -1, toDark, anchorView
+                targetTheme, false, pos, -1, toDark, lottieAnchor
             )
         } else {
             animateSmoothCrossfade(fragment, targetTheme, false)
