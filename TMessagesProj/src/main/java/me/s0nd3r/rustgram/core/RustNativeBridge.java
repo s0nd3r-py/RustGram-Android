@@ -105,6 +105,10 @@ public final class RustNativeBridge {
 
     public static native boolean nativeBannerSyncIfChanged(String baseUrl, long userId, String token, String bannerJson);
 
+    public static native String nativeBannerUploadImage(String baseUrl, long userId, String token, String grad1, String grad2, byte[] imageBytes);
+
+    public static native byte[] nativeBannerFetchImage(String baseUrl, long userId, String version);
+
     public static native boolean nativePresenceSyncDedup(String baseUrl, long userId, String token, String dedupKey, String presenceJson);
 
     public static native String nativeProfileGetCachedOnly(long userId);

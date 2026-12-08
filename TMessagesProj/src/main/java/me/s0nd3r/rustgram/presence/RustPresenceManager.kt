@@ -7,13 +7,19 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.ChatObject
@@ -30,6 +36,7 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 object RustPresenceManager {
 
     private const val POLL_INTERVAL_MS = 25_000L
+    private const val MUSIC_PAUSE_GRACE_MS = 1_600L
 
     private val knownGamePackages = hashSetOf(
         "com.roblox.client",
@@ -83,7 +90,27 @@ object RustPresenceManager {
     private var activeVoiceChatId = 0L
     private var lastGamePackage = ""
     private var gameStartedAtSec = 0L
+    private var lastMusicKey = ""
+    private var musicStartedAtSec = 0L
+    private var lastMusicActiveMs = 0L
+    private var lastMusicArtKey = ""
+    private var lastMusicArtB64 = ""
     private var lastSubmittedDedup = ""
+    private var registeredObserverAccount = -1
+
+    private val pendingPauseClearRunnable = Runnable {
+        detectAndSyncNow()
+    }
+
+    private val playbackObserver = NotificationCenter.NotificationCenterDelegate { id, _, _ ->
+        when (id) {
+            NotificationCenter.messagePlayingDidStart,
+            NotificationCenter.messagePlayingPlayStateChanged,
+            NotificationCenter.messagePlayingDidReset,
+            NotificationCenter.didStartedCall,
+            NotificationCenter.groupCallUpdated -> detectAndSyncNow()
+        }
+    }
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -95,6 +122,12 @@ object RustPresenceManager {
 
     @JvmStatic
     fun startPolling() {
+        val acc = UserConfig.selectedAccount
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            ensureObserversRegisteredOnMain(acc)
+        } else {
+            AndroidUtilities.runOnUIThread { ensureObserversRegisteredOnMain(acc) }
+        }
         if (started) {
             detectAndSyncNow()
             return
@@ -108,6 +141,41 @@ object RustPresenceManager {
     fun stopPolling() {
         started = false
         AndroidUtilities.cancelRunOnUIThread(pollRunnable)
+        AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            unregisterObservers()
+        } else {
+            AndroidUtilities.runOnUIThread { unregisterObservers() }
+        }
+    }
+
+    private fun ensureObserversRegisteredOnMain(acc: Int) {
+        if (registeredObserverAccount == acc) return
+        unregisterObservers()
+        if (acc < 0) return
+        registeredObserverAccount = acc
+        val nc = NotificationCenter.getInstance(acc)
+        nc.addObserver(playbackObserver, NotificationCenter.messagePlayingDidStart)
+        nc.addObserver(playbackObserver, NotificationCenter.messagePlayingPlayStateChanged)
+        nc.addObserver(playbackObserver, NotificationCenter.messagePlayingDidReset)
+        nc.addObserver(playbackObserver, NotificationCenter.didStartedCall)
+        nc.addObserver(playbackObserver, NotificationCenter.groupCallUpdated)
+    }
+
+    private fun unregisterObservers() {
+        val prev = registeredObserverAccount
+        if (prev >= 0) {
+            try {
+                val nc = NotificationCenter.getInstance(prev)
+                nc.removeObserver(playbackObserver, NotificationCenter.messagePlayingDidStart)
+                nc.removeObserver(playbackObserver, NotificationCenter.messagePlayingPlayStateChanged)
+                nc.removeObserver(playbackObserver, NotificationCenter.messagePlayingDidReset)
+                nc.removeObserver(playbackObserver, NotificationCenter.didStartedCall)
+                nc.removeObserver(playbackObserver, NotificationCenter.groupCallUpdated)
+            } catch (_: Throwable) {
+            }
+            registeredObserverAccount = -1
+        }
     }
 
     @JvmStatic
@@ -325,9 +393,15 @@ object RustPresenceManager {
             if (CherrygramAppearanceConfig.presenceShareMusic) {
                 val playingTrack = detectActiveMusic(ctx)
                 if (playingTrack != null) {
-                    val (trackTitle, artist, pkg) = playingTrack
+                    val (trackTitle, artist, pkg, artB64) = playingTrack
                     val sub = if (artist.isNotEmpty()) artist else LocaleController.getString(R.string.RG_Presence_ListeningMusic)
                     val dedup = "music|$trackTitle|$sub|$pkg"
+                    if (lastMusicKey != dedup || musicStartedAtSec <= 0L) {
+                        lastMusicKey = dedup
+                        musicStartedAtSec = nowSec
+                    }
+                    lastMusicActiveMs = System.currentTimeMillis()
+                    AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
                     lastSubmittedDedup = dedup
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
@@ -336,32 +410,21 @@ object RustPresenceManager {
                         subtitle = sub,
                         extraId = pkg,
                         iconKey = if (pkg.isNotEmpty()) "pkg:$pkg" else "music",
-                        startedAtSec = nowSec
+                        startedAtSec = musicStartedAtSec,
+                        artB64 = artB64
                     )
                     return@postRunnable
                 }
             }
-
-            // Priority 4: Quick Manual Status (with auto-clear expiration timer)
-            val expSec = CherrygramAppearanceConfig.presenceManualExpireAtSec
-            if (expSec > 0L && nowSec >= expSec) {
-                CherrygramAppearanceConfig.presenceManualStatus = ""
-                CherrygramAppearanceConfig.presenceManualExpireAtSec = 0L
-            }
-            val manual = CherrygramAppearanceConfig.presenceManualStatus.trim()
-            if (manual.isNotEmpty()) {
-                val dedup = "manual|$manual"
-                lastSubmittedDedup = dedup
-                RustPresenceSync.syncPresenceAsync(
-                    account = account,
-                    kind = "manual",
-                    title = manual,
-                    subtitle = LocaleController.getString(R.string.RG_Presence_ManualSubtitle),
-                    iconKey = "manual",
-                    startedAtSec = nowSec
-                )
+            val nowMs = System.currentTimeMillis()
+            if (lastMusicKey.isNotEmpty() && nowMs - lastMusicActiveMs < MUSIC_PAUSE_GRACE_MS) {
+                // Grace window prevents activity flicker while skipping tracks / buffering.
+                AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
+                AndroidUtilities.runOnUIThread(pendingPauseClearRunnable, MUSIC_PAUSE_GRACE_MS + 100L)
                 return@postRunnable
             }
+            lastMusicKey = ""
+            musicStartedAtSec = 0L
 
             if (lastSubmittedDedup != "none") {
                 lastSubmittedDedup = "none"
@@ -421,7 +484,78 @@ object RustPresenceManager {
         }
     }
 
-    private fun detectActiveMusic(ctx: Context): Triple<String, String, String>? {
+    private data class DetectedMusic(
+        val title: String,
+        val artist: String,
+        val pkg: String,
+        val artB64: String
+    )
+
+    private fun isActivePlaybackState(state: Int): Boolean {
+        return state == PlaybackState.STATE_PLAYING
+                || state == PlaybackState.STATE_BUFFERING
+                || state == PlaybackState.STATE_CONNECTING
+                || state == PlaybackState.STATE_SKIPPING_TO_NEXT
+                || state == PlaybackState.STATE_SKIPPING_TO_PREVIOUS
+                || state == PlaybackState.STATE_FAST_FORWARDING
+                || state == PlaybackState.STATE_REWINDING
+    }
+
+    private fun encodeSquareThumbB64(bmp: Bitmap): String {
+        return try {
+            val scaled = if (bmp.width != 88 || bmp.height != 88) {
+                Bitmap.createScaledBitmap(bmp, 88, 88, true)
+            } else {
+                bmp
+            }
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 70, baos)
+            if (scaled !== bmp) {
+                scaled.recycle()
+            }
+            val bytes = baos.toByteArray()
+            if (bytes.size > 9000) "" else Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.URL_SAFE)
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun extractMusicArtworkB64(ctx: Context, meta: MediaMetadata, key: String): String {
+        if (lastMusicArtKey == key && lastMusicArtB64.isNotEmpty()) {
+            return lastMusicArtB64
+        }
+        var rawBmp: Bitmap? = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        var ownBmp = false
+        if (rawBmp == null) {
+            val uriStr = meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                ?: meta.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+            if (!uriStr.isNullOrBlank()) {
+                try {
+                    val uri = Uri.parse(uriStr)
+                    ctx.contentResolver.openInputStream(uri)?.use { isStream ->
+                        rawBmp = BitmapFactory.decodeStream(isStream)
+                        ownBmp = rawBmp != null
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        val b64 = rawBmp?.let {
+            val out = encodeSquareThumbB64(it)
+            if (ownBmp && !it.isRecycled) it.recycle()
+            out
+        } ?: ""
+        if (b64.isNotEmpty()) {
+            lastMusicArtKey = key
+            lastMusicArtB64 = b64
+        }
+        return b64
+    }
+
+    private fun detectActiveMusic(ctx: Context): DetectedMusic? {
         // First check Telegram's own MediaController (works without notification listener permission!)
         try {
             val playingMsg = MediaController.getInstance().playingMessageObject
@@ -429,7 +563,7 @@ object RustPresenceManager {
                 val title = playingMsg.musicTitle?.takeIf { it.isNotBlank() } ?: ""
                 val author = playingMsg.musicAuthor?.takeIf { it.isNotBlank() } ?: ""
                 if (title.isNotEmpty()) {
-                    return Triple(title, author, ctx.packageName)
+                    return DetectedMusic(title, author, ctx.packageName, "")
                 }
             }
         } catch (_: Throwable) {
@@ -443,7 +577,7 @@ object RustPresenceManager {
             val controllers = msm.getActiveSessions(comp)
             for (ctrl in controllers) {
                 val st = ctrl.playbackState
-                if (st != null && st.state == PlaybackState.STATE_PLAYING) {
+                if (st != null && isActivePlaybackState(st.state)) {
                     val meta = ctrl.metadata ?: continue
                     val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
                         ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
@@ -455,7 +589,10 @@ object RustPresenceManager {
                     val pkg = ctrl.packageName ?: ""
                     if (isMusicExcluded(pkg)) continue
                     if (knownMusicPackages.contains(pkg) || meta.getString(MediaMetadata.METADATA_KEY_ARTIST) != null) {
-                        return Triple(title.trim(), artist.trim(), pkg)
+                        val tTrim = title.trim()
+                        val aTrim = artist.trim()
+                        val art = extractMusicArtworkB64(ctx, meta, "$tTrim|$aTrim|$pkg")
+                        return DetectedMusic(tTrim, aTrim, pkg, art)
                     }
                 }
             }

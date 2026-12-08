@@ -79,20 +79,34 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var cachedServerTimeSec: Double = 0.0
     private var lastMeasuredBottomInset: Float = -1f
 
+    private class PetTouchSlot(val isCompanion: Boolean) {
+        var pointerId: Int = MotionEvent.INVALID_POINTER_ID
+        var dragging: Boolean = false
+        var downX: Float = 0f
+        var downY: Float = 0f
+
+        val isActive: Boolean
+            get() = pointerId != MotionEvent.INVALID_POINTER_ID
+
+        fun reset() {
+            pointerId = MotionEvent.INVALID_POINTER_ID
+            dragging = false
+        }
+    }
+
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
     private var velocityTracker: VelocityTracker? = null
-    private var draggingPet: Boolean = false
-    private var draggingCompanionPet: Boolean = false
-    private var trackingTouch: Boolean = false
-    private var touchedCompanion: Boolean = false
+    private val primaryTouch = PetTouchSlot(false)
+    private val companionTouch = PetTouchSlot(true)
+    private val touchSlots = arrayOf(primaryTouch, companionTouch)
+    private val isAnyDragging: Boolean
+        get() = primaryTouch.dragging || companionTouch.dragging
     private var realtimeSyncEnabled: Boolean = false
     private var wsPacketSender: ((String) -> Unit)? = null
     private var wsBinarySender: ((ByteArray) -> Unit)? = null
     private var remotePeerJoined: Boolean = false
     private var requireRemotePeerForCompanion: Boolean = true
-    private var downX: Float = 0f
-    private var downY: Float = 0f
     private var lastTapMs: Long = 0L
 
     private val listWindowLoc = IntArray(2)
@@ -143,7 +157,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 return
             }
 
-            if (!draggingPet && abs(pendingScrollDy) < 0.01f) {
+            if (!isAnyDragging && abs(pendingScrollDy) < 0.01f) {
                 val curBottom = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
                 if (lastMeasuredBottomInset >= 0f && abs(curBottom - lastMeasuredBottomInset) > 0.5f) {
                     isSettledIdle = false
@@ -572,7 +586,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             val lastIdx = (newCount - 1) * 4
             hash = hash * 31 + rectsFloatBuf.get(lastIdx + 1).toBits() + colorsIntBuf.get(newCount - 1)
         }
-        val changed = newCount != lastRectCount || hash != lastSubmittedHash || draggingPet || abs(scrollDy) > 0.01f
+        val changed = newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
         lastRectCount = newCount
         lastSubmittedHash = hash
         return changed
@@ -619,30 +633,103 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!shouldRender() || lastRectCount <= 0) {
-            return false
-        }
-        val slopHit = AndroidUtilities.dp(12f).toFloat()
-        val x = event.x
-        val y = event.y
+    private fun findFreeSlotAt(x: Float, y: Float, slopHit: Float): PetTouchSlot? {
         val insidePrimary = x >= (hitLeft - slopHit) && x <= (hitRight + slopHit)
                 && y >= (hitTop - slopHit) && y <= (hitBottom + slopHit)
         val insideCompanion = companionVisible
                 && x >= (compHitLeft - slopHit) && x <= (compHitRight + slopHit)
                 && y >= (compHitTop - slopHit) && y <= (compHitBottom + slopHit)
-        val inside = insidePrimary || insideCompanion
+        if (insidePrimary && !primaryTouch.isActive) return primaryTouch
+        if (insideCompanion && !companionTouch.isActive) return companionTouch
+        return null
+    }
+
+    private fun finishSlotTouch(slot: PetTouchSlot, event: MotionEvent, pointerIndex: Int, canceled: Boolean) {
+        val wasDragging = slot.dragging
+        val pointerId = slot.pointerId
+        val x = if (pointerIndex >= 0 && pointerIndex < event.pointerCount) event.getX(pointerIndex) else slot.downX
+        val y = if (pointerIndex >= 0 && pointerIndex < event.pointerCount) event.getY(pointerIndex) else slot.downY
+        slot.reset()
+
+        if (wasDragging) {
+            var vx = 0f
+            var vy = 0f
+            velocityTracker?.let { vt ->
+                vt.addMovement(event)
+                vt.computeCurrentVelocity(1000, maxFlingVelocity)
+                vx = vt.getXVelocity(pointerId)
+                vy = vt.getYVelocity(pointerId)
+            }
+            try {
+                if (nativeHandle != 0L) {
+                    RustNativeBridge.nativePetDragEndTarget(nativeHandle, slot.isCompanion, vx, vy)
+                    if (realtimeSyncEnabled) {
+                        val binSender = wsBinarySender
+                        val sender = wsPacketSender
+                        if (width > 0 && height > 0) {
+                            val topI = topInsetProvider?.invoke() ?: 0f
+                            val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
+                            val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
+                            if (binSender != null) {
+                                val bin = RustNativeBridge.nativePetBuildThrowBinary(slot.isCompanion, x, y, vx, vy, width.toFloat(), topI, floorY)
+                                if (bin != null) binSender(bin)
+                            } else if (sender != null) {
+                                val pkt = RustNativeBridge.nativePetBuildThrowJson(slot.isCompanion, x, y, vx, vy, width.toFloat(), topI, floorY)
+                                sender(pkt)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        } else if (!canceled) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val isDouble = (now - lastTapMs) < 320L
+            lastTapMs = if (isDouble) 0L else now
+            try {
+                if (nativeHandle != 0L) {
+                    if (isDouble && !slot.isCompanion) {
+                        RustNativeBridge.nativePetNotifyEvent(nativeHandle, EVENT_DOUBLE_TAP)
+                    } else if (slot.isCompanion) {
+                        RustNativeBridge.nativePetTapCompanion(nativeHandle)
+                        if (realtimeSyncEnabled) {
+                            val binSender = wsBinarySender
+                            if (binSender != null) {
+                                val bin = RustNativeBridge.nativePetBuildTapBinary()
+                                if (bin != null) binSender(bin)
+                            } else {
+                                wsPacketSender?.invoke("{\"type\":\"tap_peer\"}")
+                            }
+                        }
+                    } else {
+                        RustNativeBridge.nativePetTap(nativeHandle)
+                    }
+                }
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!shouldRender() || lastRectCount <= 0) {
+            return false
+        }
+        val slopHit = AndroidUtilities.dp(12f).toFloat()
+        val hasActive = primaryTouch.isActive || companionTouch.isActive
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (!inside && !previewMode) {
-                    return false
-                }
-                trackingTouch = true
-                draggingPet = false
-                touchedCompanion = insideCompanion && !insidePrimary
-                downX = x
-                downY = y
+                primaryTouch.reset()
+                companionTouch.reset()
+                val x = event.x
+                val y = event.y
+                val matched = findFreeSlotAt(x, y, slopHit)
+                val slot = matched ?: if (previewMode) primaryTouch else return false
+                slot.pointerId = event.getPointerId(0)
+                slot.downX = x
+                slot.downY = y
+                slot.dragging = false
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply {
                     addMovement(event)
@@ -652,67 +739,54 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 startTicker()
                 return true
             }
-            MotionEvent.ACTION_MOVE -> {
-                if (!trackingTouch) return false
-                velocityTracker?.addMovement(event)
-                if (!draggingPet) {
-                    val dist = kotlin.math.hypot((x - downX).toDouble(), (y - downY).toDouble()).toFloat()
-                    if (dist > touchSlop) {
-                        draggingPet = true
-                        draggingCompanionPet = touchedCompanion
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                        try {
-                            if (nativeHandle != 0L) {
-                                RustNativeBridge.nativePetDragStartTarget(nativeHandle, draggingCompanionPet, x, y)
-                            }
-                            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        } catch (_: Throwable) {
-                        }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val idx = event.actionIndex
+                val x = event.getX(idx)
+                val y = event.getY(idx)
+                val slot = findFreeSlotAt(x, y, slopHit)
+                if (slot != null) {
+                    slot.pointerId = event.getPointerId(idx)
+                    slot.downX = x
+                    slot.downY = y
+                    slot.dragging = false
+                    if (velocityTracker == null) {
+                        velocityTracker = VelocityTracker.obtain()
                     }
+                    velocityTracker?.addMovement(event)
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    isSettledIdle = false
+                    lastStepNs = 0L
+                    startTicker()
+                    return true
                 }
-                if (draggingPet && nativeHandle != 0L) {
-                    try {
-                        RustNativeBridge.nativePetDragMoveTarget(nativeHandle, draggingCompanionPet, x, y)
-                        if (realtimeSyncEnabled) {
-                            val binSender = wsBinarySender
-                            val sender = wsPacketSender
-                            if (width > 0 && height > 0) {
-                                val topI = topInsetProvider?.invoke() ?: 0f
-                                val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
-                                val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
-                                if (binSender != null) {
-                                    val bin = RustNativeBridge.nativePetBuildGrabBinary(draggingCompanionPet, x, y, width.toFloat(), topI, floorY)
-                                    if (bin != null) binSender(bin)
-                                } else if (sender != null) {
-                                    val pkt = RustNativeBridge.nativePetBuildGrabJson(draggingCompanionPet, x, y, width.toFloat(), topI, floorY)
-                                    if (pkt != null) sender(pkt)
-                                }
-                            }
-                        }
-                    } catch (_: Throwable) {
-                    }
-                }
-                return true
+                return hasActive
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!trackingTouch) return false
-                trackingTouch = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                if (draggingPet) {
-                    draggingPet = false
-                    var vx = 0f
-                    var vy = 0f
-                    velocityTracker?.let { vt ->
-                        vt.addMovement(event)
-                        vt.computeCurrentVelocity(1000, maxFlingVelocity)
-                        vx = vt.xVelocity
-                        vy = vt.yVelocity
-                        vt.recycle()
+            MotionEvent.ACTION_MOVE -> {
+                if (!hasActive) return false
+                velocityTracker?.addMovement(event)
+                for (slot in touchSlots) {
+                    if (!slot.isActive) continue
+                    val idx = event.findPointerIndex(slot.pointerId)
+                    if (idx < 0) continue
+                    val x = event.getX(idx)
+                    val y = event.getY(idx)
+                    if (!slot.dragging) {
+                        val dist = kotlin.math.hypot((x - slot.downX).toDouble(), (y - slot.downY).toDouble()).toFloat()
+                        if (dist > touchSlop) {
+                            slot.dragging = true
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                            try {
+                                if (nativeHandle != 0L) {
+                                    RustNativeBridge.nativePetDragStartTarget(nativeHandle, slot.isCompanion, x, y)
+                                }
+                                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            } catch (_: Throwable) {
+                            }
+                        }
                     }
-                    velocityTracker = null
-                    try {
-                        if (nativeHandle != 0L) {
-                            RustNativeBridge.nativePetDragEndTarget(nativeHandle, draggingCompanionPet, vx, vy)
+                    if (slot.dragging && nativeHandle != 0L) {
+                        try {
+                            RustNativeBridge.nativePetDragMoveTarget(nativeHandle, slot.isCompanion, x, y)
                             if (realtimeSyncEnabled) {
                                 val binSender = wsBinarySender
                                 val sender = wsPacketSender
@@ -721,53 +795,58 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                                     val botI = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
                                     val floorY = (height.toFloat() - botI).coerceAtLeast(topI + 48f)
                                     if (binSender != null) {
-                                        val bin = RustNativeBridge.nativePetBuildThrowBinary(draggingCompanionPet, x, y, vx, vy, width.toFloat(), topI, floorY)
+                                        val bin = RustNativeBridge.nativePetBuildGrabBinary(slot.isCompanion, x, y, width.toFloat(), topI, floorY)
                                         if (bin != null) binSender(bin)
                                     } else if (sender != null) {
-                                        val pkt = RustNativeBridge.nativePetBuildThrowJson(draggingCompanionPet, x, y, vx, vy, width.toFloat(), topI, floorY)
-                                        sender(pkt)
+                                        val pkt = RustNativeBridge.nativePetBuildGrabJson(slot.isCompanion, x, y, width.toFloat(), topI, floorY)
+                                        if (pkt != null) sender(pkt)
                                     }
                                 }
                             }
+                        } catch (_: Throwable) {
                         }
-                    } catch (_: Throwable) {
-                    }
-                } else {
-                    velocityTracker?.recycle()
-                    velocityTracker = null
-                    val now = android.os.SystemClock.uptimeMillis()
-                    val isDouble = (now - lastTapMs) < 320L
-                    lastTapMs = if (isDouble) 0L else now
-                    try {
-                        if (nativeHandle != 0L) {
-                            if (isDouble) {
-                                RustNativeBridge.nativePetNotifyEvent(nativeHandle, EVENT_DOUBLE_TAP)
-                            } else if (touchedCompanion) {
-                                RustNativeBridge.nativePetTapCompanion(nativeHandle)
-                                if (realtimeSyncEnabled) {
-                                    val binSender = wsBinarySender
-                                    if (binSender != null) {
-                                        val bin = RustNativeBridge.nativePetBuildTapBinary()
-                                        if (bin != null) binSender(bin)
-                                    } else {
-                                        wsPacketSender?.invoke("{\"type\":\"tap_peer\"}")
-                                    }
-                                }
-                            } else {
-                                RustNativeBridge.nativePetTap(nativeHandle)
-                            }
-                        }
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    } catch (_: Throwable) {
                     }
                 }
+                return true
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                val idx = event.actionIndex
+                val pid = event.getPointerId(idx)
+                val slot = touchSlots.firstOrNull { it.pointerId == pid }
+                if (slot != null) {
+                    finishSlotTouch(slot, event, idx, canceled = false)
+                    val stillActive = primaryTouch.isActive || companionTouch.isActive
+                    if (!stillActive) {
+                        velocityTracker?.recycle()
+                        velocityTracker = null
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    isSettledIdle = false
+                    lastStepNs = 0L
+                    startTicker()
+                    return true
+                }
+                return hasActive
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!hasActive) return false
+                val canceled = event.actionMasked == MotionEvent.ACTION_CANCEL
+                for (slot in touchSlots) {
+                    if (slot.isActive) {
+                        val idx = event.findPointerIndex(slot.pointerId)
+                        finishSlotTouch(slot, event, idx, canceled)
+                    }
+                }
+                velocityTracker?.recycle()
+                velocityTracker = null
+                parent?.requestDisallowInterceptTouchEvent(false)
                 isSettledIdle = false
                 lastStepNs = 0L
                 startTicker()
                 return true
             }
         }
-        return inside
+        return hasActive
     }
 
     private fun ensureHandle() {

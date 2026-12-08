@@ -1,16 +1,80 @@
 package me.s0nd3r.rustgram.presence
 
+import android.content.ComponentName
+import android.content.Context
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.telegram.messenger.Utilities
 
 /**
- * Lightweight NotificationListenerService required by MediaSessionManager.getActiveSessions
- * and triggers fast throttled media presence updates when external players pause/stop/change track.
+ * NotificationListenerService required by MediaSessionManager.getActiveSessions,
+ * subscribing to live MediaSession callbacks for near-instant play/pause/track presence updates.
  */
 class RustMediaNotificationListenerService : NotificationListenerService() {
 
     private var lastTriggerMs: Long = 0L
+    private var lastSyncedState: Int = -1
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var sessionManager: MediaSessionManager? = null
+    private val trackedControllers = ArrayList<MediaController>()
+    private var listenerConnected = false
+
+    private val syncRunnable = Runnable {
+        Utilities.globalQueue.postRunnable {
+            RustPresenceManager.detectAndSyncNow()
+        }
+    }
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val st = state?.state ?: PlaybackState.STATE_NONE
+            if (st == lastSyncedState && st != PlaybackState.STATE_PLAYING && st != PlaybackState.STATE_PAUSED && st != PlaybackState.STATE_STOPPED) {
+                return
+            }
+            lastSyncedState = st
+            scheduleDebouncedSync(180L)
+        }
+
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            scheduleDebouncedSync(220L)
+        }
+
+        override fun onSessionDestroyed() {
+            scheduleDebouncedSync(180L)
+            refreshRegisteredControllers()
+        }
+    }
+
+    private val activeSessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        bindControllers(controllers)
+        scheduleDebouncedSync(180L)
+    }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        listenerConnected = true
+        registerSessionListener()
+        scheduleDebouncedSync(250L)
+    }
+
+    override fun onListenerDisconnected() {
+        listenerConnected = false
+        unregisterSessionListener()
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        listenerConnected = false
+        unregisterSessionListener()
+        mainHandler.removeCallbacks(syncRunnable)
+        super.onDestroy()
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         maybeTriggerMediaRefresh(sbn?.packageName)
@@ -20,13 +84,75 @@ class RustMediaNotificationListenerService : NotificationListenerService() {
         maybeTriggerMediaRefresh(sbn?.packageName)
     }
 
+    private fun registerSessionListener() {
+        try {
+            val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return
+            sessionManager = msm
+            val comp = ComponentName(this, RustMediaNotificationListenerService::class.java)
+            try {
+                msm.removeOnActiveSessionsChangedListener(activeSessionsListener)
+            } catch (_: Throwable) {
+            }
+            msm.addOnActiveSessionsChangedListener(activeSessionsListener, comp, mainHandler)
+            refreshRegisteredControllers()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun refreshRegisteredControllers() {
+        if (!listenerConnected) return
+        try {
+            val msm = sessionManager ?: return
+            val comp = ComponentName(this, RustMediaNotificationListenerService::class.java)
+            bindControllers(msm.getActiveSessions(comp))
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun bindControllers(controllers: List<MediaController>?) {
+        for (c in trackedControllers) {
+            try {
+                c.unregisterCallback(controllerCallback)
+            } catch (_: Throwable) {
+            }
+        }
+        trackedControllers.clear()
+        if (controllers == null) return
+        for (c in controllers) {
+            val pkg = c.packageName ?: ""
+            if (pkg.isEmpty() || !RustPresenceManager.isCandidateMusicPackage(pkg)) continue
+            try {
+                c.registerCallback(controllerCallback, mainHandler)
+                trackedControllers.add(c)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun unregisterSessionListener() {
+        try {
+            sessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener)
+        } catch (_: Throwable) {
+        }
+        for (c in trackedControllers) {
+            try {
+                c.unregisterCallback(controllerCallback)
+            } catch (_: Throwable) {
+            }
+        }
+        trackedControllers.clear()
+    }
+
+    private fun scheduleDebouncedSync(delayMs: Long) {
+        mainHandler.removeCallbacks(syncRunnable)
+        mainHandler.postDelayed(syncRunnable, delayMs)
+    }
+
     private fun maybeTriggerMediaRefresh(pkg: String?) {
         if (pkg.isNullOrEmpty() || !RustPresenceManager.isCandidateMusicPackage(pkg)) return
         val now = System.currentTimeMillis()
-        if (now - lastTriggerMs < 1500L) return
+        if (now - lastTriggerMs < 800L) return
         lastTriggerMs = now
-        Utilities.globalQueue.postRunnable({
-            RustPresenceManager.detectAndSyncNow()
-        }, 350L)
+        scheduleDebouncedSync(220L)
     }
 }

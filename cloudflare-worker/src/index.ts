@@ -1,18 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
 
 export interface Env {
-  RUSTGRAM_KV: KVNamespace;
   PET_ROOM: DurableObjectNamespace<PetRoomDO>;
+  USER_STATE: DurableObjectNamespace<UserStateDO>;
   JWT_SECRET: string;
 }
 
 interface BannerPayload {
   banner_type: "auto" | "custom" | "off";
-  tg_doc_id?: string;
-  access_hash?: string;
-  file_ref_b64?: string;
-  dc_id?: number;
-  doc_size?: number;
+  image_version?: string;
   preview_b64?: string;
   gradient_hex_1: string;
   gradient_hex_2: string;
@@ -20,25 +16,27 @@ interface BannerPayload {
 }
 
 interface PresencePayload {
-  kind: "voice" | "game" | "music" | "manual" | "none";
+  kind: "voice" | "game" | "music";
   title: string;
   subtitle: string;
   extra_id?: string;
   username?: string;
   icon_key?: string;
+  art_b64?: string;
   started_at: number;
   updated_at: number;
 }
 
-interface PresenceCacheEntry {
+interface CachedPresenceRecord {
   hash: string;
   payload: PresencePayload | null;
-  kvWrittenAtSec: number;
-  kvExpiresAtSec: number;
+  expiresAtSec: number;
 }
 
-// Per-isolate memory coalescing cache to avoid redundant KV writes/reads within the 1k writes/day free tier.
-const presenceMemoryCache = new Map<string, PresenceCacheEntry>();
+const DO_SHARDS = 16n;
+const PRESENCE_TTL_SEC = 120;
+const MAX_BANNER_BYTES = 512 * 1024;
+const presenceWriteMemo = new Map<string, CachedPresenceRecord>();
 const encoder = new TextEncoder();
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -127,8 +125,247 @@ function stableHash(input: string): string {
   return (h >>> 0).toString(16);
 }
 
+function hashBytes(bytes: Uint8Array): string {
+  let h = 0x811c9dc5;
+  const step = Math.max(1, Math.floor(bytes.length / 512));
+  for (let i = 0; i < bytes.length; i += step) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= bytes.length;
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
 function isValidUserId(raw: unknown): raw is string {
   return typeof raw === "string" && /^\d{1,20}$/.test(raw);
+}
+
+function sanitizeHexColor(raw: unknown, fallback: string): string {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  return /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/.test(s) ? s.toUpperCase() : fallback;
+}
+
+function shardStubForUser(env: Env, userId: string): DurableObjectStub<UserStateDO> {
+  let shard = 0;
+  try {
+    shard = Number(BigInt(userId) % DO_SHARDS);
+  } catch {
+    shard = 0;
+  }
+  const id = env.USER_STATE.idFromName(`dir-${shard}`);
+  return env.USER_STATE.get(id, { locationHint: "eeur" });
+}
+
+export class UserStateDO extends DurableObject<Env> {
+  private initialized = false;
+
+  private ensureSchema(): void {
+    if (this.initialized) return;
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        user_id TEXT PRIMARY KEY,
+        banner_json TEXT,
+        presence_json TEXT,
+        presence_expires_at INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS banner_images (
+        user_id TEXT PRIMARY KEY,
+        version TEXT NOT NULL,
+        content_type TEXT NOT NULL,
+        data BLOB NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    this.initialized = true;
+  }
+
+  private readProfile(userId: string, nowSec: number): { banner: BannerPayload | null; presence: PresencePayload | null } {
+    this.ensureSchema();
+    const rows = this.ctx.storage.sql
+      .exec<{ banner_json: string | null; presence_json: string | null; presence_expires_at: number }>(
+        "SELECT banner_json, presence_json, presence_expires_at FROM user_profiles WHERE user_id = ? LIMIT 1",
+        userId
+      )
+      .toArray();
+    if (rows.length === 0) {
+      return { banner: null, presence: null };
+    }
+    const row = rows[0];
+    let banner: BannerPayload | null = null;
+    let presence: PresencePayload | null = null;
+    if (row.banner_json) {
+      try {
+        banner = JSON.parse(row.banner_json) as BannerPayload;
+      } catch {
+        banner = null;
+      }
+    }
+    if (row.presence_json && row.presence_expires_at > nowSec) {
+      try {
+        const parsed = JSON.parse(row.presence_json) as PresencePayload & { kind: string };
+        if (parsed.kind === "voice" || parsed.kind === "game" || parsed.kind === "music") {
+          presence = parsed;
+        }
+      } catch {
+        presence = null;
+      }
+    }
+    return { banner, presence };
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    this.ensureSchema();
+    const url = new URL(request.url);
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    if (request.method === "GET" && url.pathname.startsWith("/profile/")) {
+      const uid = url.pathname.slice("/profile/".length);
+      const data = this.readProfile(uid, nowSec);
+      return jsonResponse({ ok: true, user_id: uid, banner: data.banner, presence: data.presence });
+    }
+
+    if (request.method === "POST" && url.pathname === "/batch") {
+      const body = (await request.json()) as { user_ids?: string[] };
+      const ids = Array.isArray(body.user_ids) ? body.user_ids : [];
+      const items: Record<string, PresencePayload | null> = {};
+      if (ids.length > 0) {
+        const placeholders = ids.map(() => "?").join(",");
+        const rows = this.ctx.storage.sql
+          .exec<{ user_id: string; presence_json: string | null; presence_expires_at: number }>(
+            `SELECT user_id, presence_json, presence_expires_at FROM user_profiles WHERE user_id IN (${placeholders})`,
+            ...ids
+          )
+          .toArray();
+        const found = new Map<string, PresencePayload | null>();
+        for (const r of rows) {
+          let p: PresencePayload | null = null;
+          if (r.presence_json && r.presence_expires_at > nowSec) {
+            try {
+              const parsed = JSON.parse(r.presence_json) as PresencePayload & { kind: string };
+              if (parsed.kind === "voice" || parsed.kind === "game" || parsed.kind === "music") {
+                p = parsed;
+              }
+            } catch {
+              p = null;
+            }
+          }
+          found.set(r.user_id, p);
+        }
+        for (const id of ids) {
+          items[id] = found.get(id) ?? null;
+        }
+      }
+      return jsonResponse({ ok: true, items });
+    }
+
+    if (request.method === "POST" && url.pathname.startsWith("/presence/")) {
+      const uid = url.pathname.slice("/presence/".length);
+      const body = (await request.json()) as { payload: PresencePayload | null; expires_at: number };
+      const pJson = body.payload ? JSON.stringify(body.payload) : null;
+      const exp = body.payload ? body.expires_at : 0;
+      this.ctx.storage.sql.exec(
+        `INSERT INTO user_profiles (user_id, banner_json, presence_json, presence_expires_at)
+         VALUES (?, NULL, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           presence_json = excluded.presence_json,
+           presence_expires_at = excluded.presence_expires_at`,
+        uid,
+        pJson,
+        exp
+      );
+      return jsonResponse({ ok: true });
+    }
+
+    if (request.method === "POST" && url.pathname.startsWith("/banner-meta/")) {
+      const uid = url.pathname.slice("/banner-meta/".length);
+      const body = (await request.json()) as Partial<BannerPayload>;
+      const existing = this.readProfile(uid, nowSec).banner;
+      const payload: BannerPayload = {
+        banner_type: body.banner_type === "custom" || body.banner_type === "off" ? body.banner_type : "auto",
+        image_version: body.image_version ?? (body.banner_type === "custom" ? existing?.image_version : undefined),
+        preview_b64: body.preview_b64 ? String(body.preview_b64).slice(0, 8192) : existing?.preview_b64,
+        gradient_hex_1: sanitizeHexColor(body.gradient_hex_1, existing?.gradient_hex_1 ?? "#3390EC"),
+        gradient_hex_2: sanitizeHexColor(body.gradient_hex_2, existing?.gradient_hex_2 ?? "#1C5A99"),
+        updated_at: nowSec,
+      };
+      this.ctx.storage.sql.exec(
+        `INSERT INTO user_profiles (user_id, banner_json, presence_json, presence_expires_at)
+         VALUES (?, ?, NULL, 0)
+         ON CONFLICT(user_id) DO UPDATE SET banner_json = excluded.banner_json`,
+        uid,
+        JSON.stringify(payload)
+      );
+      return jsonResponse({ ok: true, user_id: uid, banner: payload });
+    }
+
+    if (request.method === "POST" && url.pathname.startsWith("/banner-image/")) {
+      const uid = url.pathname.slice("/banner-image/".length);
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_BANNER_BYTES) {
+        return jsonResponse({ ok: false, error: "Invalid banner image size" }, 400);
+      }
+      const ctype = request.headers.get("Content-Type") || "image/jpeg";
+      const g1 = sanitizeHexColor(request.headers.get("X-Gradient-1"), "#3390EC");
+      const g2 = sanitizeHexColor(request.headers.get("X-Gradient-2"), "#1C5A99");
+      const version = `${nowSec.toString(36)}_${hashBytes(bytes)}`;
+
+      this.ctx.storage.sql.exec(
+        `INSERT INTO banner_images (user_id, version, content_type, data, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           version = excluded.version,
+           content_type = excluded.content_type,
+           data = excluded.data,
+           updated_at = excluded.updated_at`,
+        uid,
+        version,
+        ctype,
+        bytes,
+        nowSec
+      );
+
+      const banner: BannerPayload = {
+        banner_type: "custom",
+        image_version: version,
+        gradient_hex_1: g1,
+        gradient_hex_2: g2,
+        updated_at: nowSec,
+      };
+      this.ctx.storage.sql.exec(
+        `INSERT INTO user_profiles (user_id, banner_json, presence_json, presence_expires_at)
+         VALUES (?, ?, NULL, 0)
+         ON CONFLICT(user_id) DO UPDATE SET banner_json = excluded.banner_json`,
+        uid,
+        JSON.stringify(banner)
+      );
+      return jsonResponse({ ok: true, user_id: uid, banner });
+    }
+
+    if (request.method === "GET" && url.pathname.startsWith("/banner-image/")) {
+      const uid = url.pathname.slice("/banner-image/".length);
+      const rows = this.ctx.storage.sql
+        .exec<{ version: string; content_type: string; data: ArrayBuffer }>(
+          "SELECT version, content_type, data FROM banner_images WHERE user_id = ? LIMIT 1",
+          uid
+        )
+        .toArray();
+      if (rows.length === 0) {
+        return jsonResponse({ ok: false, error: "Banner image not found" }, 404);
+      }
+      const row = rows[0];
+      return new Response(row.data, {
+        status: 200,
+        headers: {
+          "Content-Type": row.content_type || "image/jpeg",
+          "ETag": `"${row.version}"`,
+          "Access-Control-Allow-Origin": "*",
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+
+    return jsonResponse({ ok: false, error: "Not found" }, 404);
+  }
 }
 
 export class PetRoomDO extends DurableObject<Env> {
@@ -165,22 +402,18 @@ export class PetRoomDO extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (message instanceof ArrayBuffer) {
-      if (message.byteLength !== 16) {
-        return;
-      }
+      if (message.byteLength !== 16) return;
       for (const peer of this.ctx.getWebSockets()) {
         if (peer === ws) continue;
         try {
           peer.send(message);
         } catch {
-          // runtime cleans up stale sockets
+          // stale socket
         }
       }
       return;
     }
-    if (typeof message !== "string" || message.length > 2048) {
-      return;
-    }
+    if (typeof message !== "string" || message.length > 2048) return;
     if (message === "ping") {
       try {
         ws.send("pong");
@@ -213,7 +446,7 @@ export class PetRoomDO extends DurableObject<Env> {
       try {
         peer.send(out);
       } catch {
-        // Stale socket; runtime cleans up via close/error hook
+        // ignore stale socket
       }
     }
   }
@@ -245,7 +478,7 @@ export class PetRoomDO extends DurableObject<Env> {
     try {
       ws.close(code, reason);
     } catch {
-      // ignore already closed sockets
+      // ignore
     }
   }
 
@@ -267,7 +500,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gradient-1, X-Gradient-2",
         },
       });
     }
@@ -276,7 +509,7 @@ export default {
     const path = url.pathname;
 
     if (request.method === "GET" && path === "/v1/health") {
-      return jsonResponse({ ok: true, service: "rustgram-sync", ts: Date.now() });
+      return jsonResponse({ ok: true, service: "rustgram-sync", storage: "workers-do-sqlite", ts: Date.now() });
     }
 
     if (request.method === "POST" && path === "/v1/auth/register") {
@@ -297,7 +530,6 @@ export default {
       return jsonResponse({ ok: true, user_id: userId, session_token: token, expires_at: expSec });
     }
 
-    // Authenticated DM Pet WebSocket Room (Hibernation API)
     if (request.method === "GET" && path.startsWith("/v1/pet-room/")) {
       const roomId = path.slice("/v1/pet-room/".length).trim();
       const match = /^(\d{1,20})_(\d{1,20})$/.exec(roomId);
@@ -317,32 +549,56 @@ export default {
       return stub.fetch(new Request(request.url, { headers: fwdHeaders, method: request.method }));
     }
 
+    if (request.method === "POST" && path === "/v1/banner/image") {
+      const uid = await verifySessionToken(request, env.JWT_SECRET);
+      if (!uid) {
+        return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+      }
+      const stub = shardStubForUser(env, uid);
+      const fwdHeaders = new Headers();
+      fwdHeaders.set("Content-Type", request.headers.get("Content-Type") || "image/jpeg");
+      const g1 = request.headers.get("X-Gradient-1");
+      const g2 = request.headers.get("X-Gradient-2");
+      if (g1) fwdHeaders.set("X-Gradient-1", g1);
+      if (g2) fwdHeaders.set("X-Gradient-2", g2);
+      const res = await stub.fetch(
+        new Request(`https://user-state.internal/banner-image/${uid}`, {
+          method: "POST",
+          headers: fwdHeaders,
+          body: request.body,
+        })
+      );
+      return res;
+    }
+
+    if (request.method === "GET" && path.startsWith("/v1/banner/image/")) {
+      const targetId = path.slice("/v1/banner/image/".length).trim();
+      if (!isValidUserId(targetId)) {
+        return jsonResponse({ ok: false, error: "Invalid userId" }, 400);
+      }
+      const stub = shardStubForUser(env, targetId);
+      const res = await stub.fetch(new Request(`https://user-state.internal/banner-image/${targetId}`, { method: "GET" }));
+      if (!res.ok) return res;
+      const versioned = Boolean(url.searchParams.get("v"));
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", versioned ? "public, max-age=86400" : "public, max-age=600");
+      return new Response(res.body, { status: 200, headers });
+    }
+
     if (request.method === "POST" && path === "/v1/banner/update") {
       const uid = await verifySessionToken(request, env.JWT_SECRET);
       if (!uid) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
-      let body: Partial<BannerPayload>;
-      try {
-        body = (await request.json()) as Partial<BannerPayload>;
-      } catch {
-        return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
-      }
-      const payload: BannerPayload = {
-        banner_type: body.banner_type === "custom" || body.banner_type === "off" ? body.banner_type : "auto",
-        tg_doc_id: body.tg_doc_id ? String(body.tg_doc_id).slice(0, 64) : undefined,
-        access_hash: body.access_hash ? String(body.access_hash).slice(0, 64) : undefined,
-        file_ref_b64: body.file_ref_b64 ? String(body.file_ref_b64).slice(0, 256) : undefined,
-        dc_id: typeof body.dc_id === "number" ? body.dc_id : undefined,
-        doc_size: typeof body.doc_size === "number" ? body.doc_size : undefined,
-        preview_b64: body.preview_b64 ? String(body.preview_b64).slice(0, 16384) : undefined,
-        gradient_hex_1: String(body.gradient_hex_1 ?? "#3390EC").slice(0, 16),
-        gradient_hex_2: String(body.gradient_hex_2 ?? "#1C5A99").slice(0, 16),
-        updated_at: Math.floor(Date.now() / 1000),
-      };
-      const serialized = JSON.stringify(payload);
-      await env.RUSTGRAM_KV.put(`banner:${uid}`, serialized);
-      return jsonResponse({ ok: true, user_id: uid, banner: payload });
+      const body = await request.text();
+      const stub = shardStubForUser(env, uid);
+      return stub.fetch(
+        new Request(`https://user-state.internal/banner-meta/${uid}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+        })
+      );
     }
 
     if (request.method === "POST" && path === "/v1/presence/update") {
@@ -350,9 +606,9 @@ export default {
       if (!uid) {
         return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
       }
-      let body: Partial<PresencePayload>;
+      let body: Partial<PresencePayload> & { kind?: string };
       try {
-        body = (await request.json()) as Partial<PresencePayload>;
+        body = (await request.json()) as Partial<PresencePayload> & { kind?: string };
       } catch {
         return jsonResponse({ ok: false, error: "Invalid JSON" }, 400);
       }
@@ -360,52 +616,55 @@ export default {
       const nowSec = Math.floor(Date.now() / 1000);
       const kind = body.kind ?? "none";
 
-      if (kind === "none") {
-        const cached = presenceMemoryCache.get(uid);
-        if (!cached || cached.payload !== null) {
-          await env.RUSTGRAM_KV.delete(`presence:${uid}`);
-          presenceMemoryCache.set(uid, {
-            hash: "none",
-            payload: null,
-            kvWrittenAtSec: nowSec,
-            kvExpiresAtSec: nowSec + 90,
-          });
+      // Custom/manual user statuses removed: only voice, game, music, or none.
+      if (kind !== "voice" && kind !== "game" && kind !== "music") {
+        const cached = presenceWriteMemo.get(uid);
+        if (!cached || cached.payload !== null || cached.expiresAtSec <= nowSec) {
+          const stub = shardStubForUser(env, uid);
+          await stub.fetch(
+            new Request(`https://user-state.internal/presence/${uid}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ payload: null, expires_at: 0 }),
+            })
+          );
+          presenceWriteMemo.set(uid, { hash: "none", payload: null, expiresAtSec: nowSec + PRESENCE_TTL_SEC });
         }
         return jsonResponse({ ok: true, cleared: true });
       }
 
+      const artB64 = typeof body.art_b64 === "string" && body.art_b64.length <= 12288 ? body.art_b64 : undefined;
       const payload: PresencePayload = {
-        kind: kind === "voice" || kind === "game" || kind === "music" || kind === "manual" ? kind : "manual",
+        kind,
         title: String(body.title ?? "").slice(0, 96),
         subtitle: String(body.subtitle ?? "").slice(0, 128),
         extra_id: body.extra_id ? String(body.extra_id).slice(0, 64) : undefined,
         username: body.username ? String(body.username).slice(0, 64) : undefined,
         icon_key: body.icon_key ? String(body.icon_key).slice(0, 96) : undefined,
+        art_b64: artB64,
         started_at: typeof body.started_at === "number" && body.started_at > 0 ? Math.floor(body.started_at) : nowSec,
         updated_at: nowSec,
       };
 
       const contentHash = stableHash(
-        `${payload.kind}|${payload.title}|${payload.subtitle}|${payload.extra_id ?? ""}|${payload.username ?? ""}`
+        `${payload.kind}|${payload.title}|${payload.subtitle}|${payload.extra_id ?? ""}|${payload.username ?? ""}|${artB64 ? artB64.length : 0}`
       );
-      const cached = presenceMemoryCache.get(uid);
-      if (cached && cached.hash === contentHash && cached.kvExpiresAtSec - nowSec > 35) {
-        cached.payload = payload;
-        return jsonResponse({
-          ok: true,
-          skipped_kv: true,
-          ttl_remaining: cached.kvExpiresAtSec - nowSec,
-        });
+      const cached = presenceWriteMemo.get(uid);
+      const expiresAtSec = nowSec + PRESENCE_TTL_SEC;
+      if (cached && cached.hash === contentHash && cached.expiresAtSec - nowSec > 50) {
+        return jsonResponse({ ok: true, coalesced: true, ttl_remaining: cached.expiresAtSec - nowSec });
       }
 
-      await env.RUSTGRAM_KV.put(`presence:${uid}`, JSON.stringify(payload), { expirationTtl: 90 });
-      presenceMemoryCache.set(uid, {
-        hash: contentHash,
-        payload,
-        kvWrittenAtSec: nowSec,
-        kvExpiresAtSec: nowSec + 90,
-      });
-      return jsonResponse({ ok: true, skipped_kv: false, ttl: 90 });
+      const stub = shardStubForUser(env, uid);
+      await stub.fetch(
+        new Request(`https://user-state.internal/presence/${uid}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ payload, expires_at: expiresAtSec }),
+        })
+      );
+      presenceWriteMemo.set(uid, { hash: contentHash, payload, expiresAtSec });
+      return jsonResponse({ ok: true, coalesced: false, ttl: PRESENCE_TTL_SEC });
     }
 
     if (request.method === "GET" && path.startsWith("/v1/profile/")) {
@@ -413,20 +672,11 @@ export default {
       if (!isValidUserId(targetId)) {
         return jsonResponse({ ok: false, error: "Invalid userId" }, 400);
       }
-      const nowSec = Math.floor(Date.now() / 1000);
-      const memPresence = presenceMemoryCache.get(targetId);
-      const useMemPresence = memPresence && memPresence.kvExpiresAtSec > nowSec && nowSec - memPresence.kvWrittenAtSec < 15;
-
-      const [banner, presence] = await Promise.all([
-        env.RUSTGRAM_KV.get<BannerPayload>(`banner:${targetId}`, "json"),
-        useMemPresence ? Promise.resolve(memPresence.payload) : env.RUSTGRAM_KV.get<PresencePayload>(`presence:${targetId}`, "json"),
-      ]);
-
-      return jsonResponse(
-        { ok: true, user_id: targetId, banner: banner ?? null, presence: presence ?? null },
-        200,
-        { "Cache-Control": "public, max-age=15" }
-      );
+      const stub = shardStubForUser(env, targetId);
+      const res = await stub.fetch(new Request(`https://user-state.internal/profile/${targetId}`, { method: "GET" }));
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "no-store");
+      return new Response(res.body, { status: res.status, headers });
     }
 
     if (request.method === "POST" && path === "/v1/presence/batch") {
@@ -448,23 +698,40 @@ export default {
         }
       }
 
-      const nowSec = Math.floor(Date.now() / 1000);
-      const results = await Promise.all(
-        uniqueIds.map(async (id) => {
-          const mem = presenceMemoryCache.get(id);
-          if (mem && mem.kvExpiresAtSec > nowSec && nowSec - mem.kvWrittenAtSec < 15) {
-            return [id, mem.payload] as const;
+      const byShard = new Map<bigint, string[]>();
+      for (const id of uniqueIds) {
+        let shard = 0n;
+        try {
+          shard = BigInt(id) % DO_SHARDS;
+        } catch {
+          shard = 0n;
+        }
+        const list = byShard.get(shard);
+        if (list) list.push(id);
+        else byShard.set(shard, [id]);
+      }
+
+      const items: Record<string, PresencePayload | null> = {};
+      await Promise.all(
+        Array.from(byShard.entries()).map(async ([shard, ids]) => {
+          const stub = env.USER_STATE.get(env.USER_STATE.idFromName(`dir-${shard.toString()}`), { locationHint: "eeur" });
+          const res = await stub.fetch(
+            new Request("https://user-state.internal/batch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user_ids: ids }),
+            })
+          );
+          if (res.ok) {
+            const parsed = (await res.json()) as { items?: Record<string, PresencePayload | null> };
+            if (parsed.items) {
+              Object.assign(items, parsed.items);
+            }
           }
-          const kvVal = await env.RUSTGRAM_KV.get<PresencePayload>(`presence:${id}`, "json");
-          return [id, kvVal ?? null] as const;
         })
       );
 
-      const items: Record<string, PresencePayload | null> = {};
-      for (const [id, val] of results) {
-        items[id] = val;
-      }
-      return jsonResponse({ ok: true, items }, 200, { "Cache-Control": "public, max-age=10" });
+      return jsonResponse({ ok: true, items }, 200, { "Cache-Control": "no-store" });
     }
 
     return jsonResponse({ ok: false, error: "Not found" }, 404);

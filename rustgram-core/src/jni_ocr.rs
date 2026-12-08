@@ -736,7 +736,12 @@ impl MrzAnn {
         }
         let weights = raw[..GENANN_TOTAL_WEIGHTS * 8]
             .chunks_exact(8)
-            .map(|c| f64::from_le_bytes(c.try_into().unwrap()))
+            .map(|c| {
+                let Ok(arr) = c.try_into() else {
+                    return 0.0;
+                };
+                f64::from_le_bytes(arr)
+            })
             .collect();
         Some(Self { weights })
     }

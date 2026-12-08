@@ -403,6 +403,7 @@ mod tests {
 
         use super::connection::{
             make_packet_buffer, tgnet_runtime, ConnectParams, Connection, ConnectionEvent,
+            ConnectionEventSink,
         };
         use super::defines::ConnectionType;
         use super::transport::Aes256CtrStream;
@@ -450,7 +451,7 @@ mod tests {
                 sock.write_all(&reply).await.unwrap();
             });
 
-            let (tx, mut rx) = mpsc::unbounded_channel();
+            let (tx, mut rx) = mpsc::channel(64);
             let mut conn = Connection::new(2, ConnectionType::Generic, 0);
             conn.spawn_socket(
                 ConnectParams {
@@ -467,7 +468,7 @@ mod tests {
                     timeout_secs: 5,
                     proxy: None,
                 },
-                tx,
+                ConnectionEventSink::Direct(tx),
             );
 
             // Wait for Connected.

@@ -1,8 +1,8 @@
-//! Rust-side Cloudflare Worker client, aggressive Moka TTL cache, payload deduplicator,
-//! and normalized WebSocket coordinator for realtime DM Pet synchronization.
+//! Rust-side Cloudflare Worker client, connection-pooled HTTP with transient retries,
+//! bounded Moka TTL caches, payload deduplicator, and normalized WebSocket coordinator.
 
-use dashmap::DashMap;
 use moka::sync::Cache;
+use std::io::Read;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const DEFAULT_WORKER_URL: &str = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
 const GRAB_THROTTLE_MS: u64 = 33; // ~30 Hz low-latency cap
 const PRESENCE_RESEND_SEC: u64 = 45; // Coalesce identical presence payloads for 45s
+const MAX_JSON_BODY_BYTES: usize = 512 * 1024;
+const MAX_BANNER_IMAGE_BYTES: usize = 1024 * 1024;
 static BINARY_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 pub const PET_OP_GRAB: u8 = 1;
@@ -35,10 +37,10 @@ struct SentPresenceRecord {
 }
 
 static PROFILE_CACHE: OnceLock<Cache<i64, String>> = OnceLock::new();
-static SENT_PRESENCE: OnceLock<DashMap<i64, SentPresenceRecord>> = OnceLock::new();
-static SENT_BANNER_HASH: OnceLock<DashMap<i64, String>> = OnceLock::new();
+static SENT_PRESENCE: OnceLock<Cache<i64, SentPresenceRecord>> = OnceLock::new();
+static SENT_BANNER_HASH: OnceLock<Cache<i64, String>> = OnceLock::new();
 static LAST_GRAB_SEND_MS: AtomicU64 = AtomicU64::new(0);
-static TOKEN_BY_USER: OnceLock<DashMap<i64, String>> = OnceLock::new();
+static TOKEN_BY_USER: OnceLock<Cache<i64, String>> = OnceLock::new();
 static HTTP_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
 static PING_CACHE_MS: AtomicI64 = AtomicI64::new(-1);
 
@@ -51,27 +53,77 @@ fn profile_cache() -> &'static Cache<i64, String> {
     })
 }
 
-fn sent_presence() -> &'static DashMap<i64, SentPresenceRecord> {
-    SENT_PRESENCE.get_or_init(DashMap::new)
+fn sent_presence() -> &'static Cache<i64, SentPresenceRecord> {
+    SENT_PRESENCE.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(64)
+            .time_to_live(Duration::from_secs(120))
+            .build()
+    })
 }
 
-fn sent_banner_hash() -> &'static DashMap<i64, String> {
-    SENT_BANNER_HASH.get_or_init(DashMap::new)
+fn sent_banner_hash() -> &'static Cache<i64, String> {
+    SENT_BANNER_HASH.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(64)
+            .time_to_live(Duration::from_secs(300))
+            .build()
+    })
 }
 
-fn token_map() -> &'static DashMap<i64, String> {
-    TOKEN_BY_USER.get_or_init(DashMap::new)
+fn token_map() -> &'static Cache<i64, String> {
+    TOKEN_BY_USER.get_or_init(|| {
+        Cache::builder()
+            .max_capacity(32)
+            .time_to_live(Duration::from_secs(12 * 3600))
+            .build()
+    })
 }
 
-fn http_agent() -> &'static ureq::Agent {
+pub(crate) fn http_agent() -> &'static ureq::Agent {
     HTTP_AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
             .user_agent("RustGram-Android/13.2.2")
-            .timeout_connect(Duration::from_secs(4))
-            .timeout_read(Duration::from_secs(6))
-            .timeout_write(Duration::from_secs(6))
+            .timeout_connect(Duration::from_secs(5))
+            .timeout_read(Duration::from_secs(10))
+            .timeout_write(Duration::from_secs(10))
             .build()
     })
+}
+
+fn is_retryable_ureq(err: &ureq::Error) -> bool {
+    match err {
+        ureq::Error::Transport(_) => true,
+        ureq::Error::Status(code, _) => *code == 429 || *code >= 500,
+    }
+}
+
+fn call_with_retry<F>(mut op: F) -> Result<ureq::Response, ureq::Error>
+where
+    F: FnMut() -> Result<ureq::Response, ureq::Error>,
+{
+    match op() {
+        Ok(r) => Ok(r),
+        Err(e) if is_retryable_ureq(&e) => {
+            std::thread::sleep(Duration::from_millis(120));
+            op()
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn read_bytes_capped(resp: ureq::Response, max_bytes: usize) -> Option<Vec<u8>> {
+    let mut reader = resp.into_reader().take((max_bytes + 1) as u64);
+    let mut buf = Vec::with_capacity(max_bytes.min(32 * 1024));
+    if reader.read_to_end(&mut buf).is_err() || buf.len() > max_bytes {
+        return None;
+    }
+    Some(buf)
+}
+
+fn read_string_capped(resp: ureq::Response, max_bytes: usize) -> Option<String> {
+    let bytes = read_bytes_capped(resp, max_bytes)?;
+    String::from_utf8(bytes).ok()
 }
 
 fn now_epoch_sec() -> u64 {
@@ -145,6 +197,17 @@ pub fn extract_json_string_field(json: &str, key: &str) -> Option<String> {
                 b'n' => out.push('\n'),
                 b'r' => out.push('\r'),
                 b't' => out.push('\t'),
+                b'u' if i + 6 <= bytes.len() => {
+                    if let Ok(hex) = std::str::from_utf8(&bytes[i + 2..i + 6]) {
+                        if let Ok(code) = u32::from_str_radix(hex, 16) {
+                            if let Some(c) = char::from_u32(code) {
+                                out.push(c);
+                            }
+                        }
+                    }
+                    i += 6;
+                    continue;
+                }
                 _ => out.push(esc as char),
             }
             i += 2;
@@ -187,23 +250,24 @@ pub fn register_session_token(base_url: &str, user_id: i64, cached_token: &str) 
     }
     if let Some(existing) = token_map().get(&user_id) {
         if !existing.is_empty() {
-            return Some(existing.clone());
+            return Some(existing);
         }
     }
     let url = format!("{}/v1/auth/register", normalize_worker_base(base_url));
     let body = format!("{{\"user_id\":{user_id}}}");
-    let resp = match http_agent()
-        .post(&url)
-        .set("Content-Type", "application/json")
-        .send_string(&body)
-    {
+    let resp = match call_with_retry(|| {
+        http_agent()
+            .post(&url)
+            .set("Content-Type", "application/json")
+            .send_string(&body)
+    }) {
         Ok(r) => r,
         Err(e) => {
             log::warn!("rustgram_sync auth/register failed: {e}");
             return None;
         }
     };
-    let txt = resp.into_string().ok()?;
+    let txt = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
     let tok = extract_json_string_field(&txt, "session_token")?;
     token_map().insert(user_id, tok.clone());
     Some(tok)
@@ -212,7 +276,7 @@ pub fn register_session_token(base_url: &str, user_id: i64, cached_token: &str) 
 pub fn check_worker_health(base_url: &str) -> i64 {
     let start = now_epoch_ms();
     let url = format!("{}/v1/health", normalize_worker_base(base_url));
-    let ok = match http_agent().get(&url).call() {
+    let ok = match call_with_retry(|| http_agent().get(&url).call()) {
         Ok(r) => r.status() == 200,
         Err(e) => {
             log::warn!("rustgram_sync health check failed: {e}");
@@ -234,17 +298,18 @@ pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_
     }
     let hash = fnv1a_hex(banner_json);
     if let Some(prev) = sent_banner_hash().get(&user_id) {
-        if *prev == hash {
+        if prev == hash {
             return true;
         }
     }
     let url = format!("{}/v1/banner/update", normalize_worker_base(base_url));
-    let ok = match http_agent()
-        .post(&url)
-        .set("Authorization", &format!("Bearer {token}"))
-        .set("Content-Type", "application/json")
-        .send_string(banner_json)
-    {
+    let ok = match call_with_retry(|| {
+        http_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "application/json")
+            .send_string(banner_json)
+    }) {
         Ok(r) => r.status() >= 200 && r.status() < 300,
         Err(e) => {
             log::warn!("rustgram_sync banner/update failed: {e}");
@@ -256,6 +321,59 @@ pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_
         profile_cache().invalidate(&user_id);
     }
     ok
+}
+
+pub fn upload_banner_image(
+    base_url: &str,
+    user_id: i64,
+    token: &str,
+    grad1: &str,
+    grad2: &str,
+    image_bytes: &[u8],
+) -> Option<String> {
+    if user_id <= 0 || token.is_empty() || image_bytes.is_empty() || image_bytes.len() > MAX_BANNER_IMAGE_BYTES {
+        return None;
+    }
+    let url = format!("{}/v1/banner/image", normalize_worker_base(base_url));
+    let resp = match call_with_retry(|| {
+        http_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "image/jpeg")
+            .set("X-Gradient-1", grad1)
+            .set("X-Gradient-2", grad2)
+            .send_bytes(image_bytes)
+    }) {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("rustgram_sync banner/image upload failed: {e}");
+            return None;
+        }
+    };
+    let txt = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
+    profile_cache().invalidate(&user_id);
+    sent_banner_hash().invalidate(&user_id);
+    extract_json_string_field(&txt, "image_version")
+}
+
+pub fn download_banner_image(base_url: &str, user_id: i64, version: &str) -> Option<Vec<u8>> {
+    if user_id <= 0 {
+        return None;
+    }
+    let base = normalize_worker_base(base_url);
+    let url = if version.trim().is_empty() {
+        format!("{base}/v1/banner/image/{user_id}")
+    } else {
+        format!("{base}/v1/banner/image/{user_id}?v={}", version.trim())
+    };
+    let resp = match call_with_retry(|| http_agent().get(&url).call()) {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("rustgram_sync banner/image/{user_id} failed: {e}");
+            return None;
+        }
+    };
+    read_bytes_capped(resp, MAX_BANNER_IMAGE_BYTES)
 }
 
 pub fn sync_presence_dedup(base_url: &str, user_id: i64, token: &str, dedup_key: &str, presence_json: &str) -> bool {
@@ -270,12 +388,13 @@ pub fn sync_presence_dedup(base_url: &str, user_id: i64, token: &str, dedup_key:
         }
     }
     let url = format!("{}/v1/presence/update", normalize_worker_base(base_url));
-    let ok = match http_agent()
-        .post(&url)
-        .set("Authorization", &format!("Bearer {token}"))
-        .set("Content-Type", "application/json")
-        .send_string(presence_json)
-    {
+    let ok = match call_with_retry(|| {
+        http_agent()
+            .post(&url)
+            .set("Authorization", &format!("Bearer {token}"))
+            .set("Content-Type", "application/json")
+            .send_string(presence_json)
+    }) {
         Ok(r) => r.status() >= 200 && r.status() < 300,
         Err(e) => {
             log::warn!("rustgram_sync presence/update failed: {e}");
@@ -303,25 +422,28 @@ pub fn fetch_profile_cached(base_url: &str, user_id: i64, force_refresh: bool) -
         }
     }
     let url = format!("{}/v1/profile/{user_id}", normalize_worker_base(base_url));
-    let body = match http_agent().get(&url).call() {
-        Ok(r) => r.into_string().ok()?,
+    let resp = match call_with_retry(|| http_agent().get(&url).call()) {
+        Ok(r) => r,
         Err(e) => {
             log::warn!("rustgram_sync profile/{user_id} failed: {e}");
             return None;
         }
     };
+    let body = read_string_capped(resp, MAX_JSON_BODY_BYTES)?;
     profile_cache().insert(user_id, body.clone());
     Some(body)
 }
 
 pub fn fetch_presence_batch(base_url: &str, user_ids_json: &str) -> Option<String> {
     let url = format!("{}/v1/presence/batch", normalize_worker_base(base_url));
-    let resp = http_agent()
-        .post(&url)
-        .set("Content-Type", "application/json")
-        .send_string(user_ids_json)
-        .ok()?;
-    resp.into_string().ok()
+    let resp = call_with_retry(|| {
+        http_agent()
+            .post(&url)
+            .set("Content-Type", "application/json")
+            .send_string(user_ids_json)
+    })
+    .ok()?;
+    read_string_capped(resp, MAX_JSON_BODY_BYTES)
 }
 
 pub fn try_build_grab_packet(

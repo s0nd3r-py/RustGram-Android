@@ -106,6 +106,17 @@
 
     <queries>
         <package android:name="com.google.android.apps.maps"/>
+        <package android:name="com.spotify.music"/>
+        <package android:name="ru.yandex.music"/>
+        <package android:name="com.google.android.apps.youtube.music"/>
+        <package android:name="com.apple.android.music"/>
+        <package android:name="com.soundcloud.android"/>
+        <package android:name="com.uma.musicvk"/>
+        <package android:name="com.vkontakte.android"/>
+        <package android:name="com.maxmpz.audioplayer"/>
+        <package android:name="com.aimp.player"/>
+        <package android:name="deezer.android.app"/>
+        <package android:name="com.aspiro.tidal"/>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="ton"/>

@@ -652,6 +652,49 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBanne
 }
 
 #[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBannerUploadImage(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_id: jlong,
+    token: JString,
+    grad1: JString,
+    grad2: JString,
+    image_bytes: JByteArray,
+) -> jstring {
+    if image_bytes.is_null() {
+        return std::ptr::null_mut();
+    }
+    let base = read_jstring(&mut env, &base_url);
+    let tok = read_jstring(&mut env, &token);
+    let g1 = read_jstring(&mut env, &grad1);
+    let g2 = read_jstring(&mut env, &grad2);
+    let Ok(bytes) = env.convert_byte_array(&image_bytes) else {
+        return std::ptr::null_mut();
+    };
+    let ver = presence_sync::upload_banner_image(&base, user_id, &tok, &g1, &g2, &bytes);
+    new_jstring_or_null(&env, ver)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeBannerFetchImage(
+    mut env: JNIEnv,
+    _class: JClass,
+    base_url: JString,
+    user_id: jlong,
+    version: JString,
+) -> jbyteArray {
+    let base = read_jstring(&mut env, &base_url);
+    let ver = read_jstring(&mut env, &version);
+    let Some(bytes) = presence_sync::download_banner_image(&base, user_id, &ver) else {
+        return std::ptr::null_mut();
+    };
+    env.byte_array_from_slice(&bytes)
+        .map(|a| a.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePresenceSyncDedup(
     mut env: JNIEnv,
     _class: JClass,
@@ -772,10 +815,13 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeResiz
         let Some(dst_slice) = (unsafe { dst_locked.as_slice_mut() }) else {
             return JNI_FALSE;
         };
-        let (_, _, resized) =
+        let (dst_w, dst_h, resized) =
             profile_presence::resize_banner_rgba(src_slice, src_info.width, src_info.height);
-        let copy_len = resized.len().min(dst_slice.len());
-        dst_slice[..copy_len].copy_from_slice(&resized[..copy_len]);
+        let expected_len = (dst_w as usize).saturating_mul(dst_h as usize).saturating_mul(4);
+        if dst_info.width != dst_w || dst_info.height != dst_h || resized.len() < expected_len || dst_slice.len() < expected_len {
+            return JNI_FALSE;
+        }
+        dst_slice[..expected_len].copy_from_slice(&resized[..expected_len]);
         return JNI_TRUE;
     }
     #[cfg(not(target_os = "android"))]

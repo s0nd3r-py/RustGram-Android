@@ -1,12 +1,17 @@
 package me.s0nd3r.rustgram.presence
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
 import android.text.TextUtils
+import android.util.Base64
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -31,15 +36,20 @@ import kotlin.math.sin
 
 /**
  * Native Telegram-styled profile cell displaying Live Activity
- * (public voice chat, running game, music track, or manual status).
+ * (public voice chat, running game, or music track with artwork & app icon).
  */
 class ProfileLiveActivityCell @JvmOverloads constructor(
     context: Context,
     private val resourcesProvider: Theme.ResourcesProvider? = null
 ) : FrameLayout(context) {
 
+    private companion object {
+        val artCache = LruCache<String, Bitmap>(24)
+    }
+
     private val avatarView = BackupImageView(context)
     private val appIconView = ImageView(context)
+    private val badgeIconView = ImageView(context)
     private val titleView = TextView(context)
     private val subtitleView = TextView(context)
     private val indicatorView = LiveIndicatorView(context)
@@ -77,6 +87,16 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         }
         appIconView.clipToOutline = true
         addView(appIconView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
+
+        badgeIconView.scaleType = ImageView.ScaleType.CENTER_CROP
+        badgeIconView.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setOval(0, 0, view.width, view.height)
+            }
+        }
+        badgeIconView.clipToOutline = true
+        badgeIconView.visibility = GONE
+        addView(badgeIconView, LayoutHelper.createFrame(18, 18, Gravity.LEFT or Gravity.BOTTOM, 25f, 0f, 0f, 0f))
 
         val textContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -153,12 +173,16 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     fun bind(info: RemotePresenceInfo?, divider: Boolean) {
         updateThemeColors()
+        if (boundInfo == info && needDivider == divider && info != null) {
+            return
+        }
         needDivider = divider
         boundInfo = info
         removeCallbacks(tickerRunnable)
         tickerScheduled = false
         if (info == null) {
             currentKind = "none"
+            badgeIconView.visibility = GONE
             indicatorView.setMode(0)
             invalidate()
             return
@@ -174,9 +198,11 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
         avatarView.visibility = GONE
         appIconView.visibility = VISIBLE
+        badgeIconView.visibility = GONE
         appIconView.setBackgroundColor(Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider), 0.14f))
 
         val pkgIcon = loadPackageIconIfPresent(info.extraId)
+        val artBmp = if (info.kind == "music" && info.artB64.isNotEmpty()) decodeMusicArt(info.artB64) else null
         if (info.kind == "voice") {
             val chatId = info.extraId.toLongOrNull() ?: 0L
             val chat: TLRPC.Chat? = if (chatId != 0L) {
@@ -191,6 +217,15 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
                 appIconView.setImageResource(R.drawable.msg_voice_unmuted)
                 appIconView.setColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider))
                 appIconView.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            }
+        } else if (artBmp != null) {
+            appIconView.clearColorFilter()
+            appIconView.setPadding(0, 0, 0, 0)
+            appIconView.setBackgroundColor(0)
+            appIconView.setImageBitmap(artBmp)
+            if (pkgIcon != null) {
+                badgeIconView.visibility = VISIBLE
+                badgeIconView.setImageDrawable(pkgIcon)
             }
         } else if (pkgIcon != null) {
             appIconView.clearColorFilter()
@@ -216,6 +251,19 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             }
         )
         invalidate()
+    }
+
+    private fun decodeMusicArt(artB64: String): Bitmap? {
+        val key = "${artB64.length}:${artB64.hashCode()}"
+        artCache.get(key)?.let { if (!it.isRecycled) return it }
+        return try {
+            val bytes = Base64.decode(artB64, Base64.NO_WRAP or Base64.URL_SAFE)
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bmp != null) artCache.put(key, bmp)
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun loadPackageIconIfPresent(pkg: String): Drawable? {
@@ -246,6 +294,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         private val barRect = RectF()
         private var mode = 0 // 0=none, 1=equalizer, 2=voice live
         private var phase = 0f
+        private var lastFrameMs = 0L
 
         fun setAccentColor(color: Int) {
             barPaint.color = color
@@ -253,14 +302,19 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         }
 
         fun setMode(newMode: Int) {
+            if (mode == newMode) return
             mode = newMode
+            lastFrameMs = 0L
             visibility = if (mode == 0) GONE else VISIBLE
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             if (mode == 0) return
-            phase += 0.14f
+            val nowMs = SystemClock.uptimeMillis()
+            val dtSec = if (lastFrameMs > 0L) ((nowMs - lastFrameMs).coerceIn(1L, 64L) / 1000f) else 0.016f
+            lastFrameMs = nowMs
+            phase += dtSec * 8.4f
             val w = width.toFloat()
             val h = height.toFloat()
             if (mode == 1) {
@@ -276,7 +330,9 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
                     barRect.set(left, baseBottom - bh, left + barW, baseBottom)
                     canvas.drawRoundRect(barRect, dp(1.5f).toFloat(), dp(1.5f).toFloat(), barPaint)
                 }
-                postInvalidateOnAnimation()
+                if (isAttachedToWindow && visibility == VISIBLE) {
+                    postInvalidateOnAnimation()
+                }
             } else if (mode == 2) {
                 // Pulsing live broadcast ring + dot
                 val cx = w * 0.5f
@@ -287,7 +343,9 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
                 canvas.drawCircle(cx, cy, dp(5.5f) + pulse * dp(4.5f), barPaint)
                 barPaint.alpha = baseAlpha
                 canvas.drawCircle(cx, cy, dp(4f).toFloat(), barPaint)
-                postInvalidateOnAnimation()
+                if (isAttachedToWindow && visibility == VISIBLE) {
+                    postInvalidateOnAnimation()
+                }
             }
         }
     }

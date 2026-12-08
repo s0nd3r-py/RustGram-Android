@@ -816,19 +816,19 @@
     <string name="RG_Presets_Header">Пресеты в 1 клик</string>
     <string name="RG_Preset_Stock">Обычный Telegram</string>
     <string name="RG_Preset_Ghost">Невидимка (Ghost)</string>
-    <string name="RG_Preset_Max">Максимум (Discord + Pets)</string>
+    <string name="RG_Preset_Max">Максимум (Live + Pets)</string>
     <string name="RG_Preset_Eco">Эконом / Слабый девайс</string>
     <string name="RG_Preset_CustomLoad">Загрузить свой пресет</string>
-    <string name="RG_Preset_CustomSave">Сохранить текущие как свой пресет</string>
+    <string name="RG_Preset_CustomSave">Сохранить свой пресет</string>
     <string name="RG_Preset_Applied">Пресет применён</string>
     <string name="RG_Preset_CustomEmpty">Свой пресет ещё не сохранён</string>
     <string name="RG_Preset_CustomSaved">Свой пресет сохранён</string>
     <string name="RG_Automation_Header">Автоматизация и фокус</string>
-    <string name="RG_Focus_Title">Таймер фокуса (скрыть статус)</string>
+    <string name="RG_Focus_Title">Таймер фокуса</string>
     <string name="RG_Focus_Off">Выключен</string>
-    <string name="RG_Auto_Battery">Эконом-режим при заряде &lt;= 20%</string>
+    <string name="RG_Auto_Battery">Эконом-режим (&lt;= 20%)</string>
     <string name="RG_Auto_Battery_Desc">Ставит петов и фон на паузу при низком заряде</string>
-    <string name="RG_Auto_Cellular">Пауза Live-активности в сотовой сети</string>
+    <string name="RG_Auto_Cellular">Пауза Live в сотовой сети</string>
     <string name="RG_Auto_Cellular_Desc">Экономит трафик и батарею вне Wi-Fi</string>
     <string name="RG_Auto_Quiet">Ночное расписание (23:00–07:00)</string>
     <string name="RG_Auto_Quiet_Desc">Автоматически скрывает активность в ночные часы</string>

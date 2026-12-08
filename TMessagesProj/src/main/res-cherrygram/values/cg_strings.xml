@@ -826,19 +826,19 @@
     <string name="RG_Presets_Header">One-Tap Presets</string>
     <string name="RG_Preset_Stock">Stock Telegram</string>
     <string name="RG_Preset_Ghost">Stealth / Ghost</string>
-    <string name="RG_Preset_Max">Maximum (Discord + Pets)</string>
+    <string name="RG_Preset_Max">Maximum (Live + Pets)</string>
     <string name="RG_Preset_Eco">Eco / Low-End Device</string>
     <string name="RG_Preset_CustomLoad">Load Custom Preset</string>
-    <string name="RG_Preset_CustomSave">Save Current as Custom Preset</string>
+    <string name="RG_Preset_CustomSave">Save Custom Preset</string>
     <string name="RG_Preset_Applied">Preset applied</string>
     <string name="RG_Preset_CustomEmpty">No custom preset saved yet</string>
     <string name="RG_Preset_CustomSaved">Custom preset saved</string>
     <string name="RG_Automation_Header">Automation &amp; Focus</string>
-    <string name="RG_Focus_Title">Focus Timer (DND Presence)</string>
+    <string name="RG_Focus_Title">Focus Timer</string>
     <string name="RG_Focus_Off">Off</string>
     <string name="RG_Auto_Battery">Battery Eco (&lt;= 20%)</string>
     <string name="RG_Auto_Battery_Desc">Pauses pet overlays &amp; live sync when battery is low</string>
-    <string name="RG_Auto_Cellular">Pause Live Activity on Cellular</string>
+    <string name="RG_Auto_Cellular">Pause Live on Cellular</string>
     <string name="RG_Auto_Cellular_Desc">Saves battery and traffic outside Wi-Fi</string>
     <string name="RG_Auto_Quiet">Quiet Night Schedule (23:00–07:00)</string>
     <string name="RG_Auto_Quiet_Desc">Automatically hides live status during night hours</string>

@@ -50,7 +50,7 @@ pub struct Aes256CtrStream {
 impl Aes256CtrStream {
     pub fn new(key: &[u8; 32], iv: &[u8; 16]) -> Self {
         Self {
-            cipher: Aes256::new_from_slice(key).expect("32-byte AES key"),
+            cipher: Aes256::new(key.into()),
             iv: *iv,
             ecount: [0u8; 16],
             num: 0,
@@ -59,27 +59,52 @@ impl Aes256CtrStream {
 
     #[inline]
     fn increment_be_128(counter: &mut [u8; 16]) {
-        for b in counter.iter_mut().rev() {
-            let (next, overflow) = b.overflowing_add(1);
-            *b = next;
-            if !overflow {
-                break;
-            }
-        }
+        let v = u128::from_be_bytes(*counter).wrapping_add(1);
+        *counter = v.to_be_bytes();
     }
 
     pub fn apply_keystream(&mut self, data: &mut [u8]) {
-        let mut n = self.num;
-        for byte in data.iter_mut() {
-            if n == 0 {
-                let mut block = Block::clone_from_slice(&self.iv);
-                self.cipher.encrypt_block(&mut block);
-                self.ecount.copy_from_slice(&block);
-                Self::increment_be_128(&mut self.iv);
-            }
-            *byte ^= self.ecount[n];
-            n = (n + 1) % 16;
+        if data.is_empty() {
+            return;
         }
+        let mut idx = 0usize;
+        let mut n = self.num;
+
+        // Finish unaligned prefix from the current ecount block.
+        if n != 0 {
+            let take = (16 - n).min(data.len());
+            for i in 0..take {
+                data[i] ^= self.ecount[n + i];
+            }
+            n = (n + take) & 15;
+            idx = take;
+        }
+
+        // Fast path: full 16-byte AES-CTR blocks directly into output without per-byte branching.
+        while idx + 16 <= data.len() {
+            let mut block = Block::clone_from_slice(&self.iv);
+            self.cipher.encrypt_block(&mut block);
+            Self::increment_be_128(&mut self.iv);
+            let dst = &mut data[idx..idx + 16];
+            for i in 0..16 {
+                dst[i] ^= block[i];
+            }
+            idx += 16;
+        }
+
+        // Trailing partial block (< 16 bytes).
+        if idx < data.len() {
+            let mut block = Block::clone_from_slice(&self.iv);
+            self.cipher.encrypt_block(&mut block);
+            self.ecount.copy_from_slice(&block);
+            Self::increment_be_128(&mut self.iv);
+            let rem = data.len() - idx;
+            for i in 0..rem {
+                data[idx + i] ^= self.ecount[i];
+            }
+            n = rem;
+        }
+
         self.num = n;
     }
 }
@@ -119,7 +144,8 @@ pub struct ObfuscatedTransport {
     decrypt: Aes256CtrStream,
     first_packet_pending: bool,
     init_header: [u8; 64],
-    partial: Option<PooledBuffer>,
+    rx_buf: Vec<u8>,
+    rx_pos: usize,
     expected_total_len: usize,
 }
 
@@ -135,8 +161,8 @@ impl ObfuscatedTransport {
         let mut rng = rand::thread_rng();
         loop {
             rng.fill_bytes(&mut bytes);
-            let val = u32::from_le_bytes(bytes[0..4].try_into().unwrap());
-            let val2 = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+            let val = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            let val2 = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
             if protocol == ProtocolType::Tls
                 || (bytes[0] != 0xef
                     && val != 0x4441_4548
@@ -192,12 +218,28 @@ impl ObfuscatedTransport {
             decrypt,
             first_packet_pending: true,
             init_header: bytes,
-            partial: None,
+            rx_buf: Vec::with_capacity(16 * 1024),
+            rx_pos: 0,
             expected_total_len: 0,
         }
     }
 
     pub fn encode_packet(&mut self, payload: &mut [u8], report_ack: bool, encrypted_mtproto: bool) -> Vec<u8> {
+        let mut out = Vec::with_capacity(
+            (if self.first_packet_pending { 64 } else { 0 }) + 4 + payload.len() + 260,
+        );
+        self.encode_packet_into(payload, &mut out, report_ack, encrypted_mtproto);
+        out
+    }
+
+    /// Encodes and encrypts one MTProto packet straight into caller's reusable `out` buffer (zero temp Vecs).
+    pub fn encode_packet_into(
+        &mut self,
+        payload: &[u8],
+        out: &mut Vec<u8>,
+        report_ack: bool,
+        encrypted_mtproto: bool,
+    ) {
         let mut rng = rand::thread_rng();
         let mut additional_len = 0usize;
         if self.protocol != ProtocolType::Ef {
@@ -214,9 +256,7 @@ impl ObfuscatedTransport {
             }
         }
 
-        let mut out = Vec::with_capacity(
-            (if self.first_packet_pending { 64 } else { 0 }) + 4 + payload.len() + additional_len,
-        );
+        out.reserve((if self.first_packet_pending { 64 } else { 0 }) + 4 + payload.len() + additional_len);
         if self.first_packet_pending {
             out.extend_from_slice(&self.init_header);
             self.first_packet_pending = false;
@@ -250,75 +290,73 @@ impl ObfuscatedTransport {
             out.extend_from_slice(&hdr);
         }
 
-        self.encrypt.apply_keystream(payload);
+        let payload_start = out.len();
         out.extend_from_slice(payload);
+        self.encrypt.apply_keystream(&mut out[payload_start..]);
 
         if additional_len > 0 {
-            let mut pad = vec![0u8; additional_len];
-            rng.fill_bytes(&mut pad);
-            self.encrypt.apply_keystream(&mut pad);
-            out.extend_from_slice(&pad);
+            let mut pad = [0u8; 260];
+            let pad_slice = &mut pad[..additional_len.min(260)];
+            rng.fill_bytes(pad_slice);
+            self.encrypt.apply_keystream(pad_slice);
+            out.extend_from_slice(pad_slice);
         }
-
-        out
     }
 
     pub fn feed_received(&mut self, incoming: &[u8]) -> Result<Vec<DecodedFrame>, TgNetError> {
-        let mut decrypted = BuffersStorage::global().get_free_buffer(incoming.len());
-        decrypted.as_full_bytes_mut()[..incoming.len()].copy_from_slice(incoming);
-        self.decrypt.apply_keystream(&mut decrypted.as_full_bytes_mut()[..incoming.len()]);
-
-        // Combine any carried over partial packet header/body.
-        let mut combined = if let Some(mut prev) = self.partial.take() {
-            let prev_len = prev.position();
-            let total = prev_len + incoming.len();
-            let mut merged = BuffersStorage::global().get_free_buffer(total);
-            merged.as_full_bytes_mut()[..prev_len].copy_from_slice(&prev.as_full_bytes()[..prev_len]);
-            merged.as_full_bytes_mut()[prev_len..total]
-                .copy_from_slice(&decrypted.as_full_bytes()[..incoming.len()]);
-            prev.clear();
-            merged
-        } else {
-            decrypted
-        };
-        combined.set_position(0);
-
         let mut frames = Vec::new();
-        while combined.has_remaining() {
-            let mark = combined.position();
-            let packet_len = if self.protocol == ProtocolType::Ef {
-                let first = combined.read_byte()?;
+        self.feed_received_into(incoming, &mut frames)?;
+        Ok(frames)
+    }
+
+    pub fn feed_received_into(
+        &mut self,
+        incoming: &[u8],
+        frames: &mut Vec<DecodedFrame>,
+    ) -> Result<(), TgNetError> {
+        frames.clear();
+        if incoming.is_empty() {
+            return Ok(());
+        }
+        let append_start = self.rx_buf.len();
+        self.rx_buf.extend_from_slice(incoming);
+        self.decrypt.apply_keystream(&mut self.rx_buf[append_start..]);
+
+        while self.rx_pos < self.rx_buf.len() {
+            let avail = &self.rx_buf[self.rx_pos..];
+            let mark = self.rx_pos;
+            let (hdr_len, packet_len) = if self.protocol == ProtocolType::Ef {
+                let first = avail[0];
                 if (first & (1 << 7)) != 0 {
-                    combined.set_position(mark);
-                    if combined.remaining() < 4 {
-                        self.stash_partial(&combined, mark);
+                    if avail.len() < 4 {
                         break;
                     }
-                    let ack_id = combined.read_big_int32()? & !(1 << 31);
+                    let big = i32::from_be_bytes([avail[0], avail[1], avail[2], avail[3]]);
+                    let ack_id = big & !(1 << 31);
                     frames.push(DecodedFrame::QuickAck(ack_id));
+                    self.rx_pos += 4;
                     continue;
                 }
                 if first != 0x7f {
-                    usize::from(first) * 4
+                    (1usize, usize::from(first) * 4)
                 } else {
-                    combined.set_position(mark);
-                    if combined.remaining() < 4 {
-                        self.stash_partial(&combined, mark);
+                    if avail.len() < 4 {
                         break;
                     }
-                    ((combined.read_uint32()? >> 8) as usize) * 4
+                    let val = u32::from_le_bytes([avail[0], avail[1], avail[2], avail[3]]);
+                    (4usize, ((val >> 8) as usize) * 4)
                 }
             } else {
-                if combined.remaining() < 4 {
-                    self.stash_partial(&combined, mark);
+                if avail.len() < 4 {
                     break;
                 }
-                let f_int = combined.read_uint32()?;
+                let f_int = u32::from_le_bytes([avail[0], avail[1], avail[2], avail[3]]);
                 if (f_int & 0x8000_0000) != 0 {
                     frames.push(DecodedFrame::QuickAck((f_int & 0x7fff_ffff) as i32));
+                    self.rx_pos += 4;
                     continue;
                 }
-                f_int as usize
+                (4usize, f_int as usize)
             };
 
             if ((self.protocol != ProtocolType::Dd && self.protocol != ProtocolType::Tls)
@@ -330,30 +368,37 @@ impl ObfuscatedTransport {
                 )));
             }
 
-            if packet_len > combined.remaining() {
-                self.expected_total_len = (combined.position() - mark) + packet_len;
-                self.stash_partial(&combined, mark);
+            if avail.len() < hdr_len + packet_len {
+                self.expected_total_len = hdr_len + packet_len;
+                self.rx_pos = mark;
                 break;
             }
 
+            let body_start = self.rx_pos + hdr_len;
+            let body_end = body_start + packet_len;
             let mut pkt = BuffersStorage::global().get_free_buffer(packet_len);
-            combined.read_bytes_into(pkt.as_bytes_mut())?;
+            pkt.as_bytes_mut()[..packet_len].copy_from_slice(&self.rx_buf[body_start..body_end]);
             pkt.set_position(0);
             pkt.set_limit(packet_len);
             frames.push(DecodedFrame::Packet(pkt));
+            self.rx_pos = body_end;
         }
 
-        self.expected_total_len = 0;
-        Ok(frames)
-    }
-
-    fn stash_partial(&mut self, buf: &PooledBuffer, from: usize) {
-        let rem = buf.limit().saturating_sub(from);
-        let mut p = BuffersStorage::global().get_free_buffer(rem.max(16384));
-        p.as_full_bytes_mut()[..rem].copy_from_slice(&buf.as_bytes()[from..buf.limit()]);
-        p.set_position(rem);
-        p.set_limit(rem);
-        self.partial = Some(p);
+        // Compact consumed prefix once per batch; shrink oversized spare capacity after media bursts.
+        if self.rx_pos >= self.rx_buf.len() {
+            self.rx_buf.clear();
+            self.rx_pos = 0;
+            self.expected_total_len = 0;
+            if self.rx_buf.capacity() > 256 * 1024 {
+                self.rx_buf.shrink_to(64 * 1024);
+            }
+        } else if self.rx_pos > 16 * 1024 || self.rx_pos * 2 >= self.rx_buf.len() {
+            let rem = self.rx_buf.len() - self.rx_pos;
+            self.rx_buf.copy_within(self.rx_pos.., 0);
+            self.rx_buf.truncate(rem);
+            self.rx_pos = 0;
+        }
+        Ok(())
     }
 }
 
@@ -432,7 +477,9 @@ impl FakeTlsFramer {
         }
 
         let mut verify_buf = self.handshake_buf[..total].to_vec();
-        let expected_hmac: [u8; 32] = verify_buf[11..43].try_into().unwrap();
+        let Ok(expected_hmac): Result<[u8; 32], _> = verify_buf[11..43].try_into() else {
+            return Err(TgNetError::Protocol("FakeTLS verify slice mismatch".into()));
+        };
         verify_buf[11..43].fill(0);
 
         let mut mac_input = Vec::with_capacity(32 + total);
@@ -449,8 +496,14 @@ impl FakeTlsFramer {
         Ok(Some(leftover))
     }
 
-    pub fn wrap_outgoing(&mut self, mut payload: &[u8]) -> Vec<u8> {
+    pub fn wrap_outgoing(&mut self, payload: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(payload.len() + 32);
+        self.wrap_outgoing_into(payload, &mut out);
+        out
+    }
+
+    pub fn wrap_outgoing_into(&mut self, mut payload: &[u8], out: &mut Vec<u8>) {
+        out.reserve(payload.len() + 32);
         while !payload.is_empty() {
             let chunk_len = payload.len().min(2878);
             if self.first_send_ccs {
@@ -463,27 +516,43 @@ impl FakeTlsFramer {
             out.extend_from_slice(&payload[..chunk_len]);
             payload = &payload[chunk_len..];
         }
-        out
     }
 
     pub fn unwrap_incoming(&mut self, data: &[u8]) -> Result<Vec<u8>, TgNetError> {
-        self.rx_record_buf.extend_from_slice(data);
         let mut app_data = Vec::new();
-        while self.rx_record_buf.len() >= 5 {
-            if &self.rx_record_buf[0..3] != b"\x17\x03\x03" {
+        self.unwrap_incoming_into(data, &mut app_data)?;
+        Ok(app_data)
+    }
+
+    pub fn unwrap_incoming_into(&mut self, data: &[u8], app_data: &mut Vec<u8>) -> Result<(), TgNetError> {
+        app_data.clear();
+        if !data.is_empty() {
+            self.rx_record_buf.extend_from_slice(data);
+        }
+        let mut pos = 0usize;
+        while self.rx_record_buf.len().saturating_sub(pos) >= 5 {
+            if &self.rx_record_buf[pos..pos + 3] != b"\x17\x03\x03" {
                 return Err(TgNetError::Protocol("FakeTLS record header mismatch".into()));
             }
-            let len = ((self.rx_record_buf[3] as usize) << 8) | (self.rx_record_buf[4] as usize);
+            let len = ((self.rx_record_buf[pos + 3] as usize) << 8)
+                | (self.rx_record_buf[pos + 4] as usize);
             if len > 64 * 1024 {
                 return Err(TgNetError::Protocol("FakeTLS record length invalid".into()));
             }
-            if self.rx_record_buf.len() < 5 + len {
+            if self.rx_record_buf.len() - pos < 5 + len {
                 break;
             }
-            app_data.extend_from_slice(&self.rx_record_buf[5..5 + len]);
-            self.rx_record_buf.drain(0..5 + len);
+            app_data.extend_from_slice(&self.rx_record_buf[pos + 5..pos + 5 + len]);
+            pos += 5 + len;
         }
-        Ok(app_data)
+        if pos >= self.rx_record_buf.len() {
+            self.rx_record_buf.clear();
+        } else if pos > 0 {
+            let rem = self.rx_record_buf.len() - pos;
+            self.rx_record_buf.copy_within(pos.., 0);
+            self.rx_record_buf.truncate(rem);
+        }
+        Ok(())
     }
 }
 

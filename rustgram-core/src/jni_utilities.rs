@@ -31,7 +31,7 @@ pub(crate) fn aes_ige_in_place(
     if data.len() % 16 != 0 {
         return false;
     }
-    let cipher = Aes256::new_from_slice(key).expect("32-byte key");
+    let cipher = Aes256::new(key.into());
     let mut x_prev = [0u8; 16];
     let mut y_prev = [0u8; 16];
 
@@ -107,7 +107,7 @@ pub(crate) fn aes_cbc_in_place(
         work_iv[12] = ((o >> 24) & 0xff) as u8;
     }
 
-    let cipher = Aes256::new_from_slice(key).expect("32-byte key");
+    let cipher = Aes256::new(key.into());
     if encrypt {
         for chunk in data.chunks_exact_mut(16) {
             for i in 0..16 {
@@ -151,7 +151,7 @@ pub(crate) fn aes_ctr_in_place(
     iv: &[u8; 16],
     file_offset: i32,
 ) {
-    let cipher = Aes256::new_from_slice(key).expect("32-byte key");
+    let cipher = Aes256::new(key.into());
     let mut work_iv = *iv;
     let mut count_block = Block::default();
     let mut num: usize = 0;

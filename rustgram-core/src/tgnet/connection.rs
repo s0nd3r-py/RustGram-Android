@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::runtime::Runtime;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -27,16 +27,24 @@ use super::transport::{
 use super::TgNetError;
 
 static LAST_CONNECTION_TOKEN: AtomicU32 = AtomicU32::new(1);
-static SHARED_RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
+static FALLBACK_RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
 
 pub fn tgnet_runtime() -> &'static Runtime {
-    SHARED_RUNTIME.get_or_init(|| {
+    if let Ok(rt) = crate::runtime::tokio_runtime() {
+        return rt;
+    }
+    FALLBACK_RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .thread_name("rustgram-tgnet")
             .build()
-            .expect("failed to build tgnet tokio runtime")
+            .unwrap_or_else(|_| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+            })
     })
 }
 
@@ -125,6 +133,95 @@ pub enum ConnectionEvent {
     },
 }
 
+pub const OUTBOUND_QUEUE_CAPACITY: usize = 256;
+
+#[derive(Debug)]
+pub struct TaggedConnectionEvent {
+    pub dc_id: u32,
+    pub conn_type: ConnectionType,
+    pub conn_num: u8,
+    pub event: ConnectionEvent,
+}
+
+#[derive(Clone)]
+pub enum ConnectionEventSink {
+    Direct(mpsc::Sender<ConnectionEvent>),
+    Tagged(mpsc::Sender<TaggedConnectionEvent>),
+}
+
+impl ConnectionEventSink {
+    #[inline]
+    fn try_emit(&self, dc_id: u32, conn_type: ConnectionType, conn_num: u8, event: ConnectionEvent) {
+        match self {
+            Self::Direct(tx) => {
+                let _ = tx.try_send(event);
+            }
+            Self::Tagged(tx) => {
+                let _ = tx.try_send(TaggedConnectionEvent {
+                    dc_id,
+                    conn_type,
+                    conn_num,
+                    event,
+                });
+            }
+        }
+    }
+
+    async fn emit_cancelable(
+        &self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        event: ConnectionEvent,
+        cancel_rx: &mut watch::Receiver<bool>,
+    ) -> bool {
+        match self {
+            Self::Direct(tx) => {
+                tokio::select! {
+                    biased;
+                    _ = cancel_rx.changed() => false,
+                    res = tx.send(event) => res.is_ok(),
+                }
+            }
+            Self::Tagged(tx) => {
+                let tagged = TaggedConnectionEvent {
+                    dc_id,
+                    conn_type,
+                    conn_num,
+                    event,
+                };
+                tokio::select! {
+                    biased;
+                    _ = cancel_rx.changed() => false,
+                    res = tx.send(tagged) => res.is_ok(),
+                }
+            }
+        }
+    }
+}
+
+#[inline]
+async fn emit_disconnect(
+    sink: &ConnectionEventSink,
+    params: &ConnectParams,
+    reason: i32,
+    error: i32,
+    tls_hash_mismatch: bool,
+    cancel_rx: &mut watch::Receiver<bool>,
+) {
+    let ev = ConnectionEvent::Disconnected {
+        generation: params.generation,
+        reason,
+        error,
+        tls_hash_mismatch,
+    };
+    let _ = tokio::time::timeout(
+        Duration::from_millis(200),
+        sink.emit_cancelable(params.dc_id, params.connection_type, params.connection_num, ev, cancel_rx),
+    )
+    .await;
+}
+
 /// Manages one logical DC/slot connection lifecycle + its spawned tokio socket task.
 pub struct Connection {
     pub session: ConnectionSession,
@@ -155,7 +252,7 @@ pub struct Connection {
     pub current_timeout_secs: u64,
     pub received_data_amount: usize,
     pub override_proxy: Option<ProxyConfig>,
-    outbound_tx: Option<mpsc::UnboundedSender<OutboundPacket>>,
+    outbound_tx: Option<mpsc::Sender<OutboundPacket>>,
     cancel_tx: Option<watch::Sender<bool>>,
 }
 
@@ -222,11 +319,7 @@ impl Connection {
         self.protocol_type.allows_custom_padding()
     }
 
-    pub fn spawn_socket(
-        &mut self,
-        params: ConnectParams,
-        event_tx: mpsc::UnboundedSender<ConnectionEvent>,
-    ) {
+    pub fn spawn_socket(&mut self, params: ConnectParams, event_tx: ConnectionEventSink) {
         self.drop_socket();
 
         let effective_secret = params
@@ -237,7 +330,7 @@ impl Connection {
             .unwrap_or(&params.dc_secret);
         self.protocol_type = ProtocolType::from_secret(effective_secret);
 
-        let (outbound_tx, outbound_rx) = mpsc::unbounded_channel();
+        let (outbound_tx, outbound_rx) = mpsc::channel(OUTBOUND_QUEUE_CAPACITY);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         self.outbound_tx = Some(outbound_tx);
         self.cancel_tx = Some(cancel_tx);
@@ -255,19 +348,28 @@ impl Connection {
         let Some(ref tx) = self.outbound_tx else {
             return false;
         };
-        if tx
-            .send(OutboundPacket {
-                data: buffer,
-                report_ack,
-                encrypted_mtproto,
-            })
-            .is_err()
-        {
-            self.outbound_tx = None;
-            return false;
+        match tx.try_send(OutboundPacket {
+            data: buffer,
+            report_ack,
+            encrypted_mtproto,
+        }) {
+            Ok(()) => {
+                self.first_packet_sent = true;
+                true
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                log::warn!(
+                    "tgnet dc={} outbound queue full ({} packets), applying backpressure",
+                    self.dc_id,
+                    OUTBOUND_QUEUE_CAPACITY
+                );
+                false
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.outbound_tx = None;
+                false
+            }
         }
-        self.first_packet_sent = true;
-        true
     }
 
     pub fn drop_socket(&mut self) {
@@ -298,11 +400,14 @@ impl Connection {
 
 async fn run_connection_task(
     params: ConnectParams,
-    event_tx: mpsc::UnboundedSender<ConnectionEvent>,
-    mut outbound_rx: mpsc::UnboundedReceiver<OutboundPacket>,
+    event_tx: ConnectionEventSink,
+    mut outbound_rx: mpsc::Receiver<OutboundPacket>,
     mut cancel_rx: watch::Receiver<bool>,
 ) {
     let gen = params.generation;
+    let dc_id = params.dc_id;
+    let conn_type = params.connection_type;
+    let conn_num = params.connection_num;
     let net_type = params.network_type;
     let connect_timeout = Duration::from_secs(params.timeout_secs.max(4));
 
@@ -322,43 +427,26 @@ async fn run_connection_task(
     let protocol = effective_secret.map_or(ProtocolType::Ef, ProtocolType::from_secret);
     let mut tls_setup = effective_secret.and_then(FakeTlsFramer::from_secret);
 
-    let connect_addr = match resolve_endpoint(&params, &event_tx, gen).await {
+    let connect_addr = match resolve_endpoint(&params, &event_tx, &mut cancel_rx).await {
         Ok(addr) => addr,
         Err(_) => {
-            let _ = event_tx.send(ConnectionEvent::Disconnected {
-                generation: gen,
-                reason: 1,
-                error: -1,
-                tls_hash_mismatch: false,
-            });
+            emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
     };
 
+    let is_media = is_media_connection_type(conn_type);
     let mut stream = match tokio::select! {
-        res = tokio::time::timeout(connect_timeout, TcpStream::connect(connect_addr)) => res,
+        res = tokio::time::timeout(connect_timeout, connect_tuned_tcp(connect_addr, is_media)) => res,
         _ = cancel_rx.changed() => return,
     } {
-        Ok(Ok(s)) => {
-            let _ = s.set_nodelay(true);
-            s
-        }
+        Ok(Ok(s)) => s,
         Ok(Err(e)) => {
-            let _ = event_tx.send(ConnectionEvent::Disconnected {
-                generation: gen,
-                reason: 1,
-                error: e.raw_os_error().unwrap_or(-1),
-                tls_hash_mismatch: false,
-            });
+            emit_disconnect(&event_tx, &params, 1, e.raw_os_error().unwrap_or(-1), false, &mut cancel_rx).await;
             return;
         }
         Err(_) => {
-            let _ = event_tx.send(ConnectionEvent::Disconnected {
-                generation: gen,
-                reason: 2,
-                error: 0,
-                tls_hash_mismatch: false,
-            });
+            emit_disconnect(&event_tx, &params, 2, 0, false, &mut cancel_rx).await;
             return;
         }
     };
@@ -376,12 +464,7 @@ async fn run_connection_task(
             .await
             .is_err()
             {
-                let _ = event_tx.send(ConnectionEvent::Disconnected {
-                    generation: gen,
-                    reason: 1,
-                    error: -1,
-                    tls_hash_mismatch: false,
-                });
+                emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                 return;
             }
         }
@@ -392,12 +475,7 @@ async fn run_connection_task(
     if let Some((ref mut framer, ref domain)) = tls_setup {
         let hello = framer.build_client_hello(domain, params.current_time_sec);
         if stream.write_all(&hello).await.is_err() {
-            let _ = event_tx.send(ConnectionEvent::Disconnected {
-                generation: gen,
-                reason: 1,
-                error: -1,
-                tls_hash_mismatch: false,
-            });
+            emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
         let mut tmp = [0u8; 4096];
@@ -407,12 +485,7 @@ async fn run_connection_task(
                 _ = cancel_rx.changed() => return,
             } {
                 Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
-                    let _ = event_tx.send(ConnectionEvent::Disconnected {
-                        generation: gen,
-                        reason: 1,
-                        error: -1,
-                        tls_hash_mismatch: false,
-                    });
+                    emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                     return;
                 }
                 Ok(Ok(n)) => n,
@@ -423,12 +496,7 @@ async fn run_connection_task(
                         match framer.unwrap_incoming(&leftover) {
                             Ok(app) => pending_plain_rx.extend_from_slice(&app),
                             Err(_) => {
-                                let _ = event_tx.send(ConnectionEvent::Disconnected {
-                                    generation: gen,
-                                    reason: 1,
-                                    error: -1,
-                                    tls_hash_mismatch: false,
-                                });
+                                emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                                 return;
                             }
                         }
@@ -438,12 +506,7 @@ async fn run_connection_task(
                 Ok(None) => continue,
                 Err(e) => {
                     let mismatch = matches!(e, TgNetError::Protocol(ref msg) if msg.contains("HMAC"));
-                    let _ = event_tx.send(ConnectionEvent::Disconnected {
-                        generation: gen,
-                        reason: 1,
-                        error: -1,
-                        tls_hash_mismatch: mismatch,
-                    });
+                    emit_disconnect(&event_tx, &params, 1, -1, mismatch, &mut cancel_rx).await;
                     return;
                 }
             }
@@ -451,114 +514,131 @@ async fn run_connection_task(
     }
 
     let token = next_connection_token();
-    let _ = event_tx.send(ConnectionEvent::Connected {
-        generation: gen,
-        token,
-    });
+    if !event_tx
+        .emit_cancelable(dc_id, conn_type, conn_num, ConnectionEvent::Connected { generation: gen, token }, &mut cancel_rx)
+        .await
+    {
+        return;
+    }
 
     let mut transport = ObfuscatedTransport::new(
         protocol,
         effective_secret,
-        params.dc_id,
-        is_media_connection_type(params.connection_type),
+        dc_id,
+        is_media,
         params.test_backend,
     );
 
+    let mut frames_scratch = Vec::with_capacity(8);
     if !pending_plain_rx.is_empty() {
-        if dispatch_decoded_frames(&mut transport, &pending_plain_rx, gen, &event_tx).is_err() {
-            let _ = event_tx.send(ConnectionEvent::Disconnected {
-                generation: gen,
-                reason: 1,
-                error: -1,
-                tls_hash_mismatch: false,
-            });
+        if dispatch_decoded_frames(&mut transport, &pending_plain_rx, &params, &event_tx, &mut frames_scratch, &mut cancel_rx)
+            .await
+            .is_err()
+        {
+            emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
     }
 
     let (mut reader, mut writer) = stream.into_split();
-    let mut read_buf = vec![0u8; READ_BUFFER_SIZE.min(64 * 1024)];
+    let buf_cap = if is_media { 128 * 1024 } else { READ_BUFFER_SIZE.min(64 * 1024) };
+    let mut read_buf = vec![0u8; buf_cap];
+    let mut write_buf = Vec::with_capacity(16 * 1024);
+    let mut tls_write_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
+    let mut tls_read_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
     let mut tls_framer = tls_setup.map(|(f, _)| f);
 
     loop {
         tokio::select! {
+            biased;
             _ = cancel_rx.changed() => {
                 return;
             }
             maybe_pkt = outbound_rx.recv() => {
-                let Some(pkt) = maybe_pkt else {
+                let Some(first_pkt) = maybe_pkt else {
                     return;
                 };
-                let mut payload = pkt.data.as_remaining_slice().to_vec();
-                let mut wire = transport.encode_packet(&mut payload, pkt.report_ack, pkt.encrypted_mtproto);
-                if let Some(ref mut framer) = tls_framer {
-                    wire = framer.wrap_outgoing(&wire);
+                write_buf.clear();
+                transport.encode_packet_into(
+                    first_pkt.data.as_remaining_slice(),
+                    &mut write_buf,
+                    first_pkt.report_ack,
+                    first_pkt.encrypted_mtproto,
+                );
+                // Coalesce up to 15 additional ready packets into one write syscall.
+                for _ in 0..15 {
+                    match outbound_rx.try_recv() {
+                        Ok(next_pkt) => {
+                            transport.encode_packet_into(
+                                next_pkt.data.as_remaining_slice(),
+                                &mut write_buf,
+                                next_pkt.report_ack,
+                                next_pkt.encrypted_mtproto,
+                            );
+                        }
+                        Err(_) => break,
+                    }
                 }
-                if writer.write_all(&wire).await.is_err() {
-                    let _ = event_tx.send(ConnectionEvent::Disconnected {
-                        generation: gen,
-                        reason: 1,
-                        error: -1,
-                        tls_hash_mismatch: false,
-                    });
+                let to_send: &[u8] = if let Some(ref mut framer) = tls_framer {
+                    tls_write_buf.clear();
+                    framer.wrap_outgoing_into(&write_buf, &mut tls_write_buf);
+                    &tls_write_buf
+                } else {
+                    &write_buf
+                };
+                if writer.write_all(to_send).await.is_err() {
+                    emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                     return;
                 }
-                let _ = event_tx.send(ConnectionEvent::BytesSent {
-                    amount: wire.len() as i32,
-                    network_type: net_type,
-                });
+                event_tx.try_emit(
+                    dc_id,
+                    conn_type,
+                    conn_num,
+                    ConnectionEvent::BytesSent {
+                        amount: to_send.len() as i32,
+                        network_type: net_type,
+                    },
+                );
+                if write_buf.capacity() > 256 * 1024 {
+                    write_buf.shrink_to(32 * 1024);
+                }
             }
             read_res = reader.read(&mut read_buf) => {
                 match read_res {
                     Ok(0) => {
-                        let _ = event_tx.send(ConnectionEvent::Disconnected {
-                            generation: gen,
-                            reason: 1,
-                            error: 0,
-                            tls_hash_mismatch: false,
-                        });
+                        emit_disconnect(&event_tx, &params, 1, 0, false, &mut cancel_rx).await;
                         return;
                     }
                     Ok(n) => {
-                        let _ = event_tx.send(ConnectionEvent::BytesReceived {
-                            amount: n as i32,
-                            network_type: net_type,
-                        });
-                        let plain_bytes = if let Some(ref mut framer) = tls_framer {
-                            match framer.unwrap_incoming(&read_buf[..n]) {
-                                Ok(app) => app,
-                                Err(_) => {
-                                    let _ = event_tx.send(ConnectionEvent::Disconnected {
-                                        generation: gen,
-                                        reason: 1,
-                                        error: -1,
-                                        tls_hash_mismatch: false,
-                                    });
-                                    return;
-                                }
+                        event_tx.try_emit(
+                            dc_id,
+                            conn_type,
+                            conn_num,
+                            ConnectionEvent::BytesReceived {
+                                amount: n as i32,
+                                network_type: net_type,
+                            },
+                        );
+                        let plain_slice: &[u8] = if let Some(ref mut framer) = tls_framer {
+                            if framer.unwrap_incoming_into(&read_buf[..n], &mut tls_read_buf).is_err() {
+                                emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
+                                return;
                             }
+                            &tls_read_buf
                         } else {
-                            read_buf[..n].to_vec()
+                            &read_buf[..n]
                         };
-                        if !plain_bytes.is_empty()
-                            && dispatch_decoded_frames(&mut transport, &plain_bytes, gen, &event_tx).is_err()
+                        if !plain_slice.is_empty()
+                            && dispatch_decoded_frames(&mut transport, plain_slice, &params, &event_tx, &mut frames_scratch, &mut cancel_rx)
+                                .await
+                                .is_err()
                         {
-                            let _ = event_tx.send(ConnectionEvent::Disconnected {
-                                generation: gen,
-                                reason: 1,
-                                error: -1,
-                                tls_hash_mismatch: false,
-                            });
+                            emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                             return;
                         }
                     }
                     Err(e) => {
-                        let _ = event_tx.send(ConnectionEvent::Disconnected {
-                            generation: gen,
-                            reason: 1,
-                            error: e.raw_os_error().unwrap_or(-1),
-                            tls_hash_mismatch: false,
-                        });
+                        emit_disconnect(&event_tx, &params, 1, e.raw_os_error().unwrap_or(-1), false, &mut cancel_rx).await;
                         return;
                     }
                 }
@@ -567,20 +647,47 @@ async fn run_connection_task(
     }
 }
 
-fn dispatch_decoded_frames(
+async fn connect_tuned_tcp(addr: SocketAddr, is_media: bool) -> std::io::Result<TcpStream> {
+    let sock = match addr {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    let _ = sock.set_nodelay(true);
+    let _ = sock.set_keepalive(true);
+    if is_media {
+        let _ = sock.set_recv_buffer_size(256 * 1024);
+        let _ = sock.set_send_buffer_size(256 * 1024);
+    }
+    let stream = sock.connect(addr).await?;
+    let _ = stream.set_nodelay(true);
+    Ok(stream)
+}
+
+async fn dispatch_decoded_frames(
     transport: &mut ObfuscatedTransport,
     bytes: &[u8],
-    generation: u32,
-    event_tx: &mpsc::UnboundedSender<ConnectionEvent>,
+    params: &ConnectParams,
+    event_tx: &ConnectionEventSink,
+    frames_scratch: &mut Vec<DecodedFrame>,
+    cancel_rx: &mut watch::Receiver<bool>,
 ) -> Result<(), TgNetError> {
-    for frame in transport.feed_received(bytes)? {
-        match frame {
-            DecodedFrame::QuickAck(ack_id) => {
-                let _ = event_tx.send(ConnectionEvent::QuickAck { generation, ack_id });
-            }
-            DecodedFrame::Packet(buffer) => {
-                let _ = event_tx.send(ConnectionEvent::Packet { generation, buffer });
-            }
+    transport.feed_received_into(bytes, frames_scratch)?;
+    for frame in frames_scratch.drain(..) {
+        let ev = match frame {
+            DecodedFrame::QuickAck(ack_id) => ConnectionEvent::QuickAck {
+                generation: params.generation,
+                ack_id,
+            },
+            DecodedFrame::Packet(buffer) => ConnectionEvent::Packet {
+                generation: params.generation,
+                buffer,
+            },
+        };
+        if !event_tx
+            .emit_cancelable(params.dc_id, params.connection_type, params.connection_num, ev, cancel_rx)
+            .await
+        {
+            return Err(TgNetError::Io("connection cancelled or actor stopped".into()));
         }
     }
     Ok(())
@@ -588,8 +695,8 @@ fn dispatch_decoded_frames(
 
 async fn resolve_endpoint(
     params: &ConnectParams,
-    event_tx: &mpsc::UnboundedSender<ConnectionEvent>,
-    generation: u32,
+    event_tx: &ConnectionEventSink,
+    cancel_rx: &mut watch::Receiver<bool>,
 ) -> Result<SocketAddr, TgNetError> {
     if let Some(ref proxy) = params.proxy {
         if proxy.is_active() {
@@ -598,13 +705,14 @@ async fn resolve_endpoint(
             }
             // Ask Java delegate first if hostname is not literal IP.
             let (tx, rx) = oneshot::channel();
+            let ev = ConnectionEvent::NeedHostResolve {
+                generation: params.generation,
+                host: proxy.address.clone(),
+                reply: tx,
+            };
             if event_tx
-                .send(ConnectionEvent::NeedHostResolve {
-                    generation,
-                    host: proxy.address.clone(),
-                    reply: tx,
-                })
-                .is_ok()
+                .emit_cancelable(params.dc_id, params.connection_type, params.connection_num, ev, cancel_rx)
+                .await
             {
                 if let Ok(Ok(Some(resolved))) =
                     tokio::time::timeout(Duration::from_secs(10), rx).await
@@ -698,9 +806,11 @@ async fn socks5_handshake(
         }
         _ => 4 + 2,
     };
-    let mut tail = vec![0u8; tail_len];
+    let mut tail = [0u8; 260];
+    let n = tail_len.min(tail.len());
+    let tail_slice = &mut tail[..n];
     stream
-        .read_exact(&mut tail)
+        .read_exact(tail_slice)
         .await
         .map_err(|e| TgNetError::Io(e.to_string()))?;
     Ok(())

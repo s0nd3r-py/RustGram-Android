@@ -32,15 +32,17 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 data class RemoteBannerInfo(
+    val userId: Long = 0L,
     val bannerType: String,
-    val tgDocId: Long,
-    val accessHash: Long,
-    val fileRef: ByteArray?,
-    val dcId: Int,
-    val docSize: Long,
-    val previewB64: String,
-    val gradientHex1: String,
-    val gradientHex2: String
+    val imageVersion: String = "",
+    val tgDocId: Long = 0L,
+    val accessHash: Long = 0L,
+    val fileRef: ByteArray? = null,
+    val dcId: Int = 0,
+    val docSize: Long = 0L,
+    val previewB64: String = "",
+    val gradientHex1: String = "#2C6FB8",
+    val gradientHex2: String = "#163B66"
 )
 
 data class RemotePresenceInfo(
@@ -50,7 +52,8 @@ data class RemotePresenceInfo(
     val extraId: String,
     val username: String,
     val iconKey: String,
-    val startedAtSec: Long
+    val startedAtSec: Long,
+    val artB64: String = ""
 )
 
 data class RemoteProfileData(
@@ -65,29 +68,48 @@ object RustPresenceSync {
     private const val ROOM_RECONNECT_COOLDOWN_MS = 2500L
 
     private fun httpFallback(method: String, path: String, bodyJson: String? = null, bearer: String? = null): String? {
+        val bytes = httpFallbackBytes(
+            method = method,
+            path = path,
+            bodyBytes = bodyJson?.toByteArray(Charsets.UTF_8),
+            bearer = bearer,
+            extraHeaders = if (bodyJson != null) mapOf("Content-Type" to "application/json") else emptyMap()
+        ) ?: return null
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun httpFallbackBytes(
+        method: String,
+        path: String,
+        bodyBytes: ByteArray? = null,
+        bearer: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): ByteArray? {
         return try {
             val base = getWorkerUrl().trim().trimEnd('/')
             val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = 5000
-                readTimeout = 7000
+                readTimeout = 9000
                 setRequestProperty("User-Agent", "RustGram-Android/13.2.2")
                 if (!bearer.isNullOrEmpty()) {
                     setRequestProperty("Authorization", "Bearer $bearer")
                 }
-                if (bodyJson != null) {
+                for ((k, v) in extraHeaders) {
+                    setRequestProperty(k, v)
+                }
+                if (bodyBytes != null) {
                     doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+                    outputStream.use { it.write(bodyBytes) }
                 }
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val out = stream?.use { it.readBytes() }
             if (code in 200..299) {
-                text
+                out
             } else {
-                Log.w(TAG, "httpFallback $method $path -> HTTP $code: $text")
+                Log.w(TAG, "httpFallback $method $path -> HTTP $code: ${out?.let { String(it, Charsets.UTF_8) }}")
                 null
             }
         } catch (t: Throwable) {
@@ -102,8 +124,8 @@ object RustPresenceSync {
     private var activeOverlay: ChatPetOverlayView? = null
     private var lastConnectAttemptMs: Long = 0L
 
-    private val bannerBitmapCache = LruCache<Long, Bitmap>(24)
-    private val inFlightBannerDownloads = ConcurrentHashMap<Long, MutableList<(Bitmap?) -> Unit>>()
+    private val bannerBitmapCache = LruCache<String, Bitmap>(24)
+    private val inFlightBannerDownloads = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
 
     @JvmStatic
     fun getWorkerUrl(): String {
@@ -423,7 +445,9 @@ object RustPresenceSync {
                     }
                 } else null
                 RemoteBannerInfo(
+                    userId = userId,
                     bannerType = bObj.optString("banner_type", "auto"),
+                    imageVersion = bObj.optString("image_version", ""),
                     tgDocId = docIdStr.toLongOrNull() ?: 0L,
                     accessHash = hashStr.toLongOrNull() ?: 0L,
                     fileRef = refBytes,
@@ -438,7 +462,7 @@ object RustPresenceSync {
             val pObj = root.optJSONObject("presence")
             val presence = if (pObj != null) {
                 val kind = pObj.optString("kind", "none")
-                if (kind != "none") {
+                if (kind == "voice" || kind == "game" || kind == "music") {
                     RemotePresenceInfo(
                         kind = kind,
                         title = pObj.optString("title", ""),
@@ -446,7 +470,8 @@ object RustPresenceSync {
                         extraId = pObj.optString("extra_id", ""),
                         username = pObj.optString("username", ""),
                         iconKey = pObj.optString("icon_key", ""),
-                        startedAtSec = pObj.optLong("started_at", 0L)
+                        startedAtSec = pObj.optLong("started_at", 0L),
+                        artB64 = pObj.optString("art_b64", "")
                     )
                 } else null
             } else null
@@ -463,22 +488,49 @@ object RustPresenceSync {
         return parseProfileJson(userId, raw)
     }
 
+    private val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
+    private val lastProfileForceFetchMs = HashMap<Long, Long>()
+
     @JvmStatic
     fun fetchProfileAsync(userId: Long, forceRefresh: Boolean = false, callback: (RemoteProfileData?) -> Unit) {
         if (userId <= 0L) {
             callback(null)
             return
         }
-        if (!forceRefresh) {
+        val nowMs = System.currentTimeMillis()
+        val effectiveForce = synchronized(lock) {
+            if (!forceRefresh) {
+                false
+            } else {
+                val lastMs = lastProfileForceFetchMs[userId] ?: 0L
+                nowMs - lastMs >= 4_000L
+            }
+        }
+        if (!effectiveForce) {
             getCachedProfileFast(userId)?.let {
                 callback(it)
                 return
             }
         }
+        val shouldStartNetwork = synchronized(lock) {
+            val list = inFlightProfileCallbacks[userId]
+            if (list != null) {
+                list.add(callback)
+                false
+            } else {
+                inFlightProfileCallbacks[userId] = mutableListOf(callback)
+                if (effectiveForce) {
+                    lastProfileForceFetchMs[userId] = nowMs
+                }
+                true
+            }
+        }
+        if (!shouldStartNetwork) return
+
         val url = getWorkerUrl()
         Utilities.globalQueue.postRunnable {
             var raw = try {
-                RustNativeBridge.nativeProfileFetchCached(url, userId, forceRefresh)
+                RustNativeBridge.nativeProfileFetchCached(url, userId, effectiveForce)
             } catch (t: Throwable) {
                 Log.w(TAG, "nativeProfileFetchCached failed uid=$userId", t)
                 null
@@ -488,7 +540,14 @@ object RustPresenceSync {
             }
             Log.i(TAG, "fetchProfileAsync uid=$userId rawLen=${raw?.length ?: -1}")
             val parsed = parseProfileJson(userId, raw)
-            AndroidUtilities.runOnUIThread { callback(parsed) }
+            val callbacks = synchronized(lock) {
+                inFlightProfileCallbacks.remove(userId) ?: emptyList()
+            }
+            AndroidUtilities.runOnUIThread {
+                for (cb in callbacks) {
+                    cb(parsed)
+                }
+            }
         }
     }
 
@@ -520,15 +579,21 @@ object RustPresenceSync {
                             if (pObj == null) {
                                 outMap[uid] = null
                             } else {
-                                outMap[uid] = RemotePresenceInfo(
-                                    kind = pObj.optString("kind", "manual"),
-                                    title = pObj.optString("title", ""),
-                                    subtitle = pObj.optString("subtitle", ""),
-                                    extraId = pObj.optString("extra_id", ""),
-                                    username = pObj.optString("username", ""),
-                                    iconKey = pObj.optString("icon_key", ""),
-                                    startedAtSec = pObj.optLong("started_at", 0L)
-                                )
+                                val kind = pObj.optString("kind", "none")
+                                if (kind == "voice" || kind == "game" || kind == "music") {
+                                    outMap[uid] = RemotePresenceInfo(
+                                        kind = kind,
+                                        title = pObj.optString("title", ""),
+                                        subtitle = pObj.optString("subtitle", ""),
+                                        extraId = pObj.optString("extra_id", ""),
+                                        username = pObj.optString("username", ""),
+                                        iconKey = pObj.optString("icon_key", ""),
+                                        startedAtSec = pObj.optLong("started_at", 0L),
+                                        artB64 = pObj.optString("art_b64", "")
+                                    )
+                                } else {
+                                    outMap[uid] = null
+                                }
                             }
                         }
                     }
@@ -548,7 +613,8 @@ object RustPresenceSync {
         extraId: String = "",
         username: String = "",
         iconKey: String = "",
-        startedAtSec: Long = 0L
+        startedAtSec: Long = 0L,
+        artB64: String = ""
     ) {
         val url = getWorkerUrl()
         val myUid = UserConfig.getInstance(account).clientUserId
@@ -563,10 +629,12 @@ object RustPresenceSync {
                     if (extraId.isNotEmpty()) put("extra_id", extraId)
                     if (username.isNotEmpty()) put("username", username)
                     if (iconKey.isNotEmpty()) put("icon_key", iconKey)
+                    if (artB64.isNotEmpty()) put("art_b64", artB64)
                     if (startedAtSec > 0L) put("started_at", startedAtSec)
                 }
             }.toString()
-            val dedupKey = "$kind|$title|$subtitle|$extraId|$username"
+            val artSig = if (artB64.isEmpty()) "" else "|${artB64.length}_${artB64.hashCode()}"
+            val dedupKey = "$kind|$title|$subtitle|$extraId|$username$artSig"
             var synced = try {
                 RustNativeBridge.nativePresenceSyncDedup(url, myUid, token, dedupKey, json)
             } catch (_: Throwable) {
@@ -575,7 +643,7 @@ object RustPresenceSync {
             if (!synced) {
                 synced = httpFallback("POST", "/v1/presence/update", json, token) != null
             }
-            Log.i(TAG, "syncPresenceAsync kind=$kind ok=$synced")
+            Log.i(TAG, "syncPresenceAsync kind=$kind hasArt=${artB64.isNotEmpty()} ok=$synced")
         }
     }
 
@@ -612,15 +680,8 @@ object RustPresenceSync {
             put("banner_type", typeStr)
             put("gradient_hex_1", CherrygramAppearanceConfig.bannerGradientHex1)
             put("gradient_hex_2", CherrygramAppearanceConfig.bannerGradientHex2)
-            if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && CherrygramAppearanceConfig.bannerTgDocId.isNotEmpty()) {
-                put("tg_doc_id", CherrygramAppearanceConfig.bannerTgDocId)
-                put("access_hash", CherrygramAppearanceConfig.bannerTgAccessHash)
-                put("file_ref_b64", CherrygramAppearanceConfig.bannerTgFileRefB64)
-                put("dc_id", CherrygramAppearanceConfig.bannerTgDcId)
-                put("doc_size", CherrygramAppearanceConfig.bannerTgDocSize)
-                if (CherrygramAppearanceConfig.bannerPreviewB64.isNotEmpty()) {
-                    put("preview_b64", CherrygramAppearanceConfig.bannerPreviewB64)
-                }
+            if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && CherrygramAppearanceConfig.bannerImageVersion.isNotEmpty()) {
+                put("image_version", CherrygramAppearanceConfig.bannerImageVersion)
             }
         }
         val json = obj.toString()
@@ -639,7 +700,7 @@ object RustPresenceSync {
             if (!ok) {
                 ok = httpFallback("POST", "/v1/banner/update", json, token) != null
             }
-            Log.i(TAG, "pushCurrentBannerConfigAsync mode=$typeStr doc=${CherrygramAppearanceConfig.bannerTgDocId} ok=$ok")
+            Log.i(TAG, "pushCurrentBannerConfigAsync mode=$typeStr ver=${CherrygramAppearanceConfig.bannerImageVersion} ok=$ok")
         }
     }
 
@@ -660,91 +721,73 @@ object RustPresenceSync {
                 return@postRunnable
             }
             val outFile = prepared.fullFile
-            Log.i(TAG, "uploadCustomBannerFromPath: prepared ${prepared.width}x${prepared.height} bytes=${outFile.length()} prevLen=${prepared.previewB64.length}")
-            AndroidUtilities.runOnUIThread {
-                try {
-                    FileLoader.getInstance(account).uploadFile(outFile.absolutePath) { inputFile ->
-                        if (inputFile == null) {
-                            Log.e(TAG, "FileLoader.uploadFile returned null inputFile")
-                            callback(false)
-                            return@uploadFile
-                        }
-                        val req = TLRPC.TL_messages_sendMedia().apply {
-                            peer = TLRPC.TL_inputPeerSelf()
-                            silent = true
-                            random_id = Utilities.random.nextLong()
-                            media = TLRPC.TL_inputMediaUploadedDocument().apply {
-                                file = inputFile
-                                mime_type = "image/jpeg"
-                                attributes.add(TLRPC.TL_documentAttributeFilename().apply {
-                                    file_name = "rustgram_banner.jpg"
-                                })
-                                attributes.add(TLRPC.TL_documentAttributeImageSize().apply {
-                                    w = prepared.width
-                                    h = prepared.height
-                                })
-                            }
-                        }
-                        ConnectionsManager.getInstance(account).sendRequest(req, { response, error ->
-                            var ok = false
-                            var newMsgId = 0
-                            var doc: TLRPC.Document? = null
-                            if (error != null) {
-                                Log.e(TAG, "TL_messages_sendMedia error code=${error.code} text=${error.text}")
-                            }
-                            if (response is TLRPC.Updates) {
-                                for (upd in response.updates) {
-                                    if (upd is org.telegram.tgnet.tl.TL_update.TL_updateNewMessage && upd.message != null) {
-                                        newMsgId = upd.message.id
-                                        doc = upd.message.media?.document
-                                    } else if (upd is org.telegram.tgnet.tl.TL_update.TL_updateMessageID && newMsgId == 0) {
-                                        newMsgId = upd.id
-                                    }
-                                }
-                            }
-                            if (doc != null) {
-                                val prevSvcMsgId = CherrygramAppearanceConfig.bannerServiceMsgId
-                                val myUid = UserConfig.getInstance(account).clientUserId
-                                if (prevSvcMsgId > 0 && prevSvcMsgId != newMsgId && myUid > 0L) {
-                                    MessagesController.authorizeServiceBannerDelete(myUid, prevSvcMsgId)
-                                    val ids = ArrayList<Int>(1).apply { add(prevSvcMsgId) }
-                                    MessagesController.getInstance(account).deleteMessages(ids, null, null, myUid, 0, true, 0)
-                                }
-                                try {
-                                    val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                                    val cacheFile = File(cacheDir, "banner_${doc.id}.jpg")
-                                    outFile.copyTo(cacheFile, overwrite = true)
-                                } catch (_: Throwable) {
-                                }
-                                CherrygramAppearanceConfig.bannerTgDocId = doc.id.toString()
-                                CherrygramAppearanceConfig.bannerTgAccessHash = doc.access_hash.toString()
-                                CherrygramAppearanceConfig.bannerTgFileRefB64 = if (doc.file_reference != null) {
-                                    Base64.encodeToString(doc.file_reference, Base64.NO_WRAP or Base64.URL_SAFE)
-                                } else ""
-                                CherrygramAppearanceConfig.bannerTgDcId = doc.dc_id
-                                CherrygramAppearanceConfig.bannerTgDocSize = doc.size
-                                CherrygramAppearanceConfig.bannerPreviewB64 = prepared.previewB64
-                                CherrygramAppearanceConfig.bannerServiceMsgId = newMsgId
-                                CherrygramAppearanceConfig.bannerLocalCachePath = outFile.absolutePath
-                                CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                                ok = true
-                                Log.i(TAG, "Banner uploaded to TG CDN doc=${doc.id} dc=${doc.dc_id} size=${doc.size} msgId=$newMsgId")
-                            } else {
-                                Log.e(TAG, "Banner upload response had no document: ${response?.javaClass?.simpleName}")
-                            }
-                            AndroidUtilities.runOnUIThread {
-                                if (ok) {
-                                    pushCurrentBannerConfigAsync(account)
-                                }
-                                callback(ok)
-                            }
-                        }, ConnectionsManager.RequestFlagFailOnServerErrors)
+            val myUid = UserConfig.getInstance(account).clientUserId
+            if (myUid <= 0L) {
+                AndroidUtilities.runOnUIThread { callback(false) }
+                return@postRunnable
+            }
+            val token = ensureSessionTokenBlocking(account)
+            if (token.isNullOrEmpty()) {
+                Log.e(TAG, "uploadCustomBannerFromPath: missing worker session token")
+                AndroidUtilities.runOnUIThread { callback(false) }
+                return@postRunnable
+            }
+            val imageBytes = try {
+                outFile.readBytes()
+            } catch (t: Throwable) {
+                Log.e(TAG, "uploadCustomBannerFromPath readBytes failed", t)
+                AndroidUtilities.runOnUIThread { callback(false) }
+                return@postRunnable
+            }
+            val g1 = CherrygramAppearanceConfig.bannerGradientHex1.ifEmpty { "#2C6FB8" }
+            val g2 = CherrygramAppearanceConfig.bannerGradientHex2.ifEmpty { "#163B66" }
+            val workerUrl = getWorkerUrl()
+            var version = try {
+                RustNativeBridge.nativeBannerUploadImage(workerUrl, myUid, token, g1, g2, imageBytes)
+            } catch (t: Throwable) {
+                Log.w(TAG, "nativeBannerUploadImage failed", t)
+                null
+            }
+            if (version.isNullOrEmpty()) {
+                val respBytes = httpFallbackBytes(
+                    method = "POST",
+                    path = "/v1/banner/image",
+                    bodyBytes = imageBytes,
+                    bearer = token,
+                    extraHeaders = mapOf(
+                        "Content-Type" to "image/jpeg",
+                        "X-Gradient-1" to g1,
+                        "X-Gradient-2" to g2
+                    )
+                )
+                if (respBytes != null) {
+                    version = try {
+                        JSONObject(String(respBytes, Charsets.UTF_8))
+                            .optJSONObject("banner")
+                            ?.optString("image_version", "")
+                    } catch (_: Throwable) {
+                        null
                     }
-                } catch (t: Throwable) {
-                    Log.e(TAG, "uploadCustomBannerFromPath exception", t)
-                    callback(false)
                 }
             }
+            val ok = !version.isNullOrEmpty()
+            if (ok) {
+                val ver = version!!
+                try {
+                    val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+                    val cacheFile = File(cacheDir, "banner_${myUid}_${ver}.jpg")
+                    outFile.copyTo(cacheFile, overwrite = true)
+                } catch (_: Throwable) {
+                }
+                CherrygramAppearanceConfig.bannerImageVersion = ver
+                CherrygramAppearanceConfig.bannerPreviewB64 = prepared.previewB64
+                CherrygramAppearanceConfig.bannerLocalCachePath = outFile.absolutePath
+                CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                Log.i(TAG, "Banner uploaded to Cloudflare Worker uid=$myUid ver=$ver bytes=${imageBytes.size}")
+            } else {
+                Log.e(TAG, "Banner upload to Cloudflare Worker failed bytes=${imageBytes.size}")
+            }
+            AndroidUtilities.runOnUIThread { callback(ok) }
         }
     }
 
@@ -816,95 +859,84 @@ object RustPresenceSync {
             callback(null)
             return
         }
-        if (info.tgDocId != 0L) {
-            bannerBitmapCache.get(info.tgDocId)?.let {
-                callback(it)
-                return
-            }
-            val cachedFile = File(File(ApplicationLoader.getFilesDirFixed(), "rust_cache"), "banner_${info.tgDocId}.jpg")
-            if (cachedFile.exists()) {
-                Utilities.globalQueue.postRunnable {
-                    val bmp = decodeScaledBitmap(cachedFile.absolutePath)
-                    if (bmp != null) bannerBitmapCache.put(info.tgDocId, bmp)
-                    AndroidUtilities.runOnUIThread { callback(bmp) }
-                }
+        val verKey = info.imageVersion.ifEmpty { info.tgDocId.toString() }
+        val cacheKey = "${info.userId}:$verKey"
+        bannerBitmapCache.get(cacheKey)?.let { bmp ->
+            if (!bmp.isRecycled) {
+                callback(bmp)
                 return
             }
         }
-        // Decode instant preview if available while full Telegram CDN document downloads
-        if (info.previewB64.isNotEmpty()) {
+        val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache")
+        val cachedFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
+            File(cacheDir, "banner_${info.userId}_${info.imageVersion}.jpg")
+        } else if (info.tgDocId != 0L) {
+            File(cacheDir, "banner_${info.tgDocId}.jpg")
+        } else {
+            null
+        }
+        if (cachedFile != null && cachedFile.exists()) {
             Utilities.globalQueue.postRunnable {
-                val previewBmp = try {
-                    val bytes = Base64.decode(info.previewB64, Base64.NO_WRAP or Base64.URL_SAFE)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                } catch (_: Throwable) {
-                    null
-                }
-                if (previewBmp != null) {
-                    AndroidUtilities.runOnUIThread { callback(previewBmp) }
-                }
-            }
-        }
-        if (info.tgDocId == 0L || info.accessHash == 0L || info.dcId == 0) {
-            return
-        }
-        val doc = TLRPC.TL_document().apply {
-            id = info.tgDocId
-            access_hash = info.accessHash
-            file_reference = info.fileRef ?: ByteArray(0)
-            dc_id = info.dcId
-            size = info.docSize
-            mime_type = "image/jpeg"
-            attributes.add(TLRPC.TL_documentAttributeFilename().apply {
-                file_name = "rustgram_banner.jpg"
-            })
-        }
-        val attachFile = FileLoader.getInstance(account).getPathToAttach(doc, true)
-        if (attachFile != null && attachFile.exists()) {
-            Utilities.globalQueue.postRunnable {
-                val bmp = decodeScaledBitmap(attachFile.absolutePath)
-                if (bmp != null) bannerBitmapCache.put(info.tgDocId, bmp)
+                val bmp = decodeScaledBitmap(cachedFile.absolutePath)
+                if (bmp != null) bannerBitmapCache.put(cacheKey, bmp)
                 AndroidUtilities.runOnUIThread { callback(bmp) }
             }
             return
         }
 
-        val waiters = inFlightBannerDownloads.getOrPut(info.tgDocId) { mutableListOf() }
+        if (info.userId <= 0L) {
+            callback(null)
+            return
+        }
+
+        val waiters = inFlightBannerDownloads.getOrPut(cacheKey) { mutableListOf() }
         val alreadyDownloading = waiters.isNotEmpty()
         waiters.add(callback)
         if (alreadyDownloading) return
 
-        val fileName = FileLoader.getAttachFileName(doc)
-        val nc = NotificationCenter.getInstance(account)
-        val observer = object : NotificationCenter.NotificationCenterDelegate {
-            override fun didReceivedNotification(id: Int, accountIdx: Int, vararg args: Any?) {
-                val name = args.firstOrNull() as? String ?: return
-                if (name != fileName) return
-                nc.removeObserver(this, NotificationCenter.fileLoaded)
-                nc.removeObserver(this, NotificationCenter.fileLoadFailed)
-                val list = inFlightBannerDownloads.remove(info.tgDocId) ?: emptyList()
-                if (id == NotificationCenter.fileLoaded) {
-                    val loaded = FileLoader.getInstance(account).getPathToAttach(doc, true)
-                    Utilities.globalQueue.postRunnable {
-                        val bmp = if (loaded != null && loaded.exists()) {
-                            try {
-                                val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                                loaded.copyTo(File(cacheDir, "banner_${info.tgDocId}.jpg"), overwrite = true)
-                            } catch (_: Throwable) {
-                            }
-                            decodeScaledBitmap(loaded.absolutePath)
-                        } else null
-                        if (bmp != null) bannerBitmapCache.put(info.tgDocId, bmp)
-                        AndroidUtilities.runOnUIThread { list.forEach { it(bmp) } }
-                    }
-                } else {
-                    Log.w(TAG, "FileLoader failed to load banner doc=${info.tgDocId}; keeping preview/gradient")
+        val workerUrl = getWorkerUrl()
+        Utilities.globalQueue.postRunnable {
+            var bytes = try {
+                RustNativeBridge.nativeBannerFetchImage(workerUrl, info.userId, info.imageVersion)
+            } catch (t: Throwable) {
+                Log.w(TAG, "nativeBannerFetchImage failed uid=${info.userId}", t)
+                null
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                val q = if (info.imageVersion.isNotEmpty()) "?v=${info.imageVersion}" else ""
+                bytes = httpFallbackBytes("GET", "/v1/banner/image/${info.userId}$q")
+            }
+            var bmp: Bitmap? = null
+            if (bytes != null && bytes.isNotEmpty()) {
+                try {
+                    cacheDir.mkdirs()
+                    cachedFile?.writeBytes(bytes)
+                } catch (_: Throwable) {
+                }
+                bmp = decodeScaledBitmapBytes(bytes)
+                if (bmp != null) {
+                    bannerBitmapCache.put(cacheKey, bmp)
+                }
+            }
+            val list = inFlightBannerDownloads.remove(cacheKey) ?: emptyList()
+            AndroidUtilities.runOnUIThread {
+                for (cb in list) {
+                    cb(bmp)
                 }
             }
         }
-        nc.addObserver(observer, NotificationCenter.fileLoaded)
-        nc.addObserver(observer, NotificationCenter.fileLoadFailed)
-        FileLoader.getInstance(account).loadFile(doc, doc, FileLoader.PRIORITY_NORMAL, 1)
+    }
+
+    private fun decodeScaledBitmapBytes(bytes: ByteArray): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            var sample = 1
+            while (opts.outWidth / sample > 1280 * 2) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun decodeScaledBitmap(path: String): Bitmap? {

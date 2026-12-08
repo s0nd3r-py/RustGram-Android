@@ -686,7 +686,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int liveActivityRow;
     private me.s0nd3r.rustgram.presence.RemoteProfileData rustRemoteProfile;
     private android.graphics.Bitmap rustBannerBitmap;
-    private long rustLoadedBannerDocId;
+    private String rustLoadedBannerKey = "";
     private int rustBannerGradColor1 = 0xFF2C6FB8;
     private int rustBannerGradColor2 = 0xFF163B66;
     private boolean rustBannerVisible;
@@ -2985,7 +2985,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         userConfig.saveConfig(true);
                         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.mainUserInfoChanged);
                         updateProfileData(true);
-        fetchRustProfileBannerAndPresence(true);
+                        fetchRustProfileBannerAndPresence(false);
                     }
                     avatarsViewPager.commitMoveToBegin();
                 } else if (id == edit_avatar) {
@@ -3038,7 +3038,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             avatarsViewPager.removeUploadingImage(uploadingImageLocation);
                             avatarsViewPager.setCreateThumbFromParent(false);
                             updateProfileData(true);
-        fetchRustProfileBannerAndPresence(true);
+                            fetchRustProfileBannerAndPresence(false);
                             showAvatarProgress(false, true);
                             getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
                             getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
@@ -9550,7 +9550,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (userId != 0) {
                 if (infoChanged) {
                     updateProfileData(true);
-        fetchRustProfileBannerAndPresence(true);
+                    fetchRustProfileBannerAndPresence(false);
                 }
                 if ((mask & MessagesController.UPDATE_MASK_PHONE) != 0) {
                     if (listView != null) {
@@ -9568,7 +9568,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         updateOnlineCount(true);
                     }
                     updateProfileData(true);
-        fetchRustProfileBannerAndPresence(true);
                 }
                 if (infoChanged) {
                     if (listView != null) {
@@ -10119,15 +10118,21 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (getParentActivity() == null) {
                 return kotlin.Unit.INSTANCE;
             }
-            boolean hadPresence = rustRemoteProfile != null && rustRemoteProfile.getPresence() != null;
+            if (data == null && rustRemoteProfile != null) {
+                return kotlin.Unit.INSTANCE;
+            }
+            me.s0nd3r.rustgram.presence.RemotePresenceInfo oldPresence = rustRemoteProfile != null ? rustRemoteProfile.getPresence() : null;
+            boolean hadPresence = oldPresence != null;
             rustRemoteProfile = data;
-            boolean hasPresence = data != null && data.getPresence() != null;
+            me.s0nd3r.rustgram.presence.RemotePresenceInfo newPresence = data != null ? data.getPresence() : null;
+            boolean hasPresence = newPresence != null;
 
             me.s0nd3r.rustgram.presence.RemoteBannerInfo b = data != null ? data.getBanner() : null;
             boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
             if (!showBanners || (b != null && "off".equals(b.getBannerType()))) {
                 rustBannerVisible = false;
                 rustBannerBitmap = null;
+                rustLoadedBannerKey = "";
             } else if (b != null) {
                 rustBannerVisible = true;
                 try {
@@ -10140,15 +10145,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } catch (Throwable ignored) {
                     rustBannerGradColor2 = 0xFF163B66;
                 }
-                if ("custom".equals(b.getBannerType()) && (b.getTgDocId() != rustLoadedBannerDocId || rustBannerBitmap == null)) {
-                    rustLoadedBannerDocId = b.getTgDocId();
-                    me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerBitmap(currentAccount, b, bmp -> {
-                        if (bmp != null) {
-                            rustBannerBitmap = bmp;
-                            if (topView != null) topView.invalidate();
-                        }
-                        return kotlin.Unit.INSTANCE;
-                    });
+                if ("custom".equals(b.getBannerType())) {
+                    String verKey = b.getImageVersion() != null && !b.getImageVersion().isEmpty()
+                            ? b.getImageVersion()
+                            : String.valueOf(b.getTgDocId());
+                    String bannerKey = b.getUserId() + ":" + verKey;
+                    if (!bannerKey.equals(rustLoadedBannerKey) || rustBannerBitmap == null) {
+                        rustLoadedBannerKey = bannerKey;
+                        me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerBitmap(currentAccount, b, bmp -> {
+                            if (bmp != null) {
+                                rustBannerBitmap = bmp;
+                                if (topView != null) topView.invalidate();
+                            }
+                            return kotlin.Unit.INSTANCE;
+                        });
+                    }
+                } else {
+                    rustLoadedBannerKey = "";
+                    rustBannerBitmap = null;
                 }
             } else if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
                 rustBannerVisible = true;
@@ -10168,10 +10182,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (topView != null) {
                 topView.invalidate();
             }
-            if (hadPresence != hasPresence || hasPresence) {
+            boolean presenceChanged = hadPresence != hasPresence || !java.util.Objects.equals(oldPresence, newPresence);
+            if (hadPresence != hasPresence) {
                 updateRowsIds();
                 if (listAdapter != null) {
                     listAdapter.notifyDataSetChanged();
+                }
+            } else if (presenceChanged && hasPresence && liveActivityRow >= 0) {
+                androidx.recyclerview.widget.RecyclerView.ViewHolder holder = listView != null
+                        ? listView.findViewHolderForAdapterPosition(liveActivityRow)
+                        : null;
+                if (holder != null && holder.itemView instanceof me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) {
+                    ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true);
+                } else if (listAdapter != null) {
+                    listAdapter.notifyItemChanged(liveActivityRow);
                 }
             }
             return kotlin.Unit.INSTANCE;
@@ -10209,7 +10233,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         updateProfileData(true);
-        fetchRustProfileBannerAndPresence(true);
+        fetchRustProfileBannerAndPresence(false);
         fixLayout();
         if (nameTextView != null && nameTextView != null) {
             setParentActivityTitle(nameTextView.getText());
@@ -13587,7 +13611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     avatarsViewPager.removeUploadingImage(uploadingImageLocation);
                     avatarsViewPager.setCreateThumbFromParent(false);
                     updateProfileData(true);
-        fetchRustProfileBannerAndPresence(true);
+                    fetchRustProfileBannerAndPresence(false);
                     showAvatarProgress(false, true);
                     getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
                     getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);

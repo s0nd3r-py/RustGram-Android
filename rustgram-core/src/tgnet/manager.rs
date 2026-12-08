@@ -20,7 +20,8 @@ use super::api_scheme::{
 use super::buffers::{BuffersStorage, NativeByteBuffer, PooledBuffer, TlObject};
 use super::config::Config;
 use super::connection::{
-    tgnet_runtime, ConnectParams, ConnectionEvent, ProxyConfig, TcpConnectionState,
+    tgnet_runtime, ConnectParams, ConnectionEvent, ConnectionEventSink, ProxyConfig,
+    TaggedConnectionEvent, TcpConnectionState,
 };
 use super::datacenter::{decode_simple_config, Datacenter};
 use super::defines::{
@@ -248,12 +249,10 @@ enum ManagerCmd {
     },
 }
 
-struct TaggedSocketEvent {
-    dc_id: u32,
-    conn_type: ConnectionType,
-    conn_num: u8,
-    event: ConnectionEvent,
-}
+type TaggedSocketEvent = TaggedConnectionEvent;
+
+const ACTOR_CMD_CAPACITY: usize = 1024;
+const ACTOR_SOCK_CAPACITY: usize = 1024;
 
 /// Public thread-safe handle to a per-account async `ConnectionsManager` actor.
 pub struct ConnectionsManagerHandle {
@@ -261,7 +260,7 @@ pub struct ConnectionsManagerHandle {
     pub snapshot: Arc<AtomicManagerSnapshot>,
     last_request_token: AtomicI32,
     last_ping_proxy_id: AtomicI32,
-    cmd_tx: mpsc::UnboundedSender<ManagerCmd>,
+    cmd_tx: mpsc::Sender<ManagerCmd>,
 }
 
 static INSTANCES: OnceLock<[OnceLock<Arc<ConnectionsManagerHandle>>; MAX_ACCOUNT_COUNT]> =
@@ -281,8 +280,8 @@ pub fn get_instance(mut instance_num: i32) -> Arc<ConnectionsManagerHandle> {
 impl ConnectionsManagerHandle {
     pub fn spawn(instance_num: i32) -> Arc<Self> {
         let snapshot = Arc::new(AtomicManagerSnapshot::default());
-        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-        let (sock_tx, sock_rx) = mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::channel(ACTOR_CMD_CAPACITY);
+        let (sock_tx, sock_rx) = mpsc::channel(ACTOR_SOCK_CAPACITY);
         let actor_snap = Arc::clone(&snapshot);
 
         tgnet_runtime().spawn(async move {
@@ -297,6 +296,16 @@ impl ConnectionsManagerHandle {
             last_ping_proxy_id: AtomicI32::new(2_000_000),
             cmd_tx,
         })
+    }
+
+    #[inline]
+    fn send_cmd(&self, cmd: ManagerCmd) {
+        if let Err(mpsc::error::TrySendError::Full(cmd)) = self.cmd_tx.try_send(cmd) {
+            let tx = self.cmd_tx.clone();
+            tgnet_runtime().spawn(async move {
+                let _ = tx.send(cmd).await;
+            });
+        }
     }
 
     pub fn current_time_millis(&self) -> i64 {
@@ -340,11 +349,11 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn set_delegate(&self, delegate: Arc<dyn ConnectionsManagerDelegate>) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetDelegate(delegate));
+        self.send_cmd(ManagerCmd::SetDelegate(delegate));
     }
 
     pub fn init(&self, params: InitParams) {
-        let _ = self.cmd_tx.send(ManagerCmd::Init(params));
+        self.send_cmd(ManagerCmd::Init(params));
     }
 
     pub fn send_java_request(
@@ -360,7 +369,7 @@ impl ConnectionsManagerHandle {
         if request_token == 0 {
             request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
         }
-        let _ = self.cmd_tx.send(ManagerCmd::SendJavaRequest {
+        self.send_cmd(ManagerCmd::SendJavaRequest {
             object_bytes,
             flags,
             datacenter_id,
@@ -374,7 +383,7 @@ impl ConnectionsManagerHandle {
 
     pub fn cancel_request(&self, token: i32, notify_server: bool) {
         if token != 0 {
-            let _ = self.cmd_tx.send(ManagerCmd::CancelRequest {
+            self.send_cmd(ManagerCmd::CancelRequest {
                 token,
                 notify_server,
             });
@@ -382,25 +391,25 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn clean_up(&self, reset_keys: bool, datacenter_id: i32) {
-        let _ = self.cmd_tx.send(ManagerCmd::CleanUp {
+        self.send_cmd(ManagerCmd::CleanUp {
             reset_keys,
             datacenter_id,
         });
     }
 
     pub fn cancel_requests_for_guid(&self, guid: i32) {
-        let _ = self.cmd_tx.send(ManagerCmd::CancelRequestsForGuid(guid));
+        self.send_cmd(ManagerCmd::CancelRequestsForGuid(guid));
     }
 
     pub fn bind_request_to_guid(&self, request_token: i32, guid: i32) {
-        let _ = self.cmd_tx.send(ManagerCmd::BindRequestToGuid {
+        self.send_cmd(ManagerCmd::BindRequestToGuid {
             request_token,
             guid,
         });
     }
 
     pub fn apply_datacenter_address(&self, datacenter_id: u32, ip: String, port: i32) {
-        let _ = self.cmd_tx.send(ManagerCmd::ApplyDatacenterAddress {
+        self.send_cmd(ManagerCmd::ApplyDatacenterAddress {
             datacenter_id,
             ip,
             port,
@@ -415,7 +424,7 @@ impl ConnectionsManagerHandle {
         password: String,
         secret: String,
     ) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetProxySettings {
+        self.send_cmd(ManagerCmd::SetProxySettings {
             address,
             port,
             username,
@@ -425,27 +434,27 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn set_user_id(&self, user_id: i64) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetUserId(user_id));
+        self.send_cmd(ManagerCmd::SetUserId(user_id));
     }
 
     pub fn set_user_premium(&self, premium: bool) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetUserPremium(premium));
+        self.send_cmd(ManagerCmd::SetUserPremium(premium));
     }
 
     pub fn switch_backend(&self, restart: bool) {
-        let _ = self.cmd_tx.send(ManagerCmd::SwitchBackend(restart));
+        self.send_cmd(ManagerCmd::SwitchBackend(restart));
     }
 
     pub fn pause_network(&self) {
-        let _ = self.cmd_tx.send(ManagerCmd::PauseNetwork);
+        self.send_cmd(ManagerCmd::PauseNetwork);
     }
 
     pub fn resume_network(&self, partial: bool) {
-        let _ = self.cmd_tx.send(ManagerCmd::ResumeNetwork(partial));
+        self.send_cmd(ManagerCmd::ResumeNetwork(partial));
     }
 
     pub fn update_dc_settings(&self, dc_id: u32, workaround: bool, if_loading_try_again: bool) {
-        let _ = self.cmd_tx.send(ManagerCmd::UpdateDcSettings(
+        self.send_cmd(ManagerCmd::UpdateDcSettings(
             dc_id,
             workaround,
             if_loading_try_again,
@@ -453,15 +462,15 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn move_to_datacenter(&self, dc_id: u32) {
-        let _ = self.cmd_tx.send(ManagerCmd::MoveToDatacenter(dc_id));
+        self.send_cmd(ManagerCmd::MoveToDatacenter(dc_id));
     }
 
     pub fn set_ip_strategy(&self, strategy: u8) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetIpStrategy(strategy));
+        self.send_cmd(ManagerCmd::SetIpStrategy(strategy));
     }
 
     pub fn set_network_available(&self, available: bool, network_type: i32, slow: bool) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetNetworkAvailable {
+        self.send_cmd(ManagerCmd::SetNetworkAvailable {
             available,
             network_type,
             slow,
@@ -469,27 +478,23 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn set_push_connection_enabled(&self, enabled: bool) {
-        let _ = self
-            .cmd_tx
-            .send(ManagerCmd::SetPushConnectionEnabled(enabled));
+        self.send_cmd(ManagerCmd::SetPushConnectionEnabled(enabled));
     }
 
     pub fn set_lang_code(&self, lang_code: String) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetLangCode(lang_code));
+        self.send_cmd(ManagerCmd::SetLangCode(lang_code));
     }
 
     pub fn set_reg_id(&self, reg_id: String) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetRegId(reg_id));
+        self.send_cmd(ManagerCmd::SetRegId(reg_id));
     }
 
     pub fn set_system_lang_code(&self, lang_code: String) {
-        let _ = self.cmd_tx.send(ManagerCmd::SetSystemLangCode(lang_code));
+        self.send_cmd(ManagerCmd::SetSystemLangCode(lang_code));
     }
 
     pub fn apply_dns_config(&self, data: Vec<u8>, phone: String, date: i32) {
-        let _ = self
-            .cmd_tx
-            .send(ManagerCmd::ApplyDnsConfig { data, phone, date });
+        self.send_cmd(ManagerCmd::ApplyDnsConfig { data, phone, date });
     }
 
     pub fn check_proxy(
@@ -502,7 +507,7 @@ impl ConnectionsManagerHandle {
         callback_id: u64,
     ) -> i64 {
         let ping_id = i64::from(self.last_ping_proxy_id.fetch_add(1, Ordering::Relaxed) + 1);
-        let _ = self.cmd_tx.send(ManagerCmd::CheckProxy {
+        self.send_cmd(ManagerCmd::CheckProxy {
             address,
             port,
             username,
@@ -515,13 +520,11 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn on_host_name_resolved(&self, host: String, token: i64, ip: String) {
-        let _ = self
-            .cmd_tx
-            .send(ManagerCmd::OnHostNameResolved { host, token, ip });
+        self.send_cmd(ManagerCmd::OnHostNameResolved { host, token, ip });
     }
 
     pub fn discard_connection(&self, dc_id: u32, connection_type: u32) {
-        let _ = self.cmd_tx.send(ManagerCmd::DiscardConnection {
+        self.send_cmd(ManagerCmd::DiscardConnection {
             dc_id,
             connection_type,
         });
@@ -529,7 +532,7 @@ impl ConnectionsManagerHandle {
 
     pub fn fail_not_running_request(&self, token: i32) {
         if token != 0 {
-            let _ = self.cmd_tx.send(ManagerCmd::FailNotRunningRequest(token));
+            self.send_cmd(ManagerCmd::FailNotRunningRequest(token));
         }
     }
 
@@ -539,7 +542,7 @@ impl ConnectionsManagerHandle {
         nonce: String,
         token: String,
     ) {
-        let _ = self.cmd_tx.send(ManagerCmd::ReceivedIntegrityCheckClassic {
+        self.send_cmd(ManagerCmd::ReceivedIntegrityCheckClassic {
             request_token,
             nonce,
             token,
@@ -547,7 +550,7 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn received_captcha_result(&self, request_token: i32, generation: i32, token: String) {
-        let _ = self.cmd_tx.send(ManagerCmd::ReceivedCaptchaResult {
+        self.send_cmd(ManagerCmd::ReceivedCaptchaResult {
             request_token,
             generation,
             token,
@@ -558,7 +561,7 @@ impl ConnectionsManagerHandle {
 struct ConnectionsManagerActor {
     instance_num: i32,
     snapshot: Arc<AtomicManagerSnapshot>,
-    sock_tx: mpsc::UnboundedSender<TaggedSocketEvent>,
+    sock_tx: mpsc::Sender<TaggedSocketEvent>,
     delegate: Option<Arc<dyn ConnectionsManagerDelegate>>,
 
     initialized: bool,
@@ -660,7 +663,7 @@ impl ConnectionsManagerActor {
     fn new(
         instance_num: i32,
         snapshot: Arc<AtomicManagerSnapshot>,
-        sock_tx: mpsc::UnboundedSender<TaggedSocketEvent>,
+        sock_tx: mpsc::Sender<TaggedSocketEvent>,
     ) -> Self {
         Self {
             instance_num,
@@ -759,27 +762,34 @@ impl ConnectionsManagerActor {
 
     async fn run(
         &mut self,
-        mut cmd_rx: mpsc::UnboundedReceiver<ManagerCmd>,
-        mut sock_rx: mpsc::UnboundedReceiver<TaggedSocketEvent>,
+        mut cmd_rx: mpsc::Receiver<ManagerCmd>,
+        mut sock_rx: mpsc::Receiver<TaggedSocketEvent>,
     ) {
         let mut tick = tokio::time::interval(Duration::from_millis(1000));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
+                biased;
                 maybe_cmd = cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else { break; };
                     self.handle_cmd(cmd);
-                    while let Ok(more) = cmd_rx.try_recv() {
-                        self.handle_cmd(more);
+                    for _ in 0..64 {
+                        match cmd_rx.try_recv() {
+                            Ok(more) => self.handle_cmd(more),
+                            Err(_) => break,
+                        }
                     }
                     self.sync_snapshot();
                 }
                 maybe_sock = sock_rx.recv() => {
                     let Some(ev) = maybe_sock else { continue; };
                     self.handle_socket_event(ev);
-                    while let Ok(more) = sock_rx.try_recv() {
-                        self.handle_socket_event(more);
+                    for _ in 0..64 {
+                        match sock_rx.try_recv() {
+                            Ok(more) => self.handle_socket_event(more),
+                            Err(_) => break,
+                        }
                     }
                     self.sync_snapshot();
                 }
@@ -1621,24 +1631,7 @@ impl ConnectionsManagerActor {
             proxy,
         };
 
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let parent_tx = self.sock_tx.clone();
-        tgnet_runtime().spawn(async move {
-            while let Some(ev) = rx.recv().await {
-                if parent_tx
-                    .send(TaggedSocketEvent {
-                        dc_id,
-                        conn_type,
-                        conn_num,
-                        event: ev,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-        conn.spawn_socket(params, tx);
+        conn.spawn_socket(params, ConnectionEventSink::Tagged(self.sock_tx.clone()));
     }
 
     fn begin_handshake(&mut self, dc_id: u32, htype: HandshakeType, reconnect: bool) {

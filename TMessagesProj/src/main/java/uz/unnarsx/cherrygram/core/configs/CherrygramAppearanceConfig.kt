@@ -121,14 +121,13 @@ object CherrygramAppearanceConfig {
     var bannerPreviewB64 by sharedPreferences.string("RG_BannerPreviewB64_v1", "")
     var bannerServiceMsgId by sharedPreferences.int("RG_BannerSvcMsgId_v1", 0)
     var bannerLocalCachePath by sharedPreferences.string("RG_BannerLocalPath_v1", "")
+    var bannerImageVersion by sharedPreferences.string("RG_BannerImageVer_v1", "")
 
     var sharePresenceEnabled by sharedPreferences.boolean("RG_SharePresence_v1", true)
     var showOtherBannersEnabled by sharedPreferences.boolean("RG_ShowOtherBanners_v1", true)
     var presenceShareVoice by sharedPreferences.boolean("RG_PresenceVoice_v1", true)
     var presenceShareGames by sharedPreferences.boolean("RG_PresenceGames_v1", true)
     var presenceShareMusic by sharedPreferences.boolean("RG_PresenceMusic_v1", true)
-    var presenceManualStatus by sharedPreferences.string("RG_PresenceManual_v1", "")
-    var presenceManualExpireAtSec by sharedPreferences.long("RG_PresenceManualExpire_v1", 0L)
     var presenceExcludedGames by sharedPreferences.string("RG_PresenceExcludedGames_v1", "")
     var presenceExcludedMusic by sharedPreferences.string("RG_PresenceExcludedMusic_v1", "")
     /** Profile Banner & Live Presence finish */

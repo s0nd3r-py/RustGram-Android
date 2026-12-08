@@ -34,12 +34,21 @@ pub struct RustUrlAudit {
 
 pub fn probe_dc_latencies(endpoints: Vec<String>, timeout_ms: u64) -> Vec<RustDcLatency> {
     let clamped_timeout = Duration::from_millis(timeout_ms.clamp(200, 10_000));
+    let bounded: Vec<String> = endpoints
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .take(32)
+        .collect();
+    if bounded.is_empty() {
+        return Vec::new();
+    }
     let Ok(rt) = runtime::tokio_runtime() else {
         return Vec::new();
     };
-    rt.block_on(async move {
-        let mut handles = Vec::with_capacity(endpoints.len());
-        for ep in endpoints {
+    let probe_fut = async move {
+        let mut handles = Vec::with_capacity(bounded.len());
+        for ep in bounded {
             handles.push(tokio::spawn(async move {
                 let start = Instant::now();
                 let res = timeout(clamped_timeout, TcpStream::connect(&ep)).await;
@@ -64,7 +73,12 @@ pub fn probe_dc_latencies(endpoints: Vec<String>, timeout_ms: u64) -> Vec<RustDc
             }
         }
         out
-    })
+    };
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::task::block_in_place(|| rt.block_on(probe_fut))
+    } else {
+        rt.block_on(probe_fut)
+    }
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -88,86 +102,81 @@ pub fn download_file_verified(
             reason: "URL must use http or https".to_string(),
         });
     }
-    let url_owned = url.to_string();
-    let dest_owned = dest_path.to_string();
+    let started = Instant::now();
     let expected = expected_sha256_hex.trim().to_ascii_lowercase();
-
-    let rt = runtime::tokio_runtime()?;
-    let handle = rt.spawn_blocking(move || -> RustResult<RustDownloadResult> {
-        let started = Instant::now();
-        let dest = Path::new(&dest_owned);
-        if let Some(parent) = dest.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
-            }
+    let dest = Path::new(dest_path);
+    if let Some(parent) = dest.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
         }
-        let part_path = dest.with_extension("part");
+    }
+    let part_path = dest.with_extension("part");
 
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(15))
-            .timeout_read(Duration::from_secs(60))
-            .build();
-        let resp = agent
-            .get(&url_owned)
+    // Reuse the shared connection-pooled ureq::Agent directly without spawning an extra Tokio blocking hop.
+    let agent = crate::presence_sync::http_agent();
+    let resp = match agent.get(url).set("User-Agent", "RustGram-Core/0.3").call() {
+        Ok(r) => r,
+        Err(ureq::Error::Transport(_)) => agent
+            .get(url)
             .set("User-Agent", "RustGram-Core/0.3")
             .call()
             .map_err(|e| RustGramError::Network {
                 reason: e.to_string(),
-            })?;
-
-        let mut reader = resp.into_reader();
-        let file = File::create(&part_path)?;
-        let mut writer = BufWriter::with_capacity(64 * 1024, file);
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0u8; 64 * 1024];
-        let mut total = 0u64;
-
-        loop {
-            let n = reader.read(&mut buf).map_err(|e| RustGramError::Network {
-                reason: e.to_string(),
-            })?;
-            if n == 0 {
-                break;
-            }
-            writer.write_all(&buf[..n])?;
-            hasher.update(&buf[..n]);
-            total += n as u64;
-        }
-        writer.flush()?;
-        drop(writer);
-
-        if total == 0 {
-            let _ = std::fs::remove_file(&part_path);
+            })?,
+        Err(e) => {
             return Err(RustGramError::Network {
-                reason: "Downloaded file was empty".to_string(),
+                reason: e.to_string(),
             });
         }
+    };
 
-        let digest_hex = hex_encode(&hasher.finalize());
-        if !expected.is_empty() && digest_hex != expected {
-            let _ = std::fs::remove_file(&part_path);
-            return Err(RustGramError::Crypto {
-                reason: format!("SHA-256 mismatch: expected {}, got {}", expected, digest_hex),
-            });
-        }
+    let mut reader = resp.into_reader();
+    let file = File::create(&part_path)?;
+    let mut writer = BufWriter::with_capacity(32 * 1024, file);
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 32 * 1024];
+    let mut total = 0u64;
 
-        if dest.exists() {
-            let _ = std::fs::remove_file(dest);
-        }
-        std::fs::rename(&part_path, dest)?;
-
-        Ok(RustDownloadResult {
-            dest_path: dest_owned,
-            bytes_written: total,
-            sha256_hex: digest_hex,
-            elapsed_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-        })
-    });
-
-    rt.block_on(handle)
-        .map_err(|e| RustGramError::Runtime {
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| RustGramError::Network {
             reason: e.to_string(),
-        })?
+        })?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n])?;
+        hasher.update(&buf[..n]);
+        total += n as u64;
+    }
+    writer.flush()?;
+    drop(writer);
+
+    if total == 0 {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(RustGramError::Network {
+            reason: "Downloaded file was empty".to_string(),
+        });
+    }
+
+    let digest_hex = hex_encode(&hasher.finalize());
+    if !expected.is_empty() && digest_hex != expected {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(RustGramError::Crypto {
+            reason: format!("SHA-256 mismatch: expected {}, got {}", expected, digest_hex),
+        });
+    }
+
+    if dest.exists() {
+        let _ = std::fs::remove_file(dest);
+    }
+    std::fs::rename(&part_path, dest)?;
+
+    Ok(RustDownloadResult {
+        dest_path: dest_path.to_string(),
+        bytes_written: total,
+        sha256_hex: digest_hex,
+        elapsed_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+    })
 }
 
 pub fn sanitize_and_inspect_url(url: &str) -> RustUrlAudit {

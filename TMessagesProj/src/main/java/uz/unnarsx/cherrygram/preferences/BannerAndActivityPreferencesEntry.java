@@ -69,12 +69,10 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     private final int shareGamesRow = 5;
     private final int excludedGamesRow = 6;
     private final int shareMusicRow = 7;
-    private final int manualStatusRow = 8;
     private final int realtimePetSyncRow = 9;
     private final int workerUrlRow = 10;
     private final int checkPingRow = 11;
     private final int excludedMusicRow = 12;
-    private final int manualDurationRow = 13;
 
     private BannerPreviewCard previewCard;
     private String lastPingText = "";
@@ -130,12 +128,6 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug("shareMusic"));
         items.add(UItem.asButton(excludedMusicRow, R.drawable.msg_block, getString(R.string.RG_Presence_MusicExclusions))
                 .slug("excludedMusic"));
-
-        String manualVal = CherrygramAppearanceConfig.INSTANCE.getPresenceManualStatus();
-        items.add(UItem.asButton(manualStatusRow, R.drawable.msg_edit, getString(R.string.RG_Presence_ManualStatus), TextUtils.isEmpty(manualVal) ? getString(R.string.RG_Presence_Preset_None) : manualVal)
-                .slug("manualStatus"));
-        items.add(UItem.asButton(manualDurationRow, R.drawable.msg_autodelete, getString(R.string.RG_Presence_ManualDuration), getManualDurationLabel())
-                .slug("manualDuration"));
         items.add(SettingsHelper.asSwitchCG(realtimePetSyncRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
                 .slug("petRealtimeSync"));
@@ -183,8 +175,6 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             showExcludedAppsDialog(true);
         } else if (item.id == excludedMusicRow) {
             showExcludedAppsDialog(false);
-        } else if (item.id == manualDurationRow) {
-            showManualDurationDialog(view);
         } else if (item.id == shareMusicRow) {
             boolean next = !CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic();
             if (next && !RustPresenceManager.hasMediaListenerPermission(getContext())) {
@@ -197,8 +187,6 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
             updateRows(true);
-        } else if (item.id == manualStatusRow) {
-            showManualStatusDialog(view);
         } else if (item.id == realtimePetSyncRow) {
             boolean next = !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
             CherrygramAppearanceConfig.INSTANCE.setPetRealtimeSync(next);
@@ -344,72 +332,6 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         builder.setView(scroll);
         builder.setPositiveButton(getString(R.string.OK), null);
         showDialog(builder.create());
-    }
-
-    private void showManualDurationDialog(View view) {
-        ArrayList<String> titles = new ArrayList<>();
-        titles.add(getString(R.string.RG_Presence_Dur_Unlimited));
-        titles.add(getString(R.string.RG_Presence_Dur_15m));
-        titles.add(getString(R.string.RG_Presence_Dur_1h));
-        titles.add(getString(R.string.RG_Presence_Dur_4h));
-        final long[] durations = new long[]{0L, 15 * 60L, 3600L, 4 * 3600L};
-        PopupHelper.show(titles, getString(R.string.RG_Presence_ManualDuration), 0, getContext(), idx -> {
-            long dur = durations[Math.max(0, Math.min(idx, durations.length - 1))];
-            long exp = dur == 0L ? 0L : (System.currentTimeMillis() / 1000L + dur);
-            CherrygramAppearanceConfig.INSTANCE.setPresenceManualExpireAtSec(exp);
-            SettingsHelper.updateButtonValue(view, getManualDurationLabel());
-            RustPresenceManager.detectAndSyncNow(currentAccount);
-        });
-    }
-
-    private String getManualDurationLabel() {
-        long exp = CherrygramAppearanceConfig.INSTANCE.getPresenceManualExpireAtSec();
-        if (exp <= 0L) return getString(R.string.RG_Presence_Dur_Unlimited);
-        long remMin = Math.max(1L, (exp - System.currentTimeMillis() / 1000L) / 60L);
-        return remMin >= 60L ? ((remMin / 60L) + "h") : (remMin + "m");
-    }
-
-    private void showManualStatusDialog(View rowView) {
-        ArrayList<String> presets = new ArrayList<>();
-        presets.add(getString(R.string.RG_Presence_Preset_None));
-        presets.add(getString(R.string.RG_Presence_Preset_Code));
-        presets.add(getString(R.string.RG_Presence_Preset_Match));
-        presets.add(getString(R.string.RG_Presence_Preset_Busy));
-        presets.add(getString(R.string.RG_Presence_Preset_Custom));
-        PopupHelper.show(presets, getString(R.string.RG_Presence_ManualStatus), 0, getContext(), idx -> {
-            if (idx == 0) {
-                CherrygramAppearanceConfig.INSTANCE.setPresenceManualStatus("");
-                SettingsHelper.updateButtonValue(rowView, getString(R.string.RG_Presence_Preset_None));
-                RustPresenceManager.detectAndSyncNow(currentAccount);
-            } else if (idx == 4) {
-                showCustomStatusInput(rowView);
-            } else {
-                String chosen = presets.get(idx);
-                CherrygramAppearanceConfig.INSTANCE.setPresenceManualStatus(chosen);
-                SettingsHelper.updateButtonValue(rowView, chosen);
-                RustPresenceManager.detectAndSyncNow(currentAccount);
-            }
-        });
-    }
-
-    private void showCustomStatusInput(View rowView) {
-        EditTextBoldCursor edit = new EditTextBoldCursor(getContext());
-        edit.setText(CherrygramAppearanceConfig.INSTANCE.getPresenceManualStatus());
-        edit.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()));
-        edit.setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText, getResourceProvider()));
-        FrameLayout wrap = new FrameLayout(getContext());
-        wrap.addView(edit, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8));
-        AlertDialog.Builder b = new AlertDialog.Builder(getContext(), getResourceProvider());
-        b.setTitle(getString(R.string.RG_Presence_ManualStatus));
-        b.setView(wrap);
-        b.setPositiveButton(getString(R.string.OK), (d, w) -> {
-            String v = edit.getText() != null ? edit.getText().toString().trim() : "";
-            CherrygramAppearanceConfig.INSTANCE.setPresenceManualStatus(v);
-            SettingsHelper.updateButtonValue(rowView, TextUtils.isEmpty(v) ? getString(R.string.RG_Presence_Preset_None) : v);
-            RustPresenceManager.detectAndSyncNow(currentAccount);
-        });
-        b.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(b.create());
     }
 
     private void showWorkerUrlDialog(View rowView) {

@@ -450,8 +450,6 @@ object RustControlCenterConfig {
                 CherrygramAppearanceConfig.petIdleOpacityPct = 100
                 CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_AUTO
                 CherrygramAppearanceConfig.sharePresenceEnabled = true
-                CherrygramAppearanceConfig.presenceManualStatus = ""
-                CherrygramAppearanceConfig.presenceManualExpireAtSec = 0L
                 CherrygramAppearanceConfig.presenceExcludedGames = ""
                 CherrygramAppearanceConfig.presenceExcludedMusic = ""
             }
