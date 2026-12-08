@@ -95,8 +95,9 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             }
         }
         badgeIconView.clipToOutline = true
+        badgeIconView.setPadding(dp(1.5f), dp(1.5f), dp(1.5f), dp(1.5f))
         badgeIconView.visibility = GONE
-        addView(badgeIconView, LayoutHelper.createFrame(18, 18, Gravity.LEFT or Gravity.BOTTOM, 25f, 0f, 0f, 0f))
+        addView(badgeIconView, LayoutHelper.createFrame(18, 18f, Gravity.LEFT or Gravity.BOTTOM, 23f, 0f, 0f, 0f))
 
         val textContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -124,6 +125,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     fun updateThemeColors() {
         setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider))
+        badgeIconView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider))
         titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider))
         subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider))
         dividerPaint.color = Theme.getColor(Theme.key_divider, resourcesProvider)
