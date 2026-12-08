@@ -164,14 +164,6 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_premium</item>
     </style>
 
-    <style name="Theme.CG.Splash.Turbo.Light" parent="Theme.CG.Splash.Base.Light">
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo</item>
-    </style>
-
-    <style name="Theme.CG.Splash.Turbo.Night" parent="Theme.CG.Splash.Base.Night">
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo</item>
-    </style>
-
     <style name="Theme.CG.Splash.Nox.Light" parent="Theme.CG.Splash.Base.Light">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_nox</item>
     </style>
