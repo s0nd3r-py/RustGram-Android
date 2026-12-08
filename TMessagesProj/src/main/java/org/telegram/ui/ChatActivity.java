@@ -41831,7 +41831,7 @@ public class ChatActivity extends BaseFragment implements
             if (cell == null) {
                 return;
             }
-            if (BadgeHelper.SUPPORTER_BADGE_SLUG.equals(giftSlug) || (document != null && (document.id == Constants.CHERRY_EMOJI_ID_VERIFIED || document.id == Constants.CHERRY_EMOJI_ID_VERIFIED_BRA))) {
+            if (uz.unnarsx.cherrygram.donates.BadgeHelper.SUPPORTER_BADGE_SLUG.equals(giftSlug) || (document != null && (document.id == Constants.CHERRY_EMOJI_ID_VERIFIED || document.id == Constants.CHERRY_EMOJI_ID_VERIFIED_BRA))) {
                 uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(ChatActivity.this, user);
                 return;
             }

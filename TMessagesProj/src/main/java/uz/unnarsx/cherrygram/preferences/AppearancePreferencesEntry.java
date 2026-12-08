@@ -522,12 +522,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     @Override
-    public void onResume() {
-        super.onResume();
-        updateRows(false);
-    }
-
-    @Override
     public void scrollToRow(String slug, Runnable unknown) {
         boolean needsExpand = false;
         if (GLARE_EFFECTS_SECTION_SLUG.contains(slug) && !expandedGlareEffectsSectionRow) {

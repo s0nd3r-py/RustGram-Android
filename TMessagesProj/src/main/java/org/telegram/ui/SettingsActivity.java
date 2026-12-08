@@ -1389,7 +1389,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 cherrygramStatusDrawable.setColor(BadgeHelper.getEmojiStatusColor(user.id, color, false));
                 textView.setRightDrawable2(cherrygramStatusDrawable);
                 textView.setRightDrawableInside(true);
-                textView.setRightDrawable2OnClick(v -> uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(SettingsActivity.this, user));
+                textView.setRightDrawable2OnClick(v -> {
+                    BaseFragment last = LaunchActivity.getSafeLastFragment();
+                    if (last != null) {
+                        uz.unnarsx.cherrygram.donates.SupporterBadgeSheet.show(last, user);
+                    }
+                });
             } else {
                 textView.setRightDrawable2(null);
                 textView.setRightDrawable2OnClick(null);

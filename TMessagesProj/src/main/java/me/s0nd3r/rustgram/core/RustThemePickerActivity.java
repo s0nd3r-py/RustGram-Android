@@ -160,7 +160,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         int autoAccent = customAccent != 0 ? customAccent : 0xFFF48444;
         presetEntries.add(new PresetEntry(
                 RustThemeController.SCHEME_AUTO_RUST,
-                getString(R.string.Auto),
+                getString(R.string.QualityAuto),
                 darkNow,
                 darkNow ? 0xFF0A0A0D : 0xFFE6ECF5,
                 darkNow ? 0xFF1A1412 : 0xFFF5ECE6,

@@ -147,11 +147,7 @@ public abstract class BaseRemoteHelper {
     }
 
     public static String getUpdateChannelUsername() {
-        if (CherrygramCoreConfig.INSTANCE.getInstallBetas() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-            return Constants.CG_BETA_APKS_CHANNEL_USERNAME;
-        } else {
-            return Constants.CG_APKS_CHANNEL_USERNAME;
-        }
+        return Constants.CG_APKS_CHANNEL_USERNAME;
     }
 
     public static long getUpdateChannelID() {
