@@ -35,6 +35,16 @@ object RustEventDispatcher : RustCoreEventCallback {
                 if (nativeLoaded.compareAndSet(false, true)) {
                     System.loadLibrary("rustgram_core")
                 }
+                // Pin JNA callbacks to daemon threads with detach=false so shared Tokio workers
+                // are not detached from ART behind rustgram-core JNI callbacks.
+                try {
+                    com.sun.jna.Native.setCallbackThreadInitializer(
+                        uniffiCallbackInterfaceRustCoreEventCallback.onEventBatch,
+                        com.sun.jna.CallbackThreadInitializer(true, false, "rustgram-event")
+                    )
+                } catch (t: Throwable) {
+                    FileLog.e(t)
+                }
                 initRustCore()
                 registerRustEventCallback(this)
                 initialized.set(true)

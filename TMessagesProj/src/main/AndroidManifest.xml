@@ -181,7 +181,7 @@
             android:enabled="false"
             android:name="uz.unnarsx.cherrygram.CG_Icon_Dark_Bra"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/icon_launcher_cherry_dark_bra"
+            android:icon="@mipmap/icon_launcher_cherry_dark"
             android:exported="true">
 
             <intent-filter>
@@ -211,7 +211,7 @@
             android:enabled="false"
             android:name="uz.unnarsx.cherrygram.CG_Icon_White_Cherry_Bra"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/icon_launcher_cherry_white_bra"
+            android:icon="@mipmap/icon_launcher_cherry_white"
             android:exported="true">
 
             <intent-filter>
@@ -301,7 +301,7 @@
             android:enabled="false"
             android:name="uz.unnarsx.cherrygram.CG_Icon_Violet_Sunset_Bra"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/icon_launcher_cherry_violet_sunset_bra"
+            android:icon="@mipmap/icon_launcher_cherry_violet_sunset"
             android:exported="true">
 
             <intent-filter>
@@ -361,7 +361,7 @@
             android:enabled="false"
             android:name="uz.unnarsx.cherrygram.CG_Icon_Palms_Bra"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/icon_launcher_cherry_palms_bra"
+            android:icon="@mipmap/icon_launcher_cherry_palms"
             android:exported="true">
 
             <intent-filter>
@@ -406,7 +406,7 @@
             android:enabled="false"
             android:name="uz.unnarsx.cherrygram.CG_Icon_Dark_NY"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/icon_launcher_cherry_dark_ny"
+            android:icon="@mipmap/icon_launcher_cherry_dark"
             android:exported="true">
 
             <intent-filter>

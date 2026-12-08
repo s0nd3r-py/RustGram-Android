@@ -6,6 +6,7 @@
 
 #![allow(non_snake_case)]
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
@@ -68,10 +69,71 @@ fn host_resolve_accounts() -> &'static Mutex<HashMap<i64, i32>> {
     HOST_RESOLVE_ACCOUNTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+struct DaemonDetachOnExit(Cell<*mut jni::sys::JavaVM>);
+
+impl Drop for DaemonDetachOnExit {
+    fn drop(&mut self) {
+        let vm_ptr = self.0.get();
+        if vm_ptr.is_null() {
+            return;
+        }
+        unsafe {
+            let Some(vtable) = (*vm_ptr).as_ref() else {
+                return;
+            };
+            let mut env_ptr: *mut c_void = ptr::null_mut();
+            let attached = vtable
+                .GetEnv
+                .map(|f| f(vm_ptr, &mut env_ptr, jni::sys::JNI_VERSION_1_4) == jni::sys::JNI_OK)
+                .unwrap_or(false);
+            if attached {
+                if let Some(detach) = vtable.DetachCurrentThread {
+                    let _ = detach(vm_ptr);
+                }
+            }
+        }
+    }
+}
+
+thread_local! {
+    static DAEMON_DETACH_ON_EXIT: DaemonDetachOnExit = const {
+        DaemonDetachOnExit(Cell::new(ptr::null_mut()))
+    };
+}
+
+/// Attaches the current worker thread as a JNI daemon without `jni`'s
+/// `InternalAttachGuard` TLS-replacement race (which calls `DetachCurrentThread`
+/// when replacing a stale guard after attaching).
+fn attach_daemon_env<'a>(vm: &'a JavaVM) -> Option<JNIEnv<'a>> {
+    if let Ok(env) = vm.get_env(jni::JNIVersion::V1_4) {
+        return Some(env);
+    }
+    let vm_ptr = vm.get_java_vm_pointer();
+    if vm_ptr.is_null() {
+        return None;
+    }
+    unsafe {
+        let vtable = (*vm_ptr).as_ref()?;
+        let attach = vtable.AttachCurrentThreadAsDaemon?;
+        let mut raw_env: *mut c_void = ptr::null_mut();
+        let mut args = jni::sys::JavaVMAttachArgs {
+            version: jni::sys::JNI_VERSION_1_4,
+            name: b"rustgram-tgnet\0".as_ptr() as *mut _,
+            group: ptr::null_mut(),
+        };
+        let res = attach(vm_ptr, &mut raw_env, &mut args as *mut _ as *mut c_void);
+        if res != jni::sys::JNI_OK || raw_env.is_null() {
+            return None;
+        }
+        DAEMON_DETACH_ON_EXIT.with(|slot| slot.0.set(vm_ptr));
+        JNIEnv::from_raw(raw_env as *mut jni::sys::JNIEnv).ok()
+    }
+}
+
 fn with_jni_env<R>(f: impl FnOnce(&mut JNIEnv<'_>, &CachedJniIds) -> R) -> Option<R> {
     let vm = JVM.get()?;
     let ids = CACHED_IDS.get()?;
-    let mut env = vm.attach_current_thread_as_daemon().ok()?;
+    let mut env = attach_daemon_env(vm)?;
     Some(f(&mut env, ids))
 }
 

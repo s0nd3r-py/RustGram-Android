@@ -22,39 +22,115 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
 
 public class LauncherIconController {
-    public static void tryFixLauncherIconIfNeeded() {
-        String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
+    private static final String CHERRYGRAM_ALIAS_PREFIX = "uz.unnarsx.cherrygram.";
+
+    private static final String[][] LEGACY_ALIAS_MIGRATIONS = {
+            {"CG_Icon_Dark_NY", "CG_Icon_Dark"},
+            {"CG_Icon_Dark_Bra", "CG_Icon_Dark"},
+            {"CG_Icon_White_Cherry_Bra", "CG_Icon_White_Cherry"},
+            {"CG_Icon_Violet_Sunset_Bra", "CG_Icon_Violet_Sunset"},
+            {"CG_Icon_Palms_Bra", "CG_Icon_Palms"},
+    };
+
+    private static LauncherIcon findIconByKey(String key) {
+        if (TextUtils.isEmpty(key)) {
+            return null;
+        }
+        String normalized = key;
+        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
+            if (TextUtils.equals(pair[0], key)) {
+                normalized = pair[1];
+                break;
+            }
+        }
         for (LauncherIcon icon : LauncherIcon.values()) {
-            if (isEnabled(icon)) {
-                if (!TextUtils.equals(savedKey, icon.key)) {
-                    CherrygramAppearanceConfig.INSTANCE.setSelectedLauncherIconKey(icon.key);
-                }
-                return;
+            if (TextUtils.equals(icon.key, normalized)) {
+                return icon;
             }
         }
-        LauncherIcon fallback = LauncherIcon.CHERRY;
-        if (!TextUtils.isEmpty(savedKey)) {
-            for (LauncherIcon icon : LauncherIcon.values()) {
-                if (TextUtils.equals(icon.key, savedKey)) {
-                    fallback = icon;
-                    break;
+        return null;
+    }
+
+    private static boolean isComponentEnabled(PackageManager pm, ComponentName component, boolean manifestDefaultEnabled) {
+        try {
+            int state = pm.getComponentEnabledSetting(component);
+            return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    || (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && manifestDefaultEnabled);
+        } catch (Throwable e) {
+            FileLog.e(e);
+            return manifestDefaultEnabled;
+        }
+    }
+
+    private static boolean isComponentExplicitlyEnabled(PackageManager pm, ComponentName component) {
+        try {
+            return pm.getComponentEnabledSetting(component) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        } catch (Throwable e) {
+            FileLog.e(e);
+            return false;
+        }
+    }
+
+    public static void tryFixLauncherIconIfNeeded() {
+        Context ctx = ApplicationLoader.applicationContext;
+        PackageManager pm = ctx.getPackageManager();
+        String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
+        LauncherIcon savedIcon = findIconByKey(savedKey);
+
+        int enabledCount = 0;
+        int legacyEnabledCount = 0;
+        LauncherIcon firstExplicit = null;
+        LauncherIcon savedExplicit = null;
+        LauncherIcon firstEnabled = null;
+        LauncherIcon legacyTarget = null;
+
+        for (LauncherIcon icon : LauncherIcon.values()) {
+            ComponentName cn = icon.getComponentName(ctx);
+            if (isComponentEnabled(pm, cn, icon == LauncherIcon.CHERRY)) {
+                enabledCount++;
+                if (firstEnabled == null) {
+                    firstEnabled = icon;
+                }
+                if (isComponentExplicitlyEnabled(pm, cn)) {
+                    if (firstExplicit == null) {
+                        firstExplicit = icon;
+                    }
+                    if (icon == savedIcon) {
+                        savedExplicit = icon;
+                    }
                 }
             }
         }
-        setIcon(fallback);
+
+        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
+            ComponentName legacyCn = new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]);
+            if (isComponentEnabled(pm, legacyCn, false)) {
+                enabledCount++;
+                legacyEnabledCount++;
+                if (legacyTarget == null) {
+                    legacyTarget = findIconByKey(pair[1]);
+                }
+            }
+        }
+
+        if (enabledCount == 1 && legacyEnabledCount == 0 && firstEnabled != null) {
+            if (!TextUtils.equals(savedKey, firstEnabled.key)) {
+                CherrygramAppearanceConfig.INSTANCE.setSelectedLauncherIconKey(firstEnabled.key);
+            }
+            return;
+        }
+
+        LauncherIcon target = savedExplicit != null ? savedExplicit
+                : (legacyTarget != null ? legacyTarget
+                : (firstExplicit != null ? firstExplicit
+                : (savedIcon != null ? savedIcon : LauncherIcon.CHERRY)));
+        setIcon(target);
     }
 
     public static boolean isEnabled(LauncherIcon icon) {
         if (icon == null) return false;
         Context ctx = ApplicationLoader.applicationContext;
-        try {
-            int i = ctx.getPackageManager().getComponentEnabledSetting(icon.getComponentName(ctx));
-            return i == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                    || (i == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && icon == LauncherIcon.CHERRY);
-        } catch (Throwable e) {
-            FileLog.e(e);
-            return icon == LauncherIcon.CHERRY;
-        }
+        return isComponentEnabled(ctx.getPackageManager(), icon.getComponentName(ctx), icon == LauncherIcon.CHERRY);
     }
 
     public static void setIcon(LauncherIcon icon) {
@@ -67,6 +143,17 @@ public class LauncherIconController {
                 pm.setComponentEnabledSetting(
                         i.getComponentName(ctx),
                         i == icon ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                );
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        }
+        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
+            try {
+                pm.setComponentEnabledSetting(
+                        new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                         PackageManager.DONT_KILL_APP
                 );
             } catch (Throwable e) {
@@ -89,7 +176,7 @@ public class LauncherIconController {
         SUNSET_CHERRY("CG_Icon_Sunset", R.drawable.icon_background_sunset, R.drawable.icon_foreground_cherry, R.string.AP_ChangeIcon_Sunset, R.style.Theme_CG_Splash_Sunset_Light, R.style.Theme_CG_Splash_Sunset_Night),
         SUNRISE_CHERRY("CG_Icon_Sunrise", R.drawable.icon_background_sunrise, R.drawable.icon_foreground_cherry, R.string.AP_ChangeIcon_Sunrise, R.style.Theme_CG_Splash_Sunrise_Light, R.style.Theme_CG_Splash_Sunrise_Night),
         PALMS_CHERRY("CG_Icon_Palms", R.drawable.icon_background_palms, R.drawable.icon_foreground_cherry, R.string.AP_ChangeIcon_Palms, R.style.Theme_CG_Splash_Palms_Light, R.style.Theme_CG_Splash_Palms_Night),
-        TURBO_CHERRY("CG_Icon_Turbo", R.drawable.icon_5_background_sa, R.drawable.icon_foreground_cherry, R.string.AppIconTurbo, R.style.Theme_CG_Splash_Turbo_Light, R.style.Theme_CG_Splash_Turbo_Night),
+        TURBO_CHERRY("CG_Icon_Turbo", R.drawable.icon_5_background_sa, R.drawable.icon_foreground_cherry, R.string.AppIconTurbo, R.style.Theme_CG_Splash_Turbo_Cherry_Light, R.style.Theme_CG_Splash_Turbo_Cherry_Night),
         NOX_CHERRY("CG_Icon_Night", R.mipmap.icon_2_background_sa, R.drawable.icon_foreground_cherry, R.string.AppIconNox, R.style.Theme_CG_Splash_Nox_Cherry_Light, R.style.Theme_CG_Splash_Nox_Cherry_Night),
 
         PREMIUM("PremiumIcon", R.drawable.icon_3_background_sa, R.mipmap.icon_3_foreground, R.string.AppIconPremium, R.style.Theme_CG_Splash_Premium_Light, R.style.Theme_CG_Splash_Premium_Night, false),
@@ -134,20 +221,38 @@ public class LauncherIconController {
     private static int lastTaskColor;
 
     public static LauncherIcon getCurrentIcon() {
-        for (LauncherIcon icon : LauncherIcon.values()) {
-            if (isEnabled(icon)) {
-                return icon;
-            }
-        }
+        Context ctx = ApplicationLoader.applicationContext;
+        PackageManager pm = ctx.getPackageManager();
         String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
-        if (!TextUtils.isEmpty(savedKey)) {
-            for (LauncherIcon icon : LauncherIcon.values()) {
-                if (TextUtils.equals(icon.key, savedKey)) {
-                    return icon;
+        LauncherIcon savedIcon = findIconByKey(savedKey);
+
+        LauncherIcon firstEnabled = null;
+        for (LauncherIcon icon : LauncherIcon.values()) {
+            ComponentName cn = icon.getComponentName(ctx);
+            if (isComponentEnabled(pm, cn, icon == LauncherIcon.CHERRY)) {
+                if (isComponentExplicitlyEnabled(pm, cn)) {
+                    if (savedIcon == null || icon == savedIcon) {
+                        return icon;
+                    }
+                }
+                if (firstEnabled == null) {
+                    firstEnabled = icon;
                 }
             }
         }
-        return LauncherIcon.CHERRY;
+        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
+            ComponentName legacyCn = new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]);
+            if (isComponentEnabled(pm, legacyCn, false)) {
+                LauncherIcon migrated = findIconByKey(pair[1]);
+                if (migrated != null) {
+                    return migrated;
+                }
+            }
+        }
+        if (firstEnabled != null) {
+            return firstEnabled;
+        }
+        return savedIcon != null ? savedIcon : LauncherIcon.CHERRY;
     }
 
     public static void applySplashTheme(Activity activity, LauncherIcon icon) {

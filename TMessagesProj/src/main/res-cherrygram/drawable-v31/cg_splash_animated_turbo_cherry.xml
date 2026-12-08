@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:name="splash"
+            android:width="320dp"
+            android:height="320dp"
+            android:viewportWidth="320"
+            android:viewportHeight="320">
+            <group
+                android:name="scaleme"
+                android:pivotX="160"
+                android:pivotY="160">
+                <group
+                    android:scaleX="2.5"
+                    android:scaleY="2.5"
+                    android:translateX="-80"
+                    android:translateY="-80">
+                    <clip-path android:pathData="M32 96a64 64 0 1 0 128 0a64 64 0 1 0-128 0z"/>
+                    <path android:pathData="M0 0H192V192H0z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient
+                                android:type="linear"
+                                android:startX="0"
+                                android:startY="192"
+                                android:endX="192"
+                                android:endY="0">
+                                <item android:color="#FF9651FF" android:offset="0.0"/>
+                                <item android:color="#FF3A8FFF" android:offset="0.5"/>
+                                <item android:color="#FF49F9FA" android:offset="1.0"/>
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                </group>
+                <path
+                    android:fillColor="#FFFFFFFF"
+                    android:pathData="M210.12 88.56 C223.30 84.16 235.84 96.70 231.44 109.88 L184.31 251.03 C181.19 260.37 168.66 261.99 163.28 253.74 C150.32 233.89 141.92 211.60 125.16 194.84 C108.40 178.08 86.11 169.68 66.26 156.72 C58.01 151.34 59.63 138.81 68.97 135.69 Z"/>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="scaleme">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:propertyName="scaleX"
+                    android:duration="450"
+                    android:valueFrom="0.56"
+                    android:valueTo="0.62"
+                    android:valueType="floatType"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"/>
+                <objectAnimator
+                    android:propertyName="scaleY"
+                    android:duration="450"
+                    android:valueFrom="0.56"
+                    android:valueTo="0.62"
+                    android:valueType="floatType"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"/>
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

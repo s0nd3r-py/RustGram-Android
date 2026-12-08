@@ -155,6 +155,14 @@
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo</item>
     </style>
 
+    <style name="Theme.CG.Splash.Turbo_Cherry.Light" parent="Theme.CG.Splash.Base.Light">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo_cherry</item>
+    </style>
+
+    <style name="Theme.CG.Splash.Turbo_Cherry.Night" parent="Theme.CG.Splash.Base.Night">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_turbo_cherry</item>
+    </style>
+
     <!-- Telegram icons, animation follows the Telegram splash -->
     <style name="Theme.CG.Splash.Premium.Light" parent="Theme.CG.Splash.Base.Light">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/cg_splash_animated_premium</item>
