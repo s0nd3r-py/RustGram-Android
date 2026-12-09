@@ -53,11 +53,11 @@ class RustMediaNotificationListenerService : NotificationListenerService() {
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val st = state?.state ?: PlaybackState.STATE_NONE
-            if (st == lastSyncedState && st != PlaybackState.STATE_PLAYING && st != PlaybackState.STATE_PAUSED && st != PlaybackState.STATE_STOPPED) {
+            if (st == lastSyncedState) {
                 return
             }
             lastSyncedState = st
-            scheduleDebouncedSync(180L)
+            scheduleDebouncedSync(260L)
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {

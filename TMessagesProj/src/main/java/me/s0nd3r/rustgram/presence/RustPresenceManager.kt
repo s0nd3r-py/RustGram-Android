@@ -36,8 +36,9 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 object RustPresenceManager {
 
     private const val POLL_INTERVAL_MS = 25_000L
-    private const val MUSIC_PAUSE_GRACE_MS = 4_500L
-    private const val DEDUP_HEARTBEAT_MS = 40_000L
+    private const val MUSIC_PAUSE_GRACE_MS = 6_000L
+    private const val DEDUP_HEARTBEAT_MS = 45_000L
+    private val presenceLock = Any()
 
     private val knownGamePackages = hashSetOf(
         "com.roblox.client",
@@ -406,7 +407,20 @@ object RustPresenceManager {
         activeVoiceChatId = 0L
 
         // Priority 2 (heavy SystemService lookup moved to worker queue): Games -> Music
-        Utilities.globalQueue.postRunnable {
+        Utilities.globalQueue.cancelRunnable(pendingWorkerDetectRunnable)
+        Utilities.globalQueue.postRunnable(pendingWorkerDetectRunnable, 120L)
+    }
+
+    private val pendingWorkerDetectRunnable = Runnable {
+        detectBackgroundPresenceSynchronized()
+    }
+
+    private fun detectBackgroundPresenceSynchronized() = synchronized(presenceLock) {
+        val account = UserConfig.selectedAccount
+        if (UserConfig.getInstance(account).clientUserId <= 0L) return@synchronized
+        val ctx = ApplicationLoader.applicationContext
+        val nowSec = System.currentTimeMillis() / 1000L
+        run {
             // Priority 2: Installed Game detection via UsageStatsManager
             if (CherrygramAppearanceConfig.presenceShareGames && hasUsageStatsPermission(ctx)) {
                 val detectedGame = detectRecentForegroundGame(ctx, nowSec)
@@ -428,7 +442,7 @@ object RustPresenceManager {
                         iconKey = "pkg:$pkg",
                         startedAtSec = startedSec
                     )
-                    return@postRunnable
+                    return@synchronized
                 }
             }
 
@@ -447,7 +461,7 @@ object RustPresenceManager {
                     lastMusicActiveMs = nowMs
                     AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
                     if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
-                        return@postRunnable
+                        return@synchronized
                     }
                     lastSubmittedDedup = dedup
                     lastSubmittedAtMs = nowMs
@@ -461,15 +475,15 @@ object RustPresenceManager {
                         startedAtSec = musicStartedAtSec,
                         artB64 = artB64
                     )
-                    return@postRunnable
+                    return@synchronized
                 }
             }
             val nowMs = System.currentTimeMillis()
             if (lastMusicKey.isNotEmpty() && nowMs - lastMusicActiveMs < MUSIC_PAUSE_GRACE_MS) {
                 // Grace window prevents activity flicker while skipping tracks / buffering.
                 AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
-                AndroidUtilities.runOnUIThread(pendingPauseClearRunnable, MUSIC_PAUSE_GRACE_MS + 120L)
-                return@postRunnable
+                AndroidUtilities.runOnUIThread(pendingPauseClearRunnable, MUSIC_PAUSE_GRACE_MS + 150L)
+                return@synchronized
             }
             lastMusicKey = ""
             musicStartedAtSec = 0L

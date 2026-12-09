@@ -1439,15 +1439,27 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     final boolean hasCustomBmp = rustBannerBitmap != null && !rustBannerBitmap.isRecycled();
                     if (hasCustomBmp || (!hasColorById && !hasEmoji)) {
                         int w = getMeasuredWidth();
-                        int bgTarget = getThemedColor(Theme.key_windowBackgroundWhite);
+                        int bgTarget = getThemedColor(CherrygramAppearanceConfig.INSTANCE.getNewProfileDesign()
+                                ? Theme.key_windowBackgroundGray
+                                : Theme.key_windowBackgroundWhite);
                         if (rustGradShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
                             rustGradShader = new android.graphics.LinearGradient(0, 0, 0, y1, rustBannerGradColor1, rustBannerGradColor2, Shader.TileMode.CLAMP);
-                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.34f, 0x38000000, 0x00000000, Shader.TileMode.CLAMP);
+                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.55f, 0x38000000, 0x12000000, Shader.TileMode.CLAMP);
                             rustCachedC1 = rustBannerGradColor1;
                             rustCachedC2 = rustBannerGradColor2;
                         }
                         if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedBgColor != bgTarget) {
-                            rustBottomFadeShader = new android.graphics.LinearGradient(0, y1 * 0.62f, 0, y1, ColorUtils.setAlphaComponent(bgTarget, 0), bgTarget, Shader.TileMode.CLAMP);
+                            rustBottomFadeShader = new android.graphics.LinearGradient(
+                                    0, y1 * 0.42f, 0, y1,
+                                    new int[]{
+                                            ColorUtils.setAlphaComponent(bgTarget, 0),
+                                            ColorUtils.setAlphaComponent(bgTarget, 85),
+                                            ColorUtils.setAlphaComponent(bgTarget, 210),
+                                            bgTarget
+                                    },
+                                    new float[]{0f, 0.36f, 0.74f, 1f},
+                                    Shader.TileMode.CLAMP
+                            );
                             rustCachedBgColor = bgTarget;
                         }
                         rustCachedW = w;
@@ -1456,18 +1468,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final float expandT = Math.max(0f, Math.min(1f, (v - height) / Math.max(1f, dp(64))));
                         final float animFade = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress);
                         final float layerAlpha = hasCustomBmp
-                                ? animFade * (0.28f + 0.72f * expandT)
-                                : animFade * (0.14f + 0.86f * expandT);
+                                ? animFade * (0.25f + 0.75f * expandT)
+                                : animFade * (0.12f + 0.48f * expandT);
 
                         canvas.save();
                         canvas.clipRect(0, 0, w, y1);
                         if (hasCustomBmp) {
-                            float scale = Math.max((float) w / rustBannerBitmap.getWidth(), (float) Math.max(y1, dp(220)) / rustBannerBitmap.getHeight());
-                            float dw = rustBannerBitmap.getWidth() * scale;
-                            float dh = rustBannerBitmap.getHeight() * scale;
+                            int bw = Math.max(1, rustBannerBitmap.getWidth());
+                            int bh = Math.max(1, rustBannerBitmap.getHeight());
+                            float scale = Math.max((float) w / bw, (float) y1 / bh);
+                            float dw = bw * scale;
+                            float dh = bh * scale;
                             float left = (w - dw) * 0.5f;
-                            float parallax = -((extraHeight + searchTransitionOffset) * 0.5f);
-                            float top = ((y1 - dh) * 0.5f) + parallax * 0.25f;
+                            float parallax = -((extraHeight + searchTransitionOffset) * 0.35f);
+                            float top = ((y1 - dh) * 0.45f) + parallax * 0.2f;
                             rustBannerRect.set(left, top, left + dw, top + dh);
                             rustBannerPaint.setShader(null);
                             rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
@@ -1482,9 +1496,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                         rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
                         rustScrimPaint.setShader(rustTopScrimShader);
-                        canvas.drawRect(0, 0, w, y1 * 0.34f, rustScrimPaint);
+                        canvas.drawRect(0, 0, w, y1 * 0.55f, rustScrimPaint);
                         rustScrimPaint.setShader(rustBottomFadeShader);
-                        canvas.drawRect(0, y1 * 0.62f, w, y1, rustScrimPaint);
+                        canvas.drawRect(0, y1 * 0.42f, w, y1, rustScrimPaint);
                         rustScrimPaint.setShader(null);
                         rustScrimPaint.setAlpha(0xFF);
                         canvas.restore();

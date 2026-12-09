@@ -45,6 +45,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     private companion object {
         val artCache = LruCache<String, Bitmap>(24)
+        val pkgIconCache = LruCache<String, Drawable>(24)
     }
 
     private val avatarView = BackupImageView(context)
@@ -77,9 +78,15 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         }
     }
 
+    private var lastBgColor = 0
+    private var lastTitleColor = 0
+    private var lastSubColor = 0
+    private var lastDividerColor = 0
+    private var lastAccentColor = 0
+
     init {
         setWillNotDraw(false)
-        setPadding(dp(20f), dp(10f), dp(18f), dp(10f))
+        setPadding(dp(26f), dp(10f), dp(24f), dp(10f))
 
         avatarView.setRoundRadius(dp(10f))
         addView(avatarView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
@@ -129,13 +136,28 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
     }
 
     fun updateThemeColors() {
-        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider))
-        badgeIconView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider))
-        titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider))
-        subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider))
-        dividerPaint.color = Theme.getColor(Theme.key_divider, resourcesProvider)
-        iconBorderPaint.color = if (Theme.isCurrentThemeDark()) 0x22FFFFFF else 0x12000000
-        indicatorView.setAccentColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider))
+        val bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)
+        val titleCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider)
+        val subCol = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider)
+        val divCol = Theme.getColor(Theme.key_divider, resourcesProvider)
+        val accentCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)
+        val rimCol = if (Theme.isCurrentThemeDark()) 0x22FFFFFF else 0x12000000
+        if (bg == lastBgColor && titleCol == lastTitleColor && subCol == lastSubColor && divCol == lastDividerColor && accentCol == lastAccentColor) {
+            return
+        }
+        lastBgColor = bg
+        lastTitleColor = titleCol
+        lastSubColor = subCol
+        lastDividerColor = divCol
+        lastAccentColor = accentCol
+
+        // Keep row background transparent so RecyclerListView.setSections() rounded card shows cleanly.
+        badgeIconView.setBackgroundColor(bg)
+        titleView.setTextColor(titleCol)
+        subtitleView.setTextColor(subCol)
+        dividerPaint.color = divCol
+        iconBorderPaint.color = rimCol
+        indicatorView.setAccentColor(accentCol)
     }
 
     private fun formatElapsed(elapsedSec: Long): String {
@@ -180,7 +202,6 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
     }
 
     fun bind(info: RemotePresenceInfo?, divider: Boolean) {
-        updateThemeColors()
         val prev = boundInfo
         if (prev != null && info != null
             && prev.kind == info.kind
@@ -191,8 +212,10 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             && prev.artB64 == info.artB64
             && needDivider == divider
         ) {
+            updateThemeColors()
             return
         }
+        updateThemeColors()
         needDivider = divider
         boundInfo = info
         removeCallbacks(tickerRunnable)
@@ -311,8 +334,11 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     private fun loadPackageIconIfPresent(pkg: String): Drawable? {
         if (pkg.isEmpty() || pkg.all { it.isDigit() || it == '-' }) return null
+        pkgIconCache.get(pkg)?.let { return it }
         return try {
-            context.packageManager.getApplicationIcon(pkg)
+            val icon = context.packageManager.getApplicationIcon(pkg)
+            pkgIconCache.put(pkg, icon)
+            icon
         } catch (_: Throwable) {
             null
         }
@@ -337,7 +363,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             canvas.drawRoundRect(iconRect, dp(10f).toFloat(), dp(10f).toFloat(), iconBorderPaint)
         }
         if (needDivider) {
-            canvas.drawLine(dp(72f).toFloat(), (measuredHeight - 1).toFloat(), measuredWidth.toFloat(), (measuredHeight - 1).toFloat(), dividerPaint)
+            canvas.drawLine(dp(78f).toFloat(), (measuredHeight - 1).toFloat(), (measuredWidth - dp(24f)).toFloat(), (measuredHeight - 1).toFloat(), dividerPaint)
         }
     }
 
@@ -359,6 +385,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         }
 
         fun setAccentColor(color: Int) {
+            if (barPaint.color == color) return
             barPaint.color = color
             invalidate()
         }
@@ -373,41 +400,37 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
         override fun onDraw(canvas: Canvas) {
             if (mode == 0) return
-            val nowMs = SystemClock.uptimeMillis()
-            val dtSec = if (lastFrameMs > 0L) ((nowMs - lastFrameMs).coerceIn(1L, 64L) / 1000f) else 0.016f
-            lastFrameMs = nowMs
-            phase += dtSec * 8.4f
             val w = width.toFloat()
             val h = height.toFloat()
             if (mode == 1) {
-                // Minimalist 3-bar music equalizer
+                val nowMs = SystemClock.uptimeMillis()
+                val dtSec = if (lastFrameMs > 0L) ((nowMs - lastFrameMs).coerceIn(1L, 64L) / 1000f) else 0.016f
+                lastFrameMs = nowMs
+                phase += dtSec * 4.5f
+                // Smooth 3-bar music equalizer without erratic jitter
                 val barW = dp(3f).toFloat()
                 val gap = dp(2.5f).toFloat()
                 val startX = (w - (barW * 3 + gap * 2)) * 0.5f
-                val baseBottom = h * 0.80f
+                val baseBottom = h * 0.78f
                 for (i in 0 until 3) {
-                    val norm = 0.35f + 0.55f * ((sin((phase + i * 1.4f).toDouble()).toFloat() + 1f) * 0.5f)
-                    val bh = h * 0.62f * norm
+                    val norm = 0.42f + 0.48f * ((sin((phase + i * 1.4f).toDouble()).toFloat() + 1f) * 0.5f)
+                    val bh = h * 0.58f * norm
                     val left = startX + i * (barW + gap)
                     barRect.set(left, baseBottom - bh, left + barW, baseBottom)
                     canvas.drawRoundRect(barRect, dp(1.5f).toFloat(), dp(1.5f).toFloat(), barPaint)
                 }
                 if (hostWindowVisible && isAttachedToWindow && visibility == VISIBLE) {
-                    postInvalidateOnAnimation()
+                    postInvalidateDelayed(32L)
                 }
             } else if (mode == 2) {
-                // Pulsing live broadcast ring + dot
+                // Steady Telegram-style live voice dot + soft static halo (never blinks)
                 val cx = w * 0.5f
                 val cy = h * 0.5f
-                val pulse = (sin(phase.toDouble()).toFloat() + 1f) * 0.5f
                 val baseAlpha = barPaint.alpha
-                barPaint.alpha = (55 + 55 * (1f - pulse)).toInt().coerceIn(20, 140)
-                canvas.drawCircle(cx, cy, dp(5.5f) + pulse * dp(4.5f), barPaint)
+                barPaint.alpha = 52
+                canvas.drawCircle(cx, cy, dp(8.5f).toFloat(), barPaint)
                 barPaint.alpha = baseAlpha
                 canvas.drawCircle(cx, cy, dp(4f).toFloat(), barPaint)
-                if (hostWindowVisible && isAttachedToWindow && visibility == VISIBLE) {
-                    postInvalidateOnAnimation()
-                }
             }
         }
     }
