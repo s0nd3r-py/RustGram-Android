@@ -138,6 +138,16 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     }
 
     @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
+    }
+
+    @Override
+    public boolean isLightStatusBar() {
+        return !Theme.isCurrentThemeDark();
+    }
+
+    @Override
     public boolean onFragmentCreate() {
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.didSetNewTheme);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.needSetDayNightTheme);
