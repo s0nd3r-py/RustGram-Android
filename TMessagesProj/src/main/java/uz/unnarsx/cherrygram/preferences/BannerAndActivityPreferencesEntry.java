@@ -369,6 +369,10 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         private final TextView nameView;
         private final Paint bannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bannerRect = new RectF();
+        private LinearGradient gradShader;
+        private LinearGradient scrimShader;
+        private int cachedW, cachedH, cachedC1, cachedC2, cachedBg;
         private Bitmap customBmp;
         private String cachedPath = "";
 
@@ -420,26 +424,42 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
+            int bgColor = getThemedColor(Theme.key_windowBackgroundWhite);
             int mode = CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode();
             if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-                canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
+                canvas.drawColor(bgColor);
                 return;
             }
+            int c1 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
+            int c2 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
+            if (gradShader == null || cachedW != w || cachedH != h || cachedC1 != c1 || cachedC2 != c2) {
+                gradShader = new LinearGradient(0, 0, 0, h, c1, c2, Shader.TileMode.CLAMP);
+                cachedC1 = c1;
+                cachedC2 = c2;
+            }
+            if (scrimShader == null || cachedW != w || cachedH != h || cachedBg != bgColor) {
+                scrimShader = new LinearGradient(0, 0, 0, h, new int[]{0x38000000, 0x00000000, bgColor}, new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP);
+                cachedBg = bgColor;
+            }
+            cachedW = w;
+            cachedH = h;
             if (customBmp != null && !customBmp.isRecycled()) {
                 float scale = Math.max((float) w / customBmp.getWidth(), (float) h / customBmp.getHeight());
                 float dw = customBmp.getWidth() * scale;
                 float dh = customBmp.getHeight() * scale;
                 float left = (w - dw) * 0.5f;
                 float top = (h - dh) * 0.5f;
-                canvas.drawBitmap(customBmp, null, new RectF(left, top, left + dw, top + dh), bannerPaint);
+                bannerRect.set(left, top, left + dw, top + dh);
+                bannerPaint.setShader(null);
+                canvas.drawBitmap(customBmp, null, bannerRect, bannerPaint);
             } else {
-                int c1 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
-                int c2 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
-                bannerPaint.setShader(new LinearGradient(0, 0, 0, h, c1, c2, Shader.TileMode.CLAMP));
+                bannerPaint.setShader(gradShader);
                 canvas.drawRect(0, 0, w, h, bannerPaint);
+                bannerPaint.setShader(null);
             }
-            scrimPaint.setShader(new LinearGradient(0, 0, 0, h, new int[]{0x38000000, 0x00000000, getThemedColor(Theme.key_windowBackgroundWhite)}, new float[]{0f, 0.58f, 1f}, Shader.TileMode.CLAMP));
+            scrimPaint.setShader(scrimShader);
             canvas.drawRect(0, 0, w, h, scrimPaint);
+            scrimPaint.setShader(null);
         }
 
         private int parseHexColor(String hex, int fallback) {

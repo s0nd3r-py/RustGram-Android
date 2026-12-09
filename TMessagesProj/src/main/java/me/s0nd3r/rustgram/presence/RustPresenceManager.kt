@@ -36,7 +36,8 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 object RustPresenceManager {
 
     private const val POLL_INTERVAL_MS = 25_000L
-    private const val MUSIC_PAUSE_GRACE_MS = 1_600L
+    private const val MUSIC_PAUSE_GRACE_MS = 4_500L
+    private const val DEDUP_HEARTBEAT_MS = 40_000L
 
     private val knownGamePackages = hashSetOf(
         "com.roblox.client",
@@ -73,16 +74,28 @@ object RustPresenceManager {
 
     private val knownMusicPackages = hashSetOf(
         "com.spotify.music",
+        "com.spotify.lite",
         "ru.yandex.music",
+        "com.yandex.music",
         "com.google.android.apps.youtube.music",
+        "app.revanced.android.apps.youtube.music",
+        "com.vanced.android.apps.youtube.music",
         "com.apple.android.music",
         "com.soundcloud.android",
         "com.uma.musicvk",
         "com.vkontakte.android",
         "com.maxmpz.audioplayer",
+        "com.maxmpz.audioplayer.unlock",
         "com.aimp.player",
         "deezer.android.app",
-        "com.aspiro.tidal"
+        "com.aspiro.tidal",
+        "com.miui.player",
+        "com.sec.android.app.music",
+        "com.samsung.android.app.music",
+        "org.videolan.vlc",
+        "in.krosbits.musicolet",
+        "com.hiby.music",
+        "com.neutroncode.mp"
     )
 
     private var started = false
@@ -96,6 +109,7 @@ object RustPresenceManager {
     private var lastMusicArtKey = ""
     private var lastMusicArtB64 = ""
     private var lastSubmittedDedup = ""
+    private var lastSubmittedAtMs = 0L
     private var registeredObserverAccount = -1
 
     private val pendingPauseClearRunnable = Runnable {
@@ -369,7 +383,12 @@ object RustPresenceManager {
                         LocaleController.getString(R.string.RG_Presence_VoiceListening)
                     }
                     val dedup = "voice|${chat.id}|${chat.title}|$statusSub"
+                    val nowMs = System.currentTimeMillis()
+                    if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
+                        return
+                    }
                     lastSubmittedDedup = dedup
+                    lastSubmittedAtMs = nowMs
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
                         kind = "voice",
@@ -386,7 +405,7 @@ object RustPresenceManager {
         }
         activeVoiceChatId = 0L
 
-        // Priority 2 (heavy SystemService lookup moved to worker queue): Games -> Music -> Manual
+        // Priority 2 (heavy SystemService lookup moved to worker queue): Games -> Music
         Utilities.globalQueue.postRunnable {
             // Priority 2: Installed Game detection via UsageStatsManager
             if (CherrygramAppearanceConfig.presenceShareGames && hasUsageStatsPermission(ctx)) {
@@ -394,7 +413,12 @@ object RustPresenceManager {
                 if (detectedGame != null) {
                     val (pkg, appName, startedSec) = detectedGame
                     val dedup = "game|$pkg|$appName"
+                    val nowMs = System.currentTimeMillis()
+                    if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
+                        return@postRunnable
+                    }
                     lastSubmittedDedup = dedup
+                    lastSubmittedAtMs = nowMs
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
                         kind = "game",
@@ -414,14 +438,19 @@ object RustPresenceManager {
                 if (playingTrack != null) {
                     val (trackTitle, artist, pkg, artB64) = playingTrack
                     val sub = if (artist.isNotEmpty()) artist else LocaleController.getString(R.string.RG_Presence_ListeningMusic)
-                    val dedup = "music|$trackTitle|$sub|$pkg"
-                    if (lastMusicKey != dedup || musicStartedAtSec <= 0L) {
-                        lastMusicKey = dedup
+                    val dedup = "music|$trackTitle|$sub|$pkg|${artB64.hashCode()}"
+                    if (lastMusicKey != "music|$trackTitle|$sub|$pkg" || musicStartedAtSec <= 0L) {
+                        lastMusicKey = "music|$trackTitle|$sub|$pkg"
                         musicStartedAtSec = nowSec
                     }
-                    lastMusicActiveMs = System.currentTimeMillis()
+                    val nowMs = System.currentTimeMillis()
+                    lastMusicActiveMs = nowMs
                     AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
+                    if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
+                        return@postRunnable
+                    }
                     lastSubmittedDedup = dedup
+                    lastSubmittedAtMs = nowMs
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
                         kind = "music",
@@ -439,7 +468,7 @@ object RustPresenceManager {
             if (lastMusicKey.isNotEmpty() && nowMs - lastMusicActiveMs < MUSIC_PAUSE_GRACE_MS) {
                 // Grace window prevents activity flicker while skipping tracks / buffering.
                 AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
-                AndroidUtilities.runOnUIThread(pendingPauseClearRunnable, MUSIC_PAUSE_GRACE_MS + 100L)
+                AndroidUtilities.runOnUIThread(pendingPauseClearRunnable, MUSIC_PAUSE_GRACE_MS + 120L)
                 return@postRunnable
             }
             lastMusicKey = ""
@@ -447,6 +476,7 @@ object RustPresenceManager {
 
             if (lastSubmittedDedup != "none") {
                 lastSubmittedDedup = "none"
+                lastSubmittedAtMs = nowMs
                 RustPresenceSync.syncPresenceAsync(account = account, kind = "none")
             }
         }
@@ -521,22 +551,29 @@ object RustPresenceManager {
     }
 
     private fun encodeSquareThumbB64(bmp: Bitmap): String {
-        return try {
-            val scaled = if (bmp.width != 88 || bmp.height != 88) {
-                Bitmap.createScaledBitmap(bmp, 88, 88, true)
-            } else {
-                bmp
+        val attempts = arrayOf(intArrayOf(76, 66), intArrayOf(64, 52), intArrayOf(52, 42))
+        for (cfg in attempts) {
+            try {
+                val size = cfg[0]
+                val quality = cfg[1]
+                val scaled = if (bmp.width != size || bmp.height != size) {
+                    Bitmap.createScaledBitmap(bmp, size, size, true)
+                } else {
+                    bmp
+                }
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+                if (scaled !== bmp) {
+                    scaled.recycle()
+                }
+                val bytes = baos.toByteArray()
+                if (bytes.size <= 8800) {
+                    return Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.URL_SAFE)
+                }
+            } catch (_: Throwable) {
             }
-            val baos = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 70, baos)
-            if (scaled !== bmp) {
-                scaled.recycle()
-            }
-            val bytes = baos.toByteArray()
-            if (bytes.size > 9000) "" else Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.URL_SAFE)
-        } catch (_: Throwable) {
-            ""
         }
+        return ""
     }
 
     private fun extractMusicArtworkB64(ctx: Context, meta: MediaMetadata, key: String): String {
@@ -604,10 +641,11 @@ object RustPresenceManager {
                     if (title.isBlank()) continue
                     val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
                         ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                        ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
                         ?: ""
                     val pkg = ctrl.packageName ?: ""
                     if (isMusicExcluded(pkg)) continue
-                    if (knownMusicPackages.contains(pkg) || meta.getString(MediaMetadata.METADATA_KEY_ARTIST) != null) {
+                    if (isCandidateMusicPackage(pkg) || artist.isNotEmpty() || meta.getString(MediaMetadata.METADATA_KEY_ALBUM) != null) {
                         val tTrim = title.trim()
                         val aTrim = artist.trim()
                         val art = extractMusicArtworkB64(ctx, meta, "$tTrim|$aTrim|$pkg")

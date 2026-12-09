@@ -615,6 +615,12 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         private final RectF cardRect = new RectF();
         private final RectF innerRect = new RectF();
         private final RectF bubbleRect = new RectF();
+        private final android.graphics.Path clipPath = new android.graphics.Path();
+        private LinearGradient bgGradient;
+        private int cachedW = -1, cachedTop = 0, cachedBottom = 0;
+        private String cachedEntryId = "";
+        private CharSequence cachedLabel = "";
+        private float cachedLabelWidth;
 
         private PresetEntry entry;
         private float selectionProgress;
@@ -681,18 +687,27 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             float cardBottom = dp(98);
 
             innerRect.set(cardLeft + dp(3), cardTop + dp(3), cardRight - dp(3), cardBottom - dp(3));
-            cardPaint.setShader(new LinearGradient(
-                    innerRect.left, innerRect.top, innerRect.left, innerRect.bottom,
-                    entry.wpTop, entry.wpBottom, Shader.TileMode.CLAMP
-            ));
+            if (bgGradient == null || cachedW != w || cachedTop != entry.wpTop || cachedBottom != entry.wpBottom || !TextUtils.equals(cachedEntryId, entry.id)) {
+                bgGradient = new LinearGradient(
+                        innerRect.left, innerRect.top, innerRect.left, innerRect.bottom,
+                        entry.wpTop, entry.wpBottom, Shader.TileMode.CLAMP
+                );
+                clipPath.rewind();
+                clipPath.addRoundRect(innerRect, dp(8), dp(8), android.graphics.Path.Direction.CW);
+                cachedLabel = TextUtils.ellipsize(entry.label, titlePaint, Math.max(1, w - dp(4)), TextUtils.TruncateAt.END);
+                cachedLabelWidth = titlePaint.measureText(cachedLabel, 0, cachedLabel.length());
+                cachedW = w;
+                cachedTop = entry.wpTop;
+                cachedBottom = entry.wpBottom;
+                cachedEntryId = entry.id;
+            }
+            cardPaint.setShader(bgGradient);
             canvas.drawRoundRect(innerRect, dp(8), dp(8), cardPaint);
 
             // Top miniature action bar band
             barPaint.setColor(entry.actionBar);
             canvas.save();
-            android.graphics.Path clip = new android.graphics.Path();
-            clip.addRoundRect(innerRect, dp(8), dp(8), android.graphics.Path.Direction.CW);
-            canvas.clipPath(clip);
+            canvas.clipPath(clipPath);
             canvas.drawRect(innerRect.left, innerRect.top, innerRect.right, innerRect.top + dp(14), barPaint);
 
             // Incoming pill bubble (left)
@@ -730,9 +745,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
             boolean selected = TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id);
             titlePaint.setColor(Theme.getColor(selected ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteGrayText));
-            CharSequence label = TextUtils.ellipsize(entry.label, titlePaint, w - dp(4), TextUtils.TruncateAt.END);
-            float tw = titlePaint.measureText(label, 0, label.length());
-            canvas.drawText(label, 0, label.length(), (w - tw) / 2f, dp(116), titlePaint);
+            canvas.drawText(cachedLabel, 0, cachedLabel.length(), (w - cachedLabelWidth) / 2f, dp(116), titlePaint);
         }
     }
 

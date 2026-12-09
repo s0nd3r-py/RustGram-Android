@@ -780,7 +780,7 @@ object RustPresenceSync {
                 false
             } else {
                 val lastMs = lastProfileForceFetchMs[userId] ?: 0L
-                nowMs - lastMs >= 4_000L
+                nowMs - lastMs >= 12_000L
             }
         }
         if (!effectiveForce) {

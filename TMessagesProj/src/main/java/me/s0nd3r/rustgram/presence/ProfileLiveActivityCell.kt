@@ -59,6 +59,11 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
     private var currentKind = "none"
     private var boundInfo: RemotePresenceInfo? = null
     private var tickerScheduled = false
+    private val iconBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = AndroidUtilities.dpf2(0.6f)
+    }
+    private val iconRect = RectF()
 
     private val tickerRunnable = object : Runnable {
         override fun run() {
@@ -74,7 +79,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     init {
         setWillNotDraw(false)
-        setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+        setPadding(dp(20f), dp(10f), dp(18f), dp(10f))
 
         avatarView.setRoundRadius(dp(10f))
         addView(avatarView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
@@ -95,9 +100,9 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             }
         }
         badgeIconView.clipToOutline = true
-        badgeIconView.setPadding(dp(1.5f), dp(1.5f), dp(1.5f), dp(1.5f))
+        badgeIconView.setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
         badgeIconView.visibility = GONE
-        addView(badgeIconView, LayoutHelper.createFrame(18, 18f, Gravity.LEFT or Gravity.BOTTOM, 23f, 0f, 0f, 0f))
+        addView(badgeIconView, LayoutHelper.createFrame(18, 18f, Gravity.LEFT or Gravity.BOTTOM, 24f, 0f, 0f, 0f))
 
         val textContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -118,7 +123,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         subtitleView.ellipsize = TextUtils.TruncateAt.END
         textContainer.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 0f))
 
-        addView(textContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL, 54f, 0f, 34f, 0f))
+        addView(textContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL, 52f, 0f, 34f, 0f))
         addView(indicatorView, LayoutHelper.createFrame(24, 24, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
         updateThemeColors()
     }
@@ -129,6 +134,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider))
         subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider))
         dividerPaint.color = Theme.getColor(Theme.key_divider, resourcesProvider)
+        iconBorderPaint.color = if (Theme.isCurrentThemeDark()) 0x22FFFFFF else 0x12000000
         indicatorView.setAccentColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider))
     }
 
@@ -175,7 +181,16 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     fun bind(info: RemotePresenceInfo?, divider: Boolean) {
         updateThemeColors()
-        if (boundInfo == info && needDivider == divider && info != null) {
+        val prev = boundInfo
+        if (prev != null && info != null
+            && prev.kind == info.kind
+            && prev.title == info.title
+            && prev.subtitle == info.subtitle
+            && prev.extraId == info.extraId
+            && prev.username == info.username
+            && prev.artB64 == info.artB64
+            && needDivider == divider
+        ) {
             return
         }
         needDivider = divider
@@ -198,11 +213,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             postDelayed(tickerRunnable, 1000L)
         }
 
-        avatarView.visibility = GONE
-        appIconView.visibility = VISIBLE
-        badgeIconView.visibility = GONE
-        appIconView.setBackgroundColor(Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider), 0.14f))
-
+        val accentColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)
         val pkgIcon = loadPackageIconIfPresent(info.extraId)
         val artBmp = if (info.kind == "music" && info.artB64.isNotEmpty()) decodeMusicArt(info.artB64) else null
         if (info.kind == "voice") {
@@ -212,36 +223,66 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             } else null
             if (chat != null) {
                 appIconView.visibility = GONE
+                badgeIconView.visibility = GONE
                 avatarView.visibility = VISIBLE
                 val ad = AvatarDrawable(chat)
                 avatarView.setImage(ImageLocation.getForChat(chat, ImageLocation.TYPE_SMALL), "50_50", ad, chat)
             } else {
+                avatarView.visibility = GONE
+                badgeIconView.visibility = GONE
+                appIconView.visibility = VISIBLE
+                appIconView.setBackgroundColor(Theme.multAlpha(accentColor, 0.14f))
                 appIconView.setImageResource(R.drawable.msg_voice_unmuted)
-                appIconView.setColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider))
+                appIconView.setColorFilter(accentColor)
                 appIconView.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             }
         } else if (artBmp != null) {
+            avatarView.visibility = GONE
+            appIconView.visibility = VISIBLE
             appIconView.clearColorFilter()
             appIconView.setPadding(0, 0, 0, 0)
             appIconView.setBackgroundColor(0)
             appIconView.setImageBitmap(artBmp)
             if (pkgIcon != null) {
                 badgeIconView.visibility = VISIBLE
+                badgeIconView.clearColorFilter()
+                badgeIconView.setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
                 badgeIconView.setImageDrawable(pkgIcon)
+            } else if (info.kind == "music") {
+                badgeIconView.visibility = VISIBLE
+                badgeIconView.setPadding(dp(3.5f), dp(3.5f), dp(3.5f), dp(3.5f))
+                badgeIconView.setColorFilter(accentColor)
+                badgeIconView.setImageResource(R.drawable.files_music)
+            } else {
+                badgeIconView.visibility = GONE
             }
         } else if (pkgIcon != null) {
+            avatarView.visibility = GONE
+            appIconView.visibility = VISIBLE
             appIconView.clearColorFilter()
             appIconView.setPadding(0, 0, 0, 0)
             appIconView.setBackgroundColor(0)
             appIconView.setImageDrawable(pkgIcon)
+            if (info.kind == "music") {
+                badgeIconView.visibility = VISIBLE
+                badgeIconView.setPadding(dp(3.5f), dp(3.5f), dp(3.5f), dp(3.5f))
+                badgeIconView.setColorFilter(accentColor)
+                badgeIconView.setImageResource(R.drawable.files_music)
+            } else {
+                badgeIconView.visibility = GONE
+            }
         } else {
+            avatarView.visibility = GONE
+            badgeIconView.visibility = GONE
+            appIconView.visibility = VISIBLE
+            appIconView.setBackgroundColor(Theme.multAlpha(accentColor, 0.14f))
             val iconRes = when (info.kind) {
                 "game" -> R.drawable.msg_bots
                 "music" -> R.drawable.files_music
                 else -> R.drawable.msg_info
             }
             appIconView.setImageResource(iconRes)
-            appIconView.setColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider))
+            appIconView.setColorFilter(accentColor)
             appIconView.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
         }
 
@@ -286,6 +327,15 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (appIconView.visibility == VISIBLE && appIconView.width > 0) {
+            iconRect.set(
+                appIconView.left.toFloat() + 0.5f,
+                appIconView.top.toFloat() + 0.5f,
+                appIconView.right.toFloat() - 0.5f,
+                appIconView.bottom.toFloat() - 0.5f
+            )
+            canvas.drawRoundRect(iconRect, dp(10f).toFloat(), dp(10f).toFloat(), iconBorderPaint)
+        }
         if (needDivider) {
             canvas.drawLine(dp(72f).toFloat(), (measuredHeight - 1).toFloat(), measuredWidth.toFloat(), (measuredHeight - 1).toFloat(), dividerPaint)
         }
@@ -297,6 +347,16 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         private var mode = 0 // 0=none, 1=equalizer, 2=voice live
         private var phase = 0f
         private var lastFrameMs = 0L
+        private var hostWindowVisible = true
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            hostWindowVisible = visibility == VISIBLE
+            if (hostWindowVisible && mode != 0 && this.visibility == VISIBLE) {
+                lastFrameMs = 0L
+                invalidate()
+            }
+        }
 
         fun setAccentColor(color: Int) {
             barPaint.color = color
@@ -332,7 +392,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
                     barRect.set(left, baseBottom - bh, left + barW, baseBottom)
                     canvas.drawRoundRect(barRect, dp(1.5f).toFloat(), dp(1.5f).toFloat(), barPaint)
                 }
-                if (isAttachedToWindow && visibility == VISIBLE) {
+                if (hostWindowVisible && isAttachedToWindow && visibility == VISIBLE) {
                     postInvalidateOnAnimation()
                 }
             } else if (mode == 2) {
@@ -345,7 +405,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
                 canvas.drawCircle(cx, cy, dp(5.5f) + pulse * dp(4.5f), barPaint)
                 barPaint.alpha = baseAlpha
                 canvas.drawCircle(cx, cy, dp(4f).toFloat(), barPaint)
-                if (isAttachedToWindow && visibility == VISIBLE) {
+                if (hostWindowVisible && isAttachedToWindow && visibility == VISIBLE) {
                     postInvalidateOnAnimation()
                 }
             }

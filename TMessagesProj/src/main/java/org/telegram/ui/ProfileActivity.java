@@ -690,6 +690,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int rustBannerGradColor1 = 0xFF2C6FB8;
     private int rustBannerGradColor2 = 0xFF163B66;
     private boolean rustBannerVisible;
+    private long lastRustFetchMs;
     private int channelInfoRow;
     private int usernameRow;
     private int notificationsDividerRow;
@@ -1433,43 +1434,59 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     canvas.drawRect(0, 0, getMeasuredWidth(), y1, backgroundPaint);
                 }
                 if (rustBannerVisible && y1 > 0) {
-                    int w = getMeasuredWidth();
-                    int bgTarget = getThemedColor(Theme.key_windowBackgroundWhite);
-                    if (rustGradShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
-                        rustGradShader = new android.graphics.LinearGradient(0, 0, 0, y1, rustBannerGradColor1, rustBannerGradColor2, Shader.TileMode.CLAMP);
-                        rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.36f, 0x40000000, 0x00000000, Shader.TileMode.CLAMP);
-                        rustCachedC1 = rustBannerGradColor1;
-                        rustCachedC2 = rustBannerGradColor2;
-                    }
-                    if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedBgColor != bgTarget) {
-                        rustBottomFadeShader = new android.graphics.LinearGradient(0, y1 * 0.56f, 0, y1, ColorUtils.setAlphaComponent(bgTarget, 0), bgTarget, Shader.TileMode.CLAMP);
-                        rustCachedBgColor = bgTarget;
-                    }
-                    rustCachedW = w;
-                    rustCachedH = y1;
+                    final boolean hasCustomBmp = rustBannerBitmap != null && !rustBannerBitmap.isRecycled();
+                    if (hasCustomBmp || (!hasColorById && !hasEmoji)) {
+                        int w = getMeasuredWidth();
+                        int bgTarget = getThemedColor(Theme.key_windowBackgroundWhite);
+                        if (rustGradShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
+                            rustGradShader = new android.graphics.LinearGradient(0, 0, 0, y1, rustBannerGradColor1, rustBannerGradColor2, Shader.TileMode.CLAMP);
+                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.34f, 0x38000000, 0x00000000, Shader.TileMode.CLAMP);
+                            rustCachedC1 = rustBannerGradColor1;
+                            rustCachedC2 = rustBannerGradColor2;
+                        }
+                        if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedBgColor != bgTarget) {
+                            rustBottomFadeShader = new android.graphics.LinearGradient(0, y1 * 0.62f, 0, y1, ColorUtils.setAlphaComponent(bgTarget, 0), bgTarget, Shader.TileMode.CLAMP);
+                            rustCachedBgColor = bgTarget;
+                        }
+                        rustCachedW = w;
+                        rustCachedH = y1;
 
-                    canvas.save();
-                    canvas.clipRect(0, 0, w, y1);
-                    if (rustBannerBitmap != null && !rustBannerBitmap.isRecycled()) {
-                        float scale = Math.max((float) w / rustBannerBitmap.getWidth(), (float) Math.max(y1, dp(220)) / rustBannerBitmap.getHeight());
-                        float dw = rustBannerBitmap.getWidth() * scale;
-                        float dh = rustBannerBitmap.getHeight() * scale;
-                        float left = (w - dw) * 0.5f;
-                        float parallax = -((extraHeight + searchTransitionOffset) * 0.5f);
-                        float top = ((y1 - dh) * 0.5f) + parallax * 0.25f;
-                        rustBannerRect.set(left, top, left + dw, top + dh);
-                        canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
-                    } else {
-                        rustBannerPaint.setShader(rustGradShader);
-                        canvas.drawRect(0, 0, w, y1, rustBannerPaint);
-                        rustBannerPaint.setShader(null);
+                        final float expandT = AndroidUtilities.clamp((v - height) / Math.max(1f, dp(64)), 0f, 1f);
+                        final float animFade = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress);
+                        final float layerAlpha = hasCustomBmp
+                                ? animFade * (0.28f + 0.72f * expandT)
+                                : animFade * (0.14f + 0.86f * expandT);
+
+                        canvas.save();
+                        canvas.clipRect(0, 0, w, y1);
+                        if (hasCustomBmp) {
+                            float scale = Math.max((float) w / rustBannerBitmap.getWidth(), (float) Math.max(y1, dp(220)) / rustBannerBitmap.getHeight());
+                            float dw = rustBannerBitmap.getWidth() * scale;
+                            float dh = rustBannerBitmap.getHeight() * scale;
+                            float left = (w - dw) * 0.5f;
+                            float parallax = -((extraHeight + searchTransitionOffset) * 0.5f);
+                            float top = ((y1 - dh) * 0.5f) + parallax * 0.25f;
+                            rustBannerRect.set(left, top, left + dw, top + dh);
+                            rustBannerPaint.setShader(null);
+                            rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
+                            canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
+                            rustBannerPaint.setAlpha(0xFF);
+                        } else {
+                            rustBannerPaint.setShader(rustGradShader);
+                            rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
+                            canvas.drawRect(0, 0, w, y1, rustBannerPaint);
+                            rustBannerPaint.setShader(null);
+                            rustBannerPaint.setAlpha(0xFF);
+                        }
+                        rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
+                        rustScrimPaint.setShader(rustTopScrimShader);
+                        canvas.drawRect(0, 0, w, y1 * 0.34f, rustScrimPaint);
+                        rustScrimPaint.setShader(rustBottomFadeShader);
+                        canvas.drawRect(0, y1 * 0.62f, w, y1, rustScrimPaint);
+                        rustScrimPaint.setShader(null);
+                        rustScrimPaint.setAlpha(0xFF);
+                        canvas.restore();
                     }
-                    rustScrimPaint.setShader(rustTopScrimShader);
-                    canvas.drawRect(0, 0, w, y1 * 0.36f, rustScrimPaint);
-                    rustScrimPaint.setShader(rustBottomFadeShader);
-                    canvas.drawRect(0, y1 * 0.56f, w, y1, rustScrimPaint);
-                    rustScrimPaint.setShader(null);
-                    canvas.restore();
                 }
                 if (hasEmoji && !capturing) {
                     final float loadedScale = emojiLoadedT.set(isEmojiLoaded());
@@ -10085,6 +10102,109 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void applyRustRemoteProfile(me.s0nd3r.rustgram.presence.RemoteProfileData data, boolean isSelf) {
+        if (data == null && rustRemoteProfile != null) {
+            return;
+        }
+        me.s0nd3r.rustgram.presence.RemotePresenceInfo oldPresence = rustRemoteProfile != null ? rustRemoteProfile.getPresence() : null;
+        me.s0nd3r.rustgram.presence.RemoteBadgeInfo oldBadge = rustRemoteProfile != null ? rustRemoteProfile.getBadge() : null;
+        boolean hadPresence = oldPresence != null;
+        int oldLiveRow = liveActivityRow;
+        rustRemoteProfile = data;
+        me.s0nd3r.rustgram.presence.RemotePresenceInfo newPresence = data != null ? data.getPresence() : null;
+        me.s0nd3r.rustgram.presence.RemoteBadgeInfo newBadge = data != null ? data.getBadge() : null;
+        boolean hasPresence = newPresence != null;
+
+        me.s0nd3r.rustgram.presence.RemoteBannerInfo b = data != null ? data.getBanner() : null;
+        boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
+        boolean keepSelfLocalCustom = isSelf
+                && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath());
+
+        if (!showBanners || (b != null && "off".equals(b.getBannerType()) && !keepSelfLocalCustom)) {
+            rustBannerVisible = false;
+            rustBannerBitmap = null;
+            rustLoadedBannerKey = "";
+        } else if (b != null) {
+            rustBannerVisible = true;
+            try {
+                rustBannerGradColor1 = Color.parseColor(b.getGradientHex1());
+            } catch (Throwable ignored) {
+                rustBannerGradColor1 = 0xFF2C6FB8;
+            }
+            try {
+                rustBannerGradColor2 = Color.parseColor(b.getGradientHex2());
+            } catch (Throwable ignored) {
+                rustBannerGradColor2 = 0xFF163B66;
+            }
+            if ("custom".equals(b.getBannerType())) {
+                String verKey = b.getImageVersion() != null && !b.getImageVersion().isEmpty()
+                        ? b.getImageVersion()
+                        : String.valueOf(b.getTgDocId());
+                String bannerKey = b.getUserId() + ":" + verKey;
+                if (!bannerKey.equals(rustLoadedBannerKey) || rustBannerBitmap == null) {
+                    rustLoadedBannerKey = bannerKey;
+                    long expectedUid = userId;
+                    me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerBitmap(currentAccount, b, bmp -> {
+                        if (getParentActivity() != null && expectedUid == userId && bmp != null) {
+                            rustBannerBitmap = bmp;
+                            if (topView != null) topView.invalidate();
+                        }
+                        return kotlin.Unit.INSTANCE;
+                    });
+                }
+            } else if (!keepSelfLocalCustom) {
+                rustLoadedBannerKey = "";
+                rustBannerBitmap = null;
+            }
+        } else if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
+            rustBannerVisible = true;
+            try {
+                rustBannerGradColor1 = Color.parseColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1());
+            } catch (Throwable ignored) {
+                rustBannerGradColor1 = 0xFF2C6FB8;
+            }
+            try {
+                rustBannerGradColor2 = Color.parseColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2());
+            } catch (Throwable ignored) {
+                rustBannerGradColor2 = 0xFF163B66;
+            }
+        } else if (showBanners && avatarImage != null && avatarImage.getImageReceiver() != null) {
+            maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
+        }
+
+        if (topView != null) {
+            topView.invalidate();
+        }
+        boolean presenceChanged = hadPresence != hasPresence || !java.util.Objects.equals(oldPresence, newPresence);
+        if (hadPresence != hasPresence) {
+            updateRowsIds();
+            if (listAdapter != null) {
+                if (oldLiveRow < 0 && liveActivityRow >= 0) {
+                    listAdapter.notifyItemInserted(liveActivityRow);
+                } else if (oldLiveRow >= 0 && liveActivityRow < 0) {
+                    listAdapter.notifyItemRemoved(oldLiveRow);
+                } else if (oldLiveRow >= 0 && liveActivityRow == oldLiveRow) {
+                    listAdapter.notifyItemChanged(liveActivityRow);
+                } else {
+                    listAdapter.notifyDataSetChanged();
+                }
+            }
+        } else if (presenceChanged && hasPresence && liveActivityRow >= 0) {
+            androidx.recyclerview.widget.RecyclerView.ViewHolder holder = listView != null
+                    ? listView.findViewHolderForAdapterPosition(liveActivityRow)
+                    : null;
+            if (holder != null && holder.itemView instanceof me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) {
+                ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true);
+            } else if (listAdapter != null) {
+                listAdapter.notifyItemChanged(liveActivityRow);
+            }
+        }
+        if (!java.util.Objects.equals(oldBadge, newBadge)) {
+            updateProfileData(false);
+        }
+    }
+
     private void fetchRustProfileBannerAndPresence(boolean force) {
         if (userId == 0) {
             return;
@@ -10096,7 +10216,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (topView != null) topView.invalidate();
             return;
         }
-        boolean isSelf = userId == getUserConfig().getClientUserId();
+        final boolean isSelf = userId == getUserConfig().getClientUserId();
+        final long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (!force && lastRustFetchMs > 0L && nowMs - lastRustFetchMs < 5_000L && rustRemoteProfile != null) {
+            return;
+        }
+        lastRustFetchMs = nowMs;
+
         if (isSelf && avatarImage != null && avatarImage.getImageReceiver() != null) {
             android.graphics.Bitmap bmp = avatarImage.getImageReceiver().getBitmap();
             if (bmp != null) {
@@ -10110,103 +10236,28 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     android.graphics.Bitmap localBmp = android.graphics.BitmapFactory.decodeFile(localPath);
                     if (localBmp != null) {
                         AndroidUtilities.runOnUIThread(() -> {
-                            rustBannerBitmap = localBmp;
-                            rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
-                            if (topView != null) topView.invalidate();
+                            if (getParentActivity() != null && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+                                rustBannerBitmap = localBmp;
+                                rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
+                                if (topView != null) topView.invalidate();
+                            }
                         });
                     }
                 });
             }
         }
-        me.s0nd3r.rustgram.presence.RustPresenceSync.fetchProfileAsync(userId, force, data -> {
-            if (getParentActivity() == null) {
+        if (rustRemoteProfile == null) {
+            me.s0nd3r.rustgram.presence.RemoteProfileData cached = me.s0nd3r.rustgram.presence.RustPresenceSync.getCachedProfileFast(userId);
+            if (cached != null) {
+                applyRustRemoteProfile(cached, isSelf);
+            }
+        }
+        final long targetUid = userId;
+        me.s0nd3r.rustgram.presence.RustPresenceSync.fetchProfileAsync(targetUid, force, data -> {
+            if (getParentActivity() == null || targetUid != userId) {
                 return kotlin.Unit.INSTANCE;
             }
-            if (data == null && rustRemoteProfile != null) {
-                return kotlin.Unit.INSTANCE;
-            }
-            me.s0nd3r.rustgram.presence.RemotePresenceInfo oldPresence = rustRemoteProfile != null ? rustRemoteProfile.getPresence() : null;
-            me.s0nd3r.rustgram.presence.RemoteBadgeInfo oldBadge = rustRemoteProfile != null ? rustRemoteProfile.getBadge() : null;
-            boolean hadPresence = oldPresence != null;
-            rustRemoteProfile = data;
-            me.s0nd3r.rustgram.presence.RemotePresenceInfo newPresence = data != null ? data.getPresence() : null;
-            me.s0nd3r.rustgram.presence.RemoteBadgeInfo newBadge = data != null ? data.getBadge() : null;
-            boolean hasPresence = newPresence != null;
-
-            me.s0nd3r.rustgram.presence.RemoteBannerInfo b = data != null ? data.getBanner() : null;
-            boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
-            if (!showBanners || (b != null && "off".equals(b.getBannerType()))) {
-                rustBannerVisible = false;
-                rustBannerBitmap = null;
-                rustLoadedBannerKey = "";
-            } else if (b != null) {
-                rustBannerVisible = true;
-                try {
-                    rustBannerGradColor1 = Color.parseColor(b.getGradientHex1());
-                } catch (Throwable ignored) {
-                    rustBannerGradColor1 = 0xFF2C6FB8;
-                }
-                try {
-                    rustBannerGradColor2 = Color.parseColor(b.getGradientHex2());
-                } catch (Throwable ignored) {
-                    rustBannerGradColor2 = 0xFF163B66;
-                }
-                if ("custom".equals(b.getBannerType())) {
-                    String verKey = b.getImageVersion() != null && !b.getImageVersion().isEmpty()
-                            ? b.getImageVersion()
-                            : String.valueOf(b.getTgDocId());
-                    String bannerKey = b.getUserId() + ":" + verKey;
-                    if (!bannerKey.equals(rustLoadedBannerKey) || rustBannerBitmap == null) {
-                        rustLoadedBannerKey = bannerKey;
-                        me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerBitmap(currentAccount, b, bmp -> {
-                            if (bmp != null) {
-                                rustBannerBitmap = bmp;
-                                if (topView != null) topView.invalidate();
-                            }
-                            return kotlin.Unit.INSTANCE;
-                        });
-                    }
-                } else {
-                    rustLoadedBannerKey = "";
-                    rustBannerBitmap = null;
-                }
-            } else if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-                rustBannerVisible = true;
-                try {
-                    rustBannerGradColor1 = Color.parseColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1());
-                } catch (Throwable ignored) {
-                    rustBannerGradColor1 = 0xFF2C6FB8;
-                }
-                try {
-                    rustBannerGradColor2 = Color.parseColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2());
-                } catch (Throwable ignored) {
-                    rustBannerGradColor2 = 0xFF163B66;
-                }
-            } else if (showBanners && avatarImage != null && avatarImage.getImageReceiver() != null) {
-                maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
-            }
-            if (topView != null) {
-                topView.invalidate();
-            }
-            boolean presenceChanged = hadPresence != hasPresence || !java.util.Objects.equals(oldPresence, newPresence);
-            if (hadPresence != hasPresence) {
-                updateRowsIds();
-                if (listAdapter != null) {
-                    listAdapter.notifyDataSetChanged();
-                }
-            } else if (presenceChanged && hasPresence && liveActivityRow >= 0) {
-                androidx.recyclerview.widget.RecyclerView.ViewHolder holder = listView != null
-                        ? listView.findViewHolderForAdapterPosition(liveActivityRow)
-                        : null;
-                if (holder != null && holder.itemView instanceof me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) {
-                    ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true);
-                } else if (listAdapter != null) {
-                    listAdapter.notifyItemChanged(liveActivityRow);
-                }
-            }
-            if (!java.util.Objects.equals(oldBadge, newBadge)) {
-                updateProfileData(false);
-            }
+            applyRustRemoteProfile(data, isSelf);
             return kotlin.Unit.INSTANCE;
         });
     }
