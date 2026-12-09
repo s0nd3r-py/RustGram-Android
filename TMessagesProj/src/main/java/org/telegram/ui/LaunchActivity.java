@@ -423,7 +423,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             if (topicId > 0 && DialogObject.isChatDialog(dialogId)) {
                 ForumUtilities.applyTopic(fragment, MessagesStorage.TopicKey.of(dialogId, topicId));
             }
-            if (actionBarLayout.presentFragment(fragment, false, false)) {
+            if (actionBarLayout.presentFragment(new INavigationLayout.NavigationParams(fragment))) {
                 NotificationsController.getInstance(account).removeNotificationsForDialog(dialogId);
             }
         } catch (Exception e) {

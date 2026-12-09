@@ -311,11 +311,13 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         return null;
     }
 
-    private final Runnable restoreDrawSelector = () -> {
+    private final Runnable restoreDrawSelector = this::onRestoreDrawSelector;
+
+    private void onRestoreDrawSelector() {
         if (!isForMainTabsCG) {
             setSkipDrawSelector(false);
         }
-    };
+    }
 
     private boolean drawCustomSelector;
     private void setSkipDrawSelector(boolean skipDrawSelector) {

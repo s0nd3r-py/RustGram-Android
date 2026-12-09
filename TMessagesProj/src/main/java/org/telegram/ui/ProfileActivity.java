@@ -1451,7 +1451,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         rustCachedW = w;
                         rustCachedH = y1;
 
-                        final float expandT = AndroidUtilities.clamp((v - height) / Math.max(1f, dp(64)), 0f, 1f);
+                        final float expandT = Math.max(0f, Math.min(1f, (v - height) / Math.max(1f, dp(64))));
                         final float animFade = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress);
                         final float layerAlpha = hasCustomBmp
                                 ? animFade * (0.28f + 0.72f * expandT)
