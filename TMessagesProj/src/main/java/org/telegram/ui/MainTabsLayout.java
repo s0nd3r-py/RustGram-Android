@@ -326,10 +326,10 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             final int selectedColor = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
             final boolean isDark = Theme.isCurrentThemeDark();
             if (isForMainTabsCG) {
-                selectorPaint.setColor(isDark ? 0x62000000 : 0x15000000);
+                selectorPaint.setColor(isDark ? 0x16FFFFFF : 0x15000000);
                 selectorRimPaint.setStyle(Paint.Style.STROKE);
                 selectorRimPaint.setStrokeWidth(Math.max(1f, dp(0.6f)));
-                selectorRimPaint.setColor(isDark ? 0x1CFFFFFF : 0x26FFFFFF);
+                selectorRimPaint.setColor(isDark ? 0x22FFFFFF : 0x26FFFFFF);
             } else {
                 selectorPaint.setColor(Theme.multAlpha(selectedColor, 0.09f));
                 selectorRimPaint.setColor(0);

@@ -415,12 +415,13 @@ object RustPresenceManager {
         detectBackgroundPresenceSynchronized()
     }
 
-    private fun detectBackgroundPresenceSynchronized() = synchronized(presenceLock) {
-        val account = UserConfig.selectedAccount
-        if (UserConfig.getInstance(account).clientUserId <= 0L) return@synchronized
-        val ctx = ApplicationLoader.applicationContext
-        val nowSec = System.currentTimeMillis() / 1000L
-        run {
+    private fun detectBackgroundPresenceSynchronized() {
+        synchronized(presenceLock) {
+            val account = UserConfig.selectedAccount
+            if (UserConfig.getInstance(account).clientUserId <= 0L) return
+            val ctx = ApplicationLoader.applicationContext
+            val nowSec = System.currentTimeMillis() / 1000L
+
             // Priority 2: Installed Game detection via UsageStatsManager
             if (CherrygramAppearanceConfig.presenceShareGames && hasUsageStatsPermission(ctx)) {
                 val detectedGame = detectRecentForegroundGame(ctx, nowSec)
@@ -429,7 +430,7 @@ object RustPresenceManager {
                     val dedup = "game|$pkg|$appName"
                     val nowMs = System.currentTimeMillis()
                     if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
-                        return@postRunnable
+                        return
                     }
                     lastSubmittedDedup = dedup
                     lastSubmittedAtMs = nowMs
