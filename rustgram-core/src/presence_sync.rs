@@ -84,9 +84,9 @@ pub(crate) fn http_agent() -> &'static ureq::Agent {
     HTTP_AGENT.get_or_init(|| {
         ureq::AgentBuilder::new()
             .user_agent("RustGram-Android/13.2.2")
-            .timeout_connect(Duration::from_secs(5))
-            .timeout_read(Duration::from_secs(10))
-            .timeout_write(Duration::from_secs(10))
+            .timeout_connect(Duration::from_secs(6))
+            .timeout_read(Duration::from_secs(25))
+            .timeout_write(Duration::from_secs(25))
             .build()
     })
 }
@@ -292,6 +292,22 @@ pub fn check_worker_health(base_url: &str) -> i64 {
     }
 }
 
+fn detect_banner_content_type(image_bytes: &[u8]) -> &'static str {
+    if image_bytes.starts_with(b"GIF87a") || image_bytes.starts_with(b"GIF89a") {
+        "image/gif"
+    } else if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if image_bytes.len() >= 12 && &image_bytes[0..4] == b"RIFF" && &image_bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if image_bytes.len() >= 12 && &image_bytes[4..8] == b"ftyp" {
+        "video/mp4"
+    } else if image_bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        "video/webm"
+    } else {
+        "image/jpeg"
+    }
+}
+
 pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_json: &str) -> bool {
     if user_id <= 0 || token.is_empty() {
         return false;
@@ -303,14 +319,25 @@ pub fn sync_banner_if_changed(base_url: &str, user_id: i64, token: &str, banner_
         }
     }
     let url = format!("{}/v1/banner/update", normalize_worker_base(base_url));
-    let ok = match call_with_retry(|| {
-        http_agent()
-            .post(&url)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", "application/json")
-            .send_string(banner_json)
-    }) {
+    let post_with_tok = |tok: &str| {
+        call_with_retry(|| {
+            http_agent()
+                .post(&url)
+                .set("Authorization", &format!("Bearer {tok}"))
+                .set("Content-Type", "application/json")
+                .send_string(banner_json)
+        })
+    };
+    let ok = match post_with_tok(token) {
         Ok(r) => r.status() >= 200 && r.status() < 300,
+        Err(ureq::Error::Status(401, _)) => {
+            token_map().invalidate(&user_id);
+            if let Some(fresh) = register_session_token(base_url, user_id, "") {
+                matches!(post_with_tok(&fresh), Ok(r) if r.status() >= 200 && r.status() < 300)
+            } else {
+                false
+            }
+        }
         Err(e) => {
             log::warn!("rustgram_sync banner/update failed: {e}");
             false
@@ -332,26 +359,41 @@ pub fn upload_banner_image(
     image_bytes: &[u8],
 ) -> Option<String> {
     if user_id <= 0 || token.is_empty() || image_bytes.is_empty() || image_bytes.len() > MAX_BANNER_IMAGE_BYTES {
+        log::warn!(
+            "rustgram_sync banner/image invalid args uid={} tok_empty={} bytes={}",
+            user_id,
+            token.is_empty(),
+            image_bytes.len()
+        );
         return None;
     }
-    let content_type = if image_bytes.starts_with(b"GIF87a") || image_bytes.starts_with(b"GIF89a") {
-        "image/gif"
-    } else if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        "image/png"
-    } else {
-        "image/jpeg"
-    };
+    let content_type = detect_banner_content_type(image_bytes);
     let url = format!("{}/v1/banner/image", normalize_worker_base(base_url));
-    let resp = match call_with_retry(|| {
-        http_agent()
-            .post(&url)
-            .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", content_type)
-            .set("X-Gradient-1", grad1)
-            .set("X-Gradient-2", grad2)
-            .send_bytes(image_bytes)
-    }) {
+    let post_with_tok = |tok: &str| {
+        call_with_retry(|| {
+            http_agent()
+                .post(&url)
+                .set("Authorization", &format!("Bearer {tok}"))
+                .set("Content-Type", content_type)
+                .set("X-Gradient-1", grad1)
+                .set("X-Gradient-2", grad2)
+                .send_bytes(image_bytes)
+        })
+    };
+    let resp = match post_with_tok(token) {
         Ok(r) => r,
+        Err(ureq::Error::Status(401, _)) => {
+            log::warn!("rustgram_sync banner/image HTTP 401 -> refreshing session token");
+            token_map().invalidate(&user_id);
+            let fresh = register_session_token(base_url, user_id, "")?;
+            match post_with_tok(&fresh) {
+                Ok(r) => r,
+                Err(e) => {
+                    log::warn!("rustgram_sync banner/image retry upload failed: {e}");
+                    return None;
+                }
+            }
+        }
         Err(e) => {
             log::warn!("rustgram_sync banner/image upload failed: {e}");
             return None;

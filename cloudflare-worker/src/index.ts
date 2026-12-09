@@ -21,6 +21,9 @@ interface BannerPayload {
   preview_b64?: string;
   gradient_hex_1: string;
   gradient_hex_2: string;
+  scale?: number;
+  offset_x?: number;
+  offset_y?: number;
   updated_at: number;
 }
 
@@ -44,7 +47,8 @@ interface CachedPresenceRecord {
 
 const DO_SHARDS = 16n;
 const PRESENCE_TTL_SEC = 120;
-const MAX_BANNER_BYTES = 512 * 1024;
+const MAX_BANNER_BYTES = 3 * 1024 * 1024;
+const BANNER_CHUNK_BYTES = 512 * 1024;
 const presenceWriteMemo = new Map<string, CachedPresenceRecord>();
 const encoder = new TextEncoder();
 
@@ -154,6 +158,18 @@ function sanitizeHexColor(raw: unknown, fallback: string): string {
   return /^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$/.test(s) ? s.toUpperCase() : fallback;
 }
 
+function sanitizeBannerScale(raw: unknown, fallback = 1): number {
+  const n = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0.5, Math.min(2.5, Math.round(n * 1000) / 1000));
+}
+
+function sanitizeBannerOffset(raw: unknown, fallback = 0): number {
+  const n = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(-1, Math.min(1, Math.round(n * 1000) / 1000));
+}
+
 function shardStubForUser(env: Env, userId: string): DurableObjectStub<UserStateDO> {
   let shard = 0;
   try {
@@ -183,6 +199,13 @@ export class UserStateDO extends DurableObject<Env> {
         content_type TEXT NOT NULL,
         data BLOB NOT NULL,
         updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS banner_image_chunks (
+        user_id TEXT NOT NULL,
+        version TEXT NOT NULL,
+        chunk_idx INTEGER NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (user_id, version, chunk_idx)
       );
       CREATE TABLE IF NOT EXISTS user_badges (
         user_id TEXT PRIMARY KEY,
@@ -380,6 +403,9 @@ export class UserStateDO extends DurableObject<Env> {
         preview_b64: body.preview_b64 ? String(body.preview_b64).slice(0, 8192) : existing?.preview_b64,
         gradient_hex_1: sanitizeHexColor(body.gradient_hex_1, existing?.gradient_hex_1 ?? "#3390EC"),
         gradient_hex_2: sanitizeHexColor(body.gradient_hex_2, existing?.gradient_hex_2 ?? "#1C5A99"),
+        scale: sanitizeBannerScale(body.scale, existing?.scale ?? 1),
+        offset_x: sanitizeBannerOffset(body.offset_x, existing?.offset_x ?? 0),
+        offset_y: sanitizeBannerOffset(body.offset_y, existing?.offset_y ?? 0),
         updated_at: nowSec,
       };
       this.ctx.storage.sql.exec(
@@ -399,30 +425,66 @@ export class UserStateDO extends DurableObject<Env> {
         return jsonResponse({ ok: false, error: "Invalid banner image size" }, 400);
       }
       const ctype = request.headers.get("Content-Type") || "image/jpeg";
-      const g1 = sanitizeHexColor(request.headers.get("X-Gradient-1"), "#3390EC");
-      const g2 = sanitizeHexColor(request.headers.get("X-Gradient-2"), "#1C5A99");
+      const existing = this.readProfile(uid, nowSec).banner;
+      const g1 = sanitizeHexColor(request.headers.get("X-Gradient-1"), existing?.gradient_hex_1 ?? "#3390EC");
+      const g2 = sanitizeHexColor(request.headers.get("X-Gradient-2"), existing?.gradient_hex_2 ?? "#1C5A99");
+      const scale = sanitizeBannerScale(request.headers.get("X-Scale"), existing?.scale ?? 1);
+      const offset_x = sanitizeBannerOffset(request.headers.get("X-Offset-X"), existing?.offset_x ?? 0);
+      const offset_y = sanitizeBannerOffset(request.headers.get("X-Offset-Y"), existing?.offset_y ?? 0);
       const version = `${nowSec.toString(36)}_${hashBytes(bytes)}`;
 
-      this.ctx.storage.sql.exec(
-        `INSERT INTO banner_images (user_id, version, content_type, data, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET
-           version = excluded.version,
-           content_type = excluded.content_type,
-           data = excluded.data,
-           updated_at = excluded.updated_at`,
-        uid,
-        version,
-        ctype,
-        bytes,
-        nowSec
-      );
+      this.ctx.storage.sql.exec("DELETE FROM banner_image_chunks WHERE user_id = ?", uid);
+      if (bytes.byteLength <= BANNER_CHUNK_BYTES) {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO banner_images (user_id, version, content_type, data, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             version = excluded.version,
+             content_type = excluded.content_type,
+             data = excluded.data,
+             updated_at = excluded.updated_at`,
+          uid,
+          version,
+          ctype,
+          bytes,
+          nowSec
+        );
+      } else {
+        this.ctx.storage.sql.exec(
+          `INSERT INTO banner_images (user_id, version, content_type, data, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET
+             version = excluded.version,
+             content_type = excluded.content_type,
+             data = excluded.data,
+             updated_at = excluded.updated_at`,
+          uid,
+          version,
+          ctype,
+          new Uint8Array(0),
+          nowSec
+        );
+        let idx = 0;
+        for (let off = 0; off < bytes.byteLength; off += BANNER_CHUNK_BYTES) {
+          const slice = bytes.subarray(off, Math.min(bytes.byteLength, off + BANNER_CHUNK_BYTES));
+          this.ctx.storage.sql.exec(
+            `INSERT INTO banner_image_chunks (user_id, version, chunk_idx, data) VALUES (?, ?, ?, ?)`,
+            uid,
+            version,
+            idx++,
+            slice
+          );
+        }
+      }
 
       const banner: BannerPayload = {
         banner_type: "custom",
         image_version: version,
         gradient_hex_1: g1,
         gradient_hex_2: g2,
+        scale,
+        offset_x,
+        offset_y,
         updated_at: nowSec,
       };
       this.ctx.storage.sql.exec(
@@ -447,7 +509,30 @@ export class UserStateDO extends DurableObject<Env> {
         return jsonResponse({ ok: false, error: "Banner image not found" }, 404);
       }
       const row = rows[0];
-      return new Response(row.data, {
+      let bodyData: ArrayBuffer | Uint8Array = row.data;
+      if (!row.data || row.data.byteLength === 0) {
+        const chunks = this.ctx.storage.sql
+          .exec<{ data: ArrayBuffer }>(
+            "SELECT data FROM banner_image_chunks WHERE user_id = ? AND version = ? ORDER BY chunk_idx ASC",
+            uid,
+            row.version
+          )
+          .toArray();
+        if (chunks.length === 0) {
+          return jsonResponse({ ok: false, error: "Banner image chunks missing" }, 404);
+        }
+        let total = 0;
+        for (const ch of chunks) total += ch.data.byteLength;
+        const merged = new Uint8Array(total);
+        let pos = 0;
+        for (const ch of chunks) {
+          const view = new Uint8Array(ch.data);
+          merged.set(view, pos);
+          pos += view.byteLength;
+        }
+        bodyData = merged;
+      }
+      return new Response(bodyData, {
         status: 200,
         headers: {
           "Content-Type": row.content_type || "image/jpeg",
@@ -594,7 +679,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gradient-1, X-Gradient-2",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Gradient-1, X-Gradient-2, X-Scale, X-Offset-X, X-Offset-Y",
         },
       });
     }
@@ -653,8 +738,14 @@ export default {
       fwdHeaders.set("Content-Type", request.headers.get("Content-Type") || "image/jpeg");
       const g1 = request.headers.get("X-Gradient-1");
       const g2 = request.headers.get("X-Gradient-2");
+      const xs = request.headers.get("X-Scale");
+      const ox = request.headers.get("X-Offset-X");
+      const oy = request.headers.get("X-Offset-Y");
       if (g1) fwdHeaders.set("X-Gradient-1", g1);
       if (g2) fwdHeaders.set("X-Gradient-2", g2);
+      if (xs) fwdHeaders.set("X-Scale", xs);
+      if (ox) fwdHeaders.set("X-Offset-X", ox);
+      if (oy) fwdHeaders.set("X-Offset-Y", oy);
       const res = await stub.fetch(
         new Request(`https://user-state.internal/banner-image/${uid}`, {
           method: "POST",

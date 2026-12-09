@@ -21,6 +21,8 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -31,19 +33,29 @@ import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
+import org.telegram.messenger.ImageReceiver;
+import org.telegram.messenger.MediaController;
+import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
+import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.CheckBoxCell;
+import org.telegram.ui.Components.AnimatedFileDrawable;
 import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.ChatAttachAlert;
+import org.telegram.ui.Components.ChatAttachAlertDocumentLayout;
 import org.telegram.ui.Components.EditTextBoldCursor;
 import org.telegram.ui.Components.LayoutHelper;
+import org.telegram.ui.Components.SeekBarView;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
@@ -51,7 +63,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 
 import kotlin.Pair;
 import me.s0nd3r.rustgram.presence.RustPresenceManager;
@@ -75,6 +89,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     private final int workerUrlRow = 10;
     private final int checkPingRow = 11;
     private final int excludedMusicRow = 12;
+    private final int customizeLayoutRow = 13;
 
     private BannerPreviewCard previewCard;
     private String lastPingText = "";
@@ -100,6 +115,12 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_Banner_Header)));
         items.add(UItem.asButton(bannerModeRow, R.drawable.msg_gallery, getString(R.string.RG_Banner_Mode), getBannerModeLabel())
                 .slug("bannerMode"));
+        if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())) {
+            int pct = Math.round(CherrygramAppearanceConfig.INSTANCE.getBannerScale() * 100f);
+            items.add(UItem.asButton(customizeLayoutRow, R.drawable.msg_crop, getString(R.string.RG_Banner_CustomizeLayout), pct + "%")
+                    .slug("customizeLayout"));
+        }
         items.add(SettingsHelper.asSwitchCG(showOtherBannersRow, getString(R.string.RG_Banner_ShowOthers))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled())
                 .slug("showOtherBanners"));
@@ -147,6 +168,8 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == bannerModeRow) {
             showBannerModeDialog(view);
+        } else if (item.id == customizeLayoutRow) {
+            openBannerLayoutEditor(null);
         } else if (item.id == showOtherBannersRow) {
             boolean next = !CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
             CherrygramAppearanceConfig.INSTANCE.setShowOtherBannersEnabled(next);
@@ -229,25 +252,182 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         });
     }
 
+    @Override
+    public void onFragmentDestroy() {
+        if (previewCard != null) {
+            previewCard.release();
+        }
+        super.onFragmentDestroy();
+    }
+
     private void openGalleryPicker() {
+        if (getParentActivity() == null) return;
+        try {
+            ChatAttachAlert chatAttachAlert = new ChatAttachAlert(getParentActivity(), this, false, false, true, getResourceProvider());
+            chatAttachAlert.enablePollAttachMode(
+                    (1 << ChatAttachAlert.LAYOUT_TYPE_MEDIA) | (1 << ChatAttachAlert.LAYOUT_TYPE_DOCUMENTS)
+            );
+            chatAttachAlert.setMaxSelectedPhotos(1, true);
+            chatAttachAlert.getPhotoLayout().loadGalleryPhotos();
+            chatAttachAlert.setDelegate(new ChatAttachAlert.ChatAttachViewDelegate() {
+                @Override
+                public void didPressedButton(int button, boolean arg, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia, boolean forceDocument, long payStars) {
+                    if (button == 7 || button == 8) {
+                        HashMap<Object, Object> photos = chatAttachAlert.getPhotoLayout().getSelectedPhotos();
+                        ArrayList<Object> order = chatAttachAlert.getPhotoLayout().getSelectedPhotosOrder();
+                        if (!order.isEmpty()) {
+                            Object obj = photos.get(order.get(0));
+                            if (obj instanceof MediaController.PhotoEntry) {
+                                handlePickedPhotoEntry((MediaController.PhotoEntry) obj);
+                            } else if (obj instanceof MediaController.SearchImage) {
+                                handlePickedSearchImage((MediaController.SearchImage) obj);
+                            }
+                        }
+                    }
+                    chatAttachAlert.dismiss(true);
+                }
+
+                @Override
+                public void didSelectBot(TLRPC.User user) {
+                }
+
+                @Override
+                public void onCameraOpened() {
+                }
+
+                @Override
+                public boolean needEnterComment() {
+                    return false;
+                }
+
+                @Override
+                public void doOnIdle(Runnable runnable) {
+                    if (runnable != null) runnable.run();
+                }
+            });
+            chatAttachAlert.setDocumentsDelegate(new ChatAttachAlertDocumentLayout.DocumentSelectActivityDelegate() {
+                @Override
+                public void didSelectFiles(ArrayList<String> files, String caption, ArrayList<TLRPC.MessageEntity> captionEntities, ArrayList<MessageObject> fmessages, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia, long payStars) {
+                    if (files != null && !files.isEmpty()) {
+                        handlePickedFilePath(files.get(0));
+                    }
+                    chatAttachAlert.dismiss(true);
+                }
+
+                @Override
+                public void didSelectPhotos(ArrayList<SendMessagesHelper.SendingMediaInfo> photos, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {
+                    if (photos != null && !photos.isEmpty()) {
+                        SendMessagesHelper.SendingMediaInfo info = photos.get(0);
+                        if (info.originalPhotoEntry != null) {
+                            handlePickedPhotoEntry(info.originalPhotoEntry);
+                        } else if (!TextUtils.isEmpty(info.path)) {
+                            handlePickedFilePath(info.path);
+                        }
+                    }
+                    chatAttachAlert.dismiss(true);
+                }
+
+                @Override
+                public void startDocumentSelectActivity() {
+                    chatAttachAlert.dismiss(true);
+                    openSystemDocumentPicker();
+                }
+            });
+            chatAttachAlert.init();
+            chatAttachAlert.setFocusable(true);
+            chatAttachAlert.show();
+        } catch (Throwable t) {
+            android.util.Log.e("RustBanner", "ChatAttachAlert picker failed, falling back to system picker", t);
+            openSystemDocumentPicker();
+        }
+    }
+
+    private void openSystemDocumentPicker() {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.setType("image/*");
-            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/gif", "image/jpeg", "image/png", "image/webp"});
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(intent, REQ_PICK_BANNER);
         } catch (Throwable t) {
             try {
                 Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
-                fallback.setType("image/*");
-                fallback.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/gif", "image/jpeg", "image/png", "image/webp"});
+                fallback.setType("*/*");
+                fallback.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
                 fallback.addCategory(Intent.CATEGORY_OPENABLE);
                 startActivityForResult(Intent.createChooser(fallback, getString(R.string.RG_Banner_Mode_Custom)), REQ_PICK_BANNER);
             } catch (Throwable t2) {
-                android.util.Log.e("RustBanner", "openGalleryPicker failed", t2);
+                android.util.Log.e("RustBanner", "openSystemDocumentPicker failed", t2);
             }
         }
+    }
+
+    private void handlePickedPhotoEntry(MediaController.PhotoEntry entry) {
+        if (getParentActivity() == null || entry == null) return;
+        AlertDialog progress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        if (entry.isVideo || entry.editedInfo != null) {
+            progress.setMessage(getString(R.string.RG_Banner_ProcessingVideo));
+        }
+        progress.showDelayed(120);
+        RustPresenceSync.prepareBannerVideoFromEntryAsync(currentAccount, entry, prepared -> {
+            progress.dismiss();
+            if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
+            if (prepared == null) {
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+            } else {
+                openBannerLayoutEditor(prepared);
+            }
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+
+    private void handlePickedSearchImage(MediaController.SearchImage img) {
+        if (getParentActivity() == null || img == null) return;
+        String path = img.imagePath != null ? img.imagePath : img.pathToAttach;
+        if (!TextUtils.isEmpty(path)) {
+            handlePickedFilePath(path);
+            return;
+        }
+        if (img.photo != null) {
+            TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(img.photo.sizes, AndroidUtilities.getPhotoSize());
+            if (size != null) {
+                File f = FileLoader.getInstance(currentAccount).getPathToAttach(size, true);
+                if (f != null && f.exists()) {
+                    handlePickedFilePath(f.getAbsolutePath());
+                    return;
+                }
+            }
+        }
+        BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+    }
+
+    private void handlePickedFilePath(String path) {
+        if (getParentActivity() == null || TextUtils.isEmpty(path)) return;
+        File src = new File(path);
+        String lower = path.toLowerCase(Locale.US);
+        boolean looksLikeVideo = RustPresenceSync.isVideoFile(src)
+                || lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".m4v")
+                || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".avi");
+        if (looksLikeVideo) {
+            MediaController.PhotoEntry fakeEntry = new MediaController.PhotoEntry(0, 0, 0, path, 0, true, 0, 0, 0);
+            handlePickedPhotoEntry(fakeEntry);
+            return;
+        }
+        AlertDialog progress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        progress.showDelayed(150);
+        Utilities.globalQueue.postRunnable(() -> {
+            RustPresenceSync.PreparedBanner prepared = RustPresenceSync.prepareBannerDraftSync(path);
+            AndroidUtilities.runOnUIThread(() -> {
+                progress.dismiss();
+                if (getParentActivity() == null) return;
+                if (prepared == null) {
+                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+                } else {
+                    openBannerLayoutEditor(prepared);
+                }
+            });
+        });
     }
 
     @Override
@@ -256,24 +436,16 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         if (requestCode == REQ_PICK_BANNER && resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
             final Uri uri = data.getData();
             final Context ctx = ApplicationLoader.applicationContext;
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Banner_Uploading)).show();
             Utilities.globalQueue.postRunnable(() -> {
                 File tmp = copyUriToTemp(ctx, uri);
-                if (tmp != null) {
-                    RustPresenceSync.uploadCustomBannerFromPath(currentAccount, tmp.getAbsolutePath(), ok -> {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (getContext() == null) return;
-                            if (ok) {
-                                BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
-                                if (previewCard != null) previewCard.refresh();
-                                updateRows(true);
-                            } else {
-                                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
-                            }
-                        });
-                        return kotlin.Unit.INSTANCE;
-                    });
-                }
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (getParentActivity() == null) return;
+                    if (tmp == null) {
+                        BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+                    } else {
+                        handlePickedFilePath(tmp.getAbsolutePath());
+                    }
+                });
             });
         }
     }
@@ -283,17 +455,396 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             if (is == null) return null;
             File dir = new File(ApplicationLoader.getFilesDirFixed(), "rust_cache");
             if (!dir.exists()) dir.mkdirs();
-            File out = new File(dir, "picked_banner_src.tmp");
+            String mime = ctx.getContentResolver().getType(uri);
+            String ext = "tmp";
+            if (mime != null) {
+                if (mime.contains("mp4")) ext = "mp4";
+                else if (mime.contains("webm")) ext = "webm";
+                else if (mime.contains("video")) ext = "mp4";
+                else if (mime.contains("gif")) ext = "gif";
+                else if (mime.contains("png")) ext = "png";
+                else if (mime.contains("jpeg") || mime.contains("jpg")) ext = "jpg";
+            }
+            File out = new File(dir, "picked_banner_" + System.currentTimeMillis() + "." + ext);
             try (FileOutputStream fos = new FileOutputStream(out)) {
-                byte[] buf = new byte[8192];
+                byte[] buf = new byte[16384];
                 int n;
                 while ((n = is.read(buf)) > 0) {
                     fos.write(buf, 0, n);
                 }
             }
             return out;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            android.util.Log.e("RustBanner", "copyUriToTemp failed", t);
             return null;
+        }
+    }
+
+    private void openBannerLayoutEditor(RustPresenceSync.PreparedBanner draft) {
+        Activity act = getParentActivity();
+        if (act == null) return;
+        String previewPath = draft != null ? draft.getFullFile().getAbsolutePath() : CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
+        if (TextUtils.isEmpty(previewPath) || !new File(previewPath).exists()) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+            return;
+        }
+
+        final float[] editScale = new float[]{draft != null ? 1.0f : CherrygramAppearanceConfig.INSTANCE.getBannerScale()};
+        final float[] editOx = new float[]{draft != null ? 0.0f : CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX()};
+        final float[] editOy = new float[]{draft != null ? 0.0f : CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY()};
+
+        BottomSheet sheet = new BottomSheet(act, false, getResourceProvider());
+        sheet.setAllowNestedScroll(false);
+
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(8), dp(16), dp(16));
+
+        TextView titleTv = new TextView(act);
+        titleTv.setText(getString(R.string.RG_Banner_CustomizeLayout));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19);
+        titleTv.setTypeface(AndroidUtilities.bold());
+        titleTv.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, getResourceProvider()));
+        root.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 10));
+
+        BannerEditorPreviewView editorPreview = new BannerEditorPreviewView(act, previewPath, editScale, editOx, editOy);
+        root.addView(editorPreview, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 232, 0, 0, 0, 8));
+
+        TextView hintTv = new TextView(act);
+        hintTv.setText(getString(R.string.RG_Banner_DragHint));
+        hintTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        hintTv.setGravity(Gravity.CENTER);
+        hintTv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText3, getResourceProvider()));
+        root.addView(hintTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10));
+
+        LinearLayout scaleHeaderRow = new LinearLayout(act);
+        scaleHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        scaleHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView scaleLabel = new TextView(act);
+        scaleLabel.setText(formatString(R.string.RG_Banner_Scale, Math.round(editScale[0] * 100f)));
+        scaleLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        scaleLabel.setTypeface(AndroidUtilities.bold());
+        scaleLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, getResourceProvider()));
+        scaleHeaderRow.addView(scaleLabel, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+
+        TextView resetBtn = new TextView(act);
+        resetBtn.setText(getString(R.string.RG_Banner_ResetPosition));
+        resetBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        resetBtn.setTypeface(AndroidUtilities.bold());
+        resetBtn.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4, getResourceProvider()));
+        resetBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        resetBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(dp(8), 0, ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4, getResourceProvider()), 24)));
+        scaleHeaderRow.addView(resetBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        root.addView(scaleHeaderRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 2));
+
+        SeekBarView scaleSeekBar = new SeekBarView(act, getResourceProvider());
+        scaleSeekBar.setReportChanges(true);
+        scaleSeekBar.setProgress((editScale[0] - 0.5f) / 2.0f);
+        scaleSeekBar.setDelegate(new SeekBarView.SeekBarViewDelegate() {
+            @Override
+            public void onSeekBarDrag(boolean stop, float progress) {
+                float s = 0.5f + Utilities.clamp01(progress) * 2.0f;
+                if (Math.abs(s - 1.0f) < 0.04f) {
+                    s = 1.0f;
+                }
+                editScale[0] = s;
+                scaleLabel.setText(formatString(R.string.RG_Banner_Scale, Math.round(s * 100f)));
+                editorPreview.invalidate();
+            }
+        });
+        root.addView(scaleSeekBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 38, 0, 0, 0, 12));
+
+        editorPreview.setOnTransformListener(() -> {
+            scaleLabel.setText(formatString(R.string.RG_Banner_Scale, Math.round(editScale[0] * 100f)));
+            scaleSeekBar.setProgress((editScale[0] - 0.5f) / 2.0f);
+        });
+
+        resetBtn.setOnClickListener(v -> {
+            editScale[0] = 1.0f;
+            editOx[0] = 0.0f;
+            editOy[0] = 0.0f;
+            scaleSeekBar.setProgress((1.0f - 0.5f) / 2.0f, true);
+            scaleLabel.setText(formatString(R.string.RG_Banner_Scale, 100));
+            editorPreview.invalidate();
+        });
+
+        TextView saveBtn = new TextView(act);
+        saveBtn.setText(getString(draft != null ? R.string.RG_Banner_SaveAndUpload : R.string.Save));
+        saveBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        saveBtn.setTypeface(AndroidUtilities.bold());
+        saveBtn.setGravity(Gravity.CENTER);
+        saveBtn.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText, getResourceProvider()));
+        saveBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                dp(12),
+                Theme.getColor(Theme.key_featuredStickers_addButton, getResourceProvider()),
+                Theme.getColor(Theme.key_featuredStickers_addButtonPressed, getResourceProvider())
+        ));
+        saveBtn.setOnClickListener(v -> {
+            saveBtn.setEnabled(false);
+            if (draft == null) {
+                CherrygramAppearanceConfig.INSTANCE.setBannerScale(editScale[0]);
+                CherrygramAppearanceConfig.INSTANCE.setBannerOffsetX(editOx[0]);
+                CherrygramAppearanceConfig.INSTANCE.setBannerOffsetY(editOy[0]);
+                RustPresenceSync.pushCurrentBannerConfigAsync(currentAccount);
+                sheet.dismiss();
+                if (previewCard != null) previewCard.refresh();
+                updateRows(true);
+                BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
+            } else {
+                sheet.dismiss();
+                BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Banner_Uploading)).show();
+                RustPresenceSync.uploadPreparedBannerFile(currentAccount, draft, editScale[0], editOx[0], editOy[0], ok -> {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (getContext() == null) return;
+                        if (ok) {
+                            BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
+                            if (previewCard != null) previewCard.refresh();
+                            updateRows(true);
+                        } else {
+                            BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+                        }
+                    });
+                    return kotlin.Unit.INSTANCE;
+                });
+            }
+        });
+        root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
+
+        sheet.setOnDismissListener(d -> editorPreview.release());
+        sheet.setCustomView(root);
+        showDialog(sheet);
+    }
+
+    private class BannerEditorPreviewView extends FrameLayout {
+        private final float[] scaleRef;
+        private final float[] oxRef;
+        private final float[] oyRef;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bannerRect = new RectF();
+        private final RectF cardRect = new RectF();
+        private final android.graphics.Path clipPath = new android.graphics.Path();
+        private final ScaleGestureDetector scaleDetector;
+        private final BackupImageView avatarView;
+        private final TextView nameView;
+        private Bitmap bmp;
+        private AnimatedFileDrawable videoDrawable;
+        private ImageReceiver videoParent;
+        private LinearGradient gradShader;
+        private LinearGradient bottomScrimShader;
+        private int cachedW, cachedH;
+        private float lastX, lastY;
+        private boolean dragging;
+        private Runnable onTransformListener;
+
+        BannerEditorPreviewView(Context context, String mediaPath, float[] scaleRef, float[] oxRef, float[] oyRef) {
+            super(context);
+            this.scaleRef = scaleRef;
+            this.oxRef = oxRef;
+            this.oyRef = oyRef;
+            setWillNotDraw(false);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(dp(1));
+            gridPaint.setStyle(Paint.Style.STROKE);
+            gridPaint.setStrokeWidth(1f);
+            gridPaint.setColor(0x28FFFFFF);
+
+            avatarView = new BackupImageView(context);
+            avatarView.setRoundRadius(dp(34));
+            LinearLayout col = new LinearLayout(context);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            col.addView(avatarView, LayoutHelper.createLinear(68, 68));
+            nameView = new TextView(context);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+            nameView.setTypeface(AndroidUtilities.bold());
+            nameView.setTextColor(Color.WHITE);
+            nameView.setSingleLine(true);
+            col.addView(nameView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
+            TLRPC.User me = getUserConfig().getCurrentUser();
+            if (me != null) {
+                nameView.setText(UserObject.getUserName(me));
+                avatarView.setImage(ImageLocation.getForUser(me, ImageLocation.TYPE_SMALL), "68_68", new AvatarDrawable(me), me);
+            }
+            addView(col, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+
+            File f = new File(mediaPath);
+            boolean isAnim = RustPresenceSync.isVideoFile(f) || isGifMagic(f);
+            if (isAnim) {
+                try {
+                    AnimatedFileDrawable d = new AnimatedFileDrawable(
+                            f, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
+                    );
+                    if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
+                        videoParent = new ImageReceiver(this);
+                        d.setParentView(this);
+                        d.addParent(videoParent);
+                        d.setAllowDecodeSingleFrame(true);
+                        d.start();
+                        videoDrawable = d;
+                    } else {
+                        d.recycle();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (videoDrawable == null) {
+                bmp = BitmapFactory.decodeFile(mediaPath);
+            }
+
+            scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override
+                public boolean onScale(ScaleGestureDetector detector) {
+                    float next = scaleRef[0] * detector.getScaleFactor();
+                    scaleRef[0] = Math.max(0.5f, Math.min(2.5f, next));
+                    if (onTransformListener != null) onTransformListener.run();
+                    invalidate();
+                    return true;
+                }
+            });
+        }
+
+        void setOnTransformListener(Runnable r) {
+            this.onTransformListener = r;
+        }
+
+        void release() {
+            if (videoDrawable != null) {
+                if (videoParent != null) videoDrawable.removeParent(videoParent);
+                videoDrawable.stop();
+                videoDrawable.recycle();
+                videoDrawable = null;
+            }
+            if (bmp != null) {
+                bmp.recycle();
+                bmp = null;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+            scaleDetector.onTouchEvent(event);
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                lastX = event.getX();
+                lastY = event.getY();
+                dragging = true;
+                return true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (dragging && !scaleDetector.isInProgress() && event.getPointerCount() == 1) {
+                    float dx = event.getX() - lastX;
+                    float dy = event.getY() - lastY;
+                    lastX = event.getX();
+                    lastY = event.getY();
+                    float panW = Math.max(1f, Math.max(Math.abs(bannerRect.width() - cardRect.width()) * 0.5f, cardRect.width() * 0.35f));
+                    float panH = Math.max(1f, Math.max(Math.abs(bannerRect.height() - cardRect.height()) * 0.5f, cardRect.height() * 0.35f));
+                    oxRef[0] = Math.max(-1f, Math.min(1f, oxRef[0] + dx / panW));
+                    oyRef[0] = Math.max(-1f, Math.min(1f, oyRef[0] + dy / panH));
+                    invalidate();
+                } else {
+                    lastX = event.getX();
+                    lastY = event.getY();
+                }
+                return true;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                dragging = false;
+                return true;
+            }
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            cardRect.set(0, 0, w, h);
+            float r = dp(16);
+            int bgTarget = Theme.getColor(Theme.key_windowBackgroundWhite, getResourceProvider());
+            if (cachedW != w || cachedH != h || gradShader == null) {
+                int c1 = parseHex(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
+                int c2 = parseHex(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
+                gradShader = new LinearGradient(0, 0, w * 0.5f, h, c1, c2, Shader.TileMode.CLAMP);
+                bottomScrimShader = new LinearGradient(
+                        0, h * 0.42f, 0, h,
+                        new int[]{
+                                ColorUtils.setAlphaComponent(bgTarget, 0),
+                                ColorUtils.setAlphaComponent(bgTarget, 30),
+                                ColorUtils.setAlphaComponent(bgTarget, 120),
+                                ColorUtils.setAlphaComponent(bgTarget, 210),
+                                bgTarget
+                        },
+                        new float[]{0f, 0.3f, 0.6f, 0.85f, 1f},
+                        Shader.TileMode.CLAMP
+                );
+                clipPath.rewind();
+                clipPath.addRoundRect(cardRect, r, r, android.graphics.Path.Direction.CW);
+                cachedW = w;
+                cachedH = h;
+            }
+            canvas.save();
+            canvas.clipPath(clipPath);
+            paint.setShader(gradShader);
+            canvas.drawRect(cardRect, paint);
+            paint.setShader(null);
+
+            if (videoDrawable != null && videoDrawable.getIntrinsicWidth() > 0) {
+                RustPresenceSync.computeBannerDrawRect(
+                        w, h,
+                        videoDrawable.getIntrinsicWidth(),
+                        videoDrawable.getIntrinsicHeight(),
+                        scaleRef[0], oxRef[0], oyRef[0], 0f, bannerRect
+                );
+                videoDrawable.setBounds(
+                        Math.round(bannerRect.left),
+                        Math.round(bannerRect.top),
+                        Math.round(bannerRect.right),
+                        Math.round(bannerRect.bottom)
+                );
+                videoDrawable.draw(canvas);
+            } else if (bmp != null && !bmp.isRecycled()) {
+                RustPresenceSync.computeBannerDrawRect(
+                        w, h,
+                        bmp.getWidth(), bmp.getHeight(),
+                        scaleRef[0], oxRef[0], oyRef[0], 0f, bannerRect
+                );
+                paint.setFilterBitmap(true);
+                canvas.drawBitmap(bmp, null, bannerRect, paint);
+            }
+
+            scrimPaint.setShader(bottomScrimShader);
+            canvas.drawRect(0, h * 0.42f, w, h, scrimPaint);
+            scrimPaint.setShader(null);
+
+            canvas.drawLine(w / 3f, 0, w / 3f, h, gridPaint);
+            canvas.drawLine(2f * w / 3f, 0, 2f * w / 3f, h, gridPaint);
+            canvas.drawLine(0, h / 3f, w, h / 3f, gridPaint);
+            canvas.drawLine(0, 2f * h / 3f, w, 2f * h / 3f, gridPaint);
+            canvas.restore();
+
+            rimPaint.setColor(Theme.isCurrentThemeDark() ? 0x2FFFFFFF : 0x22000000);
+            canvas.drawRoundRect(cardRect, r, r, rimPaint);
+        }
+
+        private int parseHex(String hex, int fallback) {
+            try {
+                return Color.parseColor(hex);
+            } catch (Throwable ignored) {
+                return fallback;
+            }
+        }
+
+        private boolean isGifMagic(File f) {
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                byte[] h = new byte[6];
+                return fis.read(h) == 6 && h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8';
+            } catch (Throwable ignored) {
+                return false;
+            }
         }
     }
 
@@ -383,6 +934,8 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         private int cachedW, cachedH, cachedC1, cachedC2, cachedBg;
         private boolean cachedDark, cachedHasBmp;
         private Bitmap customBmp;
+        private AnimatedFileDrawable customVideoDrawable;
+        private ImageReceiver customVideoParent;
         private android.graphics.Movie customMovie;
         private Bitmap customMovieBmp;
         private Canvas customMovieCanvas;
@@ -414,6 +967,26 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             refresh();
         }
 
+        void release() {
+            if (customVideoDrawable != null) {
+                if (customVideoParent != null) customVideoDrawable.removeParent(customVideoParent);
+                customVideoDrawable.stop();
+                customVideoDrawable.recycle();
+                customVideoDrawable = null;
+            }
+            customMovie = null;
+            customMovieCanvas = null;
+            if (customMovieBmp != null) {
+                customMovieBmp.recycle();
+                customMovieBmp = null;
+            }
+            if (customBmp != null) {
+                customBmp.recycle();
+                customBmp = null;
+            }
+            cachedPath = "";
+        }
+
         void refresh() {
             TLRPC.User me = getUserConfig().getCurrentUser();
             if (me != null) {
@@ -424,13 +997,30 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             String p = CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
             if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && !TextUtils.isEmpty(p)) {
                 if (!p.equals(cachedPath)) {
+                    release();
                     cachedPath = p;
-                    customMovie = null;
-                    customMovieBmp = null;
-                    customMovieCanvas = null;
-                    customMovieStartMs = 0L;
+                    File f = new File(p);
                     boolean isGif = isGifPath(p);
-                    if (isGif) {
+                    boolean isVid = !isGif && RustPresenceSync.isVideoFile(f);
+                    if (isGif || isVid) {
+                        try {
+                            AnimatedFileDrawable d = new AnimatedFileDrawable(
+                                    f, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
+                            );
+                            if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
+                                if (customVideoParent == null) customVideoParent = new ImageReceiver(this);
+                                d.setParentView(this);
+                                d.addParent(customVideoParent);
+                                d.setAllowDecodeSingleFrame(true);
+                                d.start();
+                                customVideoDrawable = d;
+                            } else {
+                                d.recycle();
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    if (customVideoDrawable == null && isGif) {
                         try {
                             android.graphics.Movie m = android.graphics.Movie.decodeFile(p);
                             if (m != null && m.width() > 0 && m.height() > 0) {
@@ -444,17 +1034,17 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                             customMovie = null;
                         }
                     }
-                    customBmp = customMovieBmp != null ? customMovieBmp : BitmapFactory.decodeFile(p);
+                    if (customVideoDrawable == null && customMovieBmp == null && !isVid) {
+                        customBmp = BitmapFactory.decodeFile(p);
+                    }
                 }
             } else {
-                cachedPath = "";
-                customBmp = null;
-                customMovie = null;
-                customMovieBmp = null;
-                customMovieCanvas = null;
-                customMovieStartMs = 0L;
+                release();
             }
-            boolean hasBmp = customBmp != null && !customBmp.isRecycled() && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM;
+            boolean hasBmp = CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                    && ((customVideoDrawable != null && customVideoDrawable.getIntrinsicWidth() > 0)
+                        || (customBmp != null && !customBmp.isRecycled())
+                        || (customMovieBmp != null && !customMovieBmp.isRecycled()));
             boolean whiteName = hasBmp || Theme.isCurrentThemeDark();
             nameView.setTextColor(whiteName ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
             invalidate();
@@ -472,7 +1062,9 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             int bgColor = getThemedColor(Theme.key_windowBackgroundWhite);
             boolean isDark = Theme.isCurrentThemeDark();
             int mode = CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode();
-            boolean hasBmp = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && customBmp != null && !customBmp.isRecycled();
+            boolean hasVid = customVideoDrawable != null && customVideoDrawable.getIntrinsicWidth() > 0;
+            boolean hasMovie = customMovie != null && customMovieBmp != null && customMovieCanvas != null;
+            boolean hasBmp = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && (hasVid || hasMovie || (customBmp != null && !customBmp.isRecycled()));
             int c1 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
             int c2 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
             if (gradShader == null || autoGlowShader == null || cachedW != w || cachedH != h || cachedC1 != c1 || cachedC2 != c2 || cachedDark != isDark) {
@@ -530,32 +1122,52 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
                 // Keep clean card base
             } else if (hasBmp) {
-                Bitmap drawBmp = customBmp;
-                if (customMovie != null && customMovieBmp != null && customMovieCanvas != null) {
-                    int dur = customMovie.duration();
-                    if (dur <= 0) dur = 1000;
-                    long now = android.os.SystemClock.uptimeMillis();
-                    if (customMovieStartMs == 0L) customMovieStartMs = now;
-                    customMovie.setTime((int) ((now - customMovieStartMs) % dur));
-                    customMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
-                    customMovieCanvas.save();
-                    customMovieCanvas.scale(customMovieBmp.getWidth() / (float) Math.max(1, customMovie.width()), customMovieBmp.getHeight() / (float) Math.max(1, customMovie.height()));
-                    customMovie.draw(customMovieCanvas, 0f, 0f);
-                    customMovieCanvas.restore();
-                    drawBmp = customMovieBmp;
-                    postInvalidateOnAnimation();
-                }
-                float cw = cardRect.width();
-                float ch = cardRect.height();
-                float scale = Math.max(cw / drawBmp.getWidth(), ch / drawBmp.getHeight());
-                float dw = drawBmp.getWidth() * scale;
-                float dh = drawBmp.getHeight() * scale;
-                float left = cardRect.centerX() - dw * 0.5f;
-                float top = cardRect.centerY() - dh * 0.45f;
-                bannerRect.set(left, top, left + dw, top + dh);
+                bannerPaint.setShader(gradShader);
+                canvas.drawRect(cardRect, bannerPaint);
                 bannerPaint.setShader(null);
-                bannerPaint.setFilterBitmap(true);
-                canvas.drawBitmap(drawBmp, null, bannerRect, bannerPaint);
+                float uScale = CherrygramAppearanceConfig.INSTANCE.getBannerScale();
+                float uOx = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
+                float uOy = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
+                if (hasVid) {
+                    RustPresenceSync.computeBannerDrawRect(
+                            cardRect.width(), cardRect.height(),
+                            customVideoDrawable.getIntrinsicWidth(), customVideoDrawable.getIntrinsicHeight(),
+                            uScale, uOx, uOy, 0f, bannerRect
+                    );
+                    bannerRect.offset(cardRect.left, cardRect.top);
+                    customVideoDrawable.setBounds(
+                            Math.round(bannerRect.left),
+                            Math.round(bannerRect.top),
+                            Math.round(bannerRect.right),
+                            Math.round(bannerRect.bottom)
+                    );
+                    customVideoDrawable.draw(canvas);
+                } else {
+                    Bitmap drawBmp = customBmp;
+                    if (hasMovie) {
+                        int dur = customMovie.duration();
+                        if (dur <= 0) dur = 1000;
+                        long now = android.os.SystemClock.uptimeMillis();
+                        if (customMovieStartMs == 0L) customMovieStartMs = now;
+                        customMovie.setTime((int) ((now - customMovieStartMs) % dur));
+                        customMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
+                        customMovieCanvas.save();
+                        customMovieCanvas.scale(customMovieBmp.getWidth() / (float) Math.max(1, customMovie.width()), customMovieBmp.getHeight() / (float) Math.max(1, customMovie.height()));
+                        customMovie.draw(customMovieCanvas, 0f, 0f);
+                        customMovieCanvas.restore();
+                        drawBmp = customMovieBmp;
+                        postInvalidateOnAnimation();
+                    }
+                    RustPresenceSync.computeBannerDrawRect(
+                            cardRect.width(), cardRect.height(),
+                            drawBmp.getWidth(), drawBmp.getHeight(),
+                            uScale, uOx, uOy, 0f, bannerRect
+                    );
+                    bannerRect.offset(cardRect.left, cardRect.top);
+                    bannerPaint.setShader(null);
+                    bannerPaint.setFilterBitmap(true);
+                    canvas.drawBitmap(drawBmp, null, bannerRect, bannerPaint);
+                }
                 scrimPaint.setShader(scrimShader);
                 canvas.drawRect(cardRect, scrimPaint);
                 scrimPaint.setShader(null);

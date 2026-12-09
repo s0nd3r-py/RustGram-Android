@@ -42,7 +42,10 @@ data class RemoteBannerInfo(
     val docSize: Long = 0L,
     val previewB64: String = "",
     val gradientHex1: String = "#2C6FB8",
-    val gradientHex2: String = "#163B66"
+    val gradientHex2: String = "#163B66",
+    val scale: Float = 1.0f,
+    val offsetX: Float = 0.0f,
+    val offsetY: Float = 0.0f
 )
 
 data class RemotePresenceInfo(
@@ -92,14 +95,15 @@ object RustPresenceSync {
         path: String,
         bodyBytes: ByteArray? = null,
         bearer: String? = null,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        retryOn401Account: Int = -1
     ): ByteArray? {
         return try {
             val base = getWorkerUrl().trim().trimEnd('/')
             val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
                 requestMethod = method
-                connectTimeout = 5000
-                readTimeout = 9000
+                connectTimeout = 7000
+                readTimeout = 28000
                 setRequestProperty("User-Agent", "RustGram-Android/13.2.2")
                 if (!bearer.isNullOrEmpty()) {
                     setRequestProperty("Authorization", "Bearer $bearer")
@@ -109,10 +113,22 @@ object RustPresenceSync {
                 }
                 if (bodyBytes != null) {
                     doOutput = true
+                    setFixedLengthStreamingMode(bodyBytes.size)
                     outputStream.use { it.write(bodyBytes) }
                 }
             }
             val code = conn.responseCode
+            if (code == 401 && retryOn401Account >= 0 && !bearer.isNullOrEmpty()) {
+                try {
+                    conn.errorStream?.close()
+                } catch (_: Throwable) {
+                }
+                invalidateSessionToken()
+                val fresh = ensureSessionTokenBlocking(retryOn401Account)
+                if (!fresh.isNullOrEmpty() && fresh != bearer) {
+                    return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders, -1)
+                }
+            }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val out = stream?.use { it.readBytes() }
             if (code in 200..299) {
@@ -125,6 +141,12 @@ object RustPresenceSync {
             Log.e(TAG, "httpFallback $method $path failed", t)
             null
         }
+    }
+
+    @JvmStatic
+    fun invalidateSessionToken() {
+        CherrygramAppearanceConfig.cachedWorkerSessionToken = ""
+        CherrygramAppearanceConfig.cachedWorkerTokenUid = ""
     }
 
     private val lock = Any()
@@ -506,7 +528,10 @@ object RustPresenceSync {
                     docSize = bObj.optLong("doc_size", 0L),
                     previewB64 = bObj.optString("preview_b64", ""),
                     gradientHex1 = bObj.optString("gradient_hex_1", "#2C6FB8"),
-                    gradientHex2 = bObj.optString("gradient_hex_2", "#163B66")
+                    gradientHex2 = bObj.optString("gradient_hex_2", "#163B66"),
+                    scale = bObj.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2.5f),
+                    offsetX = bObj.optDouble("offset_x", 0.0).toFloat().coerceIn(-1.0f, 1.0f),
+                    offsetY = bObj.optDouble("offset_y", 0.0).toFloat().coerceIn(-1.0f, 1.0f)
                 )
             } else null
 
@@ -973,6 +998,9 @@ object RustPresenceSync {
             put("banner_type", typeStr)
             put("gradient_hex_1", CherrygramAppearanceConfig.bannerGradientHex1)
             put("gradient_hex_2", CherrygramAppearanceConfig.bannerGradientHex2)
+            put("scale", CherrygramAppearanceConfig.bannerScale.coerceIn(0.5f, 2.5f).toDouble())
+            put("offset_x", CherrygramAppearanceConfig.bannerOffsetX.coerceIn(-1f, 1f).toDouble())
+            put("offset_y", CherrygramAppearanceConfig.bannerOffsetY.coerceIn(-1f, 1f).toDouble())
             if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && CherrygramAppearanceConfig.bannerImageVersion.isNotEmpty()) {
                 put("image_version", CherrygramAppearanceConfig.bannerImageVersion)
             }
@@ -991,24 +1019,67 @@ object RustPresenceSync {
                 false
             }
             if (!ok) {
-                ok = httpFallback("POST", "/v1/banner/update", json, token) != null
+                ok = httpFallbackBytes(
+                    method = "POST",
+                    path = "/v1/banner/update",
+                    bodyBytes = json.toByteArray(Charsets.UTF_8),
+                    bearer = token,
+                    extraHeaders = mapOf("Content-Type" to "application/json"),
+                    retryOn401Account = account
+                ) != null
             }
             Log.i(TAG, "pushCurrentBannerConfigAsync mode=$typeStr ver=${CherrygramAppearanceConfig.bannerImageVersion} ok=$ok")
         }
     }
 
-    private data class PreparedBanner(
+    data class PreparedBanner(
         val fullFile: File,
         val width: Int,
         val height: Int,
         val previewB64: String,
-        val isGif: Boolean = false
+        val isGif: Boolean = false,
+        val isVideo: Boolean = false
     )
 
     data class BannerMediaResult(
         val bitmap: Bitmap?,
-        val gifFile: File? = null
+        val gifFile: File? = null,
+        val videoFile: File? = null
     )
+
+    @JvmStatic
+    fun computeBannerDrawRect(
+        containerW: Float,
+        containerH: Float,
+        mediaW: Int,
+        mediaH: Int,
+        userScale: Float,
+        offsetX: Float,
+        offsetY: Float,
+        parallaxPx: Float,
+        outRect: android.graphics.RectF
+    ) {
+        val mw = maxOf(1, mediaW).toFloat()
+        val mh = maxOf(1, mediaH).toFloat()
+        val widthScale = containerW / mw
+        val coverScale = maxOf(widthScale, containerH / mh)
+        val wideFit = mw * containerH > mh * containerW
+        val baseScale = if (wideFit) widthScale else coverScale
+        val s = userScale.coerceIn(0.5f, 2.5f)
+        val dw = mw * baseScale * s
+        val dh = mh * baseScale * s
+        val defaultLeft = (containerW - dw) * 0.5f
+        val defaultTop = if (wideFit && s <= 1.02f) {
+            0f
+        } else {
+            (containerH - dh) * 0.42f
+        }
+        val panRangeX = maxOf(kotlin.math.abs(dw - containerW) * 0.5f, containerW * 0.35f)
+        val panRangeY = maxOf(kotlin.math.abs(dh - containerH) * 0.5f, containerH * 0.35f)
+        val left = defaultLeft + offsetX.coerceIn(-1f, 1f) * panRangeX
+        val top = defaultTop + offsetY.coerceIn(-1f, 1f) * panRangeY + parallaxPx
+        outRect.set(left, top, left + dw, top + dh)
+    }
 
     private fun isGifBytes(bytes: ByteArray?): Boolean {
         if (bytes == null || bytes.size < 6) return false
@@ -1018,6 +1089,34 @@ object RustPresenceSync {
             bytes[3] == '8'.code.toByte() &&
             (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
             bytes[5] == 'a'.code.toByte()
+    }
+
+    @JvmStatic
+    fun isVideoBytes(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size < 12) return false
+        val isMp4 = bytes[4] == 'f'.code.toByte() &&
+            bytes[5] == 't'.code.toByte() &&
+            bytes[6] == 'y'.code.toByte() &&
+            bytes[7] == 'p'.code.toByte()
+        val isWebm = bytes[0] == 0x1A.toByte() &&
+            bytes[1] == 0x45.toByte() &&
+            bytes[2] == 0xDF.toByte() &&
+            bytes[3] == 0xA3.toByte()
+        return isMp4 || isWebm
+    }
+
+    @JvmStatic
+    fun isVideoFile(file: File): Boolean {
+        if (!file.exists() || file.length() < 12L) return false
+        return try {
+            val head = ByteArray(12)
+            file.inputStream().use { ins ->
+                if (ins.read(head) < 12) return false
+            }
+            isVideoBytes(head)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun isGifFile(file: File): Boolean {
@@ -1034,7 +1133,157 @@ object RustPresenceSync {
     }
 
     @JvmStatic
-    fun uploadCustomBannerFromPath(account: Int, sourcePath: String, callback: (Boolean) -> Unit) {
+    fun prepareBannerDraftSync(sourcePath: String): PreparedBanner? {
+        return prepareCompressedBannerFile(sourcePath)
+    }
+
+    @JvmStatic
+    fun prepareBannerVideoFromEntryAsync(
+        account: Int,
+        entry: org.telegram.messenger.MediaController.PhotoEntry,
+        callback: (PreparedBanner?) -> Unit
+    ) {
+        val rawPath = entry.imagePath ?: entry.path
+        if (rawPath.isNullOrEmpty()) {
+            AndroidUtilities.runOnUIThread { callback(null) }
+            return
+        }
+        val edited = entry.editedInfo
+        if (!entry.isVideo && edited == null) {
+            Utilities.globalQueue.postRunnable {
+                val res = prepareCompressedBannerFile(rawPath)
+                AndroidUtilities.runOnUIThread { callback(res) }
+            }
+            return
+        }
+        Utilities.globalQueue.postRunnable {
+            val srcFile = File(rawPath)
+            val meta = probeVideoMeta(rawPath)
+            val needsConvert = edited != null || !srcFile.exists() || srcFile.length() > 2_750_000L || !isVideoFile(srcFile)
+            if (!needsConvert && meta != null && meta.durationMs <= 16_000L) {
+                val direct = prepareCompressedBannerFile(rawPath)
+                AndroidUtilities.runOnUIThread { callback(direct) }
+                return@postRunnable
+            }
+            val vw = edited?.originalWidth?.takeIf { it > 0 } ?: (meta?.width ?: 720)
+            val vh = edited?.originalHeight?.takeIf { it > 0 } ?: (meta?.height ?: 720)
+            val rot = edited?.rotationValue ?: (meta?.rotation ?: 0)
+            val durMs = (edited?.originalDuration ?: meta?.durationMs ?: 6000L).coerceAtLeast(1000L)
+            val info = org.telegram.messenger.VideoEditedInfo().apply {
+                originalPath = rawPath
+                originalWidth = vw
+                originalHeight = vh
+                rotationValue = rot
+                originalDuration = durMs
+                val reqStart = edited?.startTime?.takeIf { it >= 0L } ?: 0L
+                val maxEnd = reqStart + 10_000_000L
+                val reqEnd = edited?.endTime?.takeIf { it > reqStart } ?: (durMs * 1000L)
+                startTime = reqStart
+                endTime = minOf(reqEnd, maxEnd)
+                val clipSec = ((endTime - startTime) / 1_000_000.0).coerceIn(1.0, 10.0)
+                val maxSide = maxOf(vw, vh).coerceAtLeast(1)
+                val scale = minOf(720f / maxSide, 1f)
+                var outW = ((vw * scale).toInt() and -2).coerceAtLeast(16)
+                var outH = ((vh * scale).toInt() and -2).coerceAtLeast(16)
+                if (rot == 90 || rot == 270) {
+                    val tmp = outW; outW = outH; outH = tmp
+                }
+                resultWidth = outW
+                resultHeight = outH
+                // Keep final video cleanly <= 2.3 MB for instant Worker upload
+                bitrate = ((2_100_000.0 * 8.0) / clipSec).toInt().coerceIn(550_000, 1_800_000)
+                framerate = 30
+                muted = true
+                volume = 0f
+                shouldLimitFps = false
+                filterState = edited?.filterState
+                cropState = edited?.cropState
+                paintPath = edited?.paintPath
+                mediaEntities = edited?.mediaEntities
+            }
+            val msg = org.telegram.tgnet.TLRPC.TL_message().apply {
+                id = 0
+                message = ""
+                media = org.telegram.tgnet.TLRPC.TL_messageMediaEmpty()
+                action = org.telegram.tgnet.TLRPC.TL_messageActionEmpty()
+                dialog_id = 0L
+            }
+            val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+            val outFile = File(cacheDir, "banner_conv_${System.currentTimeMillis()}.mp4")
+            msg.attachPath = outFile.absolutePath
+            val msgObj = org.telegram.messenger.MessageObject(account, msg, false, false).apply {
+                videoEditedInfo = info
+            }
+            AndroidUtilities.runOnUIThread {
+                val nc = NotificationCenter.getInstance(account)
+                lateinit var observer: NotificationCenter.NotificationCenterDelegate
+                observer = NotificationCenter.NotificationCenterDelegate { notifId, _, args ->
+                    if (args == null || args.isEmpty() || args[0] !== msgObj) return@NotificationCenterDelegate
+                    if (notifId == NotificationCenter.filePreparingFailed) {
+                        nc.removeObserver(observer, NotificationCenter.filePreparingFailed)
+                        nc.removeObserver(observer, NotificationCenter.fileNewChunkAvailable)
+                        Log.e(TAG, "prepareBannerVideoFromEntryAsync video convert failed for $rawPath")
+                        callback(null)
+                    } else if (notifId == NotificationCenter.fileNewChunkAvailable) {
+                        val finalPath = args[1] as? String ?: outFile.absolutePath
+                        val finalSize = args[3] as? Long ?: 0L
+                        if (finalSize > 0L) {
+                            nc.removeObserver(observer, NotificationCenter.filePreparingFailed)
+                            nc.removeObserver(observer, NotificationCenter.fileNewChunkAvailable)
+                            Utilities.globalQueue.postRunnable {
+                                val prepared = prepareCompressedBannerFile(finalPath)
+                                AndroidUtilities.runOnUIThread { callback(prepared) }
+                            }
+                        }
+                    }
+                }
+                nc.addObserver(observer, NotificationCenter.filePreparingFailed)
+                nc.addObserver(observer, NotificationCenter.fileNewChunkAvailable)
+                org.telegram.messenger.MediaController.getInstance().scheduleVideoConvert(msgObj, true, true, false)
+            }
+        }
+    }
+
+    private data class VideoMeta(val width: Int, val height: Int, val rotation: Int, val durationMs: Long, val frame0: Bitmap?)
+
+    private fun probeVideoMeta(path: String): VideoMeta? {
+        val mmr = android.media.MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(path)
+            val w = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val h = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rot = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val dur = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val frame = mmr.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            if (w <= 0 && frame == null) return null
+            val rw = if (w > 0) w else (frame?.width ?: 0)
+            val rh = if (h > 0) h else (frame?.height ?: 0)
+            if (rw <= 0 || rh <= 0) {
+                frame?.recycle()
+                return null
+            }
+            VideoMeta(rw, rh, rot, dur, frame)
+        } catch (t: Throwable) {
+            Log.w(TAG, "probeVideoMeta failed path=$path", t)
+            null
+        } finally {
+            try {
+                mmr.release()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @JvmOverloads
+    @JvmStatic
+    fun uploadCustomBannerFromPath(
+        account: Int,
+        sourcePath: String,
+        scale: Float = CherrygramAppearanceConfig.bannerScale,
+        offsetX: Float = CherrygramAppearanceConfig.bannerOffsetX,
+        offsetY: Float = CherrygramAppearanceConfig.bannerOffsetY,
+        callback: (Boolean) -> Unit
+    ) {
         Utilities.globalQueue.postRunnable {
             val prepared = prepareCompressedBannerFile(sourcePath)
             if (prepared == null) {
@@ -1042,76 +1291,121 @@ object RustPresenceSync {
                 AndroidUtilities.runOnUIThread { callback(false) }
                 return@postRunnable
             }
-            val outFile = prepared.fullFile
-            val myUid = UserConfig.getInstance(account).clientUserId
-            if (myUid <= 0L) {
-                AndroidUtilities.runOnUIThread { callback(false) }
-                return@postRunnable
-            }
-            val token = ensureSessionTokenBlocking(account)
-            if (token.isNullOrEmpty()) {
-                Log.e(TAG, "uploadCustomBannerFromPath: missing worker session token")
-                AndroidUtilities.runOnUIThread { callback(false) }
-                return@postRunnable
-            }
-            val imageBytes = try {
-                outFile.readBytes()
-            } catch (t: Throwable) {
-                Log.e(TAG, "uploadCustomBannerFromPath readBytes failed", t)
-                AndroidUtilities.runOnUIThread { callback(false) }
-                return@postRunnable
-            }
-            val g1 = CherrygramAppearanceConfig.bannerGradientHex1.ifEmpty { "#2C6FB8" }
-            val g2 = CherrygramAppearanceConfig.bannerGradientHex2.ifEmpty { "#163B66" }
-            val workerUrl = getWorkerUrl()
-            var version = try {
-                RustNativeBridge.nativeBannerUploadImage(workerUrl, myUid, token, g1, g2, imageBytes)
-            } catch (t: Throwable) {
-                Log.w(TAG, "nativeBannerUploadImage failed", t)
-                null
-            }
-            if (version.isNullOrEmpty()) {
-                val respBytes = httpFallbackBytes(
-                    method = "POST",
-                    path = "/v1/banner/image",
-                    bodyBytes = imageBytes,
-                    bearer = token,
-                    extraHeaders = mapOf(
-                        "Content-Type" to if (prepared.isGif) "image/gif" else "image/jpeg",
-                        "X-Gradient-1" to g1,
-                        "X-Gradient-2" to g2
-                    )
-                )
-                if (respBytes != null) {
-                    version = try {
-                        JSONObject(String(respBytes, Charsets.UTF_8))
-                            .optJSONObject("banner")
-                            ?.optString("image_version", "")
-                    } catch (_: Throwable) {
-                        null
-                    }
-                }
-            }
-            val ok = !version.isNullOrEmpty()
-            if (ok) {
-                val ver = version!!
-                val ext = if (prepared.isGif) "gif" else "jpg"
-                try {
-                    val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                    val cacheFile = File(cacheDir, "banner_${myUid}_${ver}.$ext")
-                    outFile.copyTo(cacheFile, overwrite = true)
-                } catch (_: Throwable) {
-                }
-                CherrygramAppearanceConfig.bannerImageVersion = ver
-                CherrygramAppearanceConfig.bannerPreviewB64 = prepared.previewB64
-                CherrygramAppearanceConfig.bannerLocalCachePath = outFile.absolutePath
-                CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                Log.i(TAG, "Banner uploaded to Cloudflare Worker uid=$myUid ver=$ver gif=${prepared.isGif} bytes=${imageBytes.size}")
-            } else {
-                Log.e(TAG, "Banner upload to Cloudflare Worker failed bytes=${imageBytes.size}")
-            }
-            AndroidUtilities.runOnUIThread { callback(ok) }
+            uploadPreparedBannerInternal(account, prepared, scale, offsetX, offsetY, callback)
         }
+    }
+
+    @JvmStatic
+    fun uploadPreparedBannerFile(
+        account: Int,
+        prepared: PreparedBanner,
+        scale: Float,
+        offsetX: Float,
+        offsetY: Float,
+        callback: (Boolean) -> Unit
+    ) {
+        Utilities.globalQueue.postRunnable {
+            uploadPreparedBannerInternal(account, prepared, scale, offsetX, offsetY, callback)
+        }
+    }
+
+    private fun uploadPreparedBannerInternal(
+        account: Int,
+        prepared: PreparedBanner,
+        scale: Float,
+        offsetX: Float,
+        offsetY: Float,
+        callback: (Boolean) -> Unit
+    ) {
+        val outFile = prepared.fullFile
+        val myUid = UserConfig.getInstance(account).clientUserId
+        if (myUid <= 0L) {
+            AndroidUtilities.runOnUIThread { callback(false) }
+            return
+        }
+        val token = ensureSessionTokenBlocking(account)
+        if (token.isNullOrEmpty()) {
+            Log.e(TAG, "uploadPreparedBannerInternal: missing worker session token")
+            AndroidUtilities.runOnUIThread { callback(false) }
+            return
+        }
+        val imageBytes = try {
+            outFile.readBytes()
+        } catch (t: Throwable) {
+            Log.e(TAG, "uploadPreparedBannerInternal readBytes failed", t)
+            AndroidUtilities.runOnUIThread { callback(false) }
+            return
+        }
+        val clampedScale = scale.coerceIn(0.5f, 2.5f)
+        val clampedOx = offsetX.coerceIn(-1f, 1f)
+        val clampedOy = offsetY.coerceIn(-1f, 1f)
+        val g1 = CherrygramAppearanceConfig.bannerGradientHex1.ifEmpty { "#2C6FB8" }
+        val g2 = CherrygramAppearanceConfig.bannerGradientHex2.ifEmpty { "#163B66" }
+        val workerUrl = getWorkerUrl()
+        val ctype = when {
+            prepared.isGif -> "image/gif"
+            prepared.isVideo -> if (isVideoBytes(imageBytes) && imageBytes[0] == 0x1A.toByte()) "video/webm" else "video/mp4"
+            else -> "image/jpeg"
+        }
+        var version = try {
+            RustNativeBridge.nativeBannerUploadImage(workerUrl, myUid, token, g1, g2, imageBytes)
+        } catch (t: Throwable) {
+            Log.w(TAG, "nativeBannerUploadImage failed", t)
+            null
+        }
+        if (version.isNullOrEmpty()) {
+            val respBytes = httpFallbackBytes(
+                method = "POST",
+                path = "/v1/banner/image",
+                bodyBytes = imageBytes,
+                bearer = token,
+                extraHeaders = mapOf(
+                    "Content-Type" to ctype,
+                    "X-Gradient-1" to g1,
+                    "X-Gradient-2" to g2,
+                    "X-Scale" to clampedScale.toString(),
+                    "X-Offset-X" to clampedOx.toString(),
+                    "X-Offset-Y" to clampedOy.toString()
+                ),
+                retryOn401Account = account
+            )
+            if (respBytes != null) {
+                version = try {
+                    JSONObject(String(respBytes, Charsets.UTF_8))
+                        .optJSONObject("banner")
+                        ?.optString("image_version", "")
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+        }
+        val ok = !version.isNullOrEmpty()
+        if (ok) {
+            val ver = version!!
+            val ext = when {
+                prepared.isGif -> "gif"
+                prepared.isVideo -> "mp4"
+                else -> "jpg"
+            }
+            try {
+                val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+                val cacheFile = File(cacheDir, "banner_${myUid}_${ver}.$ext")
+                outFile.copyTo(cacheFile, overwrite = true)
+            } catch (_: Throwable) {
+            }
+            CherrygramAppearanceConfig.bannerImageVersion = ver
+            CherrygramAppearanceConfig.bannerPreviewB64 = prepared.previewB64
+            CherrygramAppearanceConfig.bannerLocalCachePath = outFile.absolutePath
+            CherrygramAppearanceConfig.bannerScale = clampedScale
+            CherrygramAppearanceConfig.bannerOffsetX = clampedOx
+            CherrygramAppearanceConfig.bannerOffsetY = clampedOy
+            CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+            pushCurrentBannerConfigAsync(account)
+            Log.i(TAG, "Banner uploaded uid=$myUid ver=$ver ctype=$ctype bytes=${imageBytes.size} scale=$clampedScale")
+        } else {
+            Log.e(TAG, "Banner upload to Worker failed ctype=$ctype bytes=${imageBytes.size}")
+        }
+        AndroidUtilities.runOnUIThread { callback(ok) }
     }
 
     @Suppress("DEPRECATION")
@@ -1120,20 +1414,22 @@ object RustPresenceSync {
             val srcFile = File(sourcePath)
             if (isGifFile(srcFile)) {
                 val fileSize = srcFile.length()
-                if (fileSize <= 0L || fileSize > 2_800_000L) {
+                if (fileSize <= 0L || fileSize > 2_900_000L) {
                     Log.w(TAG, "GIF banner too large: $fileSize bytes")
                     return null
                 }
-                val movie = android.graphics.Movie.decodeFile(sourcePath) ?: return null
-                val mw = movie.width()
-                val mh = movie.height()
-                if (mw <= 0 || mh <= 0) return null
-                // Enforce short animated GIF banners (up to 10s).
-                if (movie.duration() > 10_000) {
-                    Log.w(TAG, "GIF banner too long: ${movie.duration()}ms")
+                val movie = android.graphics.Movie.decodeFile(sourcePath)
+                var mw = movie?.width() ?: 0
+                var mh = movie?.height() ?: 0
+                val frame0 = BitmapFactory.decodeFile(sourcePath)
+                if ((mw <= 0 || mh <= 0) && frame0 != null) {
+                    mw = frame0.width
+                    mh = frame0.height
+                }
+                if (mw <= 0 || mh <= 0) {
+                    frame0?.recycle()
                     return null
                 }
-                val frame0 = BitmapFactory.decodeFile(sourcePath)
                 if (frame0 != null) {
                     RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
                         CherrygramAppearanceConfig.bannerGradientHex1 = parts[0]
@@ -1158,11 +1454,50 @@ object RustPresenceSync {
                 return PreparedBanner(outFile, mw, mh, previewB64, isGif = true)
             }
 
+            if (isVideoFile(srcFile)) {
+                val fileSize = srcFile.length()
+                if (fileSize <= 0L || fileSize > 2_900_000L) {
+                    Log.w(TAG, "Video banner too large for direct upload: $fileSize bytes")
+                    return null
+                }
+                val meta = probeVideoMeta(sourcePath) ?: return null
+                val frame0 = meta.frame0
+                if (frame0 != null) {
+                    RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
+                        CherrygramAppearanceConfig.bannerGradientHex1 = parts[0]
+                        CherrygramAppearanceConfig.bannerGradientHex2 = parts[1]
+                    }
+                }
+                val previewB64 = if (frame0 != null) {
+                    val prevW = (meta.width * 0.25f).toInt().coerceIn(48, 240)
+                    val prevH = (meta.height * 0.25f).toInt().coerceIn(32, 160)
+                    val thumb = Bitmap.createScaledBitmap(frame0, prevW, prevH, true)
+                    val baos = ByteArrayOutputStream()
+                    thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
+                    thumb.recycle()
+                    frame0.recycle()
+                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
+                } else {
+                    ""
+                }
+                val isWebm = try {
+                    val h = ByteArray(4)
+                    srcFile.inputStream().use { it.read(h) == 4 && h[0] == 0x1A.toByte() && h[1] == 0x45.toByte() }
+                } catch (_: Throwable) {
+                    false
+                }
+                val ext = if (isWebm) "webm" else "mp4"
+                val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+                val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.$ext")
+                srcFile.copyTo(outFile, overwrite = true)
+                return PreparedBanner(outFile, meta.width, meta.height, previewB64, isGif = false, isVideo = true)
+            }
+
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(sourcePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while (bounds.outWidth / sample > 1440 * 2 || bounds.outHeight / sample > 900 * 2) {
+            while (bounds.outWidth / sample > 1280 * 2 || bounds.outHeight / sample > 900 * 2) {
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply {
@@ -1171,7 +1506,7 @@ object RustPresenceSync {
             }
             val rawDecoded = BitmapFactory.decodeFile(sourcePath, opts) ?: return null
             val decoded = applyExifOrientation(sourcePath, rawDecoded)
-            val scale = minOf(1440f / maxOf(decoded.width, decoded.height), 1f)
+            val scale = minOf(1280f / maxOf(decoded.width, decoded.height), 1f)
             val targetW = (decoded.width * scale).toInt().coerceAtLeast(16)
             val targetH = (decoded.height * scale).toInt().coerceAtLeast(16)
             val scaled = if (targetW != decoded.width || targetH != decoded.height) {
@@ -1199,8 +1534,13 @@ object RustPresenceSync {
 
             val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
             val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.jpg")
-            FileOutputStream(outFile).use { fos ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+            var jpegQuality = 88
+            while (jpegQuality >= 60) {
+                FileOutputStream(outFile).use { fos ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, jpegQuality, fos)
+                }
+                if (outFile.length() <= 900_000L || jpegQuality == 60) break
+                jpegQuality -= 10
             }
 
             val prevW = (targetW * 0.25f).toInt().coerceIn(64, 320)
@@ -1212,7 +1552,7 @@ object RustPresenceSync {
             val previewB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
 
             scaled.recycle()
-            PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false)
+            PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false, isVideo = false)
         } catch (t: Throwable) {
             Log.e(TAG, "prepareCompressedBannerFile error", t)
             null
@@ -1263,37 +1603,51 @@ object RustPresenceSync {
         val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache")
         val gifCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
             File(cacheDir, "banner_${info.userId}_${info.imageVersion}.gif")
-        } else {
-            null
-        }
+        } else null
+        val videoCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
+            File(cacheDir, "banner_${info.userId}_${info.imageVersion}.mp4")
+        } else null
         val jpgCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
             File(cacheDir, "banner_${info.userId}_${info.imageVersion}.jpg")
         } else if (info.tgDocId != 0L) {
             File(cacheDir, "banner_${info.tgDocId}.jpg")
-        } else {
-            null
+        } else null
+
+        if (videoCacheFile != null && videoCacheFile.exists() && isVideoFile(videoCacheFile)) {
+            Utilities.globalQueue.postRunnable {
+                val bmp = bannerBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }
+                    ?: probeVideoMeta(videoCacheFile.absolutePath)?.frame0?.also { bannerBitmapCache.put(cacheKey, it) }
+                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, null, videoCacheFile)) }
+            }
+            return
         }
         if (gifCacheFile != null && gifCacheFile.exists()) {
             Utilities.globalQueue.postRunnable {
                 val bmp = bannerBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }
                     ?: decodeScaledBitmap(gifCacheFile.absolutePath)?.also { bannerBitmapCache.put(cacheKey, it) }
-                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, gifCacheFile)) }
+                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, gifCacheFile, null)) }
             }
             return
         }
         bannerBitmapCache.get(cacheKey)?.let { bmp ->
             if (!bmp.isRecycled) {
-                callback(BannerMediaResult(bmp, null))
+                callback(BannerMediaResult(bmp, null, null))
                 return
             }
         }
         if (jpgCacheFile != null && jpgCacheFile.exists()) {
             Utilities.globalQueue.postRunnable {
                 val isGif = isGifFile(jpgCacheFile)
+                val isVid = !isGif && isVideoFile(jpgCacheFile)
                 val resolvedGif = if (isGif) jpgCacheFile else null
-                val bmp = decodeScaledBitmap(jpgCacheFile.absolutePath)
+                val resolvedVid = if (isVid) jpgCacheFile else null
+                val bmp = if (isVid) {
+                    probeVideoMeta(jpgCacheFile.absolutePath)?.frame0
+                } else {
+                    decodeScaledBitmap(jpgCacheFile.absolutePath)
+                }
                 if (bmp != null) bannerBitmapCache.put(cacheKey, bmp)
-                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, resolvedGif)) }
+                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, resolvedGif, resolvedVid)) }
             }
             return
         }
@@ -1323,17 +1677,30 @@ object RustPresenceSync {
             var result: BannerMediaResult? = null
             if (bytes != null && bytes.isNotEmpty()) {
                 val isGif = isGifBytes(bytes)
-                val targetFile = if (isGif) gifCacheFile ?: jpgCacheFile else jpgCacheFile
+                val isVid = !isGif && isVideoBytes(bytes)
+                val targetFile = when {
+                    isGif -> gifCacheFile ?: jpgCacheFile
+                    isVid -> videoCacheFile ?: jpgCacheFile
+                    else -> jpgCacheFile
+                }
                 try {
                     cacheDir.mkdirs()
                     targetFile?.writeBytes(bytes)
                 } catch (_: Throwable) {
                 }
-                val bmp = decodeScaledBitmapBytes(bytes)
+                val bmp = if (isVid && targetFile != null) {
+                    probeVideoMeta(targetFile.absolutePath)?.frame0
+                } else {
+                    decodeScaledBitmapBytes(bytes)
+                }
                 if (bmp != null) {
                     bannerBitmapCache.put(cacheKey, bmp)
                 }
-                result = BannerMediaResult(bmp, if (isGif) targetFile else null)
+                result = BannerMediaResult(
+                    bitmap = bmp,
+                    gifFile = if (isGif) targetFile else null,
+                    videoFile = if (isVid) targetFile else null
+                )
             }
             val list = inFlightBannerMediaDownloads.remove(cacheKey) ?: emptyList()
             AndroidUtilities.runOnUIThread {

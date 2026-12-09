@@ -720,7 +720,7 @@ public class UpdaterBottomSheet extends BottomSheet implements UpdateHelper.Down
             BulletinFactory.of(getContainer(), resourcesProvider).createErrorBulletin(getString(R.string.YourVersionIsLatest)).show();
             return;
         }
-        if (update.url.toLowerCase(Locale.US).contains(".apk")) {
+        if (update.url.toLowerCase(java.util.Locale.US).contains(".apk")) {
             UpdateHelper.getInstance().downloadUpdateApk(update);
         } else {
             Browser.openUrl(getContext(), update.url);

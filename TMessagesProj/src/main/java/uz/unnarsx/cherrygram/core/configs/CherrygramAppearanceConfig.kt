@@ -132,6 +132,9 @@ object CherrygramAppearanceConfig {
     var bannerServiceMsgId by sharedPreferences.int("RG_BannerSvcMsgId_v1", 0)
     var bannerLocalCachePath by sharedPreferences.string("RG_BannerLocalPath_v1", "")
     var bannerImageVersion by sharedPreferences.string("RG_BannerImageVer_v1", "")
+    var bannerScale by sharedPreferences.float("RG_BannerScale_v1", 1.0f)
+    var bannerOffsetX by sharedPreferences.float("RG_BannerOffsetX_v1", 0.0f)
+    var bannerOffsetY by sharedPreferences.float("RG_BannerOffsetY_v1", 0.0f)
 
     var sharePresenceEnabled by sharedPreferences.boolean("RG_SharePresence_v1", true)
     var showOtherBannersEnabled by sharedPreferences.boolean("RG_ShowOtherBanners_v1", true)
