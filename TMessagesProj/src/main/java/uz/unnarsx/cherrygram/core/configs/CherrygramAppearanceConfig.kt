@@ -22,6 +22,7 @@ import uz.unnarsx.cherrygram.core.icons.icon_replaces.SolarIconReplace
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.donates.DonatesManager.verifiedUserIds
 import uz.unnarsx.cherrygram.preferences.boolean
+import uz.unnarsx.cherrygram.preferences.float
 import uz.unnarsx.cherrygram.preferences.int
 import uz.unnarsx.cherrygram.preferences.long
 import uz.unnarsx.cherrygram.preferences.string
