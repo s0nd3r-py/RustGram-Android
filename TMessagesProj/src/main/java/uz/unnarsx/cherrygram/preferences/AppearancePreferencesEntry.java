@@ -163,11 +163,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         if (clawdPreviewView == null && getContext() != null) {
-            clawdPreviewView = new ClawdPetPreviewView(getContext(), getResourceProvider());
+            clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
         }
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();
-            items.add(UItem.asCustom(clawdPreviewView, 176));
+            items.add(UItem.asCustom(clawdPreviewView, 200));
         }
         items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
                 .slug("clawdPetMode")
@@ -433,7 +433,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
-        updateRows(false);
+        updateRows(true);
     }
 
     private void syncClawdPetState() {

@@ -242,7 +242,7 @@ class GeckoEngineProviderImpl : MiniAppEngineProvider {
                     session: GeckoSession,
                     url: String?,
                     perms: List<GeckoSession.PermissionDelegate.ContentPermission>,
-                    hasUserGesture: Boolean?
+                    hasUserGesture: Boolean
                 ) {
                     if (!url.isNullOrEmpty()) {
                         currentUrl = url

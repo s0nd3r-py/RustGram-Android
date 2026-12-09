@@ -138,7 +138,6 @@ object RustPresenceSync {
     private var pausedRoomOverlay: ChatPetOverlayView? = null
 
     private val bannerBitmapCache = LruCache<String, Bitmap>(24)
-    private val inFlightBannerDownloads = ConcurrentHashMap<String, MutableList<(Bitmap?) -> Unit>>()
 
     @JvmStatic
     fun getWorkerUrl(): String {
@@ -1002,8 +1001,37 @@ object RustPresenceSync {
         val fullFile: File,
         val width: Int,
         val height: Int,
-        val previewB64: String
+        val previewB64: String,
+        val isGif: Boolean = false
     )
+
+    data class BannerMediaResult(
+        val bitmap: Bitmap?,
+        val gifFile: File? = null
+    )
+
+    private fun isGifBytes(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size < 6) return false
+        return bytes[0] == 'G'.code.toByte() &&
+            bytes[1] == 'I'.code.toByte() &&
+            bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == '8'.code.toByte() &&
+            (bytes[4] == '7'.code.toByte() || bytes[4] == '9'.code.toByte()) &&
+            bytes[5] == 'a'.code.toByte()
+    }
+
+    private fun isGifFile(file: File): Boolean {
+        if (!file.exists() || file.length() < 6L) return false
+        return try {
+            val head = ByteArray(6)
+            file.inputStream().use { ins ->
+                if (ins.read(head) < 6) return false
+            }
+            isGifBytes(head)
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     @JvmStatic
     fun uploadCustomBannerFromPath(account: Int, sourcePath: String, callback: (Boolean) -> Unit) {
@@ -1049,7 +1077,7 @@ object RustPresenceSync {
                     bodyBytes = imageBytes,
                     bearer = token,
                     extraHeaders = mapOf(
-                        "Content-Type" to "image/jpeg",
+                        "Content-Type" to if (prepared.isGif) "image/gif" else "image/jpeg",
                         "X-Gradient-1" to g1,
                         "X-Gradient-2" to g2
                     )
@@ -1067,9 +1095,10 @@ object RustPresenceSync {
             val ok = !version.isNullOrEmpty()
             if (ok) {
                 val ver = version!!
+                val ext = if (prepared.isGif) "gif" else "jpg"
                 try {
                     val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
-                    val cacheFile = File(cacheDir, "banner_${myUid}_${ver}.jpg")
+                    val cacheFile = File(cacheDir, "banner_${myUid}_${ver}.$ext")
                     outFile.copyTo(cacheFile, overwrite = true)
                 } catch (_: Throwable) {
                 }
@@ -1077,7 +1106,7 @@ object RustPresenceSync {
                 CherrygramAppearanceConfig.bannerPreviewB64 = prepared.previewB64
                 CherrygramAppearanceConfig.bannerLocalCachePath = outFile.absolutePath
                 CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                Log.i(TAG, "Banner uploaded to Cloudflare Worker uid=$myUid ver=$ver bytes=${imageBytes.size}")
+                Log.i(TAG, "Banner uploaded to Cloudflare Worker uid=$myUid ver=$ver gif=${prepared.isGif} bytes=${imageBytes.size}")
             } else {
                 Log.e(TAG, "Banner upload to Cloudflare Worker failed bytes=${imageBytes.size}")
             }
@@ -1085,8 +1114,50 @@ object RustPresenceSync {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun prepareCompressedBannerFile(sourcePath: String): PreparedBanner? {
         return try {
+            val srcFile = File(sourcePath)
+            if (isGifFile(srcFile)) {
+                val fileSize = srcFile.length()
+                if (fileSize <= 0L || fileSize > 2_800_000L) {
+                    Log.w(TAG, "GIF banner too large: $fileSize bytes")
+                    return null
+                }
+                val movie = android.graphics.Movie.decodeFile(sourcePath) ?: return null
+                val mw = movie.width()
+                val mh = movie.height()
+                if (mw <= 0 || mh <= 0) return null
+                // Enforce short animated GIF banners (up to 10s).
+                if (movie.duration() > 10_000) {
+                    Log.w(TAG, "GIF banner too long: ${movie.duration()}ms")
+                    return null
+                }
+                val frame0 = BitmapFactory.decodeFile(sourcePath)
+                if (frame0 != null) {
+                    RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
+                        CherrygramAppearanceConfig.bannerGradientHex1 = parts[0]
+                        CherrygramAppearanceConfig.bannerGradientHex2 = parts[1]
+                    }
+                }
+                val previewB64 = if (frame0 != null) {
+                    val prevW = (mw * 0.25f).toInt().coerceIn(48, 240)
+                    val prevH = (mh * 0.25f).toInt().coerceIn(32, 160)
+                    val thumb = Bitmap.createScaledBitmap(frame0, prevW, prevH, true)
+                    val baos = ByteArrayOutputStream()
+                    thumb.compress(Bitmap.CompressFormat.JPEG, 52, baos)
+                    thumb.recycle()
+                    frame0.recycle()
+                    Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
+                } else {
+                    ""
+                }
+                val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
+                val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.gif")
+                srcFile.copyTo(outFile, overwrite = true)
+                return PreparedBanner(outFile, mw, mh, previewB64, isGif = true)
+            }
+
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(sourcePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -1141,7 +1212,7 @@ object RustPresenceSync {
             val previewB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
 
             scaled.recycle()
-            PreparedBanner(outFile, targetW, targetH, previewB64)
+            PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false)
         } catch (t: Throwable) {
             Log.e(TAG, "prepareCompressedBannerFile error", t)
             null
@@ -1172,33 +1243,57 @@ object RustPresenceSync {
         }
     }
 
+    private val inFlightBannerMediaDownloads = HashMap<String, MutableList<(BannerMediaResult?) -> Unit>>()
+
     @JvmStatic
     fun loadBannerBitmap(account: Int, info: RemoteBannerInfo, callback: (Bitmap?) -> Unit) {
+        loadBannerMedia(account, info) { media ->
+            callback(media?.bitmap)
+        }
+    }
+
+    @JvmStatic
+    fun loadBannerMedia(account: Int, info: RemoteBannerInfo, callback: (BannerMediaResult?) -> Unit) {
         if (info.bannerType != "custom") {
             callback(null)
             return
         }
         val verKey = info.imageVersion.ifEmpty { info.tgDocId.toString() }
         val cacheKey = "${info.userId}:$verKey"
-        bannerBitmapCache.get(cacheKey)?.let { bmp ->
-            if (!bmp.isRecycled) {
-                callback(bmp)
-                return
-            }
-        }
         val cacheDir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache")
-        val cachedFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
+        val gifCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
+            File(cacheDir, "banner_${info.userId}_${info.imageVersion}.gif")
+        } else {
+            null
+        }
+        val jpgCacheFile = if (info.userId > 0L && info.imageVersion.isNotEmpty()) {
             File(cacheDir, "banner_${info.userId}_${info.imageVersion}.jpg")
         } else if (info.tgDocId != 0L) {
             File(cacheDir, "banner_${info.tgDocId}.jpg")
         } else {
             null
         }
-        if (cachedFile != null && cachedFile.exists()) {
+        if (gifCacheFile != null && gifCacheFile.exists()) {
             Utilities.globalQueue.postRunnable {
-                val bmp = decodeScaledBitmap(cachedFile.absolutePath)
+                val bmp = bannerBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }
+                    ?: decodeScaledBitmap(gifCacheFile.absolutePath)?.also { bannerBitmapCache.put(cacheKey, it) }
+                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, gifCacheFile)) }
+            }
+            return
+        }
+        bannerBitmapCache.get(cacheKey)?.let { bmp ->
+            if (!bmp.isRecycled) {
+                callback(BannerMediaResult(bmp, null))
+                return
+            }
+        }
+        if (jpgCacheFile != null && jpgCacheFile.exists()) {
+            Utilities.globalQueue.postRunnable {
+                val isGif = isGifFile(jpgCacheFile)
+                val resolvedGif = if (isGif) jpgCacheFile else null
+                val bmp = decodeScaledBitmap(jpgCacheFile.absolutePath)
                 if (bmp != null) bannerBitmapCache.put(cacheKey, bmp)
-                AndroidUtilities.runOnUIThread { callback(bmp) }
+                AndroidUtilities.runOnUIThread { callback(BannerMediaResult(bmp, resolvedGif)) }
             }
             return
         }
@@ -1208,7 +1303,7 @@ object RustPresenceSync {
             return
         }
 
-        val waiters = inFlightBannerDownloads.getOrPut(cacheKey) { mutableListOf() }
+        val waiters = inFlightBannerMediaDownloads.getOrPut(cacheKey) { mutableListOf() }
         val alreadyDownloading = waiters.isNotEmpty()
         waiters.add(callback)
         if (alreadyDownloading) return
@@ -1225,22 +1320,25 @@ object RustPresenceSync {
                 val q = if (info.imageVersion.isNotEmpty()) "?v=${info.imageVersion}" else ""
                 bytes = httpFallbackBytes("GET", "/v1/banner/image/${info.userId}$q")
             }
-            var bmp: Bitmap? = null
+            var result: BannerMediaResult? = null
             if (bytes != null && bytes.isNotEmpty()) {
+                val isGif = isGifBytes(bytes)
+                val targetFile = if (isGif) gifCacheFile ?: jpgCacheFile else jpgCacheFile
                 try {
                     cacheDir.mkdirs()
-                    cachedFile?.writeBytes(bytes)
+                    targetFile?.writeBytes(bytes)
                 } catch (_: Throwable) {
                 }
-                bmp = decodeScaledBitmapBytes(bytes)
+                val bmp = decodeScaledBitmapBytes(bytes)
                 if (bmp != null) {
                     bannerBitmapCache.put(cacheKey, bmp)
                 }
+                result = BannerMediaResult(bmp, if (isGif) targetFile else null)
             }
-            val list = inFlightBannerDownloads.remove(cacheKey) ?: emptyList()
+            val list = inFlightBannerMediaDownloads.remove(cacheKey) ?: emptyList()
             AndroidUtilities.runOnUIThread {
                 for (cb in list) {
-                    cb(bmp)
+                    cb(result)
                 }
             }
         }

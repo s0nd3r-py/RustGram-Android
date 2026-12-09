@@ -276,7 +276,7 @@ object RustThemeController {
             val lottieAnchor = anchorView as? org.telegram.ui.Components.RLottieImageView
             NotificationCenter.getGlobalInstance().postNotificationName(
                 NotificationCenter.needSetDayNightTheme,
-                targetTheme, false, pos, -1, toDark, lottieAnchor
+                targetTheme, toDark, pos, -1, toDark, lottieAnchor
             )
         } else {
             animateSmoothCrossfade(fragment, targetTheme, toDark)

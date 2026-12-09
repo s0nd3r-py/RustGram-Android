@@ -905,6 +905,20 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         private Rect blurBounds = new Rect();
+        private final android.graphics.Path topBlurClipPath = new android.graphics.Path();
+        private final android.graphics.RectF topBlurRectF = new android.graphics.RectF();
+        private final float[] topBlurRadii = new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f};
+        private float topBlurCornerRadius = 0f;
+
+        private void updateTopBlurClipPath(int left, int topPx, int right, int bottomPx) {
+            final int h = Math.max(0, bottomPx - topPx);
+            topBlurCornerRadius = h > dp(24) ? Math.min(dp(20), h * 0.45f) : 0f;
+            topBlurRectF.set(left, topPx, right, bottomPx);
+            topBlurRadii[4] = topBlurRadii[5] = topBlurCornerRadius;
+            topBlurRadii[6] = topBlurRadii[7] = topBlurCornerRadius;
+            topBlurClipPath.rewind();
+            topBlurClipPath.addRoundRect(topBlurRectF, topBlurRadii, android.graphics.Path.Direction.CW);
+        }
 
         @Override
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
@@ -920,7 +934,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 final boolean doNotClip = child == topPanelLayout || child == filterTabsView;
                 if (!doNotClip) {
-                    canvas.clipRect(0, -getY() + getActionBarTop() + getActionBarFullHeight(), getMeasuredWidth(), getMeasuredHeight());
+                    float clipTop = -getY() + getActionBarTop() + getActionBarFullHeight();
+                    if (topBlurCornerRadius > 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !topBlurClipPath.isEmpty()) {
+                        canvas.clipRect(0, Math.max(0f, clipTop - topBlurCornerRadius), getMeasuredWidth(), getMeasuredHeight());
+                        canvas.clipOutPath(topBlurClipPath);
+                    } else {
+                        canvas.clipRect(0, clipTop, getMeasuredWidth(), getMeasuredHeight());
+                    }
                 }
                 if (slideFragmentProgress != 1f) {
                     if (slideFragmentLite) {
@@ -952,13 +972,27 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         @Override
         public void drawBlurRect(Canvas canvas, float y, Rect rectTmp, Paint blurScrimPaint, boolean top) {
+            if (top) {
+                updateTopBlurClipPath(rectTmp.left, rectTmp.top, rectTmp.right, rectTmp.bottom);
+            }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !SharedConfig.chatBlurEnabled() || iBlur3SourceGlassFrosted == null || !BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, resourceProvider)) {
-                canvas.drawRect(rectTmp, blurScrimPaint);
+                if (top && topBlurCornerRadius > 0.5f) {
+                    canvas.save();
+                    canvas.clipPath(topBlurClipPath);
+                    canvas.drawRect(rectTmp, blurScrimPaint);
+                    canvas.restore();
+                } else {
+                    canvas.drawRect(rectTmp, blurScrimPaint);
+                }
                 return;
             }
 
             final boolean isThemeLight = resourceProvider != null ? !resourceProvider.isDark() : !Theme.isCurrentThemeDark();
             int blurAlpha = isThemeLight ? 216 : ChatActivity.ACTION_BAR_BLUR_ALPHA;
+            canvas.save();
+            if (top && topBlurCornerRadius > 0.5f) {
+                canvas.clipPath(topBlurClipPath);
+            }
             canvas.save();
             canvas.translate(0, -y);
             iBlur3SourceGlassFrosted.draw(canvas, rectTmp.left, rectTmp.top + y, rectTmp.right, rectTmp.bottom + y);
@@ -968,6 +1002,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             blurScrimPaint.setAlpha(blurAlpha);
             canvas.drawRect(rectTmp, blurScrimPaint);
             blurScrimPaint.setAlpha(oldScrimAlpha);
+            canvas.restore();
         }
 
         @Override
@@ -1107,7 +1142,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             updateContextViewPosition();
             updateStoriesViewAlpha(storiesAlpha);
             super.dispatchDraw(canvas);
-            drawHeaderShadow(canvas, top + actionBarHeight);
+            if (topBlurCornerRadius > 0.5f) {
+                canvas.save();
+                canvas.clipRect(topBlurCornerRadius, 0, Math.max(topBlurCornerRadius, getMeasuredWidth() - topBlurCornerRadius), getMeasuredHeight());
+                drawHeaderShadow(canvas, top + actionBarHeight);
+                canvas.restore();
+            } else {
+                drawHeaderShadow(canvas, top + actionBarHeight);
+            }
 
             /*if (fragmentContextView != null && fragmentContextView.isCallStyle()) {
                 canvas.save();

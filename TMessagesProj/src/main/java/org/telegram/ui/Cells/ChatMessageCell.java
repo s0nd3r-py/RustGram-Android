@@ -1514,6 +1514,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private boolean allowAssistant;
     public MessageDrawable currentBackgroundDrawable;
     MessageDrawable currentBackgroundSelectedDrawable;
+    private MessageDrawable rustDeletedBgDrawable;
+    private MessageDrawable rustDeletedBgSelectedDrawable;
+    private boolean rustDeletedBgOut;
+    private boolean rustDeletedBgMedia;
     int backgroundDrawableLeft;
     private int backgroundDrawableRight;
     private int backgroundDrawableTop;
@@ -17914,7 +17918,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         int additionalBottom = 0;
         boolean forceMediaByGroup = currentPosition != null && (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0 && currentMessagesGroup.isDocuments && !drawPinnedBottom;
         if (currentMessageObject.isOutOwner()) {
-            if (transitionParams.changePinnedBottomProgress >= 1 && !mediaBackground && !drawPinnedBottom && !forceMediaByGroup) {
+            boolean useMedia = !(transitionParams.changePinnedBottomProgress >= 1 && !mediaBackground && !drawPinnedBottom && !forceMediaByGroup);
+            if (isRustDeletedBubble()) {
+                currentBackgroundDrawable = getRustDeletedBubbleDrawable(true, useMedia, false);
+                currentBackgroundSelectedDrawable = getRustDeletedBubbleDrawable(true, useMedia, true);
+                transitionParams.drawPinnedBottomBackground = useMedia;
+            } else if (!useMedia) {
                 currentBackgroundDrawable = outBubbleDrawable(Theme.key_drawable_msgOut);
                 currentBackgroundSelectedDrawable = outBubbleDrawable(Theme.key_drawable_msgOutSelected);
                 transitionParams.drawPinnedBottomBackground = false;
@@ -17993,7 +18002,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             setDrawableBoundsInner(currentBackgroundShadowDrawable, backgroundLeft, backgroundDrawableTop, backgroundDrawableRight, backgroundHeight);
         } else {
-            if (transitionParams.changePinnedBottomProgress >= 1 && !mediaBackground && !drawPinnedBottom && !forceMediaByGroup) {
+            boolean useMedia = !(transitionParams.changePinnedBottomProgress >= 1 && !mediaBackground && !drawPinnedBottom && !forceMediaByGroup);
+            if (isRustDeletedBubble()) {
+                currentBackgroundDrawable = getRustDeletedBubbleDrawable(false, useMedia, false);
+                currentBackgroundSelectedDrawable = getRustDeletedBubbleDrawable(false, useMedia, true);
+                transitionParams.drawPinnedBottomBackground = useMedia;
+            } else if (!useMedia) {
                 currentBackgroundDrawable = (MessageDrawable) getThemedDrawable(Theme.key_drawable_msgIn);
                 currentBackgroundSelectedDrawable = (MessageDrawable) getThemedDrawable(Theme.key_drawable_msgInSelected);
                 transitionParams.drawPinnedBottomBackground = false;
@@ -20674,17 +20688,44 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return backgroundDrawable;
     }
 
+    private boolean isRustDeletedBubble() {
+        return currentMessageObject != null && currentMessageObject.rustDeleted && !currentMessageObject.isRepostPreview;
+    }
+
+    private MessageDrawable getRustDeletedBubbleDrawable(boolean isOut, boolean media, boolean selected) {
+        if (rustDeletedBgDrawable == null || rustDeletedBgSelectedDrawable == null || rustDeletedBgOut != isOut || rustDeletedBgMedia != media) {
+            int type = media ? MessageDrawable.TYPE_MEDIA : MessageDrawable.TYPE_TEXT;
+            rustDeletedBgDrawable = new MessageDrawable(type, isOut, false, resourcesProvider);
+            rustDeletedBgSelectedDrawable = new MessageDrawable(type, isOut, true, resourcesProvider);
+            rustDeletedBgOut = isOut;
+            rustDeletedBgMedia = media;
+        }
+        int baseKey = isOut
+                ? (selected ? Theme.key_chat_outBubbleSelected : Theme.key_chat_outBubble)
+                : (selected ? Theme.key_chat_inBubbleSelected : Theme.key_chat_inBubble);
+        int baseColor = getThemedColor(baseKey);
+        boolean dark = resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+        int tintTarget = dark ? 0xFF3E1C21 : 0xFFFFDCDC;
+        int tinted = androidx.core.graphics.ColorUtils.blendARGB(baseColor, tintTarget, dark ? 0.34f : 0.28f);
+        MessageDrawable d = selected ? rustDeletedBgSelectedDrawable : rustDeletedBgDrawable;
+        d.setOverrideColor(tinted);
+        return d;
+    }
+
     public MessageDrawable getCurrentBackgroundDrawable(boolean update) {
         if (update) {
             boolean forceMediaByGroup = currentPosition != null && (currentPosition.flags & MessageObject.POSITION_FLAG_BOTTOM) == 0 && currentMessagesGroup.isDocuments && !drawPinnedBottom;
-            if (currentMessageObject.isOutOwner()) {
-                if (!mediaBackground && !drawPinnedBottom && !forceMediaByGroup) {
+            boolean useMedia = mediaBackground || drawPinnedBottom || forceMediaByGroup;
+            if (isRustDeletedBubble()) {
+                currentBackgroundDrawable = getRustDeletedBubbleDrawable(currentMessageObject.isOutOwner(), useMedia, false);
+            } else if (currentMessageObject.isOutOwner()) {
+                if (!useMedia) {
                     currentBackgroundDrawable = outBubbleDrawable(Theme.key_drawable_msgOut);
                 } else {
                     currentBackgroundDrawable = outBubbleDrawable(Theme.key_drawable_msgOutMedia);
                 }
             } else {
-                if (!mediaBackground && !drawPinnedBottom && !forceMediaByGroup) {
+                if (!useMedia) {
                     currentBackgroundDrawable = (MessageDrawable) getThemedDrawable(Theme.key_drawable_msgIn);
                 } else {
                     currentBackgroundDrawable = (MessageDrawable) getThemedDrawable(Theme.key_drawable_msgInMedia);

@@ -233,6 +233,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.setType("image/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/gif", "image/jpeg", "image/png", "image/webp"});
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivityForResult(intent, REQ_PICK_BANNER);
@@ -240,6 +241,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             try {
                 Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
                 fallback.setType("image/*");
+                fallback.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/gif", "image/jpeg", "image/png", "image/webp"});
                 fallback.addCategory(Intent.CATEGORY_OPENABLE);
                 startActivityForResult(Intent.createChooser(fallback, getString(R.string.RG_Banner_Mode_Custom)), REQ_PICK_BANNER);
             } catch (Throwable t2) {
@@ -381,6 +383,10 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         private int cachedW, cachedH, cachedC1, cachedC2, cachedBg;
         private boolean cachedDark, cachedHasBmp;
         private Bitmap customBmp;
+        private android.graphics.Movie customMovie;
+        private Bitmap customMovieBmp;
+        private Canvas customMovieCanvas;
+        private long customMovieStartMs;
         private String cachedPath = "";
 
         BannerPreviewCard(Context context) {
@@ -419,11 +425,34 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && !TextUtils.isEmpty(p)) {
                 if (!p.equals(cachedPath)) {
                     cachedPath = p;
-                    customBmp = BitmapFactory.decodeFile(p);
+                    customMovie = null;
+                    customMovieBmp = null;
+                    customMovieCanvas = null;
+                    customMovieStartMs = 0L;
+                    boolean isGif = isGifPath(p);
+                    if (isGif) {
+                        try {
+                            android.graphics.Movie m = android.graphics.Movie.decodeFile(p);
+                            if (m != null && m.width() > 0 && m.height() > 0) {
+                                int mw = Math.min(720, m.width());
+                                int mh = Math.max(1, (int) (m.height() * (mw / (float) m.width())));
+                                customMovie = m;
+                                customMovieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
+                                customMovieCanvas = new Canvas(customMovieBmp);
+                            }
+                        } catch (Throwable ignored) {
+                            customMovie = null;
+                        }
+                    }
+                    customBmp = customMovieBmp != null ? customMovieBmp : BitmapFactory.decodeFile(p);
                 }
             } else {
                 cachedPath = "";
                 customBmp = null;
+                customMovie = null;
+                customMovieBmp = null;
+                customMovieCanvas = null;
+                customMovieStartMs = 0L;
             }
             boolean hasBmp = customBmp != null && !customBmp.isRecycled() && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM;
             boolean whiteName = hasBmp || Theme.isCurrentThemeDark();
@@ -468,8 +497,17 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                 scrimShader = hasBmp
                         ? new LinearGradient(
                                 0, cardRect.top, 0, cardRect.bottom,
-                                new int[]{0x42000000, 0x00000000, 0x52000000, bgColor},
-                                new float[]{0f, 0.28f, 0.84f, 1f},
+                                new int[]{
+                                        0x42000000,
+                                        0x00000000,
+                                        0x00000000,
+                                        ColorUtils.setAlphaComponent(bgColor, 12),
+                                        ColorUtils.setAlphaComponent(bgColor, 54),
+                                        ColorUtils.setAlphaComponent(bgColor, 130),
+                                        ColorUtils.setAlphaComponent(bgColor, 206),
+                                        bgColor
+                                },
+                                new float[]{0f, 0.24f, 0.44f, 0.56f, 0.68f, 0.80f, 0.91f, 1f},
                                 Shader.TileMode.CLAMP
                         )
                         : new LinearGradient(
@@ -492,17 +530,32 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
                 // Keep clean card base
             } else if (hasBmp) {
+                Bitmap drawBmp = customBmp;
+                if (customMovie != null && customMovieBmp != null && customMovieCanvas != null) {
+                    int dur = customMovie.duration();
+                    if (dur <= 0) dur = 1000;
+                    long now = android.os.SystemClock.uptimeMillis();
+                    if (customMovieStartMs == 0L) customMovieStartMs = now;
+                    customMovie.setTime((int) ((now - customMovieStartMs) % dur));
+                    customMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
+                    customMovieCanvas.save();
+                    customMovieCanvas.scale(customMovieBmp.getWidth() / (float) Math.max(1, customMovie.width()), customMovieBmp.getHeight() / (float) Math.max(1, customMovie.height()));
+                    customMovie.draw(customMovieCanvas, 0f, 0f);
+                    customMovieCanvas.restore();
+                    drawBmp = customMovieBmp;
+                    postInvalidateOnAnimation();
+                }
                 float cw = cardRect.width();
                 float ch = cardRect.height();
-                float scale = Math.max(cw / customBmp.getWidth(), ch / customBmp.getHeight());
-                float dw = customBmp.getWidth() * scale;
-                float dh = customBmp.getHeight() * scale;
+                float scale = Math.max(cw / drawBmp.getWidth(), ch / drawBmp.getHeight());
+                float dw = drawBmp.getWidth() * scale;
+                float dh = drawBmp.getHeight() * scale;
                 float left = cardRect.centerX() - dw * 0.5f;
                 float top = cardRect.centerY() - dh * 0.45f;
                 bannerRect.set(left, top, left + dw, top + dh);
                 bannerPaint.setShader(null);
                 bannerPaint.setFilterBitmap(true);
-                canvas.drawBitmap(customBmp, null, bannerRect, bannerPaint);
+                canvas.drawBitmap(drawBmp, null, bannerRect, bannerPaint);
                 scrimPaint.setShader(scrimShader);
                 canvas.drawRect(cardRect, scrimPaint);
                 scrimPaint.setShader(null);
@@ -531,6 +584,16 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                 return Color.parseColor(hex);
             } catch (Throwable ignored) {
                 return fallback;
+            }
+        }
+
+        private boolean isGifPath(String path) {
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(path)) {
+                byte[] h = new byte[6];
+                if (fis.read(h) < 6) return false;
+                return h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8' && (h[4] == '7' || h[4] == '9') && h[5] == 'a';
+            } catch (Throwable ignored) {
+                return false;
             }
         }
     }

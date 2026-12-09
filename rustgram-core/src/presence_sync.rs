@@ -11,7 +11,7 @@ const DEFAULT_WORKER_URL: &str = "https://rustgram-sync.sonderdaniil824-878.work
 const GRAB_THROTTLE_MS: u64 = 33; // ~30 Hz low-latency cap
 const PRESENCE_RESEND_SEC: u64 = 45; // Coalesce identical presence payloads for 45s
 const MAX_JSON_BODY_BYTES: usize = 512 * 1024;
-const MAX_BANNER_IMAGE_BYTES: usize = 1024 * 1024;
+const MAX_BANNER_IMAGE_BYTES: usize = 3 * 1024 * 1024;
 static BINARY_SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 
 pub const PET_OP_GRAB: u8 = 1;
@@ -334,12 +334,19 @@ pub fn upload_banner_image(
     if user_id <= 0 || token.is_empty() || image_bytes.is_empty() || image_bytes.len() > MAX_BANNER_IMAGE_BYTES {
         return None;
     }
+    let content_type = if image_bytes.starts_with(b"GIF87a") || image_bytes.starts_with(b"GIF89a") {
+        "image/gif"
+    } else if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else {
+        "image/jpeg"
+    };
     let url = format!("{}/v1/banner/image", normalize_worker_base(base_url));
     let resp = match call_with_retry(|| {
         http_agent()
             .post(&url)
             .set("Authorization", &format!("Bearer {token}"))
-            .set("Content-Type", "image/jpeg")
+            .set("Content-Type", content_type)
             .set("X-Gradient-1", grad1)
             .set("X-Gradient-2", grad2)
             .send_bytes(image_bytes)

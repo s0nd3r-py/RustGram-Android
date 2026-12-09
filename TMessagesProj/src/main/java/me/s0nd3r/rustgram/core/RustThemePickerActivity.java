@@ -42,9 +42,9 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenu;
+import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.SimpleActionBarMenu;
-import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
@@ -117,7 +117,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     private ThemePreviewMessagesCell previewMessagesCell;
 
     private RLottieDrawable sunDrawable;
-    private SimpleActionBarMenuItem dayNightItem;
+    private ActionBarMenuItem dayNightItem;
     private boolean lastIsDark;
     private boolean initialIsDark;
 
@@ -134,12 +134,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
     @Override
     protected boolean useSimpleActionBar() {
-        return true;
-    }
-
-    @Override
-    protected RecyclerListView getListViewForSimpleGlass() {
-        return listView;
+        return false;
     }
 
     @Override
@@ -241,16 +236,17 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         setHasOwnBackground(true);
         lastIsDark = Theme.isCurrentThemeDark();
 
-        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        simpleActionBar.setTitle(getString(R.string.ColorTheme));
-        SimpleActionBarMenu menu = simpleActionBar.createMenu();
+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
+        actionBar.setTitle(getString(R.string.ColorTheme));
+        actionBar.setAllowOverlayTitle(true);
+        ActionBarMenu menu = actionBar.createMenu();
         sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
         sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
         sunDrawable.setCurrentFrame(lastIsDark ? sunDrawable.getFramesCount() - 1 : 0);
         dayNightItem = menu.addItem(MENU_DAY_NIGHT, sunDrawable);
         updateSunTint();
 
-        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
@@ -288,9 +284,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     }
 
     private void toggleDayNight() {
-        if (DialogsActivity.switchingTheme) {
-            return;
-        }
+        DialogsActivity.switchingTheme = false;
         boolean toDark = !Theme.isCurrentThemeDark();
         sunDrawable.setCustomEndFrame(toDark ? sunDrawable.getFramesCount() - 1 : 0);
         if (dayNightItem != null && dayNightItem.getIconView() != null) {
@@ -341,8 +335,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             }
         }
         rebuildPresetEntries();
-        if (presetsAdapter != null && presetEntries.size() >= 2) {
-            presetsAdapter.notifyItemRangeChanged(0, 2);
+        if (presetsAdapter != null) {
+            presetsAdapter.notifyDataSetChanged();
         }
         if (accentsAdapter != null) {
             accentsAdapter.notifyDataSetChanged();
@@ -351,8 +345,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         }
         updateSunTint();
-        if (simpleActionBar != null) {
-            simpleActionBar.updateColors();
+        if (actionBar != null) {
+            actionBar.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefault));
+            actionBar.setTitleColor(Theme.getColor(Theme.key_actionBarDefaultTitle));
+            actionBar.setItemsColor(Theme.getColor(Theme.key_actionBarDefaultIcon), false);
+            actionBar.setItemsBackgroundColor(Theme.getColor(Theme.key_actionBarDefaultSelector), false);
         }
         if (getParentActivity() instanceof org.telegram.ui.LaunchActivity) {
             ((org.telegram.ui.LaunchActivity) getParentActivity()).checkSystemBarColors(false, true, true);
@@ -378,6 +375,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         }
         updatePreviewBackground(true);
         if (previewMessagesCell != null) {
+            for (org.telegram.ui.Cells.ChatMessageCell mc : previewMessagesCell.getCells()) {
+                if (mc != null && mc.getMessageObject() != null) {
+                    mc.setMessageObject(mc.getMessageObject(), null, false, false, false);
+                }
+            }
             previewMessagesCell.invalidate();
         }
         if (presetsRecyclerView != null) {
@@ -488,8 +490,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     presetsRecyclerView = new RecyclerListView(mContext) {
                         @Override
                         public boolean onInterceptTouchEvent(MotionEvent e) {
-                            if (getParent() != null && getParent().getParent() != null) {
-                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
+                            if (getParent() != null) {
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                                if (getParent().getParent() != null) {
+                                    getParent().getParent().requestDisallowInterceptTouchEvent(true);
+                                }
                             }
                             return super.onInterceptTouchEvent(e);
                         }
@@ -500,34 +505,15 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                         }
                     };
                     presetsRecyclerView.setSelectorDrawableColor(0);
+                    presetsRecyclerView.setHasFixedSize(true);
+                    presetsRecyclerView.setItemAnimator(null);
+                    presetsRecyclerView.setNestedScrollingEnabled(false);
+                    presetsRecyclerView.setFocusable(false);
                     presetsRecyclerView.setClipChildren(false);
                     presetsRecyclerView.setClipToPadding(false);
                     presetsRecyclerView.setPadding(dp(11), dp(8), dp(11), dp(8));
                     presetsRecyclerView.setLayoutManager(new LinearLayoutManager(mContext, LinearLayoutManager.HORIZONTAL, false));
                     presetsRecyclerView.setAdapter(presetsAdapter = new PresetsAdapter(mContext));
-                    presetsRecyclerView.setOnItemClickListener((v, pos) -> {
-                        if (pos < 0 || pos >= presetEntries.size()) return;
-                        PresetEntry entry = presetEntries.get(pos);
-                        smoothScrollCenter(presetsRecyclerView, v);
-                        if (!TextUtils.equals(entry.id, RustThemeController.SCHEME_AUTO_RUST)) {
-                            CherrygramAppearanceConfig.INSTANCE.setCustomAccentArgb(0);
-                        }
-                        RustThemeController.applyColorScheme(entry.id, RustThemePickerActivity.this, v, true);
-                        for (int i = 0; i < presetsRecyclerView.getChildCount(); i++) {
-                            View child = presetsRecyclerView.getChildAt(i);
-                            if (child instanceof PresetCardView) {
-                                ((PresetCardView) child).updateSelection(true);
-                            }
-                        }
-                        if (accentsRecyclerView != null) {
-                            for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
-                                View child = accentsRecyclerView.getChildAt(i);
-                                if (child instanceof AccentDotView) {
-                                    ((AccentDotView) child).updateCheckedState(true);
-                                }
-                            }
-                        }
-                    });
                     view = presetsRecyclerView;
                     view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
                     break;
@@ -536,8 +522,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     accentsRecyclerView = new RecyclerListView(mContext) {
                         @Override
                         public boolean onInterceptTouchEvent(MotionEvent e) {
-                            if (getParent() != null && getParent().getParent() != null) {
-                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
+                            if (getParent() != null) {
+                                getParent().requestDisallowInterceptTouchEvent(true);
+                                if (getParent().getParent() != null) {
+                                    getParent().getParent().requestDisallowInterceptTouchEvent(true);
+                                }
                             }
                             return super.onInterceptTouchEvent(e);
                         }
@@ -548,25 +537,14 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                         }
                     };
                     accentsRecyclerView.setSelectorDrawableColor(0);
+                    accentsRecyclerView.setHasFixedSize(true);
+                    accentsRecyclerView.setItemAnimator(null);
+                    accentsRecyclerView.setNestedScrollingEnabled(false);
+                    accentsRecyclerView.setFocusable(false);
                     accentsRecyclerView.setPadding(dp(11), 0, dp(11), 0);
                     accentsRecyclerView.setClipToPadding(false);
                     accentsRecyclerView.setLayoutManager(new LinearLayoutManager(mContext, LinearLayoutManager.HORIZONTAL, false));
                     accentsRecyclerView.setAdapter(accentsAdapter = new AccentsAdapter(mContext));
-                    accentsRecyclerView.setOnItemClickListener((v, pos) -> {
-                        if (pos < 0 || pos >= CURATED_ACCENTS.length) return;
-                        int selectedArgb = CURATED_ACCENTS[pos];
-                        smoothScrollCenter(accentsRecyclerView, v);
-                        RustThemeController.applyCustomAccent(selectedArgb, RustThemePickerActivity.this);
-                        for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
-                            View child = accentsRecyclerView.getChildAt(i);
-                            if (child instanceof AccentDotView) {
-                                ((AccentDotView) child).updateCheckedState(true);
-                            }
-                        }
-                        if (presetsAdapter != null) {
-                            presetsAdapter.notifyDataSetChanged();
-                        }
-                    });
                     view = accentsRecyclerView;
                     view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62)));
                     break;
@@ -656,7 +634,54 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             PresetCardView card = (PresetCardView) holder.itemView;
-            card.bind(presetEntries.get(position));
+            PresetEntry entry = presetEntries.get(position);
+            card.bind(entry);
+            card.setOnClickListener(v -> onPresetSelected(entry, v));
+        }
+    }
+
+    private void onPresetSelected(PresetEntry entry, View v) {
+        if (entry == null) return;
+        if (presetsRecyclerView != null && v != null) {
+            smoothScrollCenter(presetsRecyclerView, v);
+        }
+        if (!TextUtils.equals(entry.id, RustThemeController.SCHEME_AUTO_RUST)) {
+            CherrygramAppearanceConfig.INSTANCE.setCustomAccentArgb(0);
+        }
+        RustThemeController.applyColorScheme(entry.id, RustThemePickerActivity.this, v, true);
+        if (presetsRecyclerView != null) {
+            for (int i = 0; i < presetsRecyclerView.getChildCount(); i++) {
+                View child = presetsRecyclerView.getChildAt(i);
+                if (child instanceof PresetCardView) {
+                    ((PresetCardView) child).updateSelection(true);
+                }
+            }
+        }
+        if (accentsRecyclerView != null) {
+            for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
+                View child = accentsRecyclerView.getChildAt(i);
+                if (child instanceof AccentDotView) {
+                    ((AccentDotView) child).updateCheckedState(true);
+                }
+            }
+        }
+    }
+
+    private void onAccentSelected(int selectedArgb, View v) {
+        if (accentsRecyclerView != null && v != null) {
+            smoothScrollCenter(accentsRecyclerView, v);
+        }
+        RustThemeController.applyCustomAccent(selectedArgb, RustThemePickerActivity.this);
+        if (accentsRecyclerView != null) {
+            for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
+                View child = accentsRecyclerView.getChildAt(i);
+                if (child instanceof AccentDotView) {
+                    ((AccentDotView) child).updateCheckedState(true);
+                }
+            }
+        }
+        if (presetsAdapter != null) {
+            presetsAdapter.notifyDataSetChanged();
         }
     }
 
@@ -828,7 +853,10 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            ((AccentDotView) holder.itemView).setColorArgb(CURATED_ACCENTS[position]);
+            AccentDotView dot = (AccentDotView) holder.itemView;
+            int argb = CURATED_ACCENTS[position];
+            dot.setColorArgb(argb);
+            dot.setOnClickListener(v -> onAccentSelected(argb, v));
         }
     }
 

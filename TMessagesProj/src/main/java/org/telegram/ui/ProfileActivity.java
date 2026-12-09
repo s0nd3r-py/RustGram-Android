@@ -688,6 +688,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int liveActivityRow;
     private me.s0nd3r.rustgram.presence.RemoteProfileData rustRemoteProfile;
     private android.graphics.Bitmap rustBannerBitmap;
+    private android.graphics.Movie rustBannerMovie;
+    private android.graphics.Bitmap rustBannerMovieBmp;
+    private android.graphics.Canvas rustBannerMovieCanvas;
+    private long rustBannerMovieStartMs;
+    private String rustBannerMoviePath = "";
     private String rustLoadedBannerKey = "";
     private int rustBannerGradColor1 = 0xFF2C6FB8;
     private int rustBannerGradColor2 = 0xFF163B66;
@@ -1448,7 +1453,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     canvas.drawRect(0, 0, getMeasuredWidth(), y1, backgroundPaint);
                 }
                 if (rustBannerVisible && y1 > 0) {
-                    final boolean hasCustomBmp = rustBannerBitmap != null && !rustBannerBitmap.isRecycled();
+                    final boolean hasCustomGif = rustBannerMovie != null && rustBannerMovieBmp != null && !rustBannerMovieBmp.isRecycled();
+                    final boolean hasCustomBmp = hasCustomGif || (rustBannerBitmap != null && !rustBannerBitmap.isRecycled());
                     if (hasCustomBmp || (!hasColorById && !hasEmoji)) {
                         final int w = Math.max(1, getMeasuredWidth());
                         final int bgTarget = getThemedColor(CherrygramAppearanceConfig.INSTANCE.getNewProfileDesign()
@@ -1457,7 +1463,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final int bannerH = Math.max(1, y1);
                         final boolean isDarkNow = Theme.isCurrentThemeDark();
                         final float topScrimEnd = Math.min(bannerH, AndroidUtilities.statusBarHeight + dp(58));
-                        final float bottomStart = bannerH * 0.56f;
+                        final float bottomStart = Math.max(0f, bannerH * 0.36f);
 
                         if (rustGradShader == null || rustAutoGlowShader == null || rustCachedW != w || rustCachedH != bannerH
                                 || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2
@@ -1504,16 +1510,21 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != bannerH
                                 || rustCachedBgColor != bgTarget || rustCachedHasBmp != hasCustomBmp || rustCachedDark != isDarkNow) {
                             if (hasCustomBmp) {
-                                // Keep banner vivid; subtle dark contrast behind name & pills, crisp short feather at bottom 15%
+                                // Smooth 9-stop cubic ramp purely in bgTarget so vertical banners melt into background without a band
                                 rustBottomFadeShader = new android.graphics.LinearGradient(
                                         0, bottomStart, 0, bannerH,
                                         new int[]{
-                                                0x00000000,
-                                                0x48000000,
-                                                ColorUtils.setAlphaComponent(bgTarget, 155),
+                                                ColorUtils.setAlphaComponent(bgTarget, 0),
+                                                ColorUtils.setAlphaComponent(bgTarget, 5),
+                                                ColorUtils.setAlphaComponent(bgTarget, 20),
+                                                ColorUtils.setAlphaComponent(bgTarget, 46),
+                                                ColorUtils.setAlphaComponent(bgTarget, 84),
+                                                ColorUtils.setAlphaComponent(bgTarget, 132),
+                                                ColorUtils.setAlphaComponent(bgTarget, 182),
+                                                ColorUtils.setAlphaComponent(bgTarget, 225),
                                                 bgTarget
                                         },
-                                        new float[]{0f, 0.62f, 0.88f, 1f},
+                                        new float[]{0f, 0.14f, 0.28f, 0.42f, 0.56f, 0.70f, 0.82f, 0.92f, 1f},
                                         Shader.TileMode.CLAMP
                                 );
                             } else {
@@ -1521,10 +1532,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                         0, bannerH * 0.72f, 0, bannerH,
                                         new int[]{
                                                 ColorUtils.setAlphaComponent(bgTarget, 0),
-                                                ColorUtils.setAlphaComponent(bgTarget, 165),
+                                                ColorUtils.setAlphaComponent(bgTarget, 78),
+                                                ColorUtils.setAlphaComponent(bgTarget, 168),
                                                 bgTarget
                                         },
-                                        new float[]{0f, 0.62f, 1f},
+                                        new float[]{0f, 0.40f, 0.74f, 1f},
                                         Shader.TileMode.CLAMP
                                 );
                             }
@@ -1541,8 +1553,28 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             canvas.save();
                             canvas.clipRect(0, 0, w, bannerH);
                             if (hasCustomBmp) {
-                                int bw = Math.max(1, rustBannerBitmap.getWidth());
-                                int bh = Math.max(1, rustBannerBitmap.getHeight());
+                                android.graphics.Bitmap drawBannerBmp = rustBannerBitmap;
+                                if (hasCustomGif && rustBannerMovieCanvas != null) {
+                                    int dur = rustBannerMovie.duration();
+                                    if (dur <= 0) dur = 1000;
+                                    long nowMs = android.os.SystemClock.uptimeMillis();
+                                    if (rustBannerMovieStartMs == 0L) rustBannerMovieStartMs = nowMs;
+                                    rustBannerMovie.setTime((int) ((nowMs - rustBannerMovieStartMs) % dur));
+                                    rustBannerMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
+                                    rustBannerMovieCanvas.save();
+                                    rustBannerMovieCanvas.scale(
+                                            rustBannerMovieBmp.getWidth() / (float) Math.max(1, rustBannerMovie.width()),
+                                            rustBannerMovieBmp.getHeight() / (float) Math.max(1, rustBannerMovie.height())
+                                    );
+                                    rustBannerMovie.draw(rustBannerMovieCanvas, 0f, 0f);
+                                    rustBannerMovieCanvas.restore();
+                                    drawBannerBmp = rustBannerMovieBmp;
+                                    if (!capturing && expandT > 0.05f) {
+                                        postInvalidateOnAnimation();
+                                    }
+                                }
+                                int bw = Math.max(1, drawBannerBmp.getWidth());
+                                int bh = Math.max(1, drawBannerBmp.getHeight());
                                 final float widthScale = (float) w / bw;
                                 final float coverScale = Math.max(widthScale, (float) bannerH / bh);
                                 // Preserve wide landscape banners (e.g. 16:9 / 2:1) edge-to-edge without chopping sides.
@@ -1565,7 +1597,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 rustBannerPaint.setFilterBitmap(true);
                                 rustBannerPaint.setDither(true);
                                 rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
-                                canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
+                                canvas.drawBitmap(drawBannerBmp, null, rustBannerRect, rustBannerPaint);
                                 rustBannerPaint.setAlpha(0xFF);
 
                                 rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
@@ -1574,11 +1606,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     canvas.drawRect(0, 0, w, topScrimEnd, rustScrimPaint);
                                 }
                                 if (wideFit && imageBottom < bannerH - dp(8)) {
-                                    float fadeTop = Math.max(top, imageBottom - Math.max(dp(42), dh * 0.32f));
+                                    float fadeTop = Math.max(top, imageBottom - Math.max(dp(56), dh * 0.36f));
                                     android.graphics.LinearGradient wideFade = new android.graphics.LinearGradient(
                                             0, fadeTop, 0, imageBottom,
-                                            new int[]{0x00000000, ColorUtils.setAlphaComponent(bgTarget, 170), bgTarget},
-                                            new float[]{0f, 0.58f, 1f},
+                                            new int[]{
+                                                    ColorUtils.setAlphaComponent(bgTarget, 0),
+                                                    ColorUtils.setAlphaComponent(bgTarget, 18),
+                                                    ColorUtils.setAlphaComponent(bgTarget, 65),
+                                                    ColorUtils.setAlphaComponent(bgTarget, 136),
+                                                    ColorUtils.setAlphaComponent(bgTarget, 206),
+                                                    bgTarget
+                                            },
+                                            new float[]{0f, 0.20f, 0.40f, 0.62f, 0.82f, 1f},
                                             Shader.TileMode.CLAMP
                                     );
                                     rustScrimPaint.setShader(wideFade);
@@ -2578,6 +2617,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        setRustBannerMedia(null, null);
         super.onFragmentDestroy();
         if (sharedMediaLayout != null) {
             sharedMediaLayout.onDestroy();
@@ -10295,7 +10335,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (!showBanners || (b != null && "off".equals(b.getBannerType()) && !keepSelfLocalCustom)) {
             rustBannerVisible = false;
-            rustBannerBitmap = null;
+            setRustBannerMedia(null, null);
             rustLoadedBannerKey = "";
         } else if (b != null) {
             rustBannerVisible = true;
@@ -10317,9 +10357,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (!bannerKey.equals(rustLoadedBannerKey) || rustBannerBitmap == null) {
                     rustLoadedBannerKey = bannerKey;
                     long expectedUid = userId;
-                    me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerBitmap(currentAccount, b, bmp -> {
-                        if (getParentActivity() != null && expectedUid == userId && bmp != null) {
-                            rustBannerBitmap = bmp;
+                    me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerMedia(currentAccount, b, media -> {
+                        if (getParentActivity() != null && expectedUid == userId && media != null) {
+                            setRustBannerMedia(media.getBitmap(), media.getGifFile());
                             if (topView != null) topView.invalidate();
                             refreshRustBannerForegroundColors();
                         }
@@ -10328,7 +10368,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
             } else if (!keepSelfLocalCustom) {
                 rustLoadedBannerKey = "";
-                rustBannerBitmap = null;
+                setRustBannerMedia(null, null);
             }
         } else if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
             rustBannerVisible = true;
@@ -10386,13 +10426,63 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private static boolean isGifBannerFile(String path) {
+        if (TextUtils.isEmpty(path)) return false;
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(path)) {
+            byte[] h = new byte[6];
+            if (fis.read(h) < 6) return false;
+            return h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8' && (h[4] == '7' || h[4] == '9') && h[5] == 'a';
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void setRustBannerMedia(android.graphics.Bitmap bitmap, java.io.File gifFile) {
+        rustBannerBitmap = bitmap;
+        String nextPath = gifFile != null ? gifFile.getAbsolutePath() : "";
+        if (nextPath.isEmpty()) {
+            rustBannerMovie = null;
+            rustBannerMovieCanvas = null;
+            if (rustBannerMovieBmp != null) {
+                rustBannerMovieBmp.recycle();
+                rustBannerMovieBmp = null;
+            }
+            rustBannerMoviePath = "";
+            rustBannerMovieStartMs = 0L;
+            return;
+        }
+        if (nextPath.equals(rustBannerMoviePath) && rustBannerMovie != null && rustBannerMovieBmp != null) {
+            return;
+        }
+        rustBannerMovie = null;
+        rustBannerMovieCanvas = null;
+        if (rustBannerMovieBmp != null) {
+            rustBannerMovieBmp.recycle();
+            rustBannerMovieBmp = null;
+        }
+        rustBannerMoviePath = nextPath;
+        rustBannerMovieStartMs = 0L;
+        try {
+            android.graphics.Movie movie = android.graphics.Movie.decodeFile(nextPath);
+            if (movie != null && movie.width() > 0 && movie.height() > 0) {
+                int mw = Math.min(1080, movie.width());
+                int mh = Math.max(1, Math.round(movie.height() * (mw / (float) movie.width())));
+                rustBannerMovie = movie;
+                rustBannerMovieBmp = android.graphics.Bitmap.createBitmap(mw, mh, android.graphics.Bitmap.Config.ARGB_8888);
+                rustBannerMovieCanvas = new android.graphics.Canvas(rustBannerMovieBmp);
+            }
+        } catch (Throwable ignored) {
+            rustBannerMovie = null;
+        }
+    }
+
     private void fetchRustProfileBannerAndPresence(boolean force) {
         if (userId == 0) {
             return;
         }
         if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
             rustBannerVisible = false;
-            rustBannerBitmap = null;
+            setRustBannerMedia(null, null);
             rustRemoteProfile = null;
             if (topView != null) topView.invalidate();
             return;
@@ -10412,13 +10502,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
             String localPath = CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
-            if (!TextUtils.isEmpty(localPath) && rustBannerBitmap == null) {
+            if (!TextUtils.isEmpty(localPath) && rustBannerBitmap == null && rustBannerMovie == null) {
                 Utilities.globalQueue.postRunnable(() -> {
                     android.graphics.Bitmap localBmp = android.graphics.BitmapFactory.decodeFile(localPath);
-                    if (localBmp != null) {
+                    java.io.File gifFile = isGifBannerFile(localPath) ? new java.io.File(localPath) : null;
+                    if (localBmp != null || gifFile != null) {
                         AndroidUtilities.runOnUIThread(() -> {
                             if (getParentActivity() != null && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-                                rustBannerBitmap = localBmp;
+                                setRustBannerMedia(localBmp, gifFile);
                                 rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
                                 if (topView != null) topView.invalidate();
                                 refreshRustBannerForegroundColors();

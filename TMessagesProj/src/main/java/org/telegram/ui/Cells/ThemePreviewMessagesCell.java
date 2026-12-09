@@ -53,6 +53,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     public final static int TYPE_REACTIONS_DOUBLE_TAP = 2;
     public final static int TYPE_PEER_COLOR = 3;
     public final static int TYPE_GROUP_PEER_COLOR = 4;
+    public final static int TYPE_CLAWD_PREVIEW = 5;
     public final static int TYPE_PEER_COLOR_CHERRY = 1390;
 
     private final Runnable invalidateRunnable = this::invalidate;
@@ -234,6 +235,56 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             message1.customAvatarDrawable = ContextCompat.getDrawable(context, R.drawable.dino_pic);
             message1.overrideLinkColor = 5;
             message1.overrideLinkEmoji = 0;
+        } else if (type == TYPE_CLAWD_PREVIEW) {
+            TLRPC.Message topMessage = new TLRPC.TL_message();
+            String waving = "\uD83D\uDC4B";
+            topMessage.message = "\u0417\u043d\u0430\u0435\u0448\u044c \u043a\u043e\u0442\u043e\u0440\u044b\u0439 \u0447\u0430\u0441? " + waving;
+            int topIdx = topMessage.message.indexOf(waving);
+            if (topIdx >= 0) {
+                TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
+                entity.offset = topIdx;
+                entity.length = waving.length();
+                entity.document_id = 5386654653003864312L;
+                topMessage.entities.add(entity);
+            }
+            topMessage.date = date + 60;
+            topMessage.dialog_id = 1;
+            topMessage.flags = 259;
+            topMessage.from_id = new TLRPC.TL_peerUser();
+            topMessage.from_id.user_id = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+            topMessage.id = 1;
+            topMessage.media = new TLRPC.TL_messageMediaEmpty();
+            topMessage.out = false;
+            topMessage.peer_id = new TLRPC.TL_peerUser();
+            topMessage.peer_id.user_id = 0;
+            message2 = new MessageObject(UserConfig.selectedAccount, topMessage, true, false);
+            message2.eventId = 1;
+            message2.resetLayout();
+
+            TLRPC.Message botMessage = new TLRPC.TL_message();
+            String coolEmoji = "\uD83D\uDE0E";
+            botMessage.message = "\u0412\u0440\u0435\u043c\u044f \u0440\u0435\u043b\u0438\u0437\u0430 RustGram! " + coolEmoji;
+            int botIdx = botMessage.message.indexOf(coolEmoji);
+            if (botIdx >= 0) {
+                TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
+                entity.offset = botIdx;
+                entity.length = coolEmoji.length();
+                entity.document_id = 5373141891321699086L;
+                botMessage.entities.add(entity);
+            }
+            botMessage.date = date + 120;
+            botMessage.dialog_id = 1;
+            botMessage.flags = 259;
+            botMessage.from_id = new TLRPC.TL_peerUser();
+            botMessage.from_id.user_id = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
+            botMessage.id = 2;
+            botMessage.media = new TLRPC.TL_messageMediaEmpty();
+            botMessage.out = true;
+            botMessage.peer_id = new TLRPC.TL_peerUser();
+            botMessage.peer_id.user_id = 0;
+            message1 = new MessageObject(UserConfig.selectedAccount, botMessage, true, false);
+            message1.eventId = 1;
+            message1.resetLayout();
         } else {
             TLRPC.Message message = new TLRPC.TL_message();
             if (type == 0) {
