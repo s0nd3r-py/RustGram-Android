@@ -81,6 +81,12 @@ import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import me.s0nd3r.rustgram.core.RustEventDispatcher;
+import me.s0nd3r.rustgram.web.GeckoModuleManager;
+import me.s0nd3r.rustgram.web.contract.MiniAppBridgeCallbacks;
+import me.s0nd3r.rustgram.web.contract.MiniAppEngineInstance;
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -185,6 +191,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     private final static int DIALOG_SEQUENTIAL_COOLDOWN_TIME = 3000;
 
     private MyWebView webView;
+    private MiniAppEngineInstance geckoEngine;
+    private View geckoView;
+    private boolean geckoPageCanGoBack;
+    private boolean geckoPageCanGoForward;
     private String mUrl;
     private Delegate delegate;
     private WebViewScrollListener webViewScrollListener;
@@ -345,8 +355,15 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     }
 
     public void checkCreateWebView() {
-        if (webView == null && !webViewNotAvailable) {
+        if (webView == null && geckoEngine == null && !webViewNotAvailable) {
             try {
+                if (bot
+                        && CherrygramCoreConfig.INSTANCE.getMiniAppEngineMode() == CherrygramCoreConfig.MINIAPP_ENGINE_GECKOVIEW
+                        && GeckoModuleManager.isReady(getContext())) {
+                    if (setupGeckoEngine()) {
+                        return;
+                    }
+                }
                 setupWebView(null);
             } catch (Throwable t) {
                 FileLog.e(t);
@@ -357,8 +374,214 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
                 if (webView != null) {
                     removeView(webView);
                 }
+                if (geckoView != null) {
+                    removeView(geckoView);
+                }
             }
         }
+    }
+
+    public boolean isUsingExternalEngine() {
+        return geckoEngine != null && geckoView != null;
+    }
+
+    public View getActiveEngineView() {
+        return geckoView != null ? geckoView : webView;
+    }
+
+    public int getEngineScrollY() {
+        if (geckoEngine != null) {
+            return geckoEngine.getScrollY();
+        }
+        return webView != null ? webView.getScrollY() : 0;
+    }
+
+    public boolean canEngineScrollHorizontally(int direction) {
+        if (geckoEngine != null) {
+            return geckoEngine.canScrollHorizontally(direction);
+        }
+        return webView != null && webView.canScrollHorizontally(direction);
+    }
+
+    public int getEngineContentHeight() {
+        if (geckoView != null) {
+            return geckoView.getHeight();
+        }
+        return webView != null ? webView.getContentHeight() : 0;
+    }
+
+    public void reloadActiveEngine() {
+        if (geckoEngine != null) {
+            geckoEngine.reload();
+        } else if (webView != null) {
+            webView.reload();
+        }
+    }
+
+    private String buildBotUserAgent(String baseUserAgent) {
+        try {
+            String useragent = TextUtils.isEmpty(baseUserAgent) ? "" : baseUserAgent;
+            if (bot) {
+                final PackageInfo packageInfo = ApplicationLoader.applicationContext.getPackageManager()
+                        .getPackageInfo(ApplicationLoader.applicationContext.getPackageName(), 0);
+                final int perf = SharedConfig.getDevicePerformanceClass();
+                final String perfName = perf == SharedConfig.PERFORMANCE_CLASS_LOW ? "LOW" : perf == SharedConfig.PERFORMANCE_CLASS_AVERAGE ? "AVERAGE" : "HIGH";
+                String suffix = "Telegram-Android/" + packageInfo.versionName + " (" + capitalizeFirst(Build.MANUFACTURER) + " " + Build.MODEL + "; Android " + Build.VERSION.RELEASE + "; SDK " + Build.VERSION.SDK_INT + "; " + perfName + ")";
+                useragent = TextUtils.isEmpty(useragent) ? suffix : (useragent + " " + suffix);
+            }
+            return useragent;
+        } catch (Exception e) {
+            FileLog.e(e);
+            return baseUserAgent != null ? baseUserAgent : "";
+        }
+    }
+
+    private boolean setupGeckoEngine() {
+        if (!bot || !GeckoModuleManager.isReady(getContext())) {
+            return false;
+        }
+        if (botWebViewProxy == null) {
+            botWebViewProxy = new BotWebViewProxy(this);
+        }
+        botWebViewProxy.setContainer(this);
+
+        final String botUserAgent = buildBotUserAgent(
+                "Mozilla/5.0 (Android " + Build.VERSION.RELEASE + "; Mobile; rv:150.0) Gecko/150.0 Firefox/150.0"
+        );
+        final MiniAppEngineInstance engine = GeckoModuleManager.createEngine(
+                getContext(),
+                botUserAgent,
+                Theme.isCurrentThemeDark(),
+                new MiniAppBridgeCallbacks() {
+                    @Override
+                    public void onPostEvent(String sourceOrigin, String eventType, String eventData) {
+                        final String normalizedSourceOrigin = getOriginHost(sourceOrigin);
+                        if (restrictBridgeToOrigin
+                                && (TextUtils.isEmpty(trustedOrigin)
+                                || !TextUtils.equals(trustedOrigin, normalizedSourceOrigin)
+                                || !TextUtils.equals(trustedOrigin, getOriginHost()))) {
+                            d("onGeckoPostEvent ignored: untrusted origin");
+                            return;
+                        }
+                        if (eventType == null || eventType.isEmpty() || eventType.length() > 128) {
+                            return;
+                        }
+                        if (eventData != null && eventData.length() > MAX_BOT_WEB_MESSAGE_LENGTH) {
+                            return;
+                        }
+                        final WebRequestContext requestContext = createRequestContext();
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (geckoEngine == null || !isRequestContextCurrent(requestContext)) {
+                                return;
+                            }
+                            onEventReceived(botWebViewProxy, requestContext, eventType, eventData);
+                        });
+                    }
+
+                    @Override
+                    public void onPageStarted(String url) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (geckoEngine == null) return;
+                            onErrorShown(false, 0, null);
+                            if (webViewProgressListener != null) {
+                                webViewProgressListener.accept(0.05f);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onPageFinished(String url, boolean canGoBack, boolean canGoForward) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (geckoEngine == null) return;
+                            geckoPageCanGoBack = canGoBack;
+                            geckoPageCanGoForward = canGoForward;
+                            onURLChanged(url, !canGoBack, !canGoForward);
+                            if (webViewProgressListener != null) {
+                                webViewProgressListener.accept(1f);
+                            }
+                            setPageLoaded(url, true);
+                        });
+                    }
+
+                    @Override
+                    public void onProgressChanged(float progress) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (geckoEngine != null && webViewProgressListener != null) {
+                                webViewProgressListener.accept(progress);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onTitleChanged(String title) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (geckoEngine != null) {
+                                BotWebViewContainer.this.onTitleChanged(title);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onError(int errorCode, String description) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (geckoEngine != null) {
+                                onErrorShown(true, errorCode, description);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrl(String url, boolean hasGesture, boolean isNewWindow) {
+                        if (TextUtils.isEmpty(url)) {
+                            return false;
+                        }
+                        final Uri uriNew = Uri.parse(url);
+                        if (url.trim().startsWith("tel:")) {
+                            AndroidUtilities.runOnUIThread(() -> Browser.openUrl(getContext(), url));
+                            return true;
+                        }
+                        if (Browser.isInternalUri(uriNew, null)) {
+                            final String scheme = uriNew.getScheme();
+                            if (MessagesController.getInstance(currentAccount).webAppAllowedProtocols != null
+                                    && scheme != null
+                                    && MessagesController.getInstance(currentAccount).webAppAllowedProtocols.contains(scheme)) {
+                                AndroidUtilities.runOnUIThread(() -> onOpenUri(uriNew));
+                                return true;
+                            }
+                        }
+                        final String scheme = uriNew.getScheme();
+                        if (isNewWindow || (scheme != null && !"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme) && !"javascript".equalsIgnoreCase(scheme))) {
+                            final boolean suppressed = !hasGesture;
+                            AndroidUtilities.runOnUIThread(() -> onOpenUri(uriNew, null, false, suppressed, false));
+                            return true;
+                        }
+                        RustEventDispatcher.UrlAuditResult audit = RustEventDispatcher.inspectUrlSafe(url);
+                        if (audit != null && audit.suspicious && hasGesture) {
+                            d("RustUrlShield flagged MiniApp navigation: " + audit.reason);
+                        }
+                        return false;
+                    }
+                }
+        );
+        if (engine == null) {
+            return false;
+        }
+        Object viewObj = engine.getViewObject();
+        if (!(viewObj instanceof View)) {
+            engine.destroy();
+            return false;
+        }
+        geckoEngine = engine;
+        geckoView = (View) viewObj;
+        geckoPageCanGoBack = false;
+        geckoPageCanGoForward = false;
+        geckoEngine.setBackgroundColor(getColor(Theme.key_windowBackgroundWhite));
+        geckoView.setAlpha(0f);
+        addView(geckoView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        onWebViewCreated(null);
+        firstWebView = false;
+        d("GeckoView Mini App engine initialized");
+        return true;
     }
 
     public void replaceWebView(int currentAccount, MyWebView webView, Object proxy, String url, boolean sameOrigin) {
@@ -392,13 +615,15 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     private static final class WebRequestContext {
         private final BotWebViewContainer owner;
         private final MyWebView webView;
+        private final MiniAppEngineInstance geckoEngine;
         private final long documentGeneration;
         private final boolean restrictToOrigin;
         private final String origin;
 
-        private WebRequestContext(BotWebViewContainer owner, MyWebView webView, long documentGeneration, boolean restrictToOrigin, String origin) {
+        private WebRequestContext(BotWebViewContainer owner, MyWebView webView, MiniAppEngineInstance geckoEngine, long documentGeneration, boolean restrictToOrigin, String origin) {
             this.owner = owner;
             this.webView = webView;
+            this.geckoEngine = geckoEngine;
             this.documentGeneration = documentGeneration;
             this.restrictToOrigin = restrictToOrigin;
             this.origin = origin;
@@ -452,6 +677,12 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             webView.opener = opener;
         } else {
             webView.setBackgroundColor(getColor(Theme.key_windowBackgroundWhite));
+            CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
+        }
+        if (bot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+            } catch (Throwable ignore) {}
         }
         if (!MessagesController.getInstance(currentAccount).disableBotFullscreenBlur) {
             webView.setLayerType(LAYER_TYPE_HARDWARE, null);
@@ -468,6 +699,14 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccessFromFileURLs(false);
         settings.setAllowUniversalAccessFromFileURLs(false);
+        if (bot) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                settings.setSafeBrowsingEnabled(true);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            }
+        }
         if (!bot) {
             settings.setRenderPriority(WebSettings.RenderPriority.HIGH);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -623,21 +862,30 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
      * @return If this press was consumed
      */
     public boolean onBackPressed() {
-        if (webView == null) {
+        if (webView == null && geckoEngine == null) {
             return false;
         }
         if (isBackButtonVisible) {
             notifyEvent("back_button_pressed", null);
             return true;
         }
+        if (geckoEngine != null && geckoEngine.canGoBack()) {
+            geckoEngine.goBack();
+            return true;
+        }
         return false;
     }
 
     public void setPageLoaded(String url, boolean animated) {
-        onURLChanged(webView != null && webView.dangerousUrl ? webView.urlFallback : url, !(webView != null && webView.canGoBack()), !(webView != null && webView.canGoForward()));
+        final View activeView = getActiveEngineView();
+        final boolean canBack = geckoEngine != null ? geckoPageCanGoBack : (webView != null && webView.canGoBack());
+        final boolean canFwd = geckoEngine != null ? geckoPageCanGoForward : (webView != null && webView.canGoForward());
+        onURLChanged(webView != null && webView.dangerousUrl ? webView.urlFallback : url, !canBack, !canFwd);
 
         if (webView != null) {
             webView.isPageLoaded = true;
+            updateKeyboardFocusable();
+        } else if (geckoView != null) {
             updateKeyboardFocusable();
         }
 
@@ -646,10 +894,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             return;
         }
 
-        if (animated && webView != null && flickerView != null) {
+        if (animated && activeView != null && flickerView != null) {
             AnimatorSet set = new AnimatorSet();
             set.playTogether(
-                    ObjectAnimator.ofFloat(webView, View.ALPHA, 1f),
+                    ObjectAnimator.ofFloat(activeView, View.ALPHA, 1f),
                     ObjectAnimator.ofFloat(flickerView, View.ALPHA, 0f)
             );
             set.addListener(new AnimatorListenerAdapter() {
@@ -660,8 +908,8 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             });
             set.start();
         } else {
-            if (webView != null) {
-                webView.setAlpha(1f);
+            if (activeView != null) {
+                activeView.setAlpha(1f);
             }
             if (flickerView != null) {
                 flickerView.setAlpha(0f);
@@ -1041,6 +1289,9 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             if (webView != null) {
                 webView.onResume();
                 webView.reload();
+            } else if (geckoEngine != null) {
+                geckoEngine.onResume();
+                geckoEngine.reload();
             }
             updateKeyboardFocusable();
 
@@ -1073,6 +1324,9 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             if (webView != null) {
                 webView.onResume();
                 webView.loadUrl(url);
+            } else if (geckoEngine != null) {
+                geckoEngine.onResume();
+                geckoEngine.loadUrl(url);
             }
             updateKeyboardFocusable();
         });
@@ -1133,6 +1387,17 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
 
     public void destroyWebView() {
         d("destroyWebView preserving=" + preserving);
+        if (geckoEngine != null) {
+            if (geckoView != null && geckoView.getParent() != null) {
+                removeView(geckoView);
+            }
+            if (!preserving) {
+                geckoEngine.destroy();
+                geckoEngine = null;
+                geckoView = null;
+                onWebViewDestroyed(null);
+            }
+        }
         if (webView != null) {
             if (webView.getParent() != null) {
                 removeView(webView);
@@ -1158,11 +1423,16 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
                 location = null;
                 locationRequestContext = null;
             }
+        } else if (geckoEngine == null) {
+            isPageLoaded = false;
+            updateKeyboardFocusable();
         }
     }
 
     public void resetWebView() {
         webView = null;
+        geckoEngine = null;
+        geckoView = null;
     }
 
     public boolean isBackButtonVisible() {
@@ -1179,6 +1449,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             if (create) {
                 checkCreateWebView();
             }
+            if (geckoEngine != null) {
+                geckoEngine.evaluateJavascript(script);
+                return;
+            }
             if (webView == null) {
                 return;
             }
@@ -1191,6 +1465,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         if (id == NotificationCenter.didSetNewTheme) {
             if (webView != null) {
                 webView.setBackgroundColor(getColor(Theme.key_windowBackgroundWhite));
+            }
+            if (geckoEngine != null) {
+                geckoEngine.setBackgroundColor(getColor(Theme.key_windowBackgroundWhite));
+                geckoEngine.setPreferredColorScheme(Theme.isCurrentThemeDark() ? 1 : 0);
             }
             if (!flickerViewColorOverriden) {
                 flickerView.setColorFilter(new PorterDuffColorFilter(flickerViewColor = getColor(Theme.key_bot_loadingIcon), PorterDuff.Mode.SRC_IN));
@@ -1213,11 +1491,14 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     @Override
     public void updateColors() {
         try {
-            if (webView != null) {
-                final int color = getColor(Theme.key_windowBackgroundWhite);
-                if (color != themedWebViewBackgroundColor) {
-                    themedWebViewBackgroundColor = color;
+            final int color = getColor(Theme.key_windowBackgroundWhite);
+            if (color != themedWebViewBackgroundColor) {
+                themedWebViewBackgroundColor = color;
+                if (webView != null) {
                     webView.setBackgroundColor(color);
+                }
+                if (geckoEngine != null) {
+                    geckoEngine.setBackgroundColor(color);
                 }
             }
             if (!flickerViewColorOverriden && flickerView != null && flickerViewColor != getColor(Theme.key_bot_loadingIcon)) {
@@ -1242,6 +1523,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
             return;
         }
         d("notifyEvent " + event);
+        if (geckoEngine != null) {
+            geckoEngine.notifyTelegramEvent(event, eventData != null ? eventData.toString() : "null");
+            return;
+        }
         evaluateJs("window.Telegram.WebView.receiveEvent('" + event + "', " + eventData + ");", false);
     }
 
@@ -1254,13 +1539,14 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     }
 
     private WebRequestContext createRequestContext() {
-        return new WebRequestContext(this, webView, documentGeneration, restrictBridgeToOrigin, trustedOrigin);
+        return new WebRequestContext(this, webView, geckoEngine, documentGeneration, restrictBridgeToOrigin, trustedOrigin);
     }
 
     private boolean isRequestContextCurrent(WebRequestContext context) {
         return context != null
                 && context.owner == this
                 && context.webView == webView
+                && context.geckoEngine == geckoEngine
                 && context.documentGeneration == documentGeneration
                 && context.restrictToOrigin == restrictBridgeToOrigin
                 && (!context.restrictToOrigin
@@ -1270,7 +1556,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     }
 
     private boolean isTrustedDocumentCurrent() {
-        if (webView == null) {
+        if (webView == null && geckoEngine == null) {
             return false;
         }
         return !restrictBridgeToOrigin
@@ -1280,6 +1566,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
     private void notifyEvent_fast(String event, String eventData) {
         if (bot && !isTrustedDocumentCurrent()) {
             d("notifyEvent " + event + " dropped for untrusted document");
+            return;
+        }
+        if (geckoEngine != null) {
+            geckoEngine.notifyTelegramEvent(event, eventData != null ? eventData : "null");
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -1533,6 +1823,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
 
 
     public String getOriginHost() {
+        if (geckoEngine != null) {
+            final String url = geckoEngine.getCurrentUrl();
+            return getOriginHost(!TextUtils.isEmpty(url) ? url : mUrl);
+        }
         if (webView == null) return null;
         final String url = webView.getUrl();
         return getOriginHost(url);
@@ -2073,7 +2367,10 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
                 break;
             }
             case "web_app_ready": {
-                setPageLoaded(webView.getUrl(), true);
+                final String currentUrl = geckoEngine != null
+                        ? (!TextUtils.isEmpty(geckoEngine.getCurrentUrl()) ? geckoEngine.getCurrentUrl() : mUrl)
+                        : (webView != null ? webView.getUrl() : mUrl);
+                setPageLoaded(currentUrl, true);
                 break;
             }
             case "web_app_setup_main_button": {
@@ -3611,7 +3908,7 @@ public abstract class BotWebViewContainer extends FrameLayout implements Notific
         @JavascriptInterface
         public void resolveShare(String json, byte[] file, String fileName, String fileMimeType) {
             AndroidUtilities.runOnUIThread(() -> {
-                if (container == null) return;
+                if (container == null || webView == null) return;
                 if (System.currentTimeMillis() - container.lastClickMs > 10_000) {
                     webView.evaluateJS("window.navigator.__share__receive(\"security\")");
                     return;

@@ -926,4 +926,18 @@
     <string name="RG_Support_Claim_Failed">Could not sync supporter badge right now. Please check your connection.</string>
     <string name="RG_Support_Remove_Badge">Hide Supporter Badge</string>
     <string name="RG_Support_Removed">Supporter badge removed from your profile.</string>
+    <string name="RG_MiniAppEngine">Mini Apps Engine</string>
+    <string name="RG_MiniAppEngine_Gecko">GeckoView (Dynamic Module)</string>
+    <string name="RG_MiniAppEngine_WebView">System WebView (Isolated)</string>
+    <string name="RG_GeckoModule_Title">GeckoView Runtime Module</string>
+    <string name="RG_GeckoModule_Desc">Downloads GeckoView 150 on demand (~55 MB) with certificate verification. Base APK stays small; System WebView is used while unavailable.</string>
+    <string name="RG_GeckoModule_NotInstalled">Tap to download (~55 MB)</string>
+    <string name="RG_GeckoModule_Downloading">Downloading %1$d%%</string>
+    <string name="RG_GeckoModule_Extracting">Verifying &amp; unpacking…</string>
+    <string name="RG_GeckoModule_Installed">Installed (%1$d MB)</string>
+    <string name="RG_GeckoModule_Unsupported">Requires Android 8+ ARM</string>
+    <string name="RG_GeckoModule_RemoveTitle">Remove GeckoView Module?</string>
+    <string name="RG_GeckoModule_RemoveDesc">Mini Apps will automatically fall back to isolated System WebView. You can re-download the module anytime.</string>
+    <string name="RG_GeckoModule_Removed">GeckoView module removed.</string>
+    <string name="RG_GeckoModule_Ready">GeckoView module verified and ready!</string>
 </resources>

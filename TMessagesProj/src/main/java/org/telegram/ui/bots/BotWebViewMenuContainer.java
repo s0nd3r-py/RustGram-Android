@@ -294,6 +294,7 @@ public class BotWebViewMenuContainer extends FrameLayout implements Notification
             public void onWebViewCreated(MyWebView webView) {
                 super.onWebViewCreated(webView);
                 swipeContainer.setWebView(webView);
+                swipeContainer.setWebViewContainer(this);
             }
         };
         webViewContainer.setDelegate(webViewDelegate = new BotWebViewContainer.Delegate() {
@@ -997,6 +998,7 @@ public class BotWebViewMenuContainer extends FrameLayout implements Notification
             queryId = resultUrl.query_id;
             webViewContainer.loadUrl(currentAccount, resultUrl.url, resultUrl.same_origin);
             swipeContainer.setWebView(webViewContainer.getWebView());
+            swipeContainer.setWebViewContainer(webViewContainer);
 
             AndroidUtilities.runOnUIThread(pollRunnable, POLL_PERIOD);
         }
@@ -1097,6 +1099,7 @@ public class BotWebViewMenuContainer extends FrameLayout implements Notification
             public void onWebViewCreated(MyWebView webView) {
                 super.onWebViewCreated(webView);
                 swipeContainer.setWebView(webViewContainer.getWebView());
+                swipeContainer.setWebViewContainer(webViewContainer);
             }
         };
         webViewContainer.setDelegate(webViewDelegate);

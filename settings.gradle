@@ -1,5 +1,7 @@
 include ':TMessagesProj'
 include ':TMessagesProj_App'
+include ':miniapp_contract'
+include ':feature_geckoview'
 include ':TMessagesProj_AppHuawei'
 project(':TMessagesProj_AppHuawei').projectDir = new File(rootDir, 'variants/TMessagesProj_AppHuawei')
 include ':TMessagesProj_AppHockeyApp'
@@ -15,6 +17,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url 'https://maven.mozilla.org/maven2/' }
     }
 }
 

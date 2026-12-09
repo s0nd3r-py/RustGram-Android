@@ -2,7 +2,10 @@ package uz.unnarsx.cherrygram.preferences
 
 import android.view.View
 import me.s0nd3r.rustgram.core.RustEventDispatcher
+import me.s0nd3r.rustgram.web.GeckoModuleManager
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.LocaleController.formatString
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
@@ -23,8 +26,41 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     private val urlShieldRow = 3
     private val pingDcRow = 4
     private val deletedVaultRow = 5
+    private val miniAppEngineRow = 6
+    private val geckoModuleRow = 7
 
     private var dcPingSummary = "..."
+
+    private val geckoDownloadListener = object : GeckoModuleManager.DownloadListener {
+        override fun onStateChanged(
+            state: Int,
+            progressPercent: Int,
+            downloadedBytes: Long,
+            totalBytes: Long,
+            errorMessage: String?
+        ) {
+            listView?.adapter?.update(true)
+            if (state == GeckoModuleManager.STATE_READY) {
+                BulletinFactory.of(this@RustEnginePreferencesEntry)
+                    .createSuccessBulletin(getString(R.string.RG_GeckoModule_Ready))
+                    .show()
+            } else if (!errorMessage.isNullOrEmpty()) {
+                BulletinFactory.of(this@RustEnginePreferencesEntry)
+                    .createErrorBulletin(errorMessage)
+                    .show()
+            }
+        }
+    }
+
+    override fun onFragmentCreate(): Boolean {
+        GeckoModuleManager.addListener(geckoDownloadListener)
+        return super.onFragmentCreate()
+    }
+
+    override fun onFragmentDestroy() {
+        GeckoModuleManager.removeListener(geckoDownloadListener)
+        super.onFragmentDestroy()
+    }
 
     override fun getTitle(): CharSequence = getString(R.string.RG_Engine_Title)
 
@@ -57,6 +93,11 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 .setChecked(CherrygramCoreConfig.urlSafetyGuard)
         )
         items.add(UItem.asShadow(null))
+
+        items.add(UItem.asHeader(getString(R.string.RG_MiniAppEngine)))
+        items.add(UItem.asButton(miniAppEngineRow, getString(R.string.RG_MiniAppEngine), getMiniAppEngineName()))
+        items.add(UItem.asButton(geckoModuleRow, getString(R.string.RG_GeckoModule_Title), getGeckoModuleStatus()))
+        items.add(UItem.asShadow(getString(R.string.RG_GeckoModule_Desc)))
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
@@ -87,8 +128,70 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 CherrygramCoreConfig.urlSafetyGuard = !CherrygramCoreConfig.urlSafetyGuard
                 SettingsHelper.updateCheckState(view, CherrygramCoreConfig.urlSafetyGuard)
             }
+            miniAppEngineRow -> {
+                val ctx = context ?: return
+                val opts = arrayListOf(
+                    getString(R.string.RG_MiniAppEngine_Gecko),
+                    getString(R.string.RG_MiniAppEngine_WebView)
+                )
+                PopupHelper.show(opts, getString(R.string.RG_MiniAppEngine), CherrygramCoreConfig.miniAppEngineMode, ctx) { idx ->
+                    CherrygramCoreConfig.miniAppEngineMode = idx
+                    SettingsHelper.updateButtonValue(view, getMiniAppEngineName())
+                    if (idx == CherrygramCoreConfig.MINIAPP_ENGINE_GECKOVIEW &&
+                        GeckoModuleManager.getState(ctx) == GeckoModuleManager.STATE_NOT_INSTALLED
+                    ) {
+                        GeckoModuleManager.startDownload(ctx)
+                    }
+                }
+            }
+            geckoModuleRow -> handleGeckoModuleClick()
             pingDcRow -> runDcLatencyProbe(view)
             deletedVaultRow -> showVaultViewer()
+        }
+    }
+
+    private fun handleGeckoModuleClick() {
+        val ctx = context ?: ApplicationLoader.applicationContext ?: return
+        when (GeckoModuleManager.getState(ctx)) {
+            GeckoModuleManager.STATE_UNSUPPORTED -> {
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_GeckoModule_Unsupported)).show()
+            }
+            GeckoModuleManager.STATE_NOT_INSTALLED -> {
+                GeckoModuleManager.startDownload(ctx)
+            }
+            GeckoModuleManager.STATE_DOWNLOADING -> {
+                GeckoModuleManager.cancelDownload()
+            }
+            GeckoModuleManager.STATE_READY -> {
+                val act = parentActivity ?: return
+                AlertDialog.Builder(act)
+                    .setTitle(getString(R.string.RG_GeckoModule_RemoveTitle))
+                    .setMessage(getString(R.string.RG_GeckoModule_RemoveDesc))
+                    .setPositiveButton(getString(R.string.Delete)) { _, _ ->
+                        GeckoModuleManager.uninstall(ctx)
+                        BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_GeckoModule_Removed)).show()
+                    }
+                    .setNegativeButton(getString(R.string.Cancel), null)
+                    .show()
+            }
+        }
+    }
+
+    private fun getMiniAppEngineName(): String {
+        return when (CherrygramCoreConfig.miniAppEngineMode) {
+            CherrygramCoreConfig.MINIAPP_ENGINE_GECKOVIEW -> getString(R.string.RG_MiniAppEngine_Gecko)
+            else -> getString(R.string.RG_MiniAppEngine_WebView)
+        }
+    }
+
+    private fun getGeckoModuleStatus(): String {
+        val ctx = context ?: ApplicationLoader.applicationContext
+        return when (GeckoModuleManager.getState(ctx)) {
+            GeckoModuleManager.STATE_DOWNLOADING -> formatString(R.string.RG_GeckoModule_Downloading, GeckoModuleManager.getDownloadProgress())
+            GeckoModuleManager.STATE_EXTRACTING -> getString(R.string.RG_GeckoModule_Extracting)
+            GeckoModuleManager.STATE_READY -> formatString(R.string.RG_GeckoModule_Installed, GeckoModuleManager.getInstalledSizeMb(ctx).toInt())
+            GeckoModuleManager.STATE_UNSUPPORTED -> getString(R.string.RG_GeckoModule_Unsupported)
+            else -> getString(R.string.RG_GeckoModule_NotInstalled)
         }
     }
 

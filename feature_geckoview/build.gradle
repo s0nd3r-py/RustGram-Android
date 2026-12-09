@@ -1,0 +1,89 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id 'com.android.application'
+    id 'kotlin-android'
+}
+
+android {
+    namespace 'me.s0nd3r.rustgram.gecko'
+    compileSdk 36
+    buildToolsVersion = '36.0.0'
+
+    defaultConfig {
+        applicationId "me.s0nd3r.rustgram.gecko"
+        minSdk 26
+        targetSdk 36
+        versionCode project.hasProperty("APP_VERSION_CODE") ? Integer.parseInt(project.property("APP_VERSION_CODE").toString()) : Integer.parseInt(APP_VERSION_CODE)
+        versionName APP_VERSION_NAME
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlin {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    signingConfigs {
+        release {
+            storeFile file("../TMessagesProj/config/release.keystore")
+            storePassword project.findProperty("RELEASE_STORE_PASSWORD") ?: "rustgram_release_store"
+            keyAlias project.findProperty("RELEASE_KEY_ALIAS") ?: "rustgram"
+            keyPassword project.findProperty("RELEASE_KEY_PASSWORD") ?: "rustgram_release_key"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.release
+            minifyEnabled false
+            shrinkResources false
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            def abis = (project.findProperty("ABI_FILTERS")?.toString()?.split(',') ?: ["arm64-v8a", "armeabi-v7a"]) as String[]
+            include abis
+            universalApk false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach { output ->
+            def abi = output.getFilter(com.android.build.OutputFile.ABI) ?: "universal"
+            outputFileName = "RustGram-GeckoView-${abi}.apk"
+        }
+    }
+}
+
+configurations.matching { it.name.endsWith("RuntimeClasspath") }.configureEach {
+    exclude group: 'org.jetbrains.kotlin'
+    exclude group: 'androidx.core'
+    exclude group: 'androidx.annotation'
+    exclude group: 'androidx.collection'
+    exclude group: 'androidx.lifecycle'
+    exclude group: 'androidx.savedstate'
+    exclude group: 'androidx.versionedparcelable'
+}
+
+dependencies {
+    compileOnly project(':miniapp_contract')
+    implementation 'org.mozilla.geckoview:geckoview-omni:150.0.20260511200624'
+}

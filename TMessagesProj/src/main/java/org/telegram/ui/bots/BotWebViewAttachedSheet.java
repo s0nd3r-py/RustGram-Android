@@ -446,6 +446,7 @@ public class BotWebViewAttachedSheet implements NotificationCenter.NotificationC
             public void onWebViewCreated(MyWebView webView) {
                 super.onWebViewCreated(webView);
                 swipeContainer.setWebView(webViewContainer.getWebView());
+                swipeContainer.setWebViewContainer(webViewContainer);
             }
         };
         webViewContainer.setDelegate(new BotWebViewContainer.Delegate() {

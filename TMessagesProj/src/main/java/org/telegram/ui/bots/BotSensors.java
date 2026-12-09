@@ -30,13 +30,43 @@ public class BotSensors {
     }
 
     private BotWebViewContainer.MyWebView webView;
+    private BotWebViewContainer container;
+
     public void attachWebView(BotWebViewContainer.MyWebView webView) {
         this.webView = webView;
     }
+
+    public void attachContainer(BotWebViewContainer container) {
+        this.container = container;
+    }
+
     public void detachWebView(BotWebViewContainer.MyWebView webView) {
         if (this.webView == webView) {
             this.webView = null;
-            pause();
+            if (container == null) {
+                pause();
+            }
+        }
+    }
+
+    public void detachContainer(BotWebViewContainer container) {
+        if (this.container == container) {
+            this.container = null;
+            if (webView == null) {
+                pause();
+            }
+        }
+    }
+
+    private boolean hasTarget() {
+        return webView != null || container != null;
+    }
+
+    private void dispatchSensorEvent(String eventName, JSONObject eventData) {
+        if (webView != null) {
+            webView.evaluateJS("window.Telegram.WebView.receiveEvent('" + eventName + "', " + eventData + ");");
+        } else if (container != null) {
+            container.notifyEvent(eventName, eventData);
         }
     }
 
@@ -261,7 +291,7 @@ public class BotSensors {
                 AndroidUtilities.cancelRunOnUIThread(accelerometerListenerPostponed);
                 accelerometerListenerPostponed = null;
             }
-            if (paused || webView == null) return;
+            if (paused || !hasTarget()) return;
             final long now = System.currentTimeMillis();
             final long diff = now - lastTime;
             xyz = event.values;
@@ -273,7 +303,7 @@ public class BotSensors {
         }
 
         public void post() {
-            if (webView == null) return;
+            if (!hasTarget()) return;
             if (xyz == null) return;
             lastTime = System.currentTimeMillis();
             try {
@@ -281,7 +311,7 @@ public class BotSensors {
                 eventData.put("x", -xyz[0]);
                 eventData.put("y", -xyz[1]);
                 eventData.put("z", -xyz[2]);
-                webView.evaluateJS("window.Telegram.WebView.receiveEvent('" + "accelerometer_changed" + "', " + eventData + ");");
+                dispatchSensorEvent("accelerometer_changed", eventData);
             } catch (Exception e) {}
         }
 
@@ -304,7 +334,7 @@ public class BotSensors {
                 AndroidUtilities.cancelRunOnUIThread(gyroscopeListenerPostponed);
                 gyroscopeListenerPostponed = null;
             }
-            if (paused || webView == null) return;
+            if (paused || !hasTarget()) return;
             captured[0] += event.values[0];
             captured[1] += event.values[1];
             captured[2] += event.values[2];
@@ -318,7 +348,7 @@ public class BotSensors {
         }
 
         public void post() {
-            if (webView == null) return;
+            if (!hasTarget()) return;
             lastTime = System.currentTimeMillis();
             final float[] xyz = captured;
             try {
@@ -330,7 +360,7 @@ public class BotSensors {
 //                eventData.put("x", xyz[2]);
 //                eventData.put("y", xyz[0]);
 //                eventData.put("z", xyz[1]);
-                webView.evaluateJS("window.Telegram.WebView.receiveEvent('" + "gyroscope_changed" + "', " + eventData + ");");
+                dispatchSensorEvent("gyroscope_changed", eventData);
             } catch (Exception e) {}
             captured[0] = 0;
             captured[1] = 0;
@@ -356,7 +386,7 @@ public class BotSensors {
                 AndroidUtilities.cancelRunOnUIThread(absoluteOrientationListenerPostponed);
                 absoluteOrientationListenerPostponed = null;
             }
-            if (paused || webView == null) return;
+            if (paused || !hasTarget()) return;
             final long now = System.currentTimeMillis();
             final long diff = now - lastTime;
             if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER)
@@ -372,7 +402,7 @@ public class BotSensors {
 
         public void post() {
             if (gravity == null || geomagnetic == null) return;
-            if (webView == null) return;
+            if (!hasTarget()) return;
             lastTime = System.currentTimeMillis();
             float R[] = new float[9];
             float I[] = new float[9];
@@ -385,7 +415,7 @@ public class BotSensors {
                     eventData.put("alpha", -orientation[0]);
                     eventData.put("beta",  -orientation[1]);
                     eventData.put("gamma", orientation[2]);
-                    webView.evaluateJS("window.Telegram.WebView.receiveEvent('" + "device_orientation_changed" + "', " + eventData + ");");
+                    dispatchSensorEvent("device_orientation_changed", eventData);
                 } catch (Exception e) {}
             }
         }
@@ -406,7 +436,7 @@ public class BotSensors {
                 AndroidUtilities.cancelRunOnUIThread(relativeOrientationListenerPostponed);
                 relativeOrientationListenerPostponed = null;
             }
-            if (paused || webView == null) return;
+            if (paused || !hasTarget()) return;
             final long now = System.currentTimeMillis();
             final long diff = now - lastTime;
             if (diff < relativeOrientationDesiredRefreshRate) {
@@ -424,7 +454,7 @@ public class BotSensors {
 
         public void post() {
             if (values == null) return;
-            if (webView == null) return;
+            if (!hasTarget()) return;
             lastTime = System.currentTimeMillis();
             if (mDeviceRotationMatrix == null) {
                 mDeviceRotationMatrix = new float[9];
@@ -450,7 +480,7 @@ public class BotSensors {
                 eventData.put("alpha", -orientation[0]);
                 eventData.put("beta",  -orientation[1]);
                 eventData.put("gamma", orientation[2]);
-                webView.evaluateJS("window.Telegram.WebView.receiveEvent('" + "device_orientation_changed" + "', " + eventData + ");");
+                dispatchSensorEvent("device_orientation_changed", eventData);
             } catch (Exception e) {}
         }
 

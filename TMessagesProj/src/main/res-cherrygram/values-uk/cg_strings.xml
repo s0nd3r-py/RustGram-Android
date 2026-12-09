@@ -613,4 +613,18 @@
     <string name="RG_Worker_CheckPing">Перевірити з\'єднання</string>
     <string name="RG_Worker_PingOk">З\'єднання ОК · %1$d мс</string>
     <string name="RG_Worker_PingFail">Помилка підключення</string>
+    <string name="RG_MiniAppEngine">Рушій Mini Apps</string>
+    <string name="RG_MiniAppEngine_Gecko">GeckoView (модуль за вимогою)</string>
+    <string name="RG_MiniAppEngine_WebView">System WebView (ізольований)</string>
+    <string name="RG_GeckoModule_Title">Модуль GeckoView</string>
+    <string name="RG_GeckoModule_Desc">Завантажує GeckoView 150 за вимогою (~55 МБ) з перевіркою підпису RustGram. Базовий APK не збільшується; доки модуль не завантажено, працює System WebView.</string>
+    <string name="RG_GeckoModule_NotInstalled">Натисніть для завантаження (~55 МБ)</string>
+    <string name="RG_GeckoModule_Downloading">Завантаження %1$d%%</string>
+    <string name="RG_GeckoModule_Extracting">Перевірка та розпакування…</string>
+    <string name="RG_GeckoModule_Installed">Встановлено (%1$d МБ)</string>
+    <string name="RG_GeckoModule_Unsupported">Потрібен Android 8+ ARM</string>
+    <string name="RG_GeckoModule_RemoveTitle">Видалити модуль GeckoView?</string>
+    <string name="RG_GeckoModule_RemoveDesc">Mini Apps автоматично перейдуть на ізольований System WebView. Модуль можна завантажити знову будь-коли.</string>
+    <string name="RG_GeckoModule_Removed">Модуль GeckoView видалено.</string>
+    <string name="RG_GeckoModule_Ready">Модуль GeckoView перевірено та готово!</string>
 </resources>

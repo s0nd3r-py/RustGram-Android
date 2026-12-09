@@ -123,6 +123,9 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     var urlSafetyGuard by sharedPreferences.boolean("RG_UrlSafetyGuard", true)
     var filterZalgo by sharedPreferences.boolean("RG_FilterZalgo", true)
     var archiveOnPull by sharedPreferences.boolean("RG_ArchiveOnPull", false)
+    const val MINIAPP_ENGINE_GECKOVIEW = 0
+    const val MINIAPP_ENGINE_WEBVIEW = 1
+    var miniAppEngineMode by sharedPreferences.int("RG_MiniAppEngineMode", MINIAPP_ENGINE_GECKOVIEW)
     var forceFound by sharedPreferences.boolean("CG_ForceFound", false)
     var minCherryVersion by sharedPreferences.string("CG_Min_Cherry_Version", "0")
     var minCherryVersionGP by sharedPreferences.string("CG_Min_Cherry_Version_GP", "0")

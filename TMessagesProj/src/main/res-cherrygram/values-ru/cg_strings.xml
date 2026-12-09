@@ -917,4 +917,18 @@
     <string name="RG_Support_Claim_Failed">Не удалось синхронизировать значок. Проверьте подключение к сети.</string>
     <string name="RG_Support_Remove_Badge">Скрыть значок саппортера</string>
     <string name="RG_Support_Removed">Значок саппортера удалён из профиля.</string>
+    <string name="RG_MiniAppEngine">Движок Mini Apps</string>
+    <string name="RG_MiniAppEngine_Gecko">GeckoView (модуль по требованию)</string>
+    <string name="RG_MiniAppEngine_WebView">System WebView (изолированный)</string>
+    <string name="RG_GeckoModule_Title">Модуль GeckoView</string>
+    <string name="RG_GeckoModule_Desc">Загружает GeckoView 150 по требованию (~55 МБ) с проверкой подписи RustGram. Базовый APK не раздувается; пока модуль не скачан, работает System WebView.</string>
+    <string name="RG_GeckoModule_NotInstalled">Нажмите для загрузки (~55 МБ)</string>
+    <string name="RG_GeckoModule_Downloading">Загрузка %1$d%%</string>
+    <string name="RG_GeckoModule_Extracting">Проверка и распаковка…</string>
+    <string name="RG_GeckoModule_Installed">Установлен (%1$d МБ)</string>
+    <string name="RG_GeckoModule_Unsupported">Нужен Android 8+ ARM</string>
+    <string name="RG_GeckoModule_RemoveTitle">Удалить модуль GeckoView?</string>
+    <string name="RG_GeckoModule_RemoveDesc">Mini Apps автоматически перейдут на изолированный System WebView. Модуль можно скачать заново в любой момент.</string>
+    <string name="RG_GeckoModule_Removed">Модуль GeckoView удалён.</string>
+    <string name="RG_GeckoModule_Ready">Модуль GeckoView проверен и готов к работе!</string>
 </resources>

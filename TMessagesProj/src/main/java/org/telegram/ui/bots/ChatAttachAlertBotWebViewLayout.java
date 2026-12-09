@@ -161,9 +161,10 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
             parentAlert.baseFragment.presentFragment(new ChatActivity(bundle));
             parentAlert.dismiss();
         } else if (id == R.id.menu_reload_page) {
-            if (webViewContainer.getWebView() != null) {
-                webViewContainer.getWebView().animate().cancel();
-                webViewContainer.getWebView().animate().alpha(0).start();
+            View activeView = webViewContainer.getActiveEngineView();
+            if (activeView != null) {
+                activeView.animate().cancel();
+                activeView.animate().alpha(0).start();
             }
 
             progressView.setLoadProgress(0);
@@ -222,6 +223,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
             public void onWebViewCreated(MyWebView webView) {
                 super.onWebViewCreated(webView);
                 swipeContainer.setWebView(webView);
+                swipeContainer.setWebViewContainer(this);
             }
         };
         swipeContainer = new WebViewSwipeContainer(context) {
@@ -774,6 +776,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
         private boolean flingInProgress;
 
         private BotWebViewContainer.MyWebView webView;
+        private BotWebViewContainer webViewContainer;
 
         private Runnable scrollListener;
         private Runnable scrollEndListener;
@@ -845,7 +848,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
                     }
                     final float distance = AndroidUtilities.distance(e1.getX(), e1.getY(), e2.getX(), e2.getY());
                     final float time = e2.getEventTime() - e1.getEventTime();
-                    if (velocityY >= dp(650) && (distance > dp(200) || (time > 250)) && (webView == null || webView.getScrollY() == 0)) {
+                    if (velocityY >= dp(650) && (distance > dp(200) || (time > 250)) && getTargetScrollY() == 0) {
                         flingInProgress = true;
 
                         if (swipeOffsetY >= swipeStickyRange || fullsize) {
@@ -872,7 +875,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
                     if (!isScrolling && !isSwipeDisallowed && allowSwipes && (!shouldWaitWebViewScroll || swipeOffsetY != -offsetY + topActionBarOffsetY || allowingScroll(false))) {
                         if (isKeyboardVisible.provide(null) && swipeOffsetY == -offsetY + topActionBarOffsetY) {
                             isSwipeDisallowed = true;
-                        } else if (Math.abs(distanceY) >= touchSlop && Math.abs(distanceY) * 1.5f >= Math.abs(distanceX) && (swipeOffsetY != -offsetY + topActionBarOffsetY || webView == null || distanceY < 0 && webView.getScrollY() == 0)) {
+                        } else if (Math.abs(distanceY) >= touchSlop && Math.abs(distanceY) * 1.5f >= Math.abs(distanceX) && (swipeOffsetY != -offsetY + topActionBarOffsetY || (webView == null && (webViewContainer == null || !webViewContainer.isUsingExternalEngine())) || distanceY < 0 && getTargetScrollY() == 0)) {
                             isScrolling = true;
 
                             MotionEvent ev = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, 0, 0, 0);
@@ -882,7 +885,7 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
                             ev.recycle();
 
                             return true;
-                        } else if (webView != null && webView.canScrollHorizontally(distanceX >= 0 ? 1 : -1) || Math.abs(distanceX) >= touchSlop && Math.abs(distanceX) * 1.5f >= Math.abs(distanceY)) {
+                        } else if (canTargetScrollHorizontally(distanceX >= 0 ? 1 : -1) || Math.abs(distanceX) >= touchSlop && Math.abs(distanceX) * 1.5f >= Math.abs(distanceY)) {
                             isSwipeDisallowed = true;
                         }
                     }
@@ -963,6 +966,27 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
 
         public void setWebView(BotWebViewContainer.MyWebView webView) {
             this.webView = webView;
+        }
+
+        public void setWebViewContainer(BotWebViewContainer webViewContainer) {
+            this.webViewContainer = webViewContainer;
+        }
+
+        private int getTargetScrollY() {
+            if (webView != null) {
+                return webView.getScrollY();
+            }
+            if (webViewContainer != null) {
+                return webViewContainer.getEngineScrollY();
+            }
+            return 0;
+        }
+
+        private boolean canTargetScrollHorizontally(int direction) {
+            if (webView != null) {
+                return webView.canScrollHorizontally(direction);
+            }
+            return webViewContainer != null && webViewContainer.canEngineScrollHorizontally(direction);
         }
 
         public void setTopActionBarOffsetY(float topActionBarOffsetY) {

@@ -187,6 +187,10 @@
 -dontoptimize
 
 -keep class me.s0nd3r.rustgram.core.** { *; }
+-keep class me.s0nd3r.rustgram.web.** { *; }
+-keep class org.mozilla.gecko.process.GeckoChildProcessServices* { *; }
+-keep class org.mozilla.gecko.media.MediaManager { *; }
+-keep class org.mozilla.gecko.crashhelper.CrashHelper { *; }
 -keep class com.sun.jna.** { *; }
 -keep class * extends com.sun.jna.** { *; }
 -dontwarn com.sun.jna.**

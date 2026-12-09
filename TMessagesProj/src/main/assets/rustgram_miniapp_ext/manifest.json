@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "name": "RustGram MiniApp Bridge",
+  "version": "1.0",
+  "description": "TelegramWebviewProxy bridge for RustGram GeckoView Mini Apps",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "miniapp@rustgram.app"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "permissions": [
+    "nativeMessaging",
+    "geckoViewAddons",
+    "<all_urls>"
+  ]
+}

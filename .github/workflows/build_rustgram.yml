@@ -311,14 +311,14 @@ jobs:
               -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
           fi
 
-      - name: Build RustGram Release APK
+      - name: Build RustGram Release APKs
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
           GRADLE_OPTS: "-Xmx4g -XX:+UseParallelGC"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
+          ./gradlew :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
             -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
             -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
@@ -329,7 +329,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RustGram-Release-APK
-          path: TMessagesProj_App/**/*.apk
+          path: |
+            TMessagesProj_App/**/*.apk
+            feature_geckoview/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Create GitHub Release
@@ -337,5 +339,7 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: RustGram Build ${{ github.run_number }}
-          files: TMessagesProj_App/**/*.apk
+          files: |
+            TMessagesProj_App/**/*.apk
+            feature_geckoview/build/outputs/apk/release/*.apk
           generate_release_notes: true

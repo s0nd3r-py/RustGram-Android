@@ -507,8 +507,10 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
             public void onWebViewCreated(MyWebView webView) {
                 super.onWebViewCreated(webView);
                 swipeContainer.setWebView(webView);
+                swipeContainer.setWebViewContainer(this);
                 if (sensors != null) {
                     sensors.attachWebView(webView);
+                    sensors.attachContainer(this);
                 }
                 fullscreenButtons.setWebView(webView);
                 updateWebViewBackgroundColor();
@@ -518,6 +520,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
             public void onWebViewDestroyed(MyWebView webView) {
                 if (sensors != null) {
                     sensors.detachWebView(webView);
+                    sensors.detachContainer(this);
                 }
                 fullscreenButtons.setWebView(null);
             }
@@ -861,6 +864,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                 if (sensors == null) {
                     sensors = new BotSensors(context, botId);
                     sensors.attachWebView(webViewContainer.getWebView());
+                    sensors.attachContainer(webViewContainer);
                 }
                 return sensors;
             }
@@ -1819,9 +1823,10 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                 webViewContainer.onSettingsButtonPressed();
             })
             .add(R.drawable.msg_retry, LocaleController.getString(R.string.BotWebViewReloadPage), () -> {
-                if (webViewContainer.getWebView() != null) {
-                    webViewContainer.getWebView().animate().cancel();
-                    webViewContainer.getWebView().animate().alpha(0).start();
+                View activeView = webViewContainer.getActiveEngineView();
+                if (activeView != null) {
+                    activeView.animate().cancel();
+                    activeView.animate().alpha(0).start();
                 }
 
                 progressView.setLoadProgress(0);
@@ -2821,10 +2826,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
             swipeContainer.addView(errorContainer = new ArticleViewer.ErrorContainer(getContext()), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             errorContainer.setTranslationY(-1);
             errorContainer.buttonView.setOnClickListener(v -> {
-                BotWebViewContainer.MyWebView webView = webViewContainer.getWebView();
-                if (webView != null) {
-                    webView.reload();
-                }
+                webViewContainer.reloadActiveEngine();
             });
             errorContainer.setBackgroundColor(backgroundPaint.getColor());
             AndroidUtilities.updateViewVisibilityAnimated(errorContainer, errorShown, 1f, false);
