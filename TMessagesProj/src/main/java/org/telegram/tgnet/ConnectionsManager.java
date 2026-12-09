@@ -1549,7 +1549,10 @@ public class ConnectionsManager extends BaseController {
 
     @Keep
     public static void onCaptchaCheck(final int currentAccount, final int requestToken, final int generation, final String action, final String key_id) {
-//        AndroidUtilities.runOnUIThread(() -> CaptchaController.request(currentAccount, requestToken, generation, action, key_id));
+        AndroidUtilities.runOnUIThread(() -> {
+            FileLog.d("account" + currentAccount + ": server requests captcha check action=" + action + " gen=" + generation);
+            org.telegram.messenger.CaptchaController.request(currentAccount, requestToken, generation, action, key_id);
+        });
     }
 
     public static native byte[] nativeTestGenerateClientHello(String domain);

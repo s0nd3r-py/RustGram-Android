@@ -241,10 +241,6 @@ android {
         def rustBuildNumber = project.hasProperty("RUSTGRAM_BUILD_NUMBER") ? Integer.parseInt(project.property("RUSTGRAM_BUILD_NUMBER").toString()) : 0
         def tgAppId = (System.getenv("TELEGRAM_APP_ID") ?: (project.hasProperty("TELEGRAM_APP_ID") ? project.property("TELEGRAM_APP_ID") : "4")).toString().trim()
         def tgAppHash = (System.getenv("TELEGRAM_APP_HASH") ?: (project.hasProperty("TELEGRAM_APP_HASH") ? project.property("TELEGRAM_APP_HASH") : "014b35b6184100b085b0d0572f9b5103")).toString().trim()
-        if (tgAppId == "33113944") {
-            tgAppId = "4"
-            tgAppHash = "014b35b6184100b085b0d0572f9b5103"
-        }
 
         buildConfigField "int", "TELEGRAM_APP_ID", "${tgAppId}"
         buildConfigField "String", "TELEGRAM_APP_HASH", "\"${tgAppHash}\""

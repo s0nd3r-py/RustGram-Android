@@ -69,7 +69,7 @@ public class BuildVars {
         } else {
             APP_HASH = (BuildConfig.TELEGRAM_APP_HASH != null && !BuildConfig.TELEGRAM_APP_HASH.isEmpty()) ? BuildConfig.TELEGRAM_APP_HASH : Extra.INSTANCE.getAppHash();
         }
-        if (APP_ID <= 0 || APP_ID == 33113944) {
+        if (APP_ID <= 0) {
             APP_ID = 4;
             APP_HASH = "014b35b6184100b085b0d0572f9b5103";
         }

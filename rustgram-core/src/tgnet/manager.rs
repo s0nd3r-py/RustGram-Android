@@ -3075,9 +3075,9 @@ impl ConnectionsManagerActor {
             {
                 discard_response = true;
                 let rest = &err_text["RECAPTCHA_CHECK_".len()..];
-                if let Some(us) = rest.find('_') {
+                if let Some((us, sep_len)) = rest.find("__").map(|i| (i, 2)).or_else(|| rest.find('_').map(|i| (i, 1))) {
                     let action = &rest[..us];
-                    let key_id = rest.get(us + 2..).unwrap_or("");
+                    let key_id = rest.get(us + sep_len..).unwrap_or("");
                     req.awaiting_integrity_check = false;
                     req.awaiting_captcha_check = true;
                     req.captcha_check_generation += 1;
@@ -4434,6 +4434,7 @@ impl ConnectionsManagerActor {
                     },
                     None => break,
                 };
+                let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
                 let (frame_mid, frame_seq, frame_body) = if chunk.len() == 1 {
                     let single = chunk.pop().unwrap();
                     let msg_time = ((single.0 as f64) / 4_294_967_296.0 * 1000.0) as i64;
@@ -4452,7 +4453,6 @@ impl ConnectionsManagerActor {
                     (container_mid, container_seq, wrapped)
                 };
 
-                let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
                 let encrypted_res = {
                     let Some(dc) = self.datacenters.get_mut(&dc_id) else { break; };
                     let salt = dc.get_server_salt(is_media, now_sec);

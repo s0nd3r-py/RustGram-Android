@@ -3000,13 +3000,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             }
                             if (checkPermissions) {
                                 permissionsItems.clear();
+                                SharedPreferences permissionsPrefs = MessagesController.getGlobalMainSettings();
                                 if (!allowCall) {
                                     permissionsItems.add(Manifest.permission.READ_PHONE_STATE);
                                 }
                                 if (!allowCancelCall) {
                                     permissionsItems.add(Manifest.permission.CALL_PHONE);
                                 }
-                                if (!allowReadCallLog) {
+                                if (!allowReadCallLog && (!permissionsPrefs.getBoolean("login_call_log_prompted", false) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG))) {
                                     permissionsItems.add(Manifest.permission.READ_CALL_LOG);
                                 }
                                 if (!allowReadPhoneNumbers && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -3015,7 +3016,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                 if (!permissionsItems.isEmpty()) {
                                     confirmView.dismiss();
                                     needHideProgress(false);
-                                    SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+                                    SharedPreferences preferences = permissionsPrefs;
                                     if (getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE)) {
                                         preferences.edit().putBoolean("firstlogin", false).apply();
                                         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
@@ -3031,6 +3032,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     } else {
                                         boolean requested = false;
                                         try {
+                                            if (permissionsItems.contains(Manifest.permission.READ_CALL_LOG)) {
+                                                preferences.edit().putBoolean("login_call_log_prompted", true).apply();
+                                            }
                                             getParentActivity().requestPermissions(permissionsItems.toArray(new String[0]), 6);
                                             requested = true;
                                         } catch (Exception e) {
@@ -3078,20 +3082,21 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 }
                 if (checkPermissions) {
                     permissionsItems.clear();
+                    SharedPreferences permissionsPrefs = MessagesController.getGlobalMainSettings();
                     if (!allowCall) {
                         permissionsItems.add(Manifest.permission.READ_PHONE_STATE);
                     }
                     if (!allowCancelCall) {
                         permissionsItems.add(Manifest.permission.CALL_PHONE);
                     }
-                    if (!allowReadCallLog) {
+                    if (!allowReadCallLog && (!permissionsPrefs.getBoolean("login_call_log_prompted", false) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG))) {
                         permissionsItems.add(Manifest.permission.READ_CALL_LOG);
                     }
                     if (!allowReadPhoneNumbers && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         permissionsItems.add(Manifest.permission.READ_PHONE_NUMBERS);
                     }
                     if (!permissionsItems.isEmpty()) {
-                        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
+                        SharedPreferences preferences = permissionsPrefs;
 //                        if (preferences.getBoolean("firstlogin", true) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE) || getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_CALL_LOG)) {
                         if (getParentActivity().shouldShowRequestPermissionRationale(Manifest.permission.READ_PHONE_STATE)) {
                             preferences.edit().putBoolean("firstlogin", false).apply();
@@ -3120,6 +3125,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             needHideProgress(false);
                             boolean requested = false;
                             try {
+                                if (permissionsItems.contains(Manifest.permission.READ_CALL_LOG)) {
+                                    preferences.edit().putBoolean("login_call_log_prompted", true).apply();
+                                }
                                 getParentActivity().requestPermissions(permissionsItems.toArray(new String[0]), 6);
                                 requested = true;
                             } catch (Exception e) {
@@ -3346,9 +3354,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         } else if (error.text.contains("FLOOD_WAIT")) {
                             needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString("FloodWait", R.string.FloodWait));
                         } else if (error.code != -1000) {
-                            AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber);
+                            if (AlertsCreator.processError(currentAccount, error, LoginActivity.this, req, phoneInputData.phoneNumber) == null) {
+                                needShowAlert(getString(R.string.CG_AppName), getString(R.string.ErrorOccurred) + " (" + error.code + "): " + error.text);
+                            }
                         } else {
-                            needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), error.text);
+                            needShowAlert(getString(R.string.CG_AppName), error.text);
                         }
                     } else {
                         needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), getString(R.string.ErrorOccurred) + " (" + error.code + ")");
@@ -4060,13 +4070,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                         bundle.putString("password", Utilities.bytesToHex(data.toByteArray()));
                         setPage(VIEW_PASSWORD, true, bundle, false);
                     } else {
-                        needShowAlert(LocaleController.getString(R.string.AppName), error.text);
+                        needShowAlert(LocaleController.getString(R.string.CG_AppName), error.text);
                     }
                 }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
             } else if (errorText.startsWith("FLOOD_WAIT")) {
-                needShowAlert(LocaleController.getString(R.string.AppName), LocaleController.getString(R.string.FloodWait));
+                needShowAlert(LocaleController.getString(R.string.CG_AppName), LocaleController.getString(R.string.FloodWait));
             } else {
-                needShowAlert(LocaleController.getString(R.string.AppName), errorText);
+                needShowAlert(LocaleController.getString(R.string.CG_AppName), errorText);
             }
         }
 
@@ -4663,7 +4673,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                         mailer.putExtra(Intent.EXTRA_TEXT, body.toString());
                                         getContext().startActivity(Intent.createChooser(mailer, "Send email..."));
                                     } catch (Exception e) {
-                                        needShowAlert(getString(R.string.AppName), getString("NoMailInstalled", R.string.NoMailInstalled));
+                                        needShowAlert(getString(R.string.CG_AppName), getString("NoMailInstalled", R.string.NoMailInstalled));
                                     }
                                 })
                                 .setPositiveButton(getString(R.string.Close), null)
@@ -10696,7 +10706,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             mailer.putExtra(Intent.EXTRA_TEXT, body.toString());
                             getContext().startActivity(Intent.createChooser(mailer, "Send email..."));
                         } catch (Exception e) {
-                            needShowAlert(getString(R.string.AppName), getString("NoMailInstalled", R.string.NoMailInstalled));
+                            needShowAlert(getString(R.string.CG_AppName), getString("NoMailInstalled", R.string.NoMailInstalled));
                         }
                     })
                     .setGravity(Gravity.RIGHT)
@@ -11079,6 +11089,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 () -> Browser.openUrl(getContext(), Constants.CG_PRIVACY_URL)
         );
         privacyBox = new CheckBoxCell(context, 2);
+        privacyBox.setMultiline(true);
         privacyBox.setText(privacyText, "", privacyAccepted, false);
         privacyBox.setOnClickListener(v -> {
             if (getParentActivity() == null) {
@@ -11087,7 +11098,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             privacyAccepted = !privacyAccepted;
             privacyBox.setChecked(privacyAccepted, true);
         });
-        parent.addView(privacyBox, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP, 16, 0, 16 + (LocaleController.isRTL && AndroidUtilities.isSmallScreen() ? 56 : 0), 0));
+        parent.addView(privacyBox, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, LocaleController.isRTL ? 88 : 16, 4, LocaleController.isRTL ? 16 : 88, 4));
     }
 
     private void updatePrivacyBoxState() {
@@ -11109,9 +11120,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
         privacyBox.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         AndroidUtilities.shakeViewSpring(privacyBox, 5);
-        BulletinFactory.of(slideViewsContainer, null)
-                .createSimpleBulletin(R.raw.info, getString(R.string.CG_PrivacyNotAccepted))
-                .show();
         if (getParentActivity() != null && !getParentActivity().isFinishing()) {
             CharSequence message = AndroidUtilities.replaceSingleTag(
                     getString(R.string.CG_PrivacyAccept),
@@ -11131,6 +11139,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             });
             builder.setNegativeButton(getString(R.string.Cancel), null);
             showDialog(builder.create());
+        } else {
+            BulletinFactory.of(slideViewsContainer, null)
+                    .createSimpleBulletin(R.raw.info, getString(R.string.CG_PrivacyNotAccepted))
+                    .show();
         }
         return false;
     }

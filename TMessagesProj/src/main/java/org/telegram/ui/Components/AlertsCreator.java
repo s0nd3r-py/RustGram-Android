@@ -344,7 +344,7 @@ public class AlertsCreator {
     }
 
     public static Dialog processError(int currentAccount, TLRPC.TL_error error, BaseFragment fragment, TLObject request, Object... args) {
-        if (error == null || error.code == 406 || error.text == null) {
+        if (error == null || error.text == null || (error.code == 406 && !(request instanceof TLRPC.TL_auth_sendCode))) {
             return null;
         }
         if ("BALANCE_TOO_LOW".equalsIgnoreCase(error.text)) {
@@ -706,6 +706,8 @@ public class AlertsCreator {
             }
         } else if (request instanceof TLRPC.TL_payments_assignPlayMarketTransaction) {
             showSimpleAlert(fragment, LocaleController.getString(R.string.PaymentConfirmationError) + "\n" + error.text);
+        } else if (request instanceof TLRPC.TL_auth_sendCode) {
+            return showSimpleAlert(fragment, LocaleController.getString(R.string.CG_AppName), LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text + " (" + error.code + ")");
         }
 
         return null;

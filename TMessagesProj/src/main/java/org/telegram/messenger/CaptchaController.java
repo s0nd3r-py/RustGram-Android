@@ -1,4 +1,4 @@
-/*package org.telegram.messenger;
+package org.telegram.messenger;
 
 import android.app.Activity;
 
@@ -40,40 +40,48 @@ public class CaptchaController {
             return;
         }
 
-        Recaptcha.getTasksClient(activity.getApplication(), key_id)
-            .addOnSuccessListener(client -> {
-                client.executeTask(getAction(action))
-                    .addOnSuccessListener(token -> {
-                        if (BuildVars.LOGS_ENABLED) {
-                            final String tokenPreview = token == null
-                                ? "null"
-                                : token.substring(0, Math.min(24, token.length())) + "...";
+        try {
+            Recaptcha.getTasksClient(activity.getApplication(), key_id)
+                .addOnSuccessListener(client -> {
+                    client.executeTask(getAction(action))
+                        .addOnSuccessListener(token -> {
+                            if (BuildVars.LOGS_ENABLED) {
+                                final String tokenPreview = token == null
+                                    ? "null"
+                                    : token.substring(0, Math.min(24, token.length())) + "...";
 
-                            FileLog.d("CaptchaController: got token for account=" + currentAccount
-                                + ", request=" + requestToken
-                                + ", generation=" + generation
-                                + ", token=" + tokenPreview
-                                + ", length=" + (token == null ? 0 : token.length()));
-                        }
+                                FileLog.d("CaptchaController: got token for account=" + currentAccount
+                                    + ", request=" + requestToken
+                                    + ", generation=" + generation
+                                    + ", token=" + tokenPreview
+                                    + ", length=" + (token == null ? 0 : token.length()));
+                            }
 
-                        if (token == null) {
-                            finalRequest.done("RECAPTCHA_FAILED_TOKEN_NULL");
-                        } else {
-                            finalRequest.done(token);
-                        }
-                    })
-                    .addOnFailureListener(e -> {
-                        FileLog.e("CaptchaController: executeTask failure", e);
-                        finalRequest.done("RECAPTCHA_FAILED_TASK_EXCEPTION_" + formatException(e));
-                    });
-            })
-            .addOnFailureListener(e -> {
-                FileLog.e("CaptchaController: getTasksClient failure", e);
-                finalRequest.done("RECAPTCHA_FAILED_GETCLIENT_EXCEPTION_" + formatException(e));
-            });
+                            if (token == null) {
+                                finalRequest.done("RECAPTCHA_FAILED_TOKEN_NULL");
+                            } else {
+                                finalRequest.done(token);
+                            }
+                        })
+                        .addOnFailureListener(e -> {
+                            FileLog.e("CaptchaController: executeTask failure", e);
+                            finalRequest.done("RECAPTCHA_FAILED_TASK_EXCEPTION_" + formatException(e));
+                        });
+                })
+                .addOnFailureListener(e -> {
+                    FileLog.e("CaptchaController: getTasksClient failure", e);
+                    finalRequest.done("RECAPTCHA_FAILED_GETCLIENT_EXCEPTION_" + formatException(e));
+                });
+        } catch (Throwable t) {
+            FileLog.e("CaptchaController: getTasksClient crashed", t);
+            finalRequest.done("RECAPTCHA_FAILED_GETCLIENT_EXCEPTION_" + formatThrowable(t));
+        }
     }
 
     private static RecaptchaAction getAction(String action) {
+        if (action == null) {
+            return RecaptchaAction.custom("");
+        }
         switch (action) {
             case "login":
             case "LOGIN":
@@ -87,10 +95,13 @@ public class CaptchaController {
     }
 
     private static String formatException(Exception e) {
-        if (e == null) return "NULL";
-        if (e.getMessage() == null) return "MSG_NULL";
-        return e.getMessage().replaceAll(" ", "_").toUpperCase();
+        return formatThrowable(e);
+    }
+
+    private static String formatThrowable(Throwable t) {
+        if (t == null) return "NULL";
+        if (t.getMessage() == null) return "MSG_NULL";
+        return t.getMessage().replaceAll(" ", "_").toUpperCase();
     }
 
 }
-*/
