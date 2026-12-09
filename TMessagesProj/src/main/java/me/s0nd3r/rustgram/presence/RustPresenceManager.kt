@@ -629,6 +629,32 @@ object RustPresenceManager {
                 }
             }
         }
+        val b64 = if (rawBmp != null) {
+            val encoded = encodeSquareThumbB64(rawBmp!!)
+            if (ownBmp) {
+                try {
+                    rawBmp!!.recycle()
+                } catch (_: Throwable) {
+                }
+            }
+            encoded
+        } else {
+            ""
+        }
+        if (b64.isNotEmpty()) {
+            lastMusicArtKey = key
+            lastMusicArtB64 = b64
+        }
+        return b64
+    }
+
+    private fun buildMusicResult(
+        ctx: Context,
+        meta: MediaMetadata,
+        tTrim: String,
+        aTrim: String,
+        pkg: String
+    ): DetectedMusic {
         val trackKey = "$tTrim|$aTrim|$pkg"
         var art = extractMusicArtworkB64(ctx, meta, trackKey)
         if (art.isEmpty() && lastMusicArtKey == trackKey && lastMusicArtB64.isNotEmpty()) {
@@ -690,12 +716,4 @@ object RustPresenceManager {
             null
         }
     }
-
-    private fun buildMusicResult(
-        ctx: Context,
-        meta: MediaMetadata,
-        tTrim: String,
-        aTrim: String,
-        pkg: String
-    ): DetectedMusic {
 }

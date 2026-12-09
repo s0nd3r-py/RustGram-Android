@@ -27,6 +27,7 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import me.s0nd3r.rustgram.core.RustFontController
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
 import org.telegram.messenger.NotificationCenter
@@ -149,15 +150,18 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         }
 
         avatarView = object : BackupImageView(context) {
-            private val shapeClipRect = RectF()
             private val shapeClipPath = Path()
 
             override fun dispatchDraw(canvas: Canvas) {
                 if (RustAvatarShapeHelper.isCustomShapeActive() && width > 0 && height > 0) {
                     val save = canvas.save()
-                    shapeClipRect.set(0f, 0f, width.toFloat(), height.toFloat())
-                    val r = AndroidUtilities.dp(21f).toFloat()
-                    shapeClipPath.set(RustAvatarShapeHelper.obtainPath(shapeClipRect, r, r))
+                    shapeClipPath.set(
+                        RustAvatarShapeHelper.obtainOriginPath(
+                            CherrygramAppearanceConfig.avatarShape,
+                            width.toFloat(),
+                            height.toFloat()
+                        )
+                    )
                     canvas.clipPath(shapeClipPath)
                     super.dispatchDraw(canvas)
                     canvas.restoreToCount(save)
@@ -169,9 +173,13 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             override fun onDraw(canvas: Canvas) {
                 if (RustAvatarShapeHelper.isCustomShapeActive() && width > 0 && height > 0) {
                     val save = canvas.save()
-                    shapeClipRect.set(0f, 0f, width.toFloat(), height.toFloat())
-                    val r = AndroidUtilities.dp(21f).toFloat()
-                    shapeClipPath.set(RustAvatarShapeHelper.obtainPath(shapeClipRect, r, r))
+                    shapeClipPath.set(
+                        RustAvatarShapeHelper.obtainOriginPath(
+                            CherrygramAppearanceConfig.avatarShape,
+                            width.toFloat(),
+                            height.toFloat()
+                        )
+                    )
                     canvas.clipPath(shapeClipPath)
                     super.onDraw(canvas)
                     canvas.restoreToCount(save)

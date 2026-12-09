@@ -564,7 +564,6 @@ object RustThemeController {
         colors.put(Theme.key_chats_mentionIcon, accent)
         colors.put(Theme.key_chats_secretIcon, accent)
         colors.put(Theme.key_chats_draft, accent)
-        colors.put(Theme.key_chats_menuIcon, textSecondary)
         colors.put(Theme.key_windowBackgroundWhiteGrayIcon, textSecondary)
         colors.put(Theme.key_profile_title, textPrimary)
         colors.put(Theme.key_profile_status, accent)

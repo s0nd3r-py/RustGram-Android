@@ -1114,7 +1114,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 AndroidUtilities.rectTmp.set(inset, inset, thisWidth - inset, thisHeight - inset);
                 if (!isMetaballWorking && me.s0nd3r.rustgram.core.RustAvatarShapeHelper.isCustomShapeActive()
                         && r >= Math.min(thisWidth, thisHeight) * 0.32f) {
-                    clipPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainPath(AndroidUtilities.rectTmp, r, r));
+                    clipPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
+                            uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getAvatarShape(),
+                            AndroidUtilities.rectTmp.width(),
+                            AndroidUtilities.rectTmp.height()
+                    ));
+                    clipPath.offset(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);
                 } else {
                     clipPath.addRoundRect(AndroidUtilities.rectTmp, r, r, Path.Direction.CW);
                 }
