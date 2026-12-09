@@ -262,7 +262,7 @@ object RustThemeController {
                 targetTheme, false, pos, -1, toDark, lottieAnchor
             )
         } else {
-            animateSmoothCrossfade(fragment, targetTheme, false)
+            animateSmoothCrossfade(fragment, targetTheme, toDark)
         }
     }
 

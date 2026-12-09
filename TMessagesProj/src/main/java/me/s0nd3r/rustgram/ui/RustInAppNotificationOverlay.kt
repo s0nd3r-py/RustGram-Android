@@ -10,6 +10,8 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -17,7 +19,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewOutlineProvider
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -30,13 +32,21 @@ import me.s0nd3r.rustgram.core.RustFontController
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
+import org.telegram.messenger.LiteMode
 import org.telegram.messenger.NotificationCenter
+import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.Utilities
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AvatarDrawable
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.LayoutHelper
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl
+import org.telegram.ui.Components.chat.ViewPositionWatcher
+import org.telegram.utils.glass.GlassEngine
+import org.telegram.utils.glass.source.GlassSourceRenderNode
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 
@@ -71,6 +81,10 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     private var sheenShader: LinearGradient? = null
     private var cachedSheenH = -1f
     private var cachedDarkMode = false
+    private var glassRenderNode: GlassSourceRenderNode? = null
+    private var chatTopGlassDrawable: BlurredBackgroundDrawable? = null
+    private var lastGlassRadius = -1f
+    private var lastGlassCaptureMs = 0L
 
     private var activeAccount = 0
     private var activeDialogId = 0L
@@ -99,30 +113,40 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 val h = height.toFloat()
                 if (w > 0f && h > 0f) {
                     val radius = h * 0.5f
-                    val isDark = Theme.isCurrentThemeDark()
-                    if (sheenShader == null || cachedSheenH != h || cachedDarkMode != isDark) {
-                        cachedSheenH = h
-                        cachedDarkMode = isDark
-                        sheenShader = LinearGradient(
-                            0f, 0f, 0f, h,
-                            if (isDark) 0x26FFFFFF else 0x55FFFFFF,
-                            if (isDark) 0x04FFFFFF else 0x10FFFFFF,
-                            Shader.TileMode.CLAMP
-                        )
+                    val glass = chatTopGlassDrawable
+                    if (glass != null) {
+                        if (kotlin.math.abs(radius - lastGlassRadius) > 0.5f) {
+                            lastGlassRadius = radius
+                            glass.setRadius(radius)
+                        }
+                        glass.setBounds(0, 0, width, height)
+                        glass.draw(canvas)
+                    } else {
+                        val isDark = Theme.isCurrentThemeDark()
+                        if (sheenShader == null || cachedSheenH != h || cachedDarkMode != isDark) {
+                            cachedSheenH = h
+                            cachedDarkMode = isDark
+                            sheenShader = LinearGradient(
+                                0f, 0f, 0f, h,
+                                if (isDark) 0x26FFFFFF else 0x55FFFFFF,
+                                if (isDark) 0x04FFFFFF else 0x10FFFFFF,
+                                Shader.TileMode.CLAMP
+                            )
+                        }
+                        val blurBmp = backdropBlurBitmap
+                        if (blurBmp != null && !blurBmp.isRecycled) {
+                            blurSrcRect.set(0, 0, blurBmp.width, blurBmp.height)
+                            blurDstRect.set(0f, 0f, w, h)
+                            canvas.drawBitmap(blurBmp, blurSrcRect, blurDstRect, blurPaint)
+                        }
+                        cardRect.set(0f, 0f, w, h)
+                        canvas.drawRoundRect(cardRect, radius, radius, cardBgPaint)
+                        sheenPaint.shader = sheenShader
+                        canvas.drawRoundRect(cardRect, radius, radius, sheenPaint)
+                        sheenPaint.shader = null
+                        cardRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
+                        canvas.drawRoundRect(cardRect, radius, radius, cardRimPaint)
                     }
-                    val blurBmp = backdropBlurBitmap
-                    if (blurBmp != null && !blurBmp.isRecycled) {
-                        blurSrcRect.set(0, 0, blurBmp.width, blurBmp.height)
-                        blurDstRect.set(0f, 0f, w, h)
-                        canvas.drawBitmap(blurBmp, blurSrcRect, blurDstRect, blurPaint)
-                    }
-                    cardRect.set(0f, 0f, w, h)
-                    canvas.drawRoundRect(cardRect, radius, radius, cardBgPaint)
-                    sheenPaint.shader = sheenShader
-                    canvas.drawRoundRect(cardRect, radius, radius, sheenPaint)
-                    sheenPaint.shader = null
-                    cardRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
-                    canvas.drawRoundRect(cardRect, radius, radius, cardRimPaint)
                 }
                 super.onDraw(canvas)
             }
@@ -137,14 +161,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 AndroidUtilities.dp(18f),
                 AndroidUtilities.dp(8f)
             )
-            elevation = AndroidUtilities.dpf2(4f)
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    val r = view.height * 0.5f
-                    outline.setRoundRect(0, 0, view.width, view.height, r)
-                }
-            }
-            clipToOutline = true
+            elevation = 0f
+            clipToOutline = false
             isClickable = true
             isFocusable = false
         }
@@ -273,6 +291,59 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         backdropRootRef = if (view != null) WeakReference(view) else null
     }
 
+    fun setupLiquidGlassHost(backdropRoot: ViewGroup, overlayParent: ViewGroup) {
+        backdropRootRef = WeakReference(backdropRoot)
+        try {
+            val engine = GlassEngine()
+            val colorSource = engine.createThemedColorSource { Theme.getColor(Theme.key_windowBackgroundWhite) }
+            val factory: BlurredBackgroundDrawableViewFactory
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val node = GlassSourceRenderNode(colorSource)
+                node.setUnderSource(colorSource)
+                node.setBlur(AndroidUtilities.dp(22).toFloat())
+                glassRenderNode = node
+                factory = BlurredBackgroundDrawableViewFactory(node)
+                factory.setLiquidGlassEffectAllowed(true)
+                factory.setOutset(if (LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS)) AndroidUtilities.dp(8) else AndroidUtilities.dp(48))
+            } else {
+                glassRenderNode = null
+                factory = BlurredBackgroundDrawableViewFactory(colorSource)
+            }
+            factory.setGlassEngine(engine)
+            factory.setSourceRootView(ViewPositionWatcher(overlayParent), overlayParent)
+            chatTopGlassDrawable = factory.create(bannerContainer, BlurredBackgroundProviderImpl.topPanelChatActivity(null))
+            updateColors()
+        } catch (_: Throwable) {
+            chatTopGlassDrawable = null
+            glassRenderNode = null
+        }
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (visibility == VISIBLE && bannerContainer.visibility == VISIBLE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val node = glassRenderNode
+            val root = backdropRootRef?.get()
+            if (node != null && root != null && root.width > 0 && root.height > 0 && canvas.isHardwareAccelerated && !node.inRecording() && SharedConfig.chatBlurEnabled()) {
+                val nowMs = SystemClock.uptimeMillis()
+                if (node.needUpdateDisplayList(root.width, root.height) || nowMs - lastGlassCaptureMs >= 24L || springY.isRunning || springX.isRunning) {
+                    lastGlassCaptureMs = nowMs
+                    try {
+                        val rec = node.beginRecording(root.width, root.height)
+                        val maxH = (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(150f)).coerceAtMost(root.height)
+                        rec.clipRect(0, 0, root.width, maxH)
+                        root.draw(rec)
+                    } catch (_: Throwable) {
+                    } finally {
+                        if (node.inRecording()) {
+                            node.endRecording()
+                        }
+                    }
+                }
+            }
+        }
+        super.dispatchDraw(canvas)
+    }
+
     fun setDelegate(delegate: Delegate?) {
         this.delegate = delegate
     }
@@ -290,6 +361,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             ColorUtils.setAlphaComponent(accent, if (isDark) 0x70 else 0x55),
             0.35f
         )
+        chatTopGlassDrawable?.updateColors()
         titleView.setTextColor(titleCol)
         bodyView.setTextColor(ColorUtils.setAlphaComponent(subCol, 0xE6))
         titleView.typeface = RustFontController.getBoldTypefaceOrNull() ?: AndroidUtilities.bold()
@@ -360,7 +432,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 bannerContainer.layoutParams = lp
             }
         }
-        captureBackdropBlur(desiredTop)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || chatTopGlassDrawable == null) {
+            captureBackdropBlur(desiredTop)
+        }
 
         avatarView.imageReceiver.currentAccount = account
         if (chat != null) {

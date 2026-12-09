@@ -1452,75 +1452,88 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         int bgTarget = getThemedColor(CherrygramAppearanceConfig.INSTANCE.getNewProfileDesign()
                                 ? Theme.key_windowBackgroundGray
                                 : Theme.key_windowBackgroundWhite);
-                        if (rustGradShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
+                        final float targetBand = Math.min(y1, dp(246) + AndroidUtilities.statusBarHeight);
+                        final float bannerBottom = AndroidUtilities.lerp(targetBand, (float) y1, currentExpandAnimatorValue);
+                        final int bannerH = Math.max(1, Math.round(bannerBottom));
+                        final int topScrimColor = hasCustomBmp ? 0x52000000 : (Theme.isCurrentThemeDark() ? 0x38000000 : 0x0A000000);
+                        if (rustGradShader == null || rustCachedW != w || rustCachedH != bannerH || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
                             rustGradShader = new android.graphics.LinearGradient(
-                                    0, 0, w * 0.35f, y1,
+                                    0, 0, w * 0.42f, bannerH,
                                     new int[]{
                                             rustBannerGradColor1,
-                                            ColorUtils.blendARGB(rustBannerGradColor1, rustBannerGradColor2, 0.52f),
+                                            ColorUtils.blendARGB(rustBannerGradColor1, rustBannerGradColor2, 0.50f),
                                             rustBannerGradColor2
                                     },
-                                    new float[]{0f, 0.45f, 1f},
+                                    new float[]{0f, 0.48f, 1f},
                                     Shader.TileMode.CLAMP
                             );
-                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.58f, 0x6A000000, 0x1E000000, Shader.TileMode.CLAMP);
+                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, bannerH * 0.48f, topScrimColor, 0x00000000, Shader.TileMode.CLAMP);
                             rustCachedC1 = rustBannerGradColor1;
                             rustCachedC2 = rustBannerGradColor2;
                         }
-                        if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedBgColor != bgTarget) {
+                        if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != bannerH || rustCachedBgColor != bgTarget) {
                             rustBottomFadeShader = new android.graphics.LinearGradient(
-                                    0, y1 * 0.38f, 0, y1,
+                                    0, bannerH * 0.40f, 0, bannerH,
                                     new int[]{
                                             ColorUtils.setAlphaComponent(bgTarget, 0),
-                                            ColorUtils.setAlphaComponent(bgTarget, 72),
-                                            ColorUtils.setAlphaComponent(bgTarget, 165),
-                                            ColorUtils.setAlphaComponent(bgTarget, 232),
+                                            ColorUtils.setAlphaComponent(bgTarget, 68),
+                                            ColorUtils.setAlphaComponent(bgTarget, 172),
+                                            ColorUtils.setAlphaComponent(bgTarget, 236),
                                             bgTarget
                                     },
-                                    new float[]{0f, 0.28f, 0.56f, 0.82f, 1f},
+                                    new float[]{0f, 0.28f, 0.58f, 0.84f, 1f},
                                     Shader.TileMode.CLAMP
                             );
                             rustCachedBgColor = bgTarget;
                         }
                         rustCachedW = w;
-                        rustCachedH = y1;
+                        rustCachedH = bannerH;
 
                         final float expandT = Math.max(0f, Math.min(1f, (v - height) / Math.max(1f, dp(64))));
                         final float animFade = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress);
                         final float layerAlpha = hasCustomBmp
-                                ? animFade * (0.20f + 0.80f * expandT)
-                                : animFade * (0.16f + 0.54f * expandT);
+                                ? animFade * (0.28f + 0.72f * expandT)
+                                : animFade * (0.14f + 0.42f * expandT);
 
                         canvas.save();
                         canvas.clipRect(0, 0, w, y1);
                         if (hasCustomBmp) {
                             int bw = Math.max(1, rustBannerBitmap.getWidth());
                             int bh = Math.max(1, rustBannerBitmap.getHeight());
-                            float scale = Math.max((float) w / bw, (float) y1 / bh);
+                            float scale = Math.max((float) w / bw, (float) bannerH / bh);
                             float dw = bw * scale;
                             float dh = bh * scale;
                             float left = (w - dw) * 0.5f;
-                            float parallax = -((extraHeight + searchTransitionOffset) * 0.25f);
-                            float top = ((y1 - dh) * 0.42f) + parallax * 0.15f;
+                            float parallax = -((extraHeight + searchTransitionOffset) * 0.20f);
+                            float top = Math.min(0f, ((bannerH - dh) * 0.45f) + parallax * 0.12f);
                             rustBannerRect.set(left, top, left + dw, top + dh);
+                            canvas.save();
+                            canvas.clipRect(0, 0, w, bannerH);
                             rustBannerPaint.setShader(null);
                             rustBannerPaint.setFilterBitmap(true);
                             rustBannerPaint.setDither(true);
                             rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
                             canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
                             rustBannerPaint.setAlpha(0xFF);
+                            canvas.restore();
+                            if (bannerH < y1) {
+                                rustBannerPaint.setColor(bgTarget);
+                                rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
+                                canvas.drawRect(0, bannerH, w, y1, rustBannerPaint);
+                                rustBannerPaint.setAlpha(0xFF);
+                            }
                         } else {
                             rustBannerPaint.setShader(rustGradShader);
                             rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
-                            canvas.drawRect(0, 0, w, y1, rustBannerPaint);
+                            canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
                             rustBannerPaint.setShader(null);
                             rustBannerPaint.setAlpha(0xFF);
                         }
                         rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
                         rustScrimPaint.setShader(rustTopScrimShader);
-                        canvas.drawRect(0, 0, w, y1 * 0.58f, rustScrimPaint);
+                        canvas.drawRect(0, 0, w, bannerH * 0.48f, rustScrimPaint);
                         rustScrimPaint.setShader(rustBottomFadeShader);
-                        canvas.drawRect(0, y1 * 0.38f, w, y1, rustScrimPaint);
+                        canvas.drawRect(0, bannerH * 0.40f, w, bannerH, rustScrimPaint);
                         rustScrimPaint.setShader(null);
                         rustScrimPaint.setAlpha(0xFF);
                         canvas.restore();
@@ -6805,7 +6818,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             statusColor = getThemedColor(Theme.key_actionBarDefaultSubtitle);
         }
-        onlineTextView.setTextColor(ColorUtils.blendARGB(applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
+        onlineTextView.setTextColor(ColorUtils.blendARGB(shouldUseWhiteBannerForeground() ? 0xE2FFFFFF : applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
         if (extraHeight > getHeaderOnlyExtraHeight()) {
             nameTextView.setPivotY(AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));
             nameTextView.setScaleX(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));
@@ -6817,8 +6830,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
 
-        nameTextView.setTextColor(peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
-        actionBar.setItemsColor(peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
+        nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+        actionBar.setItemsColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
         actionBar.setMenuOffsetSuppressed(true);
 
         avatarImage.setForegroundAlpha(value);
@@ -10149,6 +10162,27 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private boolean shouldUseWhiteBannerForeground() {
+        if (!rustBannerVisible || rustBannerBitmap == null || rustBannerBitmap.isRecycled()) {
+            return false;
+        }
+        return !hasColorById && !hasEmoji;
+    }
+
+    private void refreshRustBannerForegroundColors() {
+        if (nameTextView != null) {
+            nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+        }
+        if (onlineTextView != null) {
+            if (shouldUseWhiteBannerForeground()) {
+                onlineTextView.setTextColor(ColorUtils.blendARGB(0xE2FFFFFF, 0xB3FFFFFF, currentExpandAnimatorValue));
+            }
+        }
+        if (actionBar != null && !isPulledDown) {
+            actionBar.setItemsColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
+        }
+    }
+
     private void applyRustRemoteProfile(me.s0nd3r.rustgram.presence.RemoteProfileData data, boolean isSelf) {
         if (data == null && rustRemoteProfile != null) {
             return;
@@ -10215,6 +10249,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         if (getParentActivity() != null && expectedUid == userId && bmp != null) {
                             rustBannerBitmap = bmp;
                             if (topView != null) topView.invalidate();
+                            refreshRustBannerForegroundColors();
                         }
                         return kotlin.Unit.INSTANCE;
                     });
@@ -10242,6 +10277,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (topView != null) {
             topView.invalidate();
         }
+        refreshRustBannerForegroundColors();
         boolean presenceChanged = hadPresence != hasPresence || !java.util.Objects.equals(oldPresence, newPresence);
         if (hadPresence != hasPresence) {
             updateRowsIds();
@@ -10251,7 +10287,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 } else if (oldLiveRow >= 0 && liveActivityRow < 0) {
                     listAdapter.notifyItemRemoved(oldLiveRow);
                 } else if (oldLiveRow >= 0 && liveActivityRow == oldLiveRow) {
-                    listAdapter.notifyItemChanged(liveActivityRow);
+                    androidx.recyclerview.widget.RecyclerView.ViewHolder holder = listView != null
+                            ? listView.findViewHolderForAdapterPosition(liveActivityRow)
+                            : null;
+                    if (holder != null && holder.itemView instanceof me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) {
+                        ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true);
+                    } else {
+                        listAdapter.notifyItemChanged(liveActivityRow);
+                    }
                 } else {
                     listAdapter.notifyDataSetChanged();
                 }
@@ -10306,6 +10349,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 rustBannerBitmap = localBmp;
                                 rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
                                 if (topView != null) topView.invalidate();
+                                refreshRustBannerForegroundColors();
                             }
                         });
                     }
@@ -12868,7 +12912,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
         if (actionBar != null) {
-            actionBar.setItemsColor(ColorUtils.blendARGB(peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor() ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), getThemedColor(Theme.key_actionBarActionModeDefaultIcon), mediaHeaderAnimationProgress), false);
+            actionBar.setItemsColor(ColorUtils.blendARGB((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), getThemedColor(Theme.key_actionBarActionModeDefaultIcon), mediaHeaderAnimationProgress), false);
             actionBar.setItemsBackgroundColor(ColorUtils.blendARGB(peerColor != null ? Theme.ACTION_BAR_WHITE_SELECTOR_COLOR : peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), getThemedColor(Theme.key_actionBarActionModeDefaultSelector), mediaHeaderAnimationProgress), false);
         }
         if (verifiedDrawable != null) {
@@ -12882,7 +12926,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             verifiedCheckDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, mediaHeaderAnimationProgress, 1.0f), PorterDuff.Mode.MULTIPLY);
         }
         if (nameTextView != null) {
-            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB(peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor() ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
         }
         if (autoDeletePopupWrapper != null && autoDeletePopupWrapper.textView != null) {
             autoDeletePopupWrapper.textView.invalidate();
@@ -16575,6 +16619,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, setUsernameRow, sparseIntArray);
             put(++pointer, idDcRow, sparseIntArray);
             put(++pointer, bioRow, sparseIntArray);
+            put(++pointer, liveActivityRow, sparseIntArray);
             put(++pointer, phoneSuggestionRow, sparseIntArray);
             put(++pointer, phoneSuggestionSectionRow, sparseIntArray);
             put(++pointer, passwordSuggestionRow, sparseIntArray);
@@ -17971,33 +18016,37 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         ACTIONBAR_HEADER_PROGRESS.set(actionBar, mediaHeaderAnimationProgress);
         if (mediaHeaderAnimationProgress <= 0 && currentExpandAnimatorValue > 0) {
-            nameTextView.setTextColor(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
-            actionBar.setItemsColor(peerColor != null ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
+            nameTextView.setTextColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            actionBar.setItemsColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
         }
     }
 
     private void themeDelegateThemeColors() {
                     if (!isPulledDown) {
                         if (onlineTextView != null) {
-                            final Object onlineTextViewTag = onlineTextView.getTag();
-                            if (onlineTextViewTag instanceof Integer) {
-                                onlineTextView.setTextColor(applyPeerColor(getThemedColor((Integer) onlineTextViewTag), true, isOnline[0]));
+                            if (shouldUseWhiteBannerForeground()) {
+                                onlineTextView.setTextColor(0xE2FFFFFF);
                             } else {
-                                onlineTextView.setTextColor(applyPeerColor(getThemedColor(Theme.key_actionBarDefaultSubtitle), true, true));
+                                final Object onlineTextViewTag = onlineTextView.getTag();
+                                if (onlineTextViewTag instanceof Integer) {
+                                    onlineTextView.setTextColor(applyPeerColor(getThemedColor((Integer) onlineTextViewTag), true, isOnline[0]));
+                                } else {
+                                    onlineTextView.setTextColor(applyPeerColor(getThemedColor(Theme.key_actionBarDefaultSubtitle), true, true));
+                                }
                             }
                         }
                         if (lockIconDrawable != null) {
-                            lockIconDrawable.setColorFilter(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_chat_lockIcon), PorterDuff.Mode.MULTIPLY);
+                            lockIconDrawable.setColorFilter(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_chat_lockIcon), PorterDuff.Mode.MULTIPLY);
                         }
                         if (scamDrawable != null) {
                             scamDrawable.setColor(getThemedColor(Theme.key_avatar_subtitleInProfileBlue));
                         }
                         if (nameTextView != null) {
-                            nameTextView.setTextColor(getThemedColor(Theme.key_profile_title));
+                            nameTextView.setTextColor(shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_profile_title));
                         }
                         if (actionBar != null) {
-                            actionBar.setItemsColor(peerColor != null ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), false);
-                            actionBar.setItemsBackgroundColor(peerColor != null ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
+                            actionBar.setItemsColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), false);
+                            actionBar.setItemsBackgroundColor(peerColor != null || shouldUseWhiteBannerForeground() ? 0x20ffffff : getThemedColor(Theme.key_avatar_actionBarSelectorBlue), false);
                         }
         //                if (sharedMediaLayout != null) {
         //                    sharedMediaLayout.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));

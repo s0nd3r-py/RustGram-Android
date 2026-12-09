@@ -256,7 +256,7 @@
     <string name="AP_DisableDividers">Disable dividers</string>
     <string name="AP_SystemFonts">System fonts</string>
 
-    <string name="CP_Snowflakes_Header">Snowflakes</string>
+    <string name="CP_Snowflakes_Header">Particles</string>
 
     <string name="CP_ProfileReplyBackground">Messages and profiles</string>
     <string name="CP_CustomizeProfile">Customize profile</string>
@@ -712,7 +712,7 @@
     <string name="RG_Snowflakes_Everywhere">Everywhere</string>
     <string name="RG_Snowflakes_HeaderOnly">Header Only</string>
     <string name="RG_Snowflakes_ChatsOnly">Chats Only</string>
-    <string name="RG_ParticleStyle_Title">Falling Particles</string>
+    <string name="RG_ParticleStyle_Title">Particle Style</string>
     <string name="RG_ParticleStyle_Snow">Snowflakes</string>
     <string name="RG_ParticleStyle_Sakura">Sakura Petals</string>
     <string name="RG_ParticleStyle_Leaves">Autumn Leaves</string>

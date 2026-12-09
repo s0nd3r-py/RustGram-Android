@@ -114,6 +114,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
     private int titleColor, subtitleColor, itemsColor, itemsActionModeColor, itemsBackgroundColor, itemsActionModeBackgroundColor;
     private boolean hasCustomTitleColor, hasCustomSubtitleColor, hasCustomItemsColor, hasCustomItemsActionModeColor, hasCustomItemsBackgroundColor, hasCustomItemsActionModeBackgroundColor;
+    private org.telegram.ui.Components.SnowflakesEffect snowflakesEffect;
 
     public SimpleActionBar(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -372,6 +373,16 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         }
 
         super.dispatchDraw(canvas);
+        if (getMeasuredWidth() > 0 && getMeasuredHeight() > 0) {
+            if (CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar()) {
+                if (snowflakesEffect == null) {
+                    snowflakesEffect = new org.telegram.ui.Components.SnowflakesEffect(0);
+                }
+                snowflakesEffect.onDraw(this, canvas);
+            } else {
+                snowflakesEffect = null;
+            }
+        }
     }
 
     private final RectF menuPillRect = new RectF();

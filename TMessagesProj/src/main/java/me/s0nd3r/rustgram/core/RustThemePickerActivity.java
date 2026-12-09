@@ -486,11 +486,22 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                         if (pos < 0 || pos >= presetEntries.size()) return;
                         PresetEntry entry = presetEntries.get(pos);
                         smoothScrollCenter(presetsRecyclerView, v);
+                        if (!TextUtils.equals(entry.id, RustThemeController.SCHEME_AUTO_RUST)) {
+                            CherrygramAppearanceConfig.INSTANCE.setCustomAccentArgb(0);
+                        }
                         RustThemeController.applyColorScheme(entry.id, RustThemePickerActivity.this, v, true);
                         for (int i = 0; i < presetsRecyclerView.getChildCount(); i++) {
                             View child = presetsRecyclerView.getChildAt(i);
                             if (child instanceof PresetCardView) {
                                 ((PresetCardView) child).updateSelection(true);
+                            }
+                        }
+                        if (accentsRecyclerView != null) {
+                            for (int i = 0; i < accentsRecyclerView.getChildCount(); i++) {
+                                View child = accentsRecyclerView.getChildAt(i);
+                                if (child instanceof AccentDotView) {
+                                    ((AccentDotView) child).updateCheckedState(true);
+                                }
                             }
                         }
                     });
@@ -605,7 +616,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            return false;
+            return true;
         }
 
         @Override
@@ -778,7 +789,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            return false;
+            return true;
         }
 
         @Override

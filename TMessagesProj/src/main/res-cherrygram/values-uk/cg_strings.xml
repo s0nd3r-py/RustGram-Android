@@ -221,7 +221,7 @@
     <string name="AP_HideSearchBar">Приховати панель пошуку в чатах</string>
     <string name="AP_DisableDividers">Вимкнути роздільники</string>
     <string name="AP_SystemFonts">Системні шрифти</string>
-    <string name="CP_Snowflakes_Header">Сніжинки</string>
+    <string name="CP_Snowflakes_Header">Частинки</string>
     <string name="CP_ProfileReplyBackground">Повідомлення та профіль</string>
     <string name="CP_CustomizeProfile">Кастомізувати профіль</string>
     <string name="CP_ProfileHidePhoneNumbers">Приховати номери телефону</string>
@@ -537,7 +537,7 @@
     <string name="RG_Snowflakes_Everywhere">Усюди</string>
     <string name="RG_Snowflakes_HeaderOnly">У шапці</string>
     <string name="RG_Snowflakes_ChatsOnly">У чатах</string>
-    <string name="RG_ParticleStyle_Title">Стиль падаючих частинок</string>
+    <string name="RG_ParticleStyle_Title">Стиль частинок</string>
     <string name="RG_ParticleStyle_Snow">Сніжинки</string>
     <string name="RG_ParticleStyle_Sakura">Пелюстки сакури</string>
     <string name="RG_ParticleStyle_Leaves">Осіннє листя</string>

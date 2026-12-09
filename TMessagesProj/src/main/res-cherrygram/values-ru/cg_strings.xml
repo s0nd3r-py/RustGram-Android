@@ -254,7 +254,7 @@
     <string name="AP_DisableDividers">Отключить разделители</string>
     <string name="AP_SystemFonts">Системный шрифт</string>
 
-    <string name="CP_Snowflakes_Header">Снежинки</string>
+    <string name="CP_Snowflakes_Header">Частицы</string>
 
     <string name="CP_ProfileReplyBackground">Сообщения и профили</string>
     <string name="CP_CustomizeProfile">Настроить профиль</string>
@@ -705,7 +705,7 @@
     <string name="RG_Snowflakes_Everywhere">Везде</string>
     <string name="RG_Snowflakes_HeaderOnly">В шапке</string>
     <string name="RG_Snowflakes_ChatsOnly">В чатах</string>
-    <string name="RG_ParticleStyle_Title">Стиль падающих частиц</string>
+    <string name="RG_ParticleStyle_Title">Стиль частиц</string>
     <string name="RG_ParticleStyle_Snow">Снежинки</string>
     <string name="RG_ParticleStyle_Sakura">Лепестки сакуры</string>
     <string name="RG_ParticleStyle_Leaves">Осенние листья</string>

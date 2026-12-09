@@ -41,6 +41,7 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.util.Log;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -1149,7 +1150,7 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             addView(ribbon, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT | Gravity.TOP, 0, 2, 1, 0));
 
             imageView = new BackupImageView(context);
-            imageView.getImageReceiver().setAutoRepeat(0);
+            imageView.getImageReceiver().setAutoRepeat(1);
             card.addView(imageView, imageViewLayoutParams = LayoutHelper.createFrame(80, 80, Gravity.CENTER, 0, 12, 0, 12));
 
             lockView = new PremiumLockIconView(context, PremiumLockIconView.TYPE_GIFT_LOCK, resourcesProvider);
@@ -3016,15 +3017,21 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 canvas.clipPath(clipPath);
             }
             if (strokeColors != null) {
-                if (strokeGradient == null) {
-                    strokeGradient = new LinearGradient(0, 0, 100, 0, strokeColors, new float[] { 0, 1f }, Shader.TileMode.CLAMP);
+                if (strokeGradient == null || strokeGradientWidth != bounds.width() || strokeGradientHeight != bounds.height() || strokeLastLeft != bounds.left || strokeLastTop != bounds.top) {
+                    if (strokeGradient == null) {
+                        strokeGradient = new LinearGradient(0, 0, 100, 0, strokeColors, new float[] { 0, 1f }, Shader.TileMode.CLAMP);
+                    }
+                    strokeGradientWidth = bounds.width();
+                    strokeGradientHeight = bounds.height();
+                    strokeLastLeft = bounds.left;
+                    strokeLastTop = bounds.top;
+                    strokeGradientMatrix.reset();
+                    strokeGradientMatrix.postTranslate(bounds.left, bounds.top);
+                    strokeGradientMatrix.postRotate((float) (Math.atan2(bounds.height(), bounds.width()) / Math.PI * 180f));
+                    final float length = (float) Math.sqrt(Math.pow(bounds.width(), 2) + Math.pow(bounds.height(), 2));
+                    strokeGradientMatrix.postScale(length / 100f, length / 100f);
+                    strokeGradient.setLocalMatrix(strokeGradientMatrix);
                 }
-                strokeGradientMatrix.reset();
-                strokeGradientMatrix.postTranslate(bounds.left, bounds.top);
-                strokeGradientMatrix.postRotate((float) (Math.atan2(bounds.height(), bounds.width()) / Math.PI * 180f));
-                final float length = (float) Math.sqrt(Math.pow(bounds.width(), 2) + Math.pow(bounds.height(), 2));
-                strokeGradientMatrix.postScale(length / 100f, length / 100f);
-                strokeGradient.setLocalMatrix(strokeGradientMatrix);
                 strokePaint.setShader(strokeGradient);
                 strokePaint.setStrokeWidth(dp(4.66f));
                 canvas.drawRoundRect(rect, r, r, strokePaint);
@@ -3034,15 +3041,11 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
 
                 canvas.save();
                 canvas.translate(bounds.centerX(), bounds.centerY());
-                //final float s = lerp(1.0f, 0.925f, selected);
-                //canvas.scale(s, s);
 
                 boolean drawLegacy = true;
                 if (BatchParticlesDrawHelper.isAvailable()) {
                     final Bitmap pBitmap = getStableBitmapFromPattern(pattern);
                     if (pBitmap != null) {
-                        // color = 0xFF00FF00;
-
                         boolean paintChanged = false;
                         if (lastDrawnBitmap != pBitmap || lastDrawnBitmapPaint == null) {
                             lastDrawnBitmap = pBitmap;
@@ -3145,15 +3148,22 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
         public long patternDocumentId;
         public void setPattern(TL_stars.starGiftAttributePattern pattern) {
             patternDocumentId = 0;
+            lastDrawnBitmap = null;
             if (pattern == null) {
                 this.pattern.set((Drawable) null, false);
             } else {
                 this.pattern.set(pattern.document, false);
                 if (pattern.document != null) {
                     patternDocumentId = pattern.document.id;
+                    if (view.isAttachedToWindow()) {
+                        this.pattern.attach();
+                    }
                 }
             }
+            invalidate();
         }
+
+        private int strokeLastLeft, strokeLastTop;
 
         public void setStrokeColors(int[] colors) {
             if (strokeColors == colors) return;
@@ -3171,26 +3181,48 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
             invalidate();
         }
 
-
+        private static final LruCache<Long, Bitmap> PATTERN_BITMAP_CACHE = new LruCache<>(64);
         private Bitmap lastDrawnBitmap;
         private Paint lastDrawnBitmapPaint;
         private int lastDrawnColor;
 
         private Bitmap getStableBitmapFromPattern(AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable d) {
-            if (!d.isStable()) {
-                return null;
+            if (patternDocumentId != 0) {
+                Bitmap cached = PATTERN_BITMAP_CACHE.get(patternDocumentId);
+                if (cached != null && !cached.isRecycled()) {
+                    return cached;
+                }
             }
-
             Drawable drawable = d.getDrawable();
             if (drawable instanceof AnimatedEmojiDrawable) {
                 AnimatedEmojiDrawable animatedEmojiDrawable = (AnimatedEmojiDrawable) drawable;
-
                 ImageReceiver imageReceiver = animatedEmojiDrawable.getImageReceiver();
                 long documentId = animatedEmojiDrawable.getDocumentId();
-                if (imageReceiver != null && documentId == patternDocumentId) {
+                if (imageReceiver != null && (patternDocumentId == 0 || documentId == patternDocumentId)) {
                     Bitmap bitmap = imageReceiver.getBitmap();
-                    if (bitmap != null) {
+                    if (bitmap != null && !bitmap.isRecycled()) {
+                        if (documentId != 0) {
+                            PATTERN_BITMAP_CACHE.put(documentId, bitmap);
+                        }
                         return bitmap;
+                    }
+                    if (imageReceiver.getLottieAnimation() != null && imageReceiver.getLottieAnimation().hasBitmap()) {
+                        try {
+                            int sz = 56;
+                            Bitmap raster = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
+                            Canvas rasterCanvas = new Canvas(raster);
+                            Rect prevBounds = animatedEmojiDrawable.copyBounds();
+                            animatedEmojiDrawable.setBounds(0, 0, sz, sz);
+                            animatedEmojiDrawable.setColorFilter(null);
+                            animatedEmojiDrawable.setAlpha(255);
+                            animatedEmojiDrawable.draw(rasterCanvas);
+                            animatedEmojiDrawable.setBounds(prevBounds);
+                            if (documentId != 0) {
+                                PATTERN_BITMAP_CACHE.put(documentId, raster);
+                            }
+                            return raster;
+                        } catch (Throwable ignore) {
+                        }
                     }
                 }
             }

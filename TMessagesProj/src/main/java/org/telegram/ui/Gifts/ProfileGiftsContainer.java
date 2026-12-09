@@ -261,6 +261,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             listView.adapter.setApplyBackground(false);
             listView.setSelectorType(9);
             listView.setSelectorDrawableColor(0);
+            listView.setItemViewCacheSize(24);
             listView.setClipToPadding(false);
             listView.setClipChildren(false);
             addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
@@ -299,7 +300,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             itemAnimator.setSupportsChangeAnimations(false);
             itemAnimator.setDelayAnimations(false);
             itemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-            itemAnimator.setDurations(350);
+            itemAnimator.setDurations(180);
             listView.setItemAnimator(itemAnimator);
 
             reorder = new ItemTouchHelper(new ItemTouchHelper.Callback() {
