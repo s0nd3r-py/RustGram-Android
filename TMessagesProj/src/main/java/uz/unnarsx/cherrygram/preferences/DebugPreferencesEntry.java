@@ -119,7 +119,7 @@
 //                .setChecked(CherrygramDebugConfig.INSTANCE.getHideVideoTimestamp())
 //        );
 //
-//        items.add(UItem.asShadow("* Cherrygram's feature."));
+//        items.add(UItem.asShadow("* RustGram's feature."));
 //    }
 //
 //    @Override

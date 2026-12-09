@@ -32,7 +32,7 @@ import uz.unnarsx.cherrygram.misc.Constants;
 
 public abstract class BaseRemoteHelper {
 
-    protected static final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("cherryremoteconfig", Activity.MODE_PRIVATE);
+    protected static final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("rustgramremoteconfig", Activity.MODE_PRIVATE);
 
     protected MessagesController getMessagesController() {
         return MessagesController.getInstance(UserConfig.selectedAccount);
@@ -160,9 +160,9 @@ public abstract class BaseRemoteHelper {
 
     public static String getMetadataChannel() {
         if (CherrygramCoreConfig.INSTANCE.getInstallBetas() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-            return "cherrygram_beta_metadata";
+            return "rustgram_beta_metadata";
         } else {
-            return "cherrygram_metadata";
+            return "rustgram_metadata";
         }
     }
 

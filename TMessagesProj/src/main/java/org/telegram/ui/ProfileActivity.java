@@ -3128,6 +3128,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (sharedMediaLayout != null && sharedMediaLayout.checkPinchToZoom(ev)) {
                     return true;
                 }
+                if (giftsView != null && avatarContainer2 != null && avatarContainer2.getScaleX() == 1f && giftsView.handleTouchEvent(ev)) {
+                    return true;
+                }
                 return super.dispatchTouchEvent(ev);
             }
 
@@ -5831,7 +5834,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             avatarImage.setHasStories(needInsetForStories());
         }
         avatarContainer2.addView(storyView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        giftsView = null;
+        giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
+        avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         updateProfileData(true);
         fetchRustProfileBannerAndPresence(true);
 
@@ -10308,6 +10312,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (giftsView != null && giftsView.isTrackingInteraction()) {
+            return false;
+        }
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {
             avatarsViewPager.getHitRect(rect);
             if (event != null && rect.contains((int) event.getX(), (int) event.getY() - actionBar.getMeasuredHeight())) {
@@ -10329,6 +10336,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean canBeginSlide() {
+        if (giftsView != null && giftsView.isTrackingInteraction()) {
+            return false;
+        }
         if (!sharedMediaLayout.isSwipeBackEnabled()) {
             return false;
         }

@@ -229,15 +229,16 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
         requestTask.addOnCompleteListener { request ->
             if (fragment.parentActivity == null) return@addOnCompleteListener
 
-            if (!fragment.messagesController.mainSettings.getBoolean("is_cherrygram_rated", false)) {
+            val settings = fragment.messagesController.mainSettings
+            if (!settings.getBoolean("is_rustgram_rated", false) && !settings.getBoolean("is_cherrygram_rated", false)) {
                 if (request.isSuccessful) {
                     val reviewInfo = request.result
 
                     val flow = reviewManager.launchReviewFlow(fragment.parentActivity, reviewInfo)
                     flow.addOnCompleteListener {
                         CGBulletinCreator.createDebugSuccessBulletin(fragment)
-                        fragment.messagesController.mainSettings.edit {
-                            putBoolean("is_cherrygram_rated", true)
+                        settings.edit {
+                            putBoolean("is_rustgram_rated", true)
                         }
                     }
                 } else {

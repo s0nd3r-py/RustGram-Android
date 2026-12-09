@@ -122,7 +122,7 @@ public class AboutHeaderView extends LinearLayout {
 
         ChipsLayout chipsLayout = new ChipsLayout(context);
         versionChip = createChip(context, "v" + CGResourcesHelper.getCherryVersion());
-        telegramChip = createChip(context, "Telegram " + BuildVars.BUILD_VERSION_STRING + " · " + CGResourcesHelper.getAbiCode());
+        telegramChip = createChip(context, "TG Base " + BuildVars.BUILD_VERSION_STRING + " · " + CGResourcesHelper.getAbiCode());
         buildChip = createChip(context, CGResourcesHelper.getBuildType());
         chipsLayout.addView(versionChip);
         chipsLayout.addView(telegramChip);
