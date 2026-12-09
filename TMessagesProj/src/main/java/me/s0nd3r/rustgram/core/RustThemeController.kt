@@ -202,14 +202,22 @@ object RustThemeController {
             }
             Theme.saveAutoNightThemeConfig()
             targetDark = if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) isSystemDark() else false
-            targetTheme = Theme.resolveTargetThemeForDark(targetDark)
+            targetTheme = if (targetDark) {
+                Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
+            } else {
+                Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
+            }
         } else {
             val preset = RustEventDispatcher.themePreset(presetId)
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
             Theme.saveAutoNightThemeConfig()
             targetDark = preset?.dark ?: Theme.isCurrentThemeDark()
-            targetTheme = Theme.resolveTargetThemeForDark(targetDark)
-            if (targetTheme != null) {
+            targetTheme = if (targetDark) {
+                Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
+            } else {
+                Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
+            }
+            if (targetTheme != null && !targetDark) {
                 Theme.setCurrentDayTheme(targetTheme)
             }
         }
@@ -217,11 +225,12 @@ object RustThemeController {
             Theme.refreshThemeColors(true, false)
             return
         }
+        org.telegram.ui.DialogsActivity.switchingTheme = false
         val launch = LaunchActivity.instance
         if (useReveal && anchorView != null && anchorView.isAttachedToWindow && launch != null) {
-            Theme.switchThemeWithReveal(targetTheme, false, -1, anchorView)
+            Theme.switchThemeWithReveal(targetTheme, targetDark, -1, anchorView)
         } else {
-            animateSmoothCrossfade(fragment, targetTheme, false)
+            animateSmoothCrossfade(fragment, targetTheme, targetDark)
         }
     }
 
@@ -550,6 +559,47 @@ object RustThemeController {
         colors.put(Theme.key_chats_menuItemIcon, textSecondary)
         colors.put(Theme.key_chats_tabUnreadActiveBackground, accent)
         colors.put(Theme.key_chats_tabUnreadUnactiveBackground, textSecondary)
+        colors.put(Theme.key_chats_onlineCircle, accent)
+        colors.put(Theme.key_chats_muteIcon, textSecondary)
+        colors.put(Theme.key_chats_mentionIcon, accent)
+        colors.put(Theme.key_chats_secretIcon, accent)
+        colors.put(Theme.key_chats_draft, accent)
+        colors.put(Theme.key_chats_menuIcon, textSecondary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayIcon, textSecondary)
+        colors.put(Theme.key_profile_title, textPrimary)
+        colors.put(Theme.key_profile_status, accent)
+        colors.put(Theme.key_profile_actionIcon, textPrimary)
+        colors.put(Theme.key_profile_actionBackground, card)
+        colors.put(Theme.key_profile_actionPressedBackground, selector)
+        colors.put(Theme.key_profile_tabText, textSecondary)
+        colors.put(Theme.key_profile_tabSelectedText, accent)
+        colors.put(Theme.key_profile_tabSelectedLine, accent)
+        colors.put(Theme.key_featuredStickers_buttonProgress, badgeText)
+        colors.put(Theme.key_featuredStickers_unread, accent)
+        colors.put(Theme.key_dialogFloatingButton, accent)
+        colors.put(Theme.key_dialogFloatingButtonPressed, Theme.multAlpha(accent, 0.85f))
+        colors.put(Theme.key_dialogFloatingIcon, badgeText)
+        colors.put(Theme.key_switch2Track, textSecondary)
+        colors.put(Theme.key_switch2TrackChecked, accent)
+        colors.put(Theme.key_avatar_backgroundArchived, textSecondary)
+        colors.put(Theme.key_chats_archiveBackground, accent)
+        colors.put(Theme.key_chats_archivePinBackground, textSecondary)
+        colors.put(Theme.key_chat_inAudioSeekbar, Theme.multAlpha(textSecondary, 0.35f))
+        colors.put(Theme.key_chat_inAudioSeekbarFill, accent)
+        colors.put(Theme.key_chat_outAudioSeekbar, Theme.multAlpha(if (sheet.dark) 0xFFFFFFFF.toInt() else accent, 0.35f))
+        colors.put(Theme.key_chat_outAudioSeekbarFill, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_inVoiceSeekbar, Theme.multAlpha(textSecondary, 0.35f))
+        colors.put(Theme.key_chat_inVoiceSeekbarFill, accent)
+        colors.put(Theme.key_chat_outVoiceSeekbar, Theme.multAlpha(if (sheet.dark) 0xFFFFFFFF.toInt() else accent, 0.35f))
+        colors.put(Theme.key_chat_outVoiceSeekbarFill, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_recordedVoiceBackground, accent)
+        colors.put(Theme.key_chat_inLoader, accent)
+        colors.put(Theme.key_chat_outLoader, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_serviceBackground, Theme.multAlpha(card, 0.82f))
+        colors.put(Theme.key_chat_serviceText, textPrimary)
+        colors.put(Theme.key_avatar_backgroundActionBarBlue, actionBar)
+        colors.put(Theme.key_avatar_backgroundInProfileBlue, actionBar)
+        colors.put(Theme.key_avatar_subtitleInProfileBlue, textSecondary)
 
         colors.put(Theme.key_chat_wallpaper, canvas)
         colors.put(Theme.key_chat_wallpaper_gradient_to1, wpTop)

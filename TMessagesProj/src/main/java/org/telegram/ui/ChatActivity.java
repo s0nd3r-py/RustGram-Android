@@ -3736,8 +3736,11 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
         int mode = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode();
+        boolean perChatCompanion = uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.isCompanionEnabledForDialog(dialog_id);
         boolean active = mode != uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_OFF
-                && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
+                && (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync()
+                    || mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS
+                    || perChatCompanion);
         if (!active) {
             petOverlayView.setCompanionSync(false, false, 0L, true, 0.0);
             me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
@@ -3760,10 +3763,29 @@ public class ChatActivity extends BaseFragment implements
             lastPetServerSecMs = nowMs;
         }
         double subSec = Math.max(0.0, Math.min(0.99, (nowMs - lastPetServerSecMs) / 1000.0));
+        me.s0nd3r.rustgram.presence.RemoteProfileData cachedPeerProfile = me.s0nd3r.rustgram.presence.RustPresenceSync.getCachedProfileFast(peerId);
+        boolean peerHasRustActivity = (cachedPeerProfile != null && (cachedPeerProfile.getBanner() != null || cachedPeerProfile.getPresence() != null || cachedPeerProfile.getBadge() != null))
+                || me.s0nd3r.rustgram.presence.RustPresenceSync.hasSupporterBadge(peerId);
+        boolean showImmediately = mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_DM_ALWAYS
+                || perChatCompanion
+                || peerHasRustActivity;
+        petOverlayView.setRequireRemotePeerForCompanion(!showImmediately);
         petOverlayView.setCompanionSync(true, peerTyping, pairSeed, isLowerId, srvSec + subSec);
         if (!paused) {
             me.s0nd3r.rustgram.presence.RustPresenceSync.connectPetRoom(currentAccount, myId, peerId, petOverlayView);
             me.s0nd3r.rustgram.presence.RustPresenceSync.fetchBadgesBatchIfStaleAsync(java.util.Collections.singletonList(peerId));
+            if (!showImmediately && mode == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.CLAWD_COMPANION_AUTO) {
+                me.s0nd3r.rustgram.presence.RustPresenceSync.fetchProfileAsync(peerId, false, profile -> {
+                    if (profile != null && (profile.getBanner() != null || profile.getPresence() != null || profile.getBadge() != null)) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (petOverlayView != null) {
+                                petOverlayView.setRequireRemotePeerForCompanion(false);
+                            }
+                        });
+                    }
+                    return kotlin.Unit.INSTANCE;
+                });
+            }
         } else {
             me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(petOverlayView);
         }

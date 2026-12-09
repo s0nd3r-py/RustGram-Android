@@ -155,9 +155,8 @@ object CGResourcesHelper {
             return R.drawable.notification
         }
         return when (LauncherIconController.getCurrentIcon()) {
-            LauncherIconController.LauncherIcon.PREMIUM,
-            LauncherIconController.LauncherIcon.TURBO,
-            LauncherIconController.LauncherIcon.NOX -> R.drawable.notification
+            LauncherIconController.LauncherIcon.PREMIUM -> R.drawable.cg_notification_star
+            LauncherIconController.LauncherIcon.TURBO -> R.drawable.cg_notification_rocket
             else -> if (isAnyOfBraIconsEnabled()) R.drawable.cg_notification_bra else R.drawable.cg_notification
         }
     }
@@ -177,7 +176,7 @@ object CGResourcesHelper {
     }
 
     fun getResidentNotificationIcon(): Int {
-        return if (CherrygramCoreConfig.oldNotificationIcon) getProperNotificationIcon() else R.drawable.notification
+        return getProperNotificationIcon()
     }
 
     fun isAnyOfBraIconsEnabled(): Boolean {

@@ -1112,7 +1112,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (r > 0) {
                 clipPath.rewind();
                 AndroidUtilities.rectTmp.set(inset, inset, thisWidth - inset, thisHeight - inset);
-                clipPath.addRoundRect(AndroidUtilities.rectTmp, r, r, Path.Direction.CW);
+                if (!isMetaballWorking && me.s0nd3r.rustgram.core.RustAvatarShapeHelper.isCustomShapeActive()
+                        && r >= Math.min(thisWidth, thisHeight) * 0.32f) {
+                    clipPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainPath(AndroidUtilities.rectTmp, r, r));
+                } else {
+                    clipPath.addRoundRect(AndroidUtilities.rectTmp, r, r, Path.Direction.CW);
+                }
                 canvas.clipPath(clipPath);
             }
 
@@ -1443,21 +1448,31 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 ? Theme.key_windowBackgroundGray
                                 : Theme.key_windowBackgroundWhite);
                         if (rustGradShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
-                            rustGradShader = new android.graphics.LinearGradient(0, 0, 0, y1, rustBannerGradColor1, rustBannerGradColor2, Shader.TileMode.CLAMP);
-                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.55f, 0x38000000, 0x12000000, Shader.TileMode.CLAMP);
+                            rustGradShader = new android.graphics.LinearGradient(
+                                    0, 0, w * 0.35f, y1,
+                                    new int[]{
+                                            rustBannerGradColor1,
+                                            ColorUtils.blendARGB(rustBannerGradColor1, rustBannerGradColor2, 0.52f),
+                                            rustBannerGradColor2
+                                    },
+                                    new float[]{0f, 0.45f, 1f},
+                                    Shader.TileMode.CLAMP
+                            );
+                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, y1 * 0.58f, 0x6A000000, 0x1E000000, Shader.TileMode.CLAMP);
                             rustCachedC1 = rustBannerGradColor1;
                             rustCachedC2 = rustBannerGradColor2;
                         }
                         if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != y1 || rustCachedBgColor != bgTarget) {
                             rustBottomFadeShader = new android.graphics.LinearGradient(
-                                    0, y1 * 0.42f, 0, y1,
+                                    0, y1 * 0.38f, 0, y1,
                                     new int[]{
                                             ColorUtils.setAlphaComponent(bgTarget, 0),
-                                            ColorUtils.setAlphaComponent(bgTarget, 85),
-                                            ColorUtils.setAlphaComponent(bgTarget, 210),
+                                            ColorUtils.setAlphaComponent(bgTarget, 72),
+                                            ColorUtils.setAlphaComponent(bgTarget, 165),
+                                            ColorUtils.setAlphaComponent(bgTarget, 232),
                                             bgTarget
                                     },
-                                    new float[]{0f, 0.36f, 0.74f, 1f},
+                                    new float[]{0f, 0.28f, 0.56f, 0.82f, 1f},
                                     Shader.TileMode.CLAMP
                             );
                             rustCachedBgColor = bgTarget;
@@ -1468,8 +1483,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final float expandT = Math.max(0f, Math.min(1f, (v - height) / Math.max(1f, dp(64))));
                         final float animFade = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress);
                         final float layerAlpha = hasCustomBmp
-                                ? animFade * (0.25f + 0.75f * expandT)
-                                : animFade * (0.12f + 0.48f * expandT);
+                                ? animFade * (0.20f + 0.80f * expandT)
+                                : animFade * (0.16f + 0.54f * expandT);
 
                         canvas.save();
                         canvas.clipRect(0, 0, w, y1);
@@ -1480,10 +1495,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             float dw = bw * scale;
                             float dh = bh * scale;
                             float left = (w - dw) * 0.5f;
-                            float parallax = -((extraHeight + searchTransitionOffset) * 0.35f);
-                            float top = ((y1 - dh) * 0.45f) + parallax * 0.2f;
+                            float parallax = -((extraHeight + searchTransitionOffset) * 0.25f);
+                            float top = ((y1 - dh) * 0.42f) + parallax * 0.15f;
                             rustBannerRect.set(left, top, left + dw, top + dh);
                             rustBannerPaint.setShader(null);
+                            rustBannerPaint.setFilterBitmap(true);
+                            rustBannerPaint.setDither(true);
                             rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
                             canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
                             rustBannerPaint.setAlpha(0xFF);
@@ -1496,9 +1513,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                         rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
                         rustScrimPaint.setShader(rustTopScrimShader);
-                        canvas.drawRect(0, 0, w, y1 * 0.55f, rustScrimPaint);
+                        canvas.drawRect(0, 0, w, y1 * 0.58f, rustScrimPaint);
                         rustScrimPaint.setShader(rustBottomFadeShader);
-                        canvas.drawRect(0, y1 * 0.42f, w, y1, rustScrimPaint);
+                        canvas.drawRect(0, y1 * 0.38f, w, y1, rustScrimPaint);
                         rustScrimPaint.setShader(null);
                         rustScrimPaint.setAlpha(0xFF);
                         canvas.restore();
@@ -9594,7 +9611,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (userId != 0) {
                 if (infoChanged) {
                     updateProfileData(true);
-                    fetchRustProfileBannerAndPresence(false);
+                    if ((mask & MessagesController.UPDATE_MASK_AVATAR) != 0 || (mask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0) {
+                        fetchRustProfileBannerAndPresence(false);
+                    }
                 }
                 if ((mask & MessagesController.UPDATE_MASK_PHONE) != 0) {
                     if (listView != null) {
@@ -10133,8 +10152,27 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         me.s0nd3r.rustgram.presence.RemoteBadgeInfo oldBadge = rustRemoteProfile != null ? rustRemoteProfile.getBadge() : null;
         boolean hadPresence = oldPresence != null;
         int oldLiveRow = liveActivityRow;
-        rustRemoteProfile = data;
         me.s0nd3r.rustgram.presence.RemotePresenceInfo newPresence = data != null ? data.getPresence() : null;
+        if (data != null && oldPresence != null && newPresence != null
+                && java.util.Objects.equals(oldPresence.getKind(), newPresence.getKind())
+                && java.util.Objects.equals(oldPresence.getTitle(), newPresence.getTitle())
+                && java.util.Objects.equals(oldPresence.getSubtitle(), newPresence.getSubtitle())
+                && newPresence.getArtB64().isEmpty() && !oldPresence.getArtB64().isEmpty()) {
+            newPresence = new me.s0nd3r.rustgram.presence.RemotePresenceInfo(
+                    newPresence.getKind(),
+                    newPresence.getTitle(),
+                    newPresence.getSubtitle(),
+                    newPresence.getExtraId(),
+                    newPresence.getUsername(),
+                    newPresence.getIconKey(),
+                    newPresence.getStartedAtSec(),
+                    oldPresence.getArtB64()
+            );
+            data = new me.s0nd3r.rustgram.presence.RemoteProfileData(
+                    data.getUserId(), data.getBanner(), newPresence, data.getBadge()
+            );
+        }
+        rustRemoteProfile = data;
         me.s0nd3r.rustgram.presence.RemoteBadgeInfo newBadge = data != null ? data.getBadge() : null;
         boolean hasPresence = newPresence != null;
 
@@ -10241,7 +10279,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         final boolean isSelf = userId == getUserConfig().getClientUserId();
         final long nowMs = android.os.SystemClock.elapsedRealtime();
-        if (!force && lastRustFetchMs > 0L && nowMs - lastRustFetchMs < 5_000L && rustRemoteProfile != null) {
+        if (!force && lastRustFetchMs > 0L && nowMs - lastRustFetchMs < 15_000L && rustRemoteProfile != null) {
             return;
         }
         lastRustFetchMs = nowMs;

@@ -586,7 +586,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. Кнопку \"**Маркетплейс подарков**\" в боковом меню.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. Функцию \"**Фильтр сообщений**\"</string>
     <string name="DP_Donate_MessageMenu_Desc">4. Меню сообщения \"**в стиле Telegram iOS**\". Не поддерживается на планшетах.</string>
-    <string name="DP_Donate_Cheque">Отправьте подтверждение платежа **@s0nd3r** для получения бонусов.</string>
+    <string name="DP_Donate_Cheque">Отправьте подтверждение через официальный канал **@rustgram_client** для получения бонусов.</string>
     <string name="DP_Donate_Terms">Перед донатом, пожалуйста, ознакомьтесь с **Условиями донатов**. Все донаты являются добровольными и безвозвратными.</string>
 
     <string name="DP_Donate_Counter_one">**%1$d** человек уже поддержал проект и получил бонусы</string>
@@ -608,7 +608,7 @@
     <string name="DP_Donate_Method_Int">Международные платежные системы</string>
     <string name="DP_Donate_Method_Rus">Для резидентов РФ</string>
     <string name="DP_Donate_Method_Uzb">Для резидентов Узбекистана</string>
-    <string name="DP_Donate_Method_Surname">Пожалуйста, свяжитесь с **@s0nd3r**, если платежная система требует персональные данные получателя.</string>
+    <string name="DP_Donate_Method_Surname">Актуальные реквизиты поддержки указаны в официальном канале **@rustgram_client**.</string>
 
     <string name="DP_Donate_Exclusive">Эксклюзив для поддержавших</string>
     <string name="DP_Donate_ExclusiveDesc">Поддержите проект и откройте доступ ко всем возможностям.</string>
@@ -705,6 +705,13 @@
     <string name="RG_Snowflakes_Everywhere">Везде</string>
     <string name="RG_Snowflakes_HeaderOnly">В шапке</string>
     <string name="RG_Snowflakes_ChatsOnly">В чатах</string>
+    <string name="RG_ParticleStyle_Title">Стиль падающих частиц</string>
+    <string name="RG_ParticleStyle_Snow">Снежинки</string>
+    <string name="RG_ParticleStyle_Sakura">Лепестки сакуры</string>
+    <string name="RG_ParticleStyle_Leaves">Осенние листья</string>
+    <string name="RG_ParticleStyle_Rain">Дождь</string>
+    <string name="RG_ParticleStyle_Stars">Звёзды</string>
+    <string name="RG_ParticleStyle_Hearts">Сердечки</string>
     <string name="RG_SettingsGroup_UI">Интерфейс и внешний вид</string>
     <string name="RG_SettingsGroup_Behavior">Поведение и приватность</string>
     <string name="RG_SettingsGroup_Engine">Ядро Rust и расширения</string>
@@ -897,10 +904,10 @@
     <string name="RG_Support_No_Badge">Значок пока не активен — выберите способ поддержки ниже</string>
     <string name="RG_Support_Stars_Title">Реакция Telegram Stars</string>
     <string name="RG_Support_Stars_Desc">Откройте официальный канал RustGram и поставьте платную звёздную реакцию на закреплённый пост.</string>
-    <string name="RG_Support_Gift_Title">Отправить подарок Telegram</string>
-    <string name="RG_Support_Gift_Desc">Отправьте любой подарок Telegram напрямую @s0nd3r в поддержку разработки.</string>
+    <string name="RG_Support_Gift_Title">Подарок через канал</string>
+    <string name="RG_Support_Gift_Desc">Отправьте подарок Telegram через официальный канал RustGram в поддержку разработки.</string>
     <string name="RG_Support_Nft_Title">Коллекционный NFT-подарок</string>
-    <string name="RG_Support_Nft_Desc">Отправьте коллекционный подарок / NFT, чтобы получить переливающийся значок.</string>
+    <string name="RG_Support_Nft_Desc">Отправьте коллекционный подарок / NFT через официальный канал RustGram, чтобы получить переливающийся бейдж.</string>
     <string name="RG_Support_Claim_Section">Активация и синхронизация значка</string>
     <string name="RG_Support_Claim_Stars">Активировать значок за Stars</string>
     <string name="RG_Support_Claim_Gift">Активировать значок за подарок</string>

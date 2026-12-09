@@ -245,12 +245,27 @@ object RustPresenceManager {
 
     @JvmStatic
     fun isCandidateMusicPackage(pkg: String): Boolean {
+        if (pkg.isEmpty() || isMessagingOrCallPackage(pkg)) return false
         return knownMusicPackages.contains(pkg) ||
             pkg.contains("music", ignoreCase = true) ||
             pkg.contains("spotify", ignoreCase = true) ||
             pkg.contains("soundcloud", ignoreCase = true) ||
             pkg.contains("deezer", ignoreCase = true) ||
             pkg.contains("player", ignoreCase = true)
+    }
+
+    private fun isMessagingOrCallPackage(pkg: String): Boolean {
+        val selfPkg = try { ApplicationLoader.applicationContext.packageName } catch (_: Throwable) { "" }
+        if (selfPkg.isNotEmpty() && pkg == selfPkg) return true
+        return pkg.startsWith("me.s0nd3r.")
+            || pkg.startsWith("org.telegram.")
+            || pkg.startsWith("uz.unnarsx.")
+            || pkg.startsWith("com.whatsapp")
+            || pkg.startsWith("com.viber")
+            || pkg.startsWith("com.discord")
+            || pkg.startsWith("com.skype")
+            || pkg.startsWith("com.android.server.telecom")
+            || pkg.startsWith("com.google.android.dialer")
     }
 
     @JvmStatic
@@ -614,39 +629,44 @@ object RustPresenceManager {
                 }
             }
         }
-        val b64 = rawBmp?.let {
-            val out = encodeSquareThumbB64(it)
-            if (ownBmp && !it.isRecycled) it.recycle()
-            out
-        } ?: ""
-        if (b64.isNotEmpty()) {
-            lastMusicArtKey = key
-            lastMusicArtB64 = b64
+        val trackKey = "$tTrim|$aTrim|$pkg"
+        var art = extractMusicArtworkB64(ctx, meta, trackKey)
+        if (art.isEmpty() && lastMusicArtKey == trackKey && lastMusicArtB64.isNotEmpty()) {
+            art = lastMusicArtB64
         }
-        return b64
+        return DetectedMusic(tTrim, aTrim, pkg, art)
     }
 
     private fun detectActiveMusic(ctx: Context): DetectedMusic? {
-        // First check Telegram's own MediaController (works without notification listener permission!)
+        // Privacy guarantee: NEVER expose chat voice messages, round videos, or secret-chat audio.
         try {
             val playingMsg = MediaController.getInstance().playingMessageObject
             if (playingMsg != null && !MediaController.getInstance().isMessagePaused) {
-                val title = playingMsg.musicTitle?.takeIf { it.isNotBlank() } ?: ""
-                val author = playingMsg.musicAuthor?.takeIf { it.isNotBlank() } ?: ""
-                if (title.isNotEmpty()) {
-                    return DetectedMusic(title, author, ctx.packageName, "")
+                val isPrivateNonMusic = playingMsg.isVoice()
+                    || playingMsg.isRoundVideo()
+                    || playingMsg.isVideo()
+                    || !playingMsg.isMusic()
+                    || org.telegram.messenger.DialogObject.isEncryptedDialog(playingMsg.dialogId)
+                if (!isPrivateNonMusic) {
+                    val title = playingMsg.musicTitle?.takeIf { it.isNotBlank() }?.trim() ?: ""
+                    val author = playingMsg.musicAuthor?.takeIf { it.isNotBlank() }?.trim() ?: ""
+                    if (title.isNotEmpty()) {
+                        return DetectedMusic(title, author, ctx.packageName, "")
+                    }
                 }
             }
         } catch (_: Throwable) {
         }
 
-        // Next check active external media sessions (Spotify, Yandex Music, YouTube Music, Apple Music, etc.)
+        // Next check active external music sessions (Spotify, SoundCloud, Yandex Music, YouTube Music, etc.)
         if (!hasMediaListenerPermission(ctx)) return null
         return try {
             val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return null
             val comp = ComponentName(ctx, RustMediaNotificationListenerService::class.java)
             val controllers = msm.getActiveSessions(comp)
             for (ctrl in controllers) {
+                val pkg = ctrl.packageName ?: ""
+                if (pkg.isEmpty() || isMessagingOrCallPackage(pkg) || isMusicExcluded(pkg)) continue
                 val st = ctrl.playbackState
                 if (st != null && isActivePlaybackState(st.state)) {
                     val meta = ctrl.metadata ?: continue
@@ -658,13 +678,10 @@ object RustPresenceManager {
                         ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
                         ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
                         ?: ""
-                    val pkg = ctrl.packageName ?: ""
-                    if (isMusicExcluded(pkg)) continue
                     if (isCandidateMusicPackage(pkg) || artist.isNotEmpty() || meta.getString(MediaMetadata.METADATA_KEY_ALBUM) != null) {
                         val tTrim = title.trim()
                         val aTrim = artist.trim()
-                        val art = extractMusicArtworkB64(ctx, meta, "$tTrim|$aTrim|$pkg")
-                        return DetectedMusic(tTrim, aTrim, pkg, art)
+                        return buildMusicResult(ctx, meta, tTrim, aTrim, pkg)
                     }
                 }
             }
@@ -673,4 +690,12 @@ object RustPresenceManager {
             null
         }
     }
+
+    private fun buildMusicResult(
+        ctx: Context,
+        meta: MediaMetadata,
+        tTrim: String,
+        aTrim: String,
+        pkg: String
+    ): DetectedMusic {
 }

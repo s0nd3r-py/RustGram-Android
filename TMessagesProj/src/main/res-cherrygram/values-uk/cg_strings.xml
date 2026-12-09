@@ -499,7 +499,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. Кнопка \"**Магазин подарунків**\" у боковому меню.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. Функція \"**Фільтр повідомлень**\".</string>
     <string name="DP_Donate_MessageMenu_Desc">Меню повідомлень 4. \"**У стилі iOS**\". Не підтримується на планшетах.</string>
-    <string name="DP_Donate_Cheque">Надішліть підтвердження оплати на **@s0nd3r**, щоб отримати бонуси.</string>
+    <string name="DP_Donate_Cheque">Надішліть підтвердження через офіційний канал **@rustgram_client**, щоб отримати бонуси.</string>
     <string name="DP_Donate_Terms">Перед здійсненням пожертви, будь ласка, прочитайте Умови здійснення пожертв. Усі пожертви є добровільними та не підлягають поверненню.</string>
     <string name="DP_Donate_Counter_one">**%1$d** людина вже підтримала проект і отримала бонуси</string>
     <string name="DP_Donate_Counter_few">**%1$d** людина вже підтримала проект і отримала бонуси</string>
@@ -516,7 +516,7 @@
     <string name="DP_Donate_Method_Int">Міжнародні платіжні системи</string>
     <string name="DP_Donate_Method_Rus">Для жителів Російської Федерації</string>
     <string name="DP_Donate_Method_Uzb">Для жителів Узбекистану</string>
-    <string name="DP_Donate_Method_Surname">Будь ласка, зв\'яжіться з **@s0nd3r**, якщо платіжна система вимагає особисту інформацію одержувача.</string>
+    <string name="DP_Donate_Method_Surname">Актуальні реквізити підтримки вказано в офіційному каналі **@rustgram_client**.</string>
     <string name="DP_Donate_Exclusive">Ексклюзивно для тих, хто підтримує</string>
     <string name="DP_Donate_ExclusiveDesc">Підтримайте проект і розблокуйте всі функції.</string>
     <!--Donations-->
@@ -537,6 +537,13 @@
     <string name="RG_Snowflakes_Everywhere">Усюди</string>
     <string name="RG_Snowflakes_HeaderOnly">У шапці</string>
     <string name="RG_Snowflakes_ChatsOnly">У чатах</string>
+    <string name="RG_ParticleStyle_Title">Стиль падаючих частинок</string>
+    <string name="RG_ParticleStyle_Snow">Сніжинки</string>
+    <string name="RG_ParticleStyle_Sakura">Пелюстки сакури</string>
+    <string name="RG_ParticleStyle_Leaves">Осіннє листя</string>
+    <string name="RG_ParticleStyle_Rain">Дощ</string>
+    <string name="RG_ParticleStyle_Stars">Зірки</string>
+    <string name="RG_ParticleStyle_Hearts">Сердечка</string>
     <string name="RG_SettingsGroup_UI">Інтерфейс та вигляд</string>
     <string name="RG_SettingsGroup_Behavior">Поведінка та приватність</string>
     <string name="RG_SettingsGroup_Engine">Ядро Rust та розширення</string>

@@ -10442,8 +10442,8 @@ public class Theme {
             pos[0] = AndroidUtilities.displaySize.x / 2;
             pos[1] = 0;
         }
-        // toDark = true: the new theme grows out of the point
-        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, theme, nightTheme, pos, accentId, true, null);
+        final boolean toDark = theme != null ? theme.isDark() : !nightTheme;
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, theme, nightTheme, pos, accentId, toDark, null);
     }
 
     public static void turnOffAutoNight(@NonNull BaseFragment fragment) {

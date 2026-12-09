@@ -60,6 +60,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
     private final int claimGiftRow = 6;
     private final int claimNftRow = 7;
     private final int removeBadgeRow = 8;
+    private me.s0nd3r.rustgram.presence.RemoteBadgeInfo lastRenderedBadge;
 
     @SuppressWarnings("unused")
     public DonatesPreferencesEntry forceShowDonates(boolean force) {
@@ -79,6 +80,8 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
     @Override
     public boolean onFragmentCreate() {
         getNotificationCenter().addObserver(this, NotificationCenter.updateInterfaces);
+        TLRPC.User me = getUserConfig().getCurrentUser();
+        lastRenderedBadge = me != null ? RustPresenceSync.getCachedBadge(me.id) : null;
         RustPresenceSync.refreshSelfBadgeAsync(currentAccount);
         return super.onFragmentCreate();
     }
@@ -92,7 +95,12 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.updateInterfaces && listView != null && listView.adapter != null) {
-            listView.adapter.update(true);
+            TLRPC.User me = getUserConfig().getCurrentUser();
+            me.s0nd3r.rustgram.presence.RemoteBadgeInfo cur = me != null ? RustPresenceSync.getCachedBadge(me.id) : null;
+            if (!java.util.Objects.equals(lastRenderedBadge, cur)) {
+                lastRenderedBadge = cur;
+                listView.adapter.update(true);
+            }
         }
     }
 
@@ -145,10 +153,8 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
             if (me != null) {
                 SupporterBadgeSheet.show(this, me);
             }
-        } else if (item.id == starsSupportRow) {
+        } else if (item.id == starsSupportRow || item.id == giftSupportRow || item.id == nftSupportRow) {
             MessagesController.getInstance(currentAccount).openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
-        } else if (item.id == giftSupportRow || item.id == nftSupportRow) {
-            MessagesController.getInstance(currentAccount).openByUserName("s0nd3r", this, 1);
         } else if (item.id == claimStarsRow) {
             showClaimDialog("stars", "stars_reaction", getString(R.string.RG_Support_Claim_Stars));
         } else if (item.id == claimGiftRow) {

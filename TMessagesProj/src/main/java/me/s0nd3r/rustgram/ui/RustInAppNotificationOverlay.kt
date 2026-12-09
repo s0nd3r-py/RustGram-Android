@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -24,6 +25,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
+import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
+import me.s0nd3r.rustgram.core.RustFontController
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
 import org.telegram.messenger.NotificationCenter
@@ -145,7 +148,38 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             isFocusable = false
         }
 
-        avatarView = BackupImageView(context).apply {
+        avatarView = object : BackupImageView(context) {
+            private val shapeClipRect = RectF()
+            private val shapeClipPath = Path()
+
+            override fun dispatchDraw(canvas: Canvas) {
+                if (RustAvatarShapeHelper.isCustomShapeActive() && width > 0 && height > 0) {
+                    val save = canvas.save()
+                    shapeClipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                    val r = AndroidUtilities.dp(21f).toFloat()
+                    shapeClipPath.set(RustAvatarShapeHelper.obtainPath(shapeClipRect, r, r))
+                    canvas.clipPath(shapeClipPath)
+                    super.dispatchDraw(canvas)
+                    canvas.restoreToCount(save)
+                } else {
+                    super.dispatchDraw(canvas)
+                }
+            }
+
+            override fun onDraw(canvas: Canvas) {
+                if (RustAvatarShapeHelper.isCustomShapeActive() && width > 0 && height > 0) {
+                    val save = canvas.save()
+                    shapeClipRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                    val r = AndroidUtilities.dp(21f).toFloat()
+                    shapeClipPath.set(RustAvatarShapeHelper.obtainPath(shapeClipRect, r, r))
+                    canvas.clipPath(shapeClipPath)
+                    super.onDraw(canvas)
+                    canvas.restoreToCount(save)
+                } else {
+                    super.onDraw(canvas)
+                }
+            }
+        }.apply {
             setRoundRadius(AndroidUtilities.dp(21f))
         }
         bannerContainer.addView(
@@ -160,13 +194,14 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
         titleView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
-            typeface = AndroidUtilities.bold()
+            typeface = RustFontController.getBoldTypefaceOrNull() ?: AndroidUtilities.bold()
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             NotificationCenter.listenEmojiLoading(this)
         }
         bodyView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            typeface = RustFontController.getRegularTypefaceOrNull() ?: AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             NotificationCenter.listenEmojiLoading(this)
@@ -236,19 +271,24 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
     fun updateColors() {
         val isDark = Theme.isCurrentThemeDark()
-        if (isDark) {
-            cardBgPaint.color = 0xA4131B22.toInt()
-            cardRimPaint.color = 0x36FFFFFF
-            titleView.setTextColor(0xFFFFFFFF.toInt())
-            bodyView.setTextColor(0xE0EBEBF5.toInt())
-        } else {
-            cardBgPaint.color = 0xC6F7F9FC.toInt()
-            cardRimPaint.color = 0x22000000
-            titleView.setTextColor(0xFF111820.toInt())
-            bodyView.setTextColor(0xCC3C3C43.toInt())
-        }
+        val surface = Theme.getColor(Theme.key_windowBackgroundWhite)
+        val accent = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2)
+        val titleCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
+        val subCol = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2)
+        val tintedSurface = ColorUtils.blendARGB(surface, accent, if (isDark) 0.12f else 0.08f)
+        cardBgPaint.color = ColorUtils.setAlphaComponent(tintedSurface, if (isDark) 0xA8 else 0xC8)
+        cardRimPaint.color = ColorUtils.blendARGB(
+            if (isDark) 0x44FFFFFF else 0x30000000,
+            ColorUtils.setAlphaComponent(accent, if (isDark) 0x70 else 0x55),
+            0.35f
+        )
+        titleView.setTextColor(titleCol)
+        bodyView.setTextColor(ColorUtils.setAlphaComponent(subCol, 0xE6))
+        titleView.typeface = RustFontController.getBoldTypefaceOrNull() ?: AndroidUtilities.bold()
+        bodyView.typeface = RustFontController.getRegularTypefaceOrNull() ?: AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
         cachedSheenH = -1f
         bannerContainer.invalidate()
+        avatarView.invalidate()
     }
 
     private fun captureBackdropBlur(topPx: Int) {
@@ -258,9 +298,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         if (rw <= 0 || rh <= 0) return
         val stripW = (rw - AndroidUtilities.dp(16f)).coerceAtLeast(1)
         val stripH = AndroidUtilities.dp(64f)
-        val scale = 0.1f
-        val bw = (stripW * scale).toInt().coerceIn(24, 180)
-        val bh = (stripH * scale).toInt().coerceIn(8, 36)
+        val scale = 0.2f
+        val bw = (stripW * scale).toInt().coerceIn(48, 240)
+        val bh = (stripH * scale).toInt().coerceIn(16, 48)
         try {
             val bmp = backdropBlurBitmap?.takeIf { !it.isRecycled && it.width == bw && it.height == bh }
                 ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
@@ -271,7 +311,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             canvas.scale(bw.toFloat() / stripW.toFloat(), bh.toFloat() / stripH.toFloat())
             canvas.translate(-AndroidUtilities.dp(8f).toFloat(), -topPx.toFloat())
             root.draw(canvas)
-            Utilities.stackBlurBitmap(bmp, 12)
+            Utilities.stackBlurBitmap(bmp, 18)
         } catch (_: Throwable) {
             releaseBackdropBlur()
         }

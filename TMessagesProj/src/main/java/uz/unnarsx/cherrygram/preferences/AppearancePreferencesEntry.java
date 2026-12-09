@@ -81,6 +81,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdColorRow = 22;
     private final int clawdCompanionRow = 23;
     private final int clawdRealtimeRow = 24;
+    private final int particleStyleRow = 25;
     private ClawdPetPreviewView clawdPreviewView;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -112,6 +113,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
                 .slug("snowflakes")
+        );
+        items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
+                .slug("particleStyle")
         );
         items.add(UItem.asShadow(null));
 
@@ -337,6 +341,23 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 SettingsHelper.updateButtonValue(view, getSnowflakesValueText());
                 getParentLayout().rebuildAllFragmentViews(false, false);
             });
+        } else if (item.id == particleStyleRow) {
+            ArrayList<String> styles = new ArrayList<>();
+            styles.add(getString(R.string.RG_ParticleStyle_Snow));
+            styles.add(getString(R.string.RG_ParticleStyle_Sakura));
+            styles.add(getString(R.string.RG_ParticleStyle_Leaves));
+            styles.add(getString(R.string.RG_ParticleStyle_Rain));
+            styles.add(getString(R.string.RG_ParticleStyle_Stars));
+            styles.add(getString(R.string.RG_ParticleStyle_Hearts));
+            int curStyle = CherrygramAppearanceConfig.INSTANCE.getFallingParticleStyle();
+            if (curStyle < 0 || curStyle >= styles.size()) {
+                curStyle = 0;
+            }
+            PopupHelper.show(styles, getString(R.string.RG_ParticleStyle_Title), curStyle, getContext(), i -> {
+                CherrygramAppearanceConfig.INSTANCE.setFallingParticleStyle(i);
+                SettingsHelper.updateButtonValue(view, getParticleStyleValueText());
+                getParentLayout().rebuildAllFragmentViews(false, false);
+            });
         } else if (item.id == iconBasedSplashRow) {
             CherrygramAppearanceConfig.INSTANCE.setIconBasedSplash(!CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash());
@@ -549,6 +570,17 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             case 2 -> getString(R.string.RG_Snowflakes_HeaderOnly);
             case 3 -> getString(R.string.RG_Snowflakes_ChatsOnly);
             default -> getString(R.string.RG_Snowflakes_Off);
+        };
+    }
+
+    private String getParticleStyleValueText() {
+        return switch (CherrygramAppearanceConfig.INSTANCE.getFallingParticleStyle()) {
+            case CherrygramAppearanceConfig.PARTICLE_STYLE_SAKURA -> getString(R.string.RG_ParticleStyle_Sakura);
+            case CherrygramAppearanceConfig.PARTICLE_STYLE_LEAVES -> getString(R.string.RG_ParticleStyle_Leaves);
+            case CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN -> getString(R.string.RG_ParticleStyle_Rain);
+            case CherrygramAppearanceConfig.PARTICLE_STYLE_STARS -> getString(R.string.RG_ParticleStyle_Stars);
+            case CherrygramAppearanceConfig.PARTICLE_STYLE_HEARTS -> getString(R.string.RG_ParticleStyle_Hearts);
+            default -> getString(R.string.RG_ParticleStyle_Snow);
         };
     }
 

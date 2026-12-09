@@ -271,6 +271,29 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
+    fun setRequireRemotePeerForCompanion(required: Boolean) {
+        if (requireRemotePeerForCompanion == required) return
+        requireRemotePeerForCompanion = required
+        if (nativeHandle != 0L) {
+            try {
+                RustNativeBridge.nativePetSetCompanion(
+                    nativeHandle,
+                    effectiveCompanionActive(),
+                    cachedCompTyping,
+                    cachedPairSeed,
+                    cachedIsLowerId,
+                    cachedServerTimeSec
+                )
+            } catch (_: Throwable) {
+            }
+        }
+        isSettledIdle = false
+        lastStepNs = 0L
+        if (shouldRender() && isAttachedToWindow) {
+            startTicker()
+        }
+    }
+
     fun setRemotePeerPresence(present: Boolean) {
         if (remotePeerJoined == present) return
         remotePeerJoined = present

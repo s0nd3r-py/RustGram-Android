@@ -39,6 +39,7 @@ class RustMediaNotificationListenerService : NotificationListenerService() {
 
     private var lastTriggerMs: Long = 0L
     private var lastSyncedState: Int = -1
+    private var lastMetadataKey: String = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private var sessionManager: MediaSessionManager? = null
     private val trackedControllers = ArrayList<MediaController>()
@@ -61,6 +62,17 @@ class RustMediaNotificationListenerService : NotificationListenerService() {
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
+            val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?: ""
+            val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                ?: ""
+            val metaKey = "$title|$artist"
+            if (metaKey == lastMetadataKey) {
+                return
+            }
+            lastMetadataKey = metaKey
             scheduleDebouncedSync(220L)
         }
 

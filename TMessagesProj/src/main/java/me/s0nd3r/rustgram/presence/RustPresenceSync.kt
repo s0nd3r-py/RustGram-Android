@@ -1099,7 +1099,7 @@ object RustPresenceSync {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val decoded = BitmapFactory.decodeFile(sourcePath, opts) ?: return null
-            val scale = minOf(1280f / decoded.width, 540f / decoded.height, 1f)
+            val scale = minOf(1280f / maxOf(decoded.width, decoded.height), 1f)
             val targetW = (decoded.width * scale).toInt().coerceAtLeast(16)
             val targetH = (decoded.height * scale).toInt().coerceAtLeast(16)
             val scaled = if (targetW != decoded.width || targetH != decoded.height) {
@@ -1221,12 +1221,17 @@ object RustPresenceSync {
         }
     }
 
+    private fun computeBannerSampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / sample > 1600) sample *= 2
+        return sample
+    }
+
     private fun decodeScaledBitmapBytes(bytes: ByteArray): Bitmap? {
         return try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            var sample = 1
-            while (opts.outWidth / sample > 1280 * 2) sample *= 2
+            val sample = computeBannerSampleSize(opts.outWidth, opts.outHeight)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (_: Throwable) {
             null
@@ -1239,8 +1244,7 @@ object RustPresenceSync {
                 inJustDecodeBounds = true
             }
             BitmapFactory.decodeFile(path, opts)
-            var sample = 1
-            while (opts.outWidth / sample > 1280 * 2) sample *= 2
+            val sample = computeBannerSampleSize(opts.outWidth, opts.outHeight)
             BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (_: Throwable) {
             null

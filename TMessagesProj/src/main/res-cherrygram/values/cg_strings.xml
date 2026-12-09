@@ -593,7 +593,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. \"**Gift Market**\" button in the side menu.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. \"**Message filter**\" feature.</string>
     <string name="DP_Donate_MessageMenu_Desc">4. \"**iOS-styled**\" message menu. Not supported on tablets.</string>
-    <string name="DP_Donate_Cheque">Send a payment confirmation to **@s0nd3r** to get bonuses.</string>
+    <string name="DP_Donate_Cheque">Send a payment confirmation via the official **@rustgram_client** channel to receive perks.</string>
     <string name="DP_Donate_Terms">Before making a donation, please read the **Donation Terms**. All donations are voluntary and non-refundable.</string>
 
     <string name="DP_Donate_Counter_one">**%1$d** person has already supported the project and received bonuses</string>
@@ -615,7 +615,7 @@
     <string name="DP_Donate_Method_Int">International payment systems</string>
     <string name="DP_Donate_Method_Rus">For residents of the Russian Federation</string>
     <string name="DP_Donate_Method_Uzb">For residents of Uzbekistan</string>
-    <string name="DP_Donate_Method_Surname">Please contact **@s0nd3r** if the payment system requires the recipient\'s personal information.</string>
+    <string name="DP_Donate_Method_Surname">Please check the official **@rustgram_client** channel for verified support details.</string>
 
     <string name="DP_Donate_Exclusive">Exclusive for supporters</string>
     <string name="DP_Donate_ExclusiveDesc">Support the project and unlock all features.</string>
@@ -712,6 +712,13 @@
     <string name="RG_Snowflakes_Everywhere">Everywhere</string>
     <string name="RG_Snowflakes_HeaderOnly">Header Only</string>
     <string name="RG_Snowflakes_ChatsOnly">Chats Only</string>
+    <string name="RG_ParticleStyle_Title">Falling Particles</string>
+    <string name="RG_ParticleStyle_Snow">Snowflakes</string>
+    <string name="RG_ParticleStyle_Sakura">Sakura Petals</string>
+    <string name="RG_ParticleStyle_Leaves">Autumn Leaves</string>
+    <string name="RG_ParticleStyle_Rain">Rain</string>
+    <string name="RG_ParticleStyle_Stars">Stars</string>
+    <string name="RG_ParticleStyle_Hearts">Hearts</string>
     <string name="RG_SettingsGroup_UI">Interface &amp; Visuals</string>
     <string name="RG_SettingsGroup_Behavior">Behavior &amp; Privacy</string>
     <string name="RG_SettingsGroup_Engine">Rust Core &amp; Extensions</string>
@@ -906,10 +913,10 @@
     <string name="RG_Support_No_Badge">No badge active yet — tap a support option below</string>
     <string name="RG_Support_Stars_Title">React with Telegram Stars</string>
     <string name="RG_Support_Stars_Desc">Open the official RustGram channel and leave a Stars reaction on the pinned post.</string>
-    <string name="RG_Support_Gift_Title">Send a Telegram Gift</string>
-    <string name="RG_Support_Gift_Desc">Send any Telegram Gift directly to @s0nd3r to support development.</string>
+    <string name="RG_Support_Gift_Title">Send a Channel Gift</string>
+    <string name="RG_Support_Gift_Desc">Send any Telegram Gift via the official RustGram channel to support development.</string>
     <string name="RG_Support_Nft_Title">Send a Collectible NFT Gift</string>
-    <string name="RG_Support_Nft_Desc">Send a collectible Telegram gift / NFT for the iridescent Collectible badge.</string>
+    <string name="RG_Support_Nft_Desc">Send a collectible Telegram gift / NFT via the official RustGram channel for the iridescent Collectible badge.</string>
     <string name="RG_Support_Claim_Section">Activate &amp; Sync Badge</string>
     <string name="RG_Support_Claim_Stars">Claim Stars Supporter Badge</string>
     <string name="RG_Support_Claim_Gift">Claim Gift Supporter Badge</string>

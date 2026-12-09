@@ -366,7 +366,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. \"**Gift Market**\" button in the side menu.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. \"**Message filter**\" feature.</string>
     <string name="DP_Donate_MessageMenu_Desc">4. \"**iOS-styled**\" message menu.</string>
-    <string name="DP_Donate_Cheque">Send a payment confirmation to **@s0nd3r** to get bonuses.</string>
+    <string name="DP_Donate_Cheque">Send a confirmation via the official **@rustgram_client** channel to get bonuses.</string>
     <string name="DP_Donate_Bulletin">**%s**が**RustGram**の開発をサポートしました!</string>
     <string name="DP_Support">RustGramを気に入ってますか? ならばご支援を!</string>
     <string name="DP_SupportOptions">サポートオプション</string>
@@ -378,7 +378,7 @@
     <string name="DP_Donate_Method_Int">国際決済システム</string>
     <string name="DP_Donate_Method_Rus">For residents of the Russian Federation</string>
     <string name="DP_Donate_Method_Uzb">ウズベキスタン在住者向け</string>
-    <string name="DP_Donate_Method_Surname">決済システムで受取人の個人情報が必要な場合は **@s0nd3r** までご連絡ください。</string>
+    <string name="DP_Donate_Method_Surname">サポート詳細は公式チャンネル **@rustgram_client** をご確認ください。</string>
     <string name="DP_Donate_Exclusive">サポーター限定</string>
     <string name="DP_Donate_ExclusiveDesc">プロジェクトをサポートしてすべての機能をアンロックしましょう。</string>
     <!--Donations-->

@@ -87,10 +87,18 @@ object CherrygramAppearanceConfig {
     const val CLAWD_COLOR_THEME_ACCENT = 2
     var clawdPetColor by sharedPreferences.int("RG_ClawdPetColor_v1", CLAWD_COLOR_CLASSIC)
 
+    const val PARTICLE_STYLE_SNOW = 0
+    const val PARTICLE_STYLE_SAKURA = 1
+    const val PARTICLE_STYLE_LEAVES = 2
+    const val PARTICLE_STYLE_RAIN = 3
+    const val PARTICLE_STYLE_STARS = 4
+    const val PARTICLE_STYLE_HEARTS = 5
+    var fallingParticleStyle by sharedPreferences.int("RG_FallingParticleStyle_v1", PARTICLE_STYLE_SNOW)
+
     const val CLAWD_COMPANION_AUTO = 0
     const val CLAWD_COMPANION_DM_ALWAYS = 1
     const val CLAWD_COMPANION_OFF = 2
-    var clawdCompanionMode by sharedPreferences.int("RG_ClawdCompanionMode_v1", CLAWD_COMPANION_AUTO)
+    var clawdCompanionMode by sharedPreferences.int("RG_ClawdCompanionMode_v2", CLAWD_COMPANION_DM_ALWAYS)
 
     fun isCompanionEnabledForDialog(dialogId: Long): Boolean {
         return sharedPreferences.getBoolean("RG_ClawdCompanionDlg_$dialogId", false)

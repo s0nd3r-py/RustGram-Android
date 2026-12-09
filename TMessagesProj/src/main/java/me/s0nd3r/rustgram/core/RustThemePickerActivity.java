@@ -316,17 +316,26 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         boolean darkNow = Theme.isCurrentThemeDark();
         if (darkNow != lastIsDark) {
             lastIsDark = darkNow;
-            rebuildPresetEntries();
-            if (presetsAdapter != null) {
-                presetsAdapter.notifyDataSetChanged();
-            }
             if (sunDrawable != null && !sunDrawable.isRunning()) {
                 sunDrawable.setCurrentFrame(darkNow ? sunDrawable.getFramesCount() - 1 : 0);
             }
         }
+        rebuildPresetEntries();
+        if (presetsAdapter != null) {
+            presetsAdapter.notifyDataSetChanged();
+        }
+        if (accentsAdapter != null) {
+            accentsAdapter.notifyDataSetChanged();
+        }
+        if (fragmentView != null) {
+            fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
+        }
         updateSunTint();
         if (simpleActionBar != null) {
             simpleActionBar.updateColors();
+        }
+        if (LaunchActivity.instance != null) {
+            LaunchActivity.instance.checkSystemBarColors(false, true, true);
         }
         if (listView != null) {
             for (int i = 0; i < listView.getChildCount(); i++) {
@@ -337,7 +346,12 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     ((TextCell) child).updateColors();
                 } else if (child instanceof HeaderCell) {
                     child.invalidate();
+                } else if (child instanceof TextInfoPrivacyCell) {
+                    ((TextInfoPrivacyCell) child).setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4));
                 }
+            }
+            if (listAdapter != null && uiStyleRow >= 0) {
+                listAdapter.notifyItemChanged(uiStyleRow);
             }
             listView.invalidate();
         }

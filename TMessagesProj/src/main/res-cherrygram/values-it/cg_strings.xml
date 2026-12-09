@@ -435,7 +435,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. Pulsante \"**Store regali**\" nel menu laterale.</string>
     <string name="DP_Donate_MessageFilter_Desc">3. Funzione \"**Filtro messaggi**\".</string>
     <string name="DP_Donate_MessageMenu_Desc">4. Menu messaggi \"**stile iOS**\".</string>
-    <string name="DP_Donate_Cheque">Invia una conferma di pagamento a **@s0nd3r** per attivare le funzionalità extra.</string>
+    <string name="DP_Donate_Cheque">Invia una conferma tramite il canale ufficiale **@rustgram_client** per attivare le funzionalità extra.</string>
     <string name="DP_Donate_Terms">Prima di donare, leggi attentamente le **Condizioni**. Tutte le donazioni sono volontarie e non rimborsabili.</string>
     <string name="DP_Donate_Counter_one">**%1$d** persona supporta già il progetto e riceve i relativi bonus</string>
     <string name="DP_Donate_Counter_few">**%1$d** persone supportano già il progetto e ricevono i relativi bonus</string>
@@ -452,7 +452,7 @@
     <string name="DP_Donate_Method_Int">Sistemi di pagamento internazionali</string>
     <string name="DP_Donate_Method_Rus">Per i cittadini della Federazione Russa</string>
     <string name="DP_Donate_Method_Uzb">Per i cittadini dell\'Uzbekistan</string>
-    <string name="DP_Donate_Method_Surname">Puoi contattare **@s0nd3r** se la piattaforma di pagamento richiede i dati del destinatario.</string>
+    <string name="DP_Donate_Method_Surname">Consulta il canale ufficiale **@rustgram_client** per i dettagli di supporto.</string>
     <string name="DP_Donate_Exclusive">In esclusiva per i sostenitori</string>
     <string name="DP_Donate_ExclusiveDesc">Supporta il progetto per sbloccare tutte le funzionalità.</string>
     <!--Donations-->

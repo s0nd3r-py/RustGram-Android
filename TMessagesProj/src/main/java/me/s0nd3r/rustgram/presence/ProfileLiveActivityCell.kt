@@ -209,7 +209,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             && prev.subtitle == info.subtitle
             && prev.extraId == info.extraId
             && prev.username == info.username
-            && prev.artB64 == info.artB64
+            && (prev.artB64 == info.artB64 || info.artB64.isEmpty())
             && needDivider == divider
         ) {
             updateThemeColors()

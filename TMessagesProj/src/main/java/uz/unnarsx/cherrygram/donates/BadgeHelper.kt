@@ -181,21 +181,42 @@ enum class BadgeHelper {
         }
 
         @JvmStatic
+        private val boundBadgeState = java.util.Collections.synchronizedMap(
+            java.util.WeakHashMap<AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable, String>()
+        )
+
+        @JvmStatic
         fun setCherrygramStatus(drawable: AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable, user: TLRPC.User?, animated: Boolean): Boolean {
             if (getCherrygramStatusId(user) == 0L || user == null) {
+                boundBadgeState.remove(drawable)
                 drawable.set(null as Drawable?, animated)
                 drawable.setParticles(false, animated)
                 return false
+            }
+            val color = getEmojiStatusColor(user.id, SUPPORTER.forTheme(), false)
+            val particles = hasCherrygramStatusParticles(user)
+            val sig = "${user.id}|$color|$particles"
+            val prevSig = boundBadgeState[drawable]
+            if (prevSig == sig && drawable.getDrawable() != null) {
+                return true
+            }
+            if (prevSig != null && prevSig.startsWith("${user.id}|") && drawable.getDrawable() != null) {
+                boundBadgeState[drawable] = sig
+                drawable.setColor(color)
+                drawable.setParticles(particles, animated)
+                return true
             }
             val badgeDrawable = createSupporterDrawable()
             if (badgeDrawable == null) {
+                boundBadgeState.remove(drawable)
                 drawable.set(null as Drawable?, animated)
                 drawable.setParticles(false, animated)
                 return false
             }
+            boundBadgeState[drawable] = sig
             drawable.set(badgeDrawable, animated)
-            drawable.setColor(getEmojiStatusColor(user.id, SUPPORTER.forTheme(), false))
-            drawable.setParticles(hasCherrygramStatusParticles(user), animated)
+            drawable.setColor(color)
+            drawable.setParticles(particles, animated)
             return true
         }
 

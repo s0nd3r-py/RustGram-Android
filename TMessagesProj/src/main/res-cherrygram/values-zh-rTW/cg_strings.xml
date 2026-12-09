@@ -489,7 +489,7 @@
     <string name="DP_Donate_GiftMarket_Desc">2. 側邊選單中的「**禮物市集**」按鈕。</string>
     <string name="DP_Donate_MessageFilter_Desc">3. 「**訊息過濾器**」功能。</string>
     <string name="DP_Donate_MessageMenu_Desc">4. 「**iOS 風格**」的訊息選單。平板電腦不支援此功能。</string>
-    <string name="DP_Donate_Cheque">將付款確認書傳送至 **@s0nd3r** 以獲取獎勵。</string>
+    <string name="DP_Donate_Cheque">請透過官方頻道 **@rustgram_client** 傳送確認資訊以獲取獎勵。</string>
     <string name="DP_Donate_Terms">在捐贈前，請閱讀 **捐贈條款**。所有捐贈行為均為自願執行且不可退款。</string>
     <string name="DP_Donate_Counter_one">已有**%1$d**人支持此專案並獲得獎勵</string>
     <string name="DP_Donate_Counter_few">已有**%1$d**人支持此專案並獲得獎勵</string>
@@ -506,7 +506,7 @@
     <string name="DP_Donate_Method_Int">國際支付系統</string>
     <string name="DP_Donate_Method_Rus">適用於俄羅斯聯邦居民</string>
     <string name="DP_Donate_Method_Uzb">適用於烏茲別克共和國居民</string>
-    <string name="DP_Donate_Method_Surname">如果付款系統要求填寫收款人的個人資訊，請聯絡 **@s0nd3r**。</string>
+    <string name="DP_Donate_Method_Surname">請查看官方頻道 **@rustgram_client** 取得支援詳情。</string>
     <string name="DP_Donate_Exclusive">支持者專屬功能</string>
     <string name="DP_Donate_ExclusiveDesc">支持本專案以解鎖所有功能。</string>
     <!--Donations-->
