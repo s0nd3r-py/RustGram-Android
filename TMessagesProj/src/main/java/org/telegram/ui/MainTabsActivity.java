@@ -415,8 +415,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsView = new MainTabsLayout(context, resourceProvider);
         tabsView.setForMainTabsCG(true);
         tabsView.setClipChildren(false);
-        tabsView.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN + 6), dp(DialogsActivity.MAIN_TABS_MARGIN + 5), dp(DialogsActivity.MAIN_TABS_MARGIN + 6), dp(DialogsActivity.MAIN_TABS_MARGIN + 5));
-        tabsView.setMaxWidth(dp(336 + DialogsActivity.MAIN_TABS_MARGIN * 2));
+        tabsView.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN + 4), dp(DialogsActivity.MAIN_TABS_MARGIN + 4), dp(DialogsActivity.MAIN_TABS_MARGIN + 4), dp(DialogsActivity.MAIN_TABS_MARGIN + 4));
+        tabsView.setMaxWidth(dp(400 + DialogsActivity.MAIN_TABS_MARGIN * 2));
 
         /*tabs = new GlassTabView[5];
         tabs[INDEX_CHATS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CHATS, R.string.MainTabsChats);
@@ -526,9 +526,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             tabsContainer.addView(searchButton, LayoutHelper.createLinear(searchSize, searchSize, -dp(10), 0, 0, 0));
 
             contentView.addView(tabsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
-            tabsContainer.setPadding(dp(2), dp(2), dp(2), dp(2));
+            tabsContainer.setPadding(dp(8), 0, dp(8), 0);
         } else {
-            contentView.addView(tabsView, LayoutHelper.createFrame(328 + DialogsActivity.MAIN_TABS_MARGIN * 2, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+            contentView.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 12, 0, 12, 0));
         }
 
         updateLayoutWrapper = new UpdateLayoutWrapper(context);
@@ -1223,13 +1223,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 dropFragmentAtPosition(POSITION_CALLS_OR_SETTINGS);
             }*/
         } else if (id == NotificationCenter.mainUserInfoChanged) {
-            /*if (tabs != null && tabs[INDEX_PROFILE] != null) {
-                tabs[INDEX_PROFILE].updateUserAvatar(currentAccount);
-            }*/
-
-            int profilePos = getTabPosition(MainTabsManager.TabType.PROFILE);
-            if (profilePos != -1 && tabsView != null && tabs.length > profilePos && tabs[profilePos] != null) {
-                tabs[profilePos].updateUserAvatar(currentAccount);
+            if (tabs != null) {
+                for (GlassTabView tab : tabs) {
+                    if (tab != null) {
+                        tab.updateUserAvatar(currentAccount);
+                    }
+                }
             }
         } else if (id == NotificationCenter.contactsPermissionBadgeCheck) {
             checkContactsTabBadge();
@@ -1317,8 +1316,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final float scale = lerp(0.85f, 1f, factor);
 
         finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
-        finalTabsView.setClickable(factor > 1);
-        finalTabsView.setEnabled(factor > 1);
+        finalTabsView.setClickable(factor > 0.9f);
+        finalTabsView.setEnabled(factor > 0.9f);
         finalTabsView.setAlpha(factor);
         finalTabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
     }
@@ -1659,49 +1658,47 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 }
             });
 
-            switch (type) {
-                case SETTINGS:
-                    if (!bothProfileAndSettingsTabsEnabled) {
-                        view.setOnLongClickListener(this::openAccountSelector);
-                    }
-                    break;
-                case PROFILE:
-                    view.setOnLongClickListener(this::openAccountSelector);
-                    break;
-                case CHATS:
-                    view.setOnLongClickListener(this::processChatsTabLongClick);
-                    break;
-                case CONTACTS:
-                    view.setOnLongClickListener(this::openContactsSelector);
-                    break;
-                case CALLS:
-                    view.setOnLongClickListener(this::openCallsSelector);
-                    break;
-            }
-
             tabs[i] = view;
             tabsView.addView(view);
             tabsView.setViewVisible(view, true, false);
         }
 
-        MainTabsManager.TabType[] typesToIgnore = {
-                MainTabsManager.TabType.CHATS,
-                MainTabsManager.TabType.CONTACTS,
-                MainTabsManager.TabType.CALLS,
-                MainTabsManager.TabType.SETTINGS,
-                MainTabsManager.TabType.PROFILE
-        };
-
-        for (MainTabsManager.TabType type2 : typesToIgnore) {
-            if (type2 == MainTabsManager.TabType.SETTINGS && bothProfileAndSettingsTabsEnabled) {
-                continue;
+        final boolean finalBothProfileAndSettings = bothProfileAndSettingsTabsEnabled;
+        tabsView.setOnTabScrubListener(new MainTabsLayout.OnTabScrubListener() {
+            @Override
+            public void onTabScrubbed(int position, View tabView) {
+                if (position < 0 || position >= tabs.length) return;
+                selectTab(position, true);
+                if (viewPager != null && viewPager.getCurrentPosition() != position) {
+                    viewPager.scrollToPosition(position);
+                }
             }
 
-            int pos = getTabPosition(type2);
-            if (pos != -1 && pos < tabs.length && tabs[pos] != null) {
-                tabsView.addTabToIgnoreClick(tabs[pos]);
+            @Override
+            public void onTabStationaryLongPress(int position, View tabView) {
+                if (position < 0 || position >= tabTypes.size()) return;
+                MainTabsManager.TabType tabType = tabTypes.get(position);
+                switch (tabType) {
+                    case SETTINGS:
+                        if (!finalBothProfileAndSettings) {
+                            openAccountSelector(tabView);
+                        }
+                        break;
+                    case PROFILE:
+                        openAccountSelector(tabView);
+                        break;
+                    case CHATS:
+                        processChatsTabLongClick(tabView);
+                        break;
+                    case CONTACTS:
+                        openContactsSelector(tabView);
+                        break;
+                    case CALLS:
+                        openCallsSelector(tabView);
+                        break;
+                }
             }
-        }
+        });
 
         tabsView.requestLayout();
     }

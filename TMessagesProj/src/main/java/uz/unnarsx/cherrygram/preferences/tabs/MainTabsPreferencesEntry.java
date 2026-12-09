@@ -45,10 +45,14 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int openSettingsBySwipeRow = 3;
     private final int showTabTitleRow = 4;
     private final int forceOpenChats = 5;
+    private final int iosPresetRow = 6;
+    private final int resetTabsRow = 7;
+    private static final int TAB_ROW_BASE_ID = 100;
 
     private MainTabsPreviewCell tabsView;
     private ArrayList<MainTabsManager.Tab> tabs;
     private boolean tabsChanged;
+    private int tabsOrderId;
 
     @Override
     protected CharSequence getTitle() {
@@ -76,6 +80,16 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     @Override
+    public View createView(Context context) {
+        View view = super.createView(context);
+        if (listView != null) {
+            listView.listenReorder(this::whenTabsReordered);
+            listView.allowReorder(true);
+        }
+        return view;
+    }
+
+    @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.CP_MainTabs_Layout)));
         if (CherrygramAppearanceConfig.INSTANCE.getShowMainTabs()) {
@@ -100,10 +114,13 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
 
         tabsView = new MainTabsPreviewCell(getContext());
         tabsView.setEditMode(true);
-        tabsView.setOnTabsChangedListener(this::onTabsChanged);
+        tabsView.setOnTabsChangedListener(() -> {
+            onTabsChanged();
+            updateRows(true);
+        });
         tabsView.setTabs(tabs, getContext(), getResourceProvider(), currentAccount, true, true);
 
-        previewContainer.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER, dp(5), 0, dp(5), 0));
+        previewContainer.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.CENTER, dp(6), 0, dp(6), 0));
 
         if (CherrygramAppearanceConfig.INSTANCE.getShowMainTabs()) {
             items.add(UItem.asShadow(null));
@@ -112,7 +129,7 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
             space.id = -1;
             space.transparent = true;
             items.add(space);
-            items.add(SettingsHelper.asCustomWithBackground(tabsPreviewRow, previewContainer, 58));
+            items.add(SettingsHelper.asCustomWithBackground(tabsPreviewRow, previewContainer, 68));
             items.add(SettingsHelper.asSwitchCG(showTabTitleRow, getString(R.string.CP_MainTabs_ShowTabsTitle))
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getShowMainTabsTitle())
                     .slug("showTitles")
@@ -120,11 +137,21 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asShadow(getString(R.string.CP_MainTabs_Layout_Desc)));
 
             items.add(UItem.asHeader(getString(R.string.RG_TabsOrganizer_Order)));
+            tabsOrderId = adapter.reorderSectionStart();
             for (int i = 0; i < tabs.size(); i++) {
                 MainTabsManager.Tab tab = tabs.get(i);
-                String statusText = tab.enabled ? getString(R.string.RG_TabEnabled) : getString(R.string.RG_TabHidden);
-                items.add(UItem.asButton(100 + i, getTabTitle(tab.getType()), statusText));
+                boolean isChats = tab.getType() == MainTabsManager.TabType.CHATS;
+                UItem tabItem = SettingsHelper.asSwitchCG(
+                                TAB_ROW_BASE_ID + tab.getType().ordinal(),
+                                getTabTitle(tab.getType())
+                        )
+                        .setChecked(tab.enabled)
+                        .setEnabled(!isChats)
+                        .setReordering(true);
+                tabItem.object = tab;
+                items.add(tabItem);
             }
+            adapter.reorderSectionEnd();
             items.add(UItem.asShadow(getString(R.string.RG_TabsOrganizer_Hint)));
 
             items.add(UItem.asHeader(getString(R.string.ActionsChartTitle)));
@@ -132,6 +159,26 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats())
                     .slug("search")
             );
+            items.add(UItem.asButton(iosPresetRow, R.drawable.tabs_reorder, "iOS Preset (Calls · Contacts · Chats · Settings)"));
+            items.add(UItem.asButton(resetTabsRow, R.drawable.msg_reset, getString(R.string.ResetToDefault)));
+        }
+    }
+
+    private void whenTabsReordered(int id, ArrayList<UItem> reorderedItems) {
+        if (id != tabsOrderId || reorderedItems == null || reorderedItems.isEmpty()) {
+            return;
+        }
+        ArrayList<MainTabsManager.Tab> newOrder = new ArrayList<>();
+        for (int i = 0; i < reorderedItems.size(); i++) {
+            Object obj = reorderedItems.get(i).object;
+            if (obj instanceof MainTabsManager.Tab) {
+                newOrder.add((MainTabsManager.Tab) obj);
+            }
+        }
+        if (newOrder.size() == tabs.size()) {
+            tabs.clear();
+            tabs.addAll(newOrder);
+            onTabsChanged();
         }
     }
 
@@ -201,9 +248,24 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == forceOpenChats) {
             CherrygramAppearanceConfig.INSTANCE.setMainTabsForceOpenChats(!CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getMainTabsForceOpenChats());
-        } else if (item.id >= 100 && item.id < 100 + tabs.size()) {
-            int idx = item.id - 100;
-            showTabActionsDialog(idx);
+        } else if (item.id == iosPresetRow) {
+            CherrygramAppearanceConfig.INSTANCE.setMainTabsOrder("CALLS,CONTACTS,CHATS,SETTINGS,!PROFILE,!SEARCH");
+            CherrygramAppearanceConfig.INSTANCE.setShowSearchInTabs(false);
+            CherrygramAppearanceConfig.INSTANCE.setShowMainTabsTitle(true);
+            tabs.clear();
+            tabs.addAll(MainTabsManager.INSTANCE.getAllTabs());
+            onTabsChanged();
+            updateRows(true);
+        } else if (item.id == resetTabsRow) {
+            resetMainTabsOrder();
+            updateRows(true);
+        } else if (item.object instanceof MainTabsManager.Tab) {
+            MainTabsManager.Tab tab = (MainTabsManager.Tab) item.object;
+            if (tab.getType() != MainTabsManager.TabType.CHATS) {
+                tab.enabled = !tab.enabled;
+                SettingsHelper.updateCheckState(view, tab.enabled);
+                onTabsChanged();
+            }
         }
     }
 
@@ -219,45 +281,6 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
         }
     }
 
-    private void showTabActionsDialog(int index) {
-        if (getParentActivity() == null || index < 0 || index >= tabs.size()) return;
-        MainTabsManager.Tab tab = tabs.get(index);
-        ArrayList<String> options = new ArrayList<>();
-        ArrayList<Runnable> actions = new ArrayList<>();
-        if (tab.getType() != MainTabsManager.TabType.CHATS) {
-            options.add(tab.enabled ? getString(R.string.RG_TabHideAction) : getString(R.string.RG_TabShowAction));
-            actions.add(() -> {
-                tab.enabled = !tab.enabled;
-                onTabsChanged();
-                updateRows(true);
-            });
-        }
-        if (index > 0) {
-            options.add(getString(R.string.RG_TabMoveLeft));
-            actions.add(() -> {
-                MainTabsManager.Tab swapped = tabs.remove(index);
-                tabs.add(index - 1, swapped);
-                onTabsChanged();
-                updateRows(true);
-            });
-        }
-        if (index + 1 < tabs.size()) {
-            options.add(getString(R.string.RG_TabMoveRight));
-            actions.add(() -> {
-                MainTabsManager.Tab swapped = tabs.remove(index);
-                tabs.add(index + 1, swapped);
-                onTabsChanged();
-                updateRows(true);
-            });
-        }
-        if (options.isEmpty()) return;
-        uz.unnarsx.cherrygram.helpers.ui.PopupHelper.show(options, getTabTitle(tab.getType()), -1, getContext(), which -> {
-            if (which >= 0 && which < actions.size()) {
-                actions.get(which).run();
-            }
-        });
-    }
-
     private void resetMainTabsOrder() {
         CherrygramAppearanceConfig.INSTANCE.setMainTabsOrder("SETTINGS,CHATS,!PROFILE,!CONTACTS,!CALLS,SEARCH");
         CherrygramAppearanceConfig.INSTANCE.setShowSearchInTabs(true);
@@ -269,6 +292,9 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
     private void onTabsChanged() {
         MainTabsManager.INSTANCE.saveTabs(tabs);
         tabsChanged = true;
+        if (tabsView != null && getContext() != null) {
+            tabsView.setTabs(tabs, getContext(), getResourceProvider(), currentAccount, true, true);
+        }
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.cgTabsUpdated);
         if (getParentLayout() != null) {
             getParentLayout().rebuildAllFragmentViews(false, false);

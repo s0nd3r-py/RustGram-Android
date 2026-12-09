@@ -39,27 +39,28 @@ open class MainTabsPreviewCell(context: Context) : LinearLayout(context) {
             return
         }
         val showTitle = CherrygramAppearanceConfig.showMainTabsTitle
+        val hasProfile = tabs.any { it.type == MainTabsManager.TabType.PROFILE && it.enabled }
         for (tab in tabs) {
             if (tab.type == MainTabsManager.TabType.SEARCH && !showSearch) {
                 continue
             }
+            val effectiveFromSettings = if (tab.type == MainTabsManager.TabType.SETTINGS && !hasProfile) false else fromSettings
             val tabView = MainTabsManager.createTabView(
                 context,
                 resourcesProvider,
                 currentAccount,
                 tab.type,
-                fromSettings,
+                effectiveFromSettings,
                 showSearch
             )
-            tabView.setSelected(tab.enabled, false)
-            tabView.alpha = if (tab.enabled) 1.0f else 0.45f
+            tabView.setSelected(tab.type == MainTabsManager.TabType.CHATS, false)
+            tabView.alpha = if (tab.enabled) 1.0f else 0.42f
             tabView.setOnClickListener {
                 if (!editMode || tab.type == MainTabsManager.TabType.CHATS) {
                     return@setOnClickListener
                 }
                 tab.enabled = !tab.enabled
-                tabView.setSelected(tab.enabled, true)
-                tabView.alpha = if (tab.enabled) 1.0f else 0.45f
+                tabView.alpha = if (tab.enabled) 1.0f else 0.42f
                 onTabsChangedListener?.run()
             }
             val lp = LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1.0f)

@@ -337,6 +337,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private FireworksOverlay fireworksOverlay;
     private BottomSheetTabsOverlay bottomSheetTabsOverlay;
     private me.s0nd3r.rustgram.pet.ChatPetOverlayView globalPetOverlayView;
+    private me.s0nd3r.rustgram.ui.RustInAppNotificationOverlay inAppNotificationOverlay;
     public DrawerLayoutContainer drawerLayoutContainer;
     private PasscodeViewDialog passcodeDialog;
     private List<PasscodeView> overlayPasscodeViews = new ArrayList<>();
@@ -358,6 +359,75 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     public void refreshGlobalPetOverlay() {
         if (globalPetOverlayView != null) {
             globalPetOverlayView.refreshVisibility();
+        }
+    }
+
+    public static boolean canShowInAppBanner() {
+        LaunchActivity activity = instance;
+        return activity != null
+                && !activity.isFinishing()
+                && !activity.isDestroyed()
+                && activity.inAppNotificationOverlay != null
+                && !ApplicationLoader.mainInterfacePaused
+                && !AndroidUtilities.needShowPasscode()
+                && !SharedConfig.isWaitingForPasscodeEnter;
+    }
+
+    public static void showInAppNotificationBanner(
+            int account,
+            long dialogId,
+            long topicId,
+            int messageId,
+            String title,
+            String message,
+            TLRPC.User user,
+            TLRPC.Chat chat
+    ) {
+        LaunchActivity activity = instance;
+        if (!canShowInAppBanner()) {
+            return;
+        }
+        activity.inAppNotificationOverlay.bringToFront();
+        activity.inAppNotificationOverlay.showNotification(
+                account,
+                dialogId,
+                topicId,
+                messageId,
+                title != null ? title : "",
+                message != null ? message : "",
+                user,
+                chat
+        );
+    }
+
+    private void openNotificationChat(int account, long dialogId, long topicId, int messageId) {
+        if (dialogId == 0 || actionBarLayout == null) {
+            return;
+        }
+        try {
+            if (account != currentAccount && account >= 0 && account < UserConfig.MAX_ACCOUNT_COUNT && UserConfig.getInstance(account).isClientActivated()) {
+                switchToAccount(account, true);
+            }
+            Bundle args = new Bundle();
+            if (DialogObject.isEncryptedDialog(dialogId)) {
+                args.putInt("enc_id", DialogObject.getEncryptedChatId(dialogId));
+            } else if (DialogObject.isUserDialog(dialogId)) {
+                args.putLong("user_id", dialogId);
+            } else {
+                args.putLong("chat_id", -dialogId);
+            }
+            if (messageId != 0) {
+                args.putInt("message_id", messageId);
+            }
+            ChatActivity fragment = new ChatActivity(args);
+            if (topicId > 0 && DialogObject.isChatDialog(dialogId)) {
+                ForumUtilities.applyTopic(fragment, MessagesStorage.TopicKey.of(dialogId, topicId));
+            }
+            if (actionBarLayout.presentFragment(fragment, false, false)) {
+                NotificationsController.getInstance(account).removeNotificationsForDialog(dialogId);
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
         }
     }
 
@@ -583,6 +653,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 this::isGlobalPetVisibleForCurrentFragment
         );
         frameLayout.addView(globalPetOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        inAppNotificationOverlay = new me.s0nd3r.rustgram.ui.RustInAppNotificationOverlay(this);
+        inAppNotificationOverlay.setDelegate((account, dialogId, topicId, messageId) -> openNotificationChat(account, dialogId, topicId, messageId));
+        frameLayout.addView(inAppNotificationOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         actionBarLayout.setFragmentStackChangedListener(() -> {
             checkSystemBarColors(true, false);
             if (getLastFragment() != null && getLastFragment().getLastStoryViewer() != null) {
@@ -7084,6 +7157,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     protected void onPause() {
         super.onPause();
         me.s0nd3r.rustgram.presence.RustPresenceManager.onForegroundPause();
+        if (inAppNotificationOverlay != null) {
+            inAppNotificationOverlay.hideImmediate();
+        }
         isResumed = false;
         WidgetMedia.onAppPaused(true);
         PipCoordinator.getInstance().onActivityPause(this);
@@ -7826,6 +7902,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }
             checkSystemBarColors(args.length > 2 && (boolean) args[2], true, checkNavigationBarColor && !isNavigationBarColorFrozen && !actionBarLayout.isTransitionAnimationInProgress());
             LauncherIconController.applySplashTheme(this, LauncherIconController.getCurrentIcon());
+            if (inAppNotificationOverlay != null) {
+                inAppNotificationOverlay.updateColors();
+            }
         } else if (id == NotificationCenter.needSetDayNightTheme) {
             debugInstantThemeSwitch = false;
             // Play radial circular reveal when an anchor point is provided; otherwise crossfade smoothly when explicit false is passed.

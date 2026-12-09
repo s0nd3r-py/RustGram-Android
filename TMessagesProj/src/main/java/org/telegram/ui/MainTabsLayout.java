@@ -6,13 +6,18 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
+import android.os.Build;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.dynamicanimation.animation.DynamicAnimation;
 import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
@@ -238,6 +243,14 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed, l, t, r, b);
         checkVisualWidth();
+        if (isForMainTabsCG && !isInLongPress && !selectedTabPositionX.isRunning()) {
+            View selected = findSelectedTab();
+            if (selected != null && selected.getWidth() > 0) {
+                animatedLongSelectedViewCenterX = selected.getX() + selected.getWidth() * 0.5f;
+                animatedLongSelectedViewOffsetX = 0f;
+                setSkipDrawSelector(true);
+            }
+        }
     }
 
     @Override
@@ -268,6 +281,18 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 ((GlassTabView) child).setSelected(child == tab, animated);
             }
         }
+        if (isForMainTabsCG && tab != null && !isInLongPress && tab.getWidth() > 0) {
+            setSkipDrawSelector(true);
+            final float targetX = tab.getX() + tab.getWidth() * 0.5f;
+            animatedLongSelectedViewOffsetX = 0f;
+            if (animated && isAttachedToWindow()) {
+                selectedTabPositionX.animateToFinalPosition(targetX);
+            } else {
+                selectedTabPositionX.cancel();
+                animatedLongSelectedViewCenterX = targetX;
+                invalidate();
+            }
+        }
     }
 
     private View findSelectedTab() {
@@ -286,13 +311,29 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         return null;
     }
 
-    private final Runnable restoreDrawSelector = () -> setSkipDrawSelector(false);
+    private final Runnable restoreDrawSelector = () -> {
+        if (!isForMainTabsCG) {
+            setSkipDrawSelector(false);
+        }
+    };
 
     private boolean drawCustomSelector;
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
         if (drawCustomSelector) {
-            selectorPaint.setColor(Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
+            final int selectedColor = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+            final boolean isDark = Theme.isCurrentThemeDark();
+            if (isForMainTabsCG) {
+                selectorPaint.setColor(isDark
+                        ? ColorUtils.blendARGB(ColorUtils.setAlphaComponent(Color.BLACK, 0x52), Theme.multAlpha(selectedColor, 0.16f), 0.35f)
+                        : Theme.multAlpha(selectedColor, 0.13f));
+                selectorRimPaint.setStyle(Paint.Style.STROKE);
+                selectorRimPaint.setStrokeWidth(Math.max(1f, dp(0.65f)));
+                selectorRimPaint.setColor(isDark ? 0x1AFFFFFF : 0x18000000);
+            } else {
+                selectorPaint.setColor(Theme.multAlpha(selectedColor, 0.09f));
+                selectorRimPaint.setColor(0);
+            }
         }
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
@@ -307,30 +348,34 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         invalidate();
     }
 
-
-
-
-
-
-
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (drawCustomSelector) {
             final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
             final float sWidth = getInterpolatedWidthByX(x, this);
             final float sHeight = getHeight() - getPaddingTop() - getPaddingBottom();
-
-            canvas.drawRoundRect(
-                    x - sWidth / 2f, (getHeight() - sHeight) / 2f,
-                    x + sWidth / 2f, (getHeight() + sHeight) / 2f,
-                    sHeight / 2f, sHeight / 2f, selectorPaint);
+            if (sWidth > 0f && sHeight > 0f) {
+                selectorRectF.set(
+                        x - sWidth / 2f, (getHeight() - sHeight) / 2f,
+                        x + sWidth / 2f, (getHeight() + sHeight) / 2f
+                );
+                if (isForMainTabsCG) {
+                    selectorRectF.inset(dp(1), dp(1));
+                }
+                final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
+                canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
+                if (isForMainTabsCG && Color.alpha(selectorRimPaint.getColor()) > 0) {
+                    canvas.drawRoundRect(selectorRectF, r, r, selectorRimPaint);
+                }
+            }
         }
 
         super.dispatchDraw(canvas);
     }
 
-
     final Paint selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final Paint selectorRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    final RectF selectorRectF = new RectF();
     final SpringAnimation scaleX = new SpringAnimation(this, DynamicAnimation.SCALE_X, 1f);
     final SpringAnimation scaleY = new SpringAnimation(this, DynamicAnimation.SCALE_Y, 1f);
 
@@ -399,20 +444,40 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         return null;
     }
 
+    public interface OnTabScrubListener {
+        void onTabScrubbed(int index, View tabView);
+        default void onTabStationaryLongPress(int index, View tabView) {}
+    }
+
+    private OnTabScrubListener onTabScrubListener;
+
+    public void setOnTabScrubListener(OnTabScrubListener listener) {
+        this.onTabScrubListener = listener;
+    }
+
+    private float longPressStartX;
+    private boolean hasDraggedInLongPress;
+    private boolean childTouchCancelledForLongPress;
+
     private void checkLongMove(float x_, float y, boolean start, boolean end) {
         final float x = clampXToChildrenCenters(x_, this);
         final View found = findNearestVisibleChildByX(x, this);
         if (start) {
+            longPressStartX = x_;
+            hasDraggedInLongPress = false;
             View selected = findSelectedTab();
             if (selected != null) {
                 animatedLongSelectedViewCenterX = selected.getX() + selected.getWidth() / 2f;
                 animatedLongSelectedViewOffsetX = animatedLongSelectedViewCenterX - x;
                 selectedTabPositionOffsetX.animateToFinalPosition(0);
-                if (selected != found && found != null) {
-                    found.performClick();
-                }
+            } else if (found != null) {
+                animatedLongSelectedViewCenterX = found.getX() + found.getWidth() / 2f;
+                animatedLongSelectedViewOffsetX = 0f;
             }
+            lastLongSelectedView = selected != null ? selected : found;
             selectedTabPositionX.cancel();
+        } else if (!end && Math.abs(x_ - longPressStartX) > dp(8)) {
+            hasDraggedInLongPress = true;
         }
 
         if (!end) {
@@ -421,15 +486,26 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         }
 
         if (found != null) {
+            final boolean changedTab = lastLongSelectedView != found;
             lastLongSelectedView = found;
             setTabSelected(found, true);
+            if (changedTab && !start) {
+                performHapticFeedback(
+                        Build.VERSION.SDK_INT >= 27 ? HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.KEYBOARD_TAP,
+                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+                );
+                if (onTabScrubListener != null) {
+                    onTabScrubListener.onTabScrubbed(indexOfChild(found), found);
+                }
+            }
 
             if (end) {
                 final float vw = found.getWidth();
                 final float cx = found.getX() + vw / 2f;
-                if (lastLongSelectedViewWidth != vw || lastLongSelectedViewCenterX != cx) {
-                    selectedTabPositionX.animateToFinalPosition(cx);
-                }
+                animatedLongSelectedViewOffsetX = 0f;
+                selectedTabPositionX.animateToFinalPosition(cx);
+                lastLongSelectedViewWidth = vw;
+                lastLongSelectedViewCenterX = cx;
             }
         }
     }
@@ -497,12 +573,21 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             checkLongMove(x, y, false, true);
             isInLongPress = false;
             AndroidUtilities.runOnUIThread(restoreDrawSelector, 450);
-            if (lastLongSelectedView != null) {
-                lastLongSelectedView.performClick();
-            }
+            final View target = lastLongSelectedView;
+            final boolean dragged = hasDraggedInLongPress;
             lastLongSelectedView = null;
+            hasDraggedInLongPress = false;
             invalidate();
             longTouchEnd();
+            if (target != null && onTabScrubListener != null) {
+                if (dragged) {
+                    onTabScrubListener.onTabScrubbed(indexOfChild(target), target);
+                } else {
+                    onTabScrubListener.onTabStationaryLongPress(indexOfChild(target), target);
+                }
+            } else if (target != null && dragged) {
+                target.performClick();
+            }
         }
 
         @Override
@@ -512,6 +597,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             isInLongPress = false;
             AndroidUtilities.runOnUIThread(restoreDrawSelector, 450);
             lastLongSelectedView = null;
+            hasDraggedInLongPress = false;
             invalidate();
             longTouchEnd();
         }
@@ -611,7 +697,24 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            childTouchCancelledForLongPress = false;
+        }
         clickHelper.onTouchEvent(this, ev);
+        if (isInLongPress) {
+            if (!childTouchCancelledForLongPress) {
+                childTouchCancelledForLongPress = true;
+                MotionEvent cancel = MotionEvent.obtain(ev);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            return true;
+        }
+        if (childTouchCancelledForLongPress && (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
+            childTouchCancelledForLongPress = false;
+            return true;
+        }
         return super.dispatchTouchEvent(ev);
     }
 
@@ -749,9 +852,10 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int searchOffset = dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
-        int absoluteMaxLimit = screenWidth - searchOffset - dp(DialogsActivity.MAIN_TABS_MARGIN * 2);
-        final int maxTotalWidthForTabs = Math.max(width, absoluteMaxLimit) - getPaddingLeft() - getPaddingRight();
-        final int minTotalWidthForTabs = Math.min(dp(320) / 2, maxTotalWidthForTabs);
+        int absoluteMaxLimit = screenWidth - dp(DialogsActivity.MAIN_TABS_MARGIN * 2);
+        final int effectiveWidth = width > 0 ? Math.min(width, absoluteMaxLimit) : Math.max(dp(160), screenWidth - searchOffset - dp(DialogsActivity.MAIN_TABS_MARGIN * 2));
+        final int maxTotalWidthForTabs = Math.max(dp(120), effectiveWidth - getPaddingLeft() - getPaddingRight());
+        final int minTotalWidthForTabs = Math.min(maxTotalWidthForTabs, Math.max(dp(220), (int) (maxTotalWidthForTabs * 0.92f)));
 
         int chosenPass = PASS_TEXT_SIZES_DP.length - 1;
         float lastMeasuredTextSize = -1;

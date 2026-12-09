@@ -326,7 +326,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             bubbleRimPaint.setAlpha((int) (175 * alpha));
             canvas.drawCircle(0, 0, bubbleR - dpf2(0.5f), bubbleRimPaint);
 
-            if (LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI) && particles != null) {
+            if (LiteMode.isEnabled(LiteMode.FLAGS_ANIMATED_EMOJI) && particles != null) {
                 particles.process();
                 particles.draw(canvas, color, alpha * 0.85f);
             }

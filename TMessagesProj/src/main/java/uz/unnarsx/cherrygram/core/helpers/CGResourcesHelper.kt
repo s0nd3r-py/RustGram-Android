@@ -149,16 +149,35 @@ object CGResourcesHelper {
     /** Profile activity finish */
 
     /** Misc start */
-    fun getProperNotificationIcon(): Int { // App notification icon
-        return if (CherrygramCoreConfig.oldNotificationIcon) {
-            R.drawable.notification
-        } else {
-            if (isAnyOfBraIconsEnabled()) R.drawable.cg_notification_bra else R.drawable.cg_notification
+    @JvmStatic
+    fun getProperNotificationIcon(): Int { // App notification icon synced with launcher icon
+        if (CherrygramCoreConfig.oldNotificationIcon) {
+            return R.drawable.notification
+        }
+        return when (LauncherIconController.getCurrentIcon()) {
+            LauncherIconController.LauncherIcon.PREMIUM,
+            LauncherIconController.LauncherIcon.TURBO,
+            LauncherIconController.LauncherIcon.NOX -> R.drawable.notification
+            else -> if (isAnyOfBraIconsEnabled()) R.drawable.cg_notification_bra else R.drawable.cg_notification
+        }
+    }
+
+    @JvmStatic
+    fun getNotificationAccentColor(): Int {
+        return try {
+            val raw = uz.unnarsx.cherrygram.preferences.cells.LauncherIconTint.getColor(LauncherIconController.getCurrentIcon())
+            if (androidx.core.graphics.ColorUtils.calculateLuminance(raw) > 0.72) {
+                0xFFEA580C.toInt()
+            } else {
+                raw
+            }
+        } catch (_: Exception) {
+            0xFFEA580C.toInt()
         }
     }
 
     fun getResidentNotificationIcon(): Int {
-        return if (CherrygramCoreConfig.oldNotificationIcon) R.drawable.cg_notification else R.drawable.notification
+        return if (CherrygramCoreConfig.oldNotificationIcon) getProperNotificationIcon() else R.drawable.notification
     }
 
     fun isAnyOfBraIconsEnabled(): Boolean {

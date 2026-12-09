@@ -414,7 +414,8 @@ public class NotificationsController extends BaseController implements Notificat
                 PendingIntent contentIntent = PendingIntent.getActivity(ApplicationLoader.applicationContext,
                         currentAccount, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 NotificationCompat.Builder builder = new NotificationCompat.Builder(ApplicationLoader.applicationContext, channelId)
-                        .setSmallIcon(R.drawable.notification)
+                        .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+                        .setColor(CGResourcesHelper.getNotificationAccentColor())
                         .setContentTitle(LocaleController.getString(R.string.CG_AppName))
                         .setContentText(message)
                         .setStyle(new NotificationCompat.BigTextStyle().bigText(message))
@@ -3496,6 +3497,50 @@ public class NotificationsController extends BaseController implements Notificat
         }
     }
 
+    private void playInAppBannerSound() {
+        if (MediaController.getInstance().isRecordingAudio()) {
+            return;
+        }
+        try {
+            if (audioManager.getRingerMode() == AudioManager.RINGER_MODE_SILENT) {
+                return;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+
+        notificationsQueue.postRunnable(() -> {
+            if (Math.abs(SystemClock.elapsedRealtime() - lastSoundPlay) <= 500) {
+                return;
+            }
+            lastSoundPlay = SystemClock.elapsedRealtime();
+            try {
+                if (soundPool == null) {
+                    soundPool = new SoundPool(3, AudioManager.STREAM_SYSTEM, 0);
+                    soundPool.setOnLoadCompleteListener((soundPool, sampleId, status) -> {
+                        if (status == 0) {
+                            try {
+                                soundPool.play(sampleId, 1.0f, 1.0f, 1, 0, 1.0f);
+                            } catch (Exception e) {
+                                FileLog.e(e);
+                            }
+                        }
+                    });
+                }
+                if (soundIn == 0 && !soundInLoaded) {
+                    soundInLoaded = true;
+                    int sound = CherrygramChatsConfig.INSTANCE.getNotificationSound() == CherrygramChatsConfig.NOTIF_SOUND_IOS ? R.raw.sound_in_ios : R.raw.sound_in;
+                    soundIn = soundPool.load(ApplicationLoader.applicationContext, sound, 1);
+                }
+                if (soundIn != 0) {
+                    soundPool.play(soundIn, 1.0f, 1.0f, 1, 0, 1.0f);
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
     private void scheduleNotificationDelay(boolean onlineReason) {
         try {
             if (BuildVars.LOGS_ENABLED) {
@@ -4722,7 +4767,7 @@ public class NotificationsController extends BaseController implements Notificat
             PendingIntent contentIntent = PendingIntent.getActivity(ApplicationLoader.applicationContext, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
 
             mBuilder.setContentTitle(name)
-                    .setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon())
+                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
                     .setAutoCancel(true)
                     .setNumber(total_unread_count)
                     .setContentIntent(contentIntent)
@@ -4730,7 +4775,7 @@ public class NotificationsController extends BaseController implements Notificat
                     .setGroupSummary(true)
                     .setShowWhen(true)
                     .setWhen(((long) lastMessageObject.messageOwner.date) * 1000)
-                    .setColor(0xff11acfa);
+                    .setColor(CGResourcesHelper.getNotificationAccentColor());
 
             long[] vibrationPattern = null;
             Uri sound = null;
@@ -4895,6 +4940,38 @@ public class NotificationsController extends BaseController implements Notificat
                 } else {
                     mBuilder.addAction(R.drawable.ic_ab_reply, LocaleController.getString(R.string.Reply), PendingIntent.getBroadcast(ApplicationLoader.applicationContext, 2, replyIntent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
                 }
+            }
+            final boolean canUseInAppBanner = isInApp
+                    && notifyAboutLast
+                    && !notifyDisabled
+                    && !passcode
+                    && !lastMessageObject.isStoryPush
+                    && preferences.getBoolean("EnableInAppPopup", true)
+                    && LaunchActivity.canShowInAppBanner();
+            if (canUseInAppBanner) {
+                if (silent != 1 && preferences.getBoolean("EnableInAppSounds", true) && soundPath != null && !"NoSound".equalsIgnoreCase(soundPath)) {
+                    playInAppBannerSound();
+                }
+                if (silent != 1 && vibrate != 2 && preferences.getBoolean("EnableInAppVibrate", true)) {
+                    try {
+                        AndroidUtilities.vibrateCursor(null);
+                    } catch (Throwable ignored) {}
+                }
+                final boolean showPreview = preferences.getBoolean("EnableInAppPreview", true);
+                final String finalTitle = !TextUtils.isEmpty(chatName) ? chatName : LocaleController.getString(R.string.CG_AppName);
+                final String bannerBody = showPreview && !TextUtils.isEmpty(lastMessage)
+                        ? lastMessage.replace("\n", " ").trim()
+                        : (!TextUtils.isEmpty(detailText) ? detailText : LocaleController.formatString(R.string.NotificationMessageNoText, finalTitle));
+                final TLRPC.User finalUser = user;
+                final TLRPC.Chat finalChat = chat;
+                final long finalDid = dialog_id;
+                final long finalTid = topicId;
+                final int finalMid = lastMessageObject.getId();
+                AndroidUtilities.runOnUIThread(() -> LaunchActivity.showInAppNotificationBanner(
+                        currentAccount, finalDid, finalTid, finalMid, finalTitle, bannerBody, finalUser, finalChat
+                ));
+                scheduleNotificationRepeat();
+                return;
             }
             showExtraNotifications(mBuilder, detailText, dialog_id, topicId, chatName, vibrationPattern, ledColor, sound, configImportance, isDefault, isInApp, notifyDisabled, chatType);
             scheduleNotificationRepeat();
@@ -5739,11 +5816,11 @@ public class NotificationsController extends BaseController implements Notificat
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ApplicationLoader.applicationContext)
                     .setContentTitle(name)
-                    .setSmallIcon(CGResourcesHelper.INSTANCE.getProperNotificationIcon())
+                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
                     .setContentText(text.toString())
                     .setAutoCancel(true)
                     .setNumber(dialogKey.story ? storyPushMessages.size() : messageObjects.size())
-                    .setColor(0xff11acfa)
+                    .setColor(CGResourcesHelper.getNotificationAccentColor())
                     .setGroupSummary(false)
                     .setWhen(date)
                     .setShowWhen(true)
