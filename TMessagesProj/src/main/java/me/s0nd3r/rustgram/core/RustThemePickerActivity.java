@@ -120,7 +120,6 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     private SimpleActionBarMenuItem dayNightItem;
     private boolean lastIsDark;
 
-    private int selectThemeHeaderRow;
     private int previewRow;
     private int presetsRow;
     private int accentsRow;
@@ -221,7 +220,6 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
     private void updateRows(boolean notify) {
         rowCount = 0;
-        selectThemeHeaderRow = rowCount++;
         previewRow = rowCount++;
         presetsRow = rowCount++;
         accentsRow = rowCount++;
@@ -418,7 +416,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         public int getItemViewType(int position) {
-            if (position == selectThemeHeaderRow || position == optionsHeaderRow) return TYPE_HEADER;
+            if (position == optionsHeaderRow) return TYPE_HEADER;
             if (position == previewRow) return TYPE_PREVIEW;
             if (position == presetsRow) return TYPE_PRESETS;
             if (position == accentsRow) return TYPE_ACCENTS;
@@ -544,9 +542,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             switch (holder.getItemViewType()) {
                 case TYPE_HEADER: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
-                    cell.setText(position == selectThemeHeaderRow
-                            ? getString(R.string.SelectTheme)
-                            : getString(R.string.OtherSettings));
+                    cell.setText(getString(R.string.OtherSettings));
                     break;
                 }
                 case TYPE_INFO: {
