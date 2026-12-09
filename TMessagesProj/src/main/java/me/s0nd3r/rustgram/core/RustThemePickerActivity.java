@@ -334,8 +334,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         if (simpleActionBar != null) {
             simpleActionBar.updateColors();
         }
-        if (LaunchActivity.instance != null) {
-            LaunchActivity.instance.checkSystemBarColors(false, true, true);
+        if (getParentActivity() instanceof org.telegram.ui.LaunchActivity) {
+            ((org.telegram.ui.LaunchActivity) getParentActivity()).checkSystemBarColors(false, true, true);
         }
         if (listView != null) {
             for (int i = 0; i < listView.getChildCount(); i++) {
