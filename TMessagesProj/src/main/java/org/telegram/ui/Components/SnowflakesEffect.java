@@ -69,11 +69,12 @@ public class SnowflakesEffect {
 
         public void draw(Canvas canvas) {
             int pColor = palette[colorIdx % palette.length];
+            final float effAlpha = Math.max(0f, Math.min(1f, alpha * (viewType == 0 ? 0.78f : 0.86f)));
             switch (type) {
                 case 0: {
                     if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
                         particlePaint.setColor(pColor);
-                        particlePaint.setAlpha((int) (255 * alpha));
+                        particlePaint.setAlpha((int) (255 * effAlpha));
                         canvas.drawPoint(x, y, particlePaint);
                         break;
                     }
@@ -85,9 +86,10 @@ public class SnowflakesEffect {
                         particleBitmap = createParticlesBitmap(false, particleStyle);
                     }
                     bitmapPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(pColor, android.graphics.PorterDuff.Mode.SRC_IN));
-                    bitmapPaint.setAlpha((int) (255 * alpha));
+                    bitmapPaint.setAlpha((int) (255 * effAlpha));
+                    final float drawScale = scale * getStyleSizeScale(particleStyle, viewType);
                     canvas.save();
-                    canvas.scale(scale, scale, x, y);
+                    canvas.scale(drawScale, drawScale, x, y);
                     canvas.drawBitmap(particleBitmap, x - particleBitmap.getWidth() * 0.5f, y - particleBitmap.getHeight() * 0.5f, bitmapPaint);
                     canvas.restore();
                     break;
@@ -105,7 +107,7 @@ public class SnowflakesEffect {
 
     public SnowflakesEffect(int viewType) {
         this.viewType = viewType;
-        this.maxCount = viewType == 0 ? 22 : 60;
+        this.maxCount = viewType == 0 ? 11 : 38;
         this.particleStyle = CherrygramAppearanceConfig.INSTANCE.getFallingParticleStyle();
         particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         particlePaint.setStrokeWidth(dp(1.5f));
@@ -289,6 +291,16 @@ public class SnowflakesEffect {
         }
     }
 
+    private static float getStyleSizeScale(int style, int viewType) {
+        if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
+            return viewType == 0 ? 0.25f : 0.31f;
+        }
+        if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
+            return viewType == 0 ? 0.30f : 0.36f;
+        }
+        return viewType == 0 ? 0.26f : 0.33f;
+    }
+
     public void onDraw(View parent, Canvas canvas) {
         if (parent == null || canvas == null || !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
             return;
@@ -298,17 +310,18 @@ public class SnowflakesEffect {
         if (batchParticlesBuffer != null) {
             final int count = Math.min(maxCount, particles.size());
             final int texSize = dp(TEXTURE_SIZE_DP);
-            final float sizeScale = particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW ? 0.72f : 0.96f;
+            final float sizeScale = getStyleSizeScale(particleStyle, viewType);
+            final float opacityCap = viewType == 0 ? 0.78f : 0.86f;
 
             for (int a = 0; a < count; a++) {
                 Particle particle = particles.get(a);
                 final float x = particle.x, y = particle.y;
                 final float h = (particle.type == 0 && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW)
-                        ? (texSize * 0.36f)
+                        ? (texSize * 0.22f)
                         : (texSize * 0.5f * sizeScale * particle.scale);
                 final float tx = particle.type == 0 ? texSize : 0;
 
-                int alpha = (int) (255f * particle.alpha);
+                int alpha = (int) (255f * particle.alpha * opacityCap);
                 alpha = Math.max(0, Math.min(255, alpha));
 
                 int pColor = palette[particle.colorIdx % palette.length];
@@ -396,7 +409,7 @@ public class SnowflakesEffect {
     }
 
 
-    private static final int TEXTURE_SIZE_DP = 14;
+    private static final int TEXTURE_SIZE_DP = 28;
     private static Bitmap createParticlesBitmap(boolean useFull, int style) {
         final int texSize = dp(TEXTURE_SIZE_DP);
         final Bitmap particleBitmap = Bitmap.createBitmap(useFull ? texSize * 2 : texSize, texSize, Bitmap.Config.ARGB_8888);
@@ -407,40 +420,43 @@ public class SnowflakesEffect {
 
         final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         fillPaint.setStyle(Paint.Style.FILL);
-        fillPaint.setColor(0xFFFFFFFF);
+        fillPaint.setColor(0xE8FFFFFF);
 
         if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_SAKURA) {
-            drawSakuraPetal(bitmapCanvas, x, y, texSize * 0.34f, 24f, fillPaint);
+            drawSakuraPetal(bitmapCanvas, x, y, texSize * 0.34f, 22f, fillPaint);
             if (useFull) {
-                drawSakuraPetal(bitmapCanvas, x2, y, texSize * 0.27f, -26f, fillPaint);
+                drawSakuraPetal(bitmapCanvas, x2, y, texSize * 0.27f, -24f, fillPaint);
             }
             return particleBitmap;
         } else if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_LEAVES) {
-            drawLeaf(bitmapCanvas, x, y, texSize * 0.36f, 20f, fillPaint);
+            drawLeaf(bitmapCanvas, x, y, texSize * 0.35f, 18f, fillPaint);
             if (useFull) {
-                drawLeaf(bitmapCanvas, x2, y, texSize * 0.29f, -28f, fillPaint);
+                drawLeaf(bitmapCanvas, x2, y, texSize * 0.29f, -26f, fillPaint);
             }
             return particleBitmap;
         } else if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
             final Paint rainPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             rainPaint.setStrokeCap(Paint.Cap.ROUND);
             rainPaint.setStyle(Paint.Style.STROKE);
-            rainPaint.setColor(0xFFFFFFFF);
+            rainPaint.setShader(new android.graphics.LinearGradient(
+                    0f, y - texSize * 0.34f, 0f, y + texSize * 0.34f,
+                    0x10FFFFFF, 0xE8FFFFFF, android.graphics.Shader.TileMode.CLAMP
+            ));
             rainPaint.setStrokeWidth(dpf2(1.4f));
-            bitmapCanvas.drawLine(x + dpf2(1.4f), y - texSize * 0.34f, x - dpf2(1.4f), y + texSize * 0.34f, rainPaint);
+            bitmapCanvas.drawLine(x + dpf2(1.6f), y - texSize * 0.34f, x - dpf2(1.6f), y + texSize * 0.34f, rainPaint);
             if (useFull) {
-                rainPaint.setStrokeWidth(dpf2(0.95f));
-                bitmapCanvas.drawLine(x2 + dpf2(1.0f), y - texSize * 0.28f, x2 - dpf2(1.0f), y + texSize * 0.28f, rainPaint);
+                rainPaint.setStrokeWidth(dpf2(1.0f));
+                bitmapCanvas.drawLine(x2 + dpf2(1.1f), y - texSize * 0.28f, x2 - dpf2(1.1f), y + texSize * 0.28f, rainPaint);
             }
             return particleBitmap;
         } else if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_STARS) {
-            drawStar(bitmapCanvas, x, y, texSize * 0.36f, 4, fillPaint);
+            drawSparkleStar(bitmapCanvas, x, y, texSize * 0.35f, fillPaint, false);
             if (useFull) {
-                drawStar(bitmapCanvas, x2, y, texSize * 0.30f, 5, fillPaint);
+                drawSparkleStar(bitmapCanvas, x2, y, texSize * 0.27f, fillPaint, true);
             }
             return particleBitmap;
         } else if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_HEARTS) {
-            drawHeart(bitmapCanvas, x, y, texSize * 0.34f, -10f, fillPaint);
+            drawHeart(bitmapCanvas, x, y, texSize * 0.33f, -10f, fillPaint);
             if (useFull) {
                 drawHeart(bitmapCanvas, x2, y, texSize * 0.26f, 14f, fillPaint);
             }
@@ -449,14 +465,15 @@ public class SnowflakesEffect {
 
         // Default Snowflakes
         final Paint particleThinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        particleThinPaint.setStrokeWidth(dpf2(0.65f));
+        particleThinPaint.setStrokeWidth(dpf2(0.85f));
         particleThinPaint.setStrokeCap(Paint.Cap.ROUND);
         particleThinPaint.setStyle(Paint.Style.STROKE);
         particleThinPaint.setColor(0xFFFFFFFF);
 
-        final float px = dpf2(2.0f) * 2.15f;
-        final float px1 = -dpf2(0.57f) * 2.15f;
-        final float py1 = dpf2(1.55f) * 2.15f;
+        final float branchScale = texSize / Math.max(1f, dp(14));
+        final float px = dpf2(2.0f) * 2.15f * branchScale;
+        final float px1 = -dpf2(0.57f) * 2.15f * branchScale;
+        final float py1 = dpf2(1.55f) * 2.15f * branchScale;
         final float angleDiff = (float) (Math.PI / 180 * 60);
 
         float angle = (float) -Math.PI / 2;
@@ -483,7 +500,7 @@ public class SnowflakesEffect {
             final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             dotPaint.setStyle(Paint.Style.FILL);
             dotPaint.setColor(0xFFFFFFFF);
-            bitmapCanvas.drawCircle(x2, y, dpf2(1.25f), dotPaint);
+            bitmapCanvas.drawCircle(x2, y, dpf2(1.4f) * branchScale, dotPaint);
         }
 
         return particleBitmap;
@@ -493,13 +510,19 @@ public class SnowflakesEffect {
         canvas.save();
         canvas.rotate(deg, cx, cy);
         Path p = new Path();
-        p.moveTo(cx, cy + r);
-        p.cubicTo(cx - r * 0.95f, cy + r * 0.25f, cx - r * 0.85f, cy - r * 0.65f, cx - r * 0.18f, cy - r * 0.92f);
-        p.lineTo(cx, cy - r * 0.58f);
-        p.lineTo(cx + r * 0.18f, cy - r * 0.92f);
-        p.cubicTo(cx + r * 0.85f, cy - r * 0.65f, cx + r * 0.95f, cy + r * 0.25f, cx, cy + r);
+        p.moveTo(cx, cy + r * 0.96f);
+        p.cubicTo(cx - r * 0.92f, cy + r * 0.28f, cx - r * 0.80f, cy - r * 0.62f, cx - r * 0.20f, cy - r * 0.90f);
+        p.quadTo(cx, cy - r * 0.56f, cx + r * 0.20f, cy - r * 0.90f);
+        p.cubicTo(cx + r * 0.80f, cy - r * 0.62f, cx + r * 0.92f, cy + r * 0.28f, cx, cy + r * 0.96f);
         p.close();
+        paint.setColor(0xD8FFFFFF);
         canvas.drawPath(p, paint);
+        final Paint ribPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ribPaint.setStyle(Paint.Style.STROKE);
+        ribPaint.setStrokeCap(Paint.Cap.ROUND);
+        ribPaint.setStrokeWidth(Math.max(1f, r * 0.09f));
+        ribPaint.setColor(0x55FFFFFF);
+        canvas.drawLine(cx, cy + r * 0.62f, cx, cy - r * 0.28f, ribPaint);
         canvas.restore();
     }
 
@@ -508,26 +531,35 @@ public class SnowflakesEffect {
         canvas.rotate(deg, cx, cy);
         Path p = new Path();
         p.moveTo(cx, cy - r);
-        p.cubicTo(cx + r * 0.95f, cy - r * 0.35f, cx + r * 0.78f, cy + r * 0.58f, cx, cy + r * 0.95f);
-        p.cubicTo(cx - r * 0.78f, cy + r * 0.58f, cx - r * 0.95f, cy - r * 0.35f, cx, cy - r);
+        p.cubicTo(cx + r * 0.82f, cy - r * 0.30f, cx + r * 0.68f, cy + r * 0.55f, cx, cy + r * 0.90f);
+        p.cubicTo(cx - r * 0.68f, cy + r * 0.55f, cx - r * 0.82f, cy - r * 0.30f, cx, cy - r);
         p.close();
+        paint.setColor(0xD6FFFFFF);
         canvas.drawPath(p, paint);
+        final Paint veinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        veinPaint.setStyle(Paint.Style.STROKE);
+        veinPaint.setStrokeCap(Paint.Cap.ROUND);
+        veinPaint.setStrokeWidth(Math.max(1f, r * 0.08f));
+        veinPaint.setColor(0xFFFFFFFF);
+        canvas.drawLine(cx, cy - r * 0.66f, cx, cy + r * 1.04f, veinPaint);
+        canvas.drawLine(cx, cy - r * 0.12f, cx + r * 0.26f, cy - r * 0.34f, veinPaint);
+        canvas.drawLine(cx, cy + r * 0.20f, cx - r * 0.26f, cy - r * 0.04f, veinPaint);
         canvas.restore();
     }
 
-    private static void drawStar(Canvas canvas, float cx, float cy, float r, int points, Paint paint) {
+    private static void drawSparkleStar(Canvas canvas, float cx, float cy, float r, Paint paint, boolean softHalo) {
         Path p = new Path();
-        final float inner = r * (points == 4 ? 0.34f : 0.44f);
-        final int total = points * 2;
-        for (int i = 0; i < total; i++) {
-            double ang = -Math.PI / 2.0 + i * Math.PI / points;
-            float rad = (i % 2 == 0) ? r : inner;
-            float px = cx + (float) Math.cos(ang) * rad;
-            float py = cy + (float) Math.sin(ang) * rad;
-            if (i == 0) p.moveTo(px, py);
-            else p.lineTo(px, py);
-        }
+        p.moveTo(cx, cy - r);
+        p.quadTo(cx, cy, cx + r * 0.86f, cy);
+        p.quadTo(cx, cy, cx, cy + r);
+        p.quadTo(cx, cy, cx - r * 0.86f, cy);
+        p.quadTo(cx, cy, cx, cy - r);
         p.close();
+        if (softHalo) {
+            paint.setColor(0x40FFFFFF);
+            canvas.drawCircle(cx, cy, r * 0.36f, paint);
+        }
+        paint.setColor(0xF0FFFFFF);
         canvas.drawPath(p, paint);
     }
 
@@ -535,11 +567,14 @@ public class SnowflakesEffect {
         canvas.save();
         canvas.rotate(deg, cx, cy);
         Path p = new Path();
-        p.moveTo(cx, cy + r * 0.88f);
-        p.cubicTo(cx - r * 1.15f, cy + r * 0.15f, cx - r * 1.05f, cy - r * 0.85f, cx, cy - r * 0.32f);
-        p.cubicTo(cx + r * 1.05f, cy - r * 0.85f, cx + r * 1.15f, cy + r * 0.15f, cx, cy + r * 0.88f);
+        p.moveTo(cx, cy + r * 0.84f);
+        p.cubicTo(cx - r * 1.05f, cy + r * 0.16f, cx - r * 0.96f, cy - r * 0.82f, cx, cy - r * 0.30f);
+        p.cubicTo(cx + r * 0.96f, cy - r * 0.82f, cx + r * 1.05f, cy + r * 0.16f, cx, cy + r * 0.84f);
         p.close();
+        paint.setColor(0xDCFFFFFF);
         canvas.drawPath(p, paint);
+        paint.setColor(0x66FFFFFF);
+        canvas.drawCircle(cx - r * 0.32f, cy - r * 0.28f, r * 0.16f, paint);
         canvas.restore();
     }
 }

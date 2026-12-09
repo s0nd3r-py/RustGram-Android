@@ -1091,15 +1091,16 @@ object RustPresenceSync {
             BitmapFactory.decodeFile(sourcePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             var sample = 1
-            while (bounds.outWidth / sample > 1280 * 2 || bounds.outHeight / sample > 540 * 2) {
+            while (bounds.outWidth / sample > 1440 * 2 || bounds.outHeight / sample > 900 * 2) {
                 sample *= 2
             }
             val opts = BitmapFactory.Options().apply {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            val decoded = BitmapFactory.decodeFile(sourcePath, opts) ?: return null
-            val scale = minOf(1280f / maxOf(decoded.width, decoded.height), 1f)
+            val rawDecoded = BitmapFactory.decodeFile(sourcePath, opts) ?: return null
+            val decoded = applyExifOrientation(sourcePath, rawDecoded)
+            val scale = minOf(1440f / maxOf(decoded.width, decoded.height), 1f)
             val targetW = (decoded.width * scale).toInt().coerceAtLeast(16)
             val targetH = (decoded.height * scale).toInt().coerceAtLeast(16)
             val scaled = if (targetW != decoded.width || targetH != decoded.height) {
@@ -1128,7 +1129,7 @@ object RustPresenceSync {
             val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
             val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.jpg")
             FileOutputStream(outFile).use { fos ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+                scaled.compress(Bitmap.CompressFormat.JPEG, 92, fos)
             }
 
             val prevW = (targetW * 0.25f).toInt().coerceIn(64, 320)
@@ -1144,6 +1145,30 @@ object RustPresenceSync {
         } catch (t: Throwable) {
             Log.e(TAG, "prepareCompressedBannerFile error", t)
             null
+        }
+    }
+
+    private fun applyExifOrientation(path: String, src: Bitmap): Bitmap {
+        return try {
+            val exif = android.media.ExifInterface(path)
+            val orientation = exif.getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL
+            )
+            val m = android.graphics.Matrix()
+            when (orientation) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+                android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.preScale(-1f, 1f)
+                android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.preScale(1f, -1f)
+                else -> return src
+            }
+            Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true).also {
+                if (it !== src) src.recycle()
+            }
+        } catch (_: Throwable) {
+            src
         }
     }
 

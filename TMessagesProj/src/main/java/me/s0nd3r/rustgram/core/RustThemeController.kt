@@ -194,7 +194,17 @@ object RustThemeController {
         CherrygramAppearanceConfig.colorSchemeId = presetId
         val targetDark: Boolean
         val targetTheme: Theme.ThemeInfo?
-        if (presetId == SCHEME_AUTO_RUST || presetId.isEmpty()) {
+        if (presetId.isEmpty()) {
+            CherrygramAppearanceConfig.customAccentArgb = 0
+            Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
+            Theme.saveAutoNightThemeConfig()
+            targetDark = Theme.isCurrentThemeDark()
+            targetTheme = if (targetDark) {
+                Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
+            } else {
+                Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
+            }
+        } else if (presetId == SCHEME_AUTO_RUST) {
             Theme.selectedAutoNightType = if (Build.VERSION.SDK_INT >= 29) {
                 Theme.AUTO_NIGHT_TYPE_SYSTEM
             } else {
@@ -220,6 +230,13 @@ object RustThemeController {
             if (targetTheme != null && !targetDark) {
                 Theme.setCurrentDayTheme(targetTheme)
             }
+        }
+        if (targetTheme != null) {
+            ApplicationLoader.applicationContext
+                ?.getSharedPreferences("themeconfig", android.content.Context.MODE_PRIVATE)
+                ?.edit()
+                ?.putString(if (targetDark) "lastDarkTheme" else "lastDayTheme", targetTheme.key)
+                ?.apply()
         }
         if (targetTheme == null) {
             Theme.refreshThemeColors(true, false)
@@ -356,7 +373,7 @@ object RustThemeController {
         } else {
             rawPresetId
         }
-        if (presetId.isEmpty() && uiStyle == UI_STYLE_DEFAULT && customAccent == 0) {
+        if (presetId.isEmpty() && customAccent == 0) {
             return
         }
         if (!RustEventDispatcher.ensureInitialized()) {

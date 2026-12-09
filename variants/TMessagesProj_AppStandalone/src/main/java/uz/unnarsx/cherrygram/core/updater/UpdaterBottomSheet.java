@@ -326,7 +326,11 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
     private View createStaticStickerView(int stickerNum) {
         android.widget.ImageView imageView = new android.widget.ImageView(getContext());
         imageView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        imageView.setImageDrawable(ContextCompat.getDrawable(getContext(), R.drawable.cg_logo_notch));
+        imageView.setImageDrawable(new uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
+                getContext(),
+                org.telegram.ui.LauncherIconController.getCurrentIcon(),
+                dp(HEADER_ICON_SIZE_DP)
+        ));
         return imageView;
     }
 

@@ -2783,7 +2783,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             return;
         }
 
-        super.dispatchDraw(canvas);
         if (!inCrossfade && getMeasuredWidth() > 0 && getMeasuredHeight() > 0) {
             if (CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar()) {
                 if (snowflakesEffect == null) {
@@ -2793,10 +2792,17 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 snowflakesEffect = null;
             }
             if (snowflakesEffect != null) {
+                final int clipTop = occupyStatusBar ? Math.min(AndroidUtilities.statusBarHeight, getMeasuredHeight()) : 0;
+                canvas.save();
+                canvas.clipRect(0, clipTop, getMeasuredWidth(), getMeasuredHeight());
                 snowflakesEffect.onDraw(this, canvas);
-            } else if (fireworksEffect != null) {
-                fireworksEffect.onDraw(this, canvas);
+                canvas.restore();
             }
+        }
+
+        super.dispatchDraw(canvas);
+        if (!inCrossfade && getMeasuredWidth() > 0 && getMeasuredHeight() > 0 && fireworksEffect != null && snowflakesEffect == null) {
+            fireworksEffect.onDraw(this, canvas);
         }
     }
 

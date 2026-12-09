@@ -119,6 +119,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     private RLottieDrawable sunDrawable;
     private SimpleActionBarMenuItem dayNightItem;
     private boolean lastIsDark;
+    private boolean initialIsDark;
 
     private int previewRow;
     private int presetsRow;
@@ -150,6 +151,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     public boolean onFragmentCreate() {
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.didSetNewTheme);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.needSetDayNightTheme);
+        initialIsDark = Theme.isCurrentThemeDark();
         rebuildPresetEntries();
         updateRows(false);
         return super.onFragmentCreate();
@@ -192,9 +194,9 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         ));
 
         ArrayList<PickerPresetItem> raw = new ArrayList<>(RustThemeController.getPickerPresetItems());
-        // Show matching polarity presets first, then opposite polarity presets
+        // Keep stable polarity grouping anchored to initialIsDark so tapping themes does not jump card order
         for (int pass = 0; pass < 2; pass++) {
-            boolean targetDark = pass == 0 ? darkNow : !darkNow;
+            boolean targetDark = pass == 0 ? initialIsDark : !initialIsDark;
             for (PickerPresetItem p : raw) {
                 if (p.getDark() != targetDark) continue;
                 int top = p.getCanvasArgb();
@@ -310,6 +312,24 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         }
     }
 
+    private void updatePreviewBackground(boolean animated) {
+        if (previewMessagesCell == null) {
+            return;
+        }
+        previewMessagesCell.customAnimation = animated;
+        if (RustThemeController.hasCustomRustScheme()) {
+            int topColor = Theme.getColor(Theme.key_chat_wallpaper_gradient_to1);
+            int botColor = Theme.getColor(Theme.key_chat_wallpaper_gradient_to2);
+            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{topColor, botColor}
+            );
+            previewMessagesCell.setOverrideBackground(gd);
+        } else {
+            previewMessagesCell.setOverrideBackground(null);
+        }
+    }
+
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
@@ -321,8 +341,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             }
         }
         rebuildPresetEntries();
-        if (presetsAdapter != null) {
-            presetsAdapter.notifyDataSetChanged();
+        if (presetsAdapter != null && presetEntries.size() >= 2) {
+            presetsAdapter.notifyItemRangeChanged(0, 2);
         }
         if (accentsAdapter != null) {
             accentsAdapter.notifyDataSetChanged();
@@ -345,6 +365,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                 } else if (child instanceof TextCell) {
                     ((TextCell) child).updateColors();
                 } else if (child instanceof HeaderCell) {
+                    ((HeaderCell) child).setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
                     child.invalidate();
                 } else if (child instanceof TextInfoPrivacyCell) {
                     ((TextInfoPrivacyCell) child).setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText4));
@@ -355,6 +376,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             }
             listView.invalidate();
         }
+        updatePreviewBackground(true);
         if (previewMessagesCell != null) {
             previewMessagesCell.invalidate();
         }
@@ -459,6 +481,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     };
                     cell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                     previewMessagesCell = cell;
+                    updatePreviewBackground(false);
                     view = cell;
                     break;
                 case TYPE_PRESETS: {

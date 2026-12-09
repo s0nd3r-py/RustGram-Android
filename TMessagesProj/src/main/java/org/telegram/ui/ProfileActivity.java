@@ -1299,7 +1299,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private final Paint rustScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rustBannerRect = new RectF();
         private android.graphics.LinearGradient rustGradShader, rustTopScrimShader, rustBottomFadeShader;
+        private android.graphics.RadialGradient rustAutoGlowShader;
         private int rustCachedW, rustCachedH, rustCachedBgColor, rustCachedC1, rustCachedC2;
+        private boolean rustCachedHasBmp, rustCachedDark;
 
         public void setBackgroundColorId(MessagesController.PeerColor peerColor, boolean animated) {
             if (peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) {
@@ -1448,95 +1450,142 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (rustBannerVisible && y1 > 0) {
                     final boolean hasCustomBmp = rustBannerBitmap != null && !rustBannerBitmap.isRecycled();
                     if (hasCustomBmp || (!hasColorById && !hasEmoji)) {
-                        int w = getMeasuredWidth();
-                        int bgTarget = getThemedColor(CherrygramAppearanceConfig.INSTANCE.getNewProfileDesign()
+                        final int w = Math.max(1, getMeasuredWidth());
+                        final int bgTarget = getThemedColor(CherrygramAppearanceConfig.INSTANCE.getNewProfileDesign()
                                 ? Theme.key_windowBackgroundGray
                                 : Theme.key_windowBackgroundWhite);
-                        final float targetBand = Math.min(y1, dp(246) + AndroidUtilities.statusBarHeight);
-                        final float bannerBottom = AndroidUtilities.lerp(targetBand, (float) y1, currentExpandAnimatorValue);
-                        final int bannerH = Math.max(1, Math.round(bannerBottom));
-                        final int topScrimColor = hasCustomBmp ? 0x52000000 : (Theme.isCurrentThemeDark() ? 0x38000000 : 0x0A000000);
-                        if (rustGradShader == null || rustCachedW != w || rustCachedH != bannerH || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
+                        final int bannerH = Math.max(1, y1);
+                        final boolean isDarkNow = Theme.isCurrentThemeDark();
+                        final float topScrimEnd = Math.min(bannerH, AndroidUtilities.statusBarHeight + dp(58));
+                        final float bottomStart = bannerH * 0.56f;
+
+                        if (rustGradShader == null || rustAutoGlowShader == null || rustCachedW != w || rustCachedH != bannerH
+                                || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2
+                                || rustCachedHasBmp != hasCustomBmp || rustCachedDark != isDarkNow) {
                             rustGradShader = new android.graphics.LinearGradient(
-                                    0, 0, w * 0.42f, bannerH,
+                                    0, 0, w * 0.45f, bannerH,
                                     new int[]{
                                             rustBannerGradColor1,
-                                            ColorUtils.blendARGB(rustBannerGradColor1, rustBannerGradColor2, 0.50f),
+                                            ColorUtils.blendARGB(rustBannerGradColor1, rustBannerGradColor2, 0.52f),
                                             rustBannerGradColor2
                                     },
-                                    new float[]{0f, 0.48f, 1f},
+                                    new float[]{0f, 0.50f, 1f},
                                     Shader.TileMode.CLAMP
                             );
-                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, bannerH * 0.48f, topScrimColor, 0x00000000, Shader.TileMode.CLAMP);
+                            final float glowY = AndroidUtilities.statusBarHeight + dp(78);
+                            final float glowR = Math.max(w * 0.72f, bannerH * 0.85f);
+                            final int gA1 = isDarkNow ? 210 : 96;
+                            final int gA2 = isDarkNow ? 130 : 44;
+                            rustAutoGlowShader = new android.graphics.RadialGradient(
+                                    w * 0.5f, glowY, Math.max(1f, glowR),
+                                    new int[]{
+                                            ColorUtils.setAlphaComponent(rustBannerGradColor1, gA1),
+                                            ColorUtils.setAlphaComponent(rustBannerGradColor2, gA2),
+                                            0x00000000
+                                    },
+                                    new float[]{0f, 0.55f, 1f},
+                                    Shader.TileMode.CLAMP
+                            );
+                            if (hasCustomBmp) {
+                                rustTopScrimShader = new android.graphics.LinearGradient(
+                                        0, 0, 0, Math.max(1f, topScrimEnd),
+                                        new int[]{0x58000000, 0x18000000, 0x00000000},
+                                        new float[]{0f, 0.55f, 1f},
+                                        Shader.TileMode.CLAMP
+                                );
+                            } else {
+                                rustTopScrimShader = null;
+                            }
                             rustCachedC1 = rustBannerGradColor1;
                             rustCachedC2 = rustBannerGradColor2;
+                            rustCachedHasBmp = hasCustomBmp;
+                            rustCachedDark = isDarkNow;
                         }
-                        if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != bannerH || rustCachedBgColor != bgTarget) {
-                            rustBottomFadeShader = new android.graphics.LinearGradient(
-                                    0, bannerH * 0.40f, 0, bannerH,
-                                    new int[]{
-                                            ColorUtils.setAlphaComponent(bgTarget, 0),
-                                            ColorUtils.setAlphaComponent(bgTarget, 68),
-                                            ColorUtils.setAlphaComponent(bgTarget, 172),
-                                            ColorUtils.setAlphaComponent(bgTarget, 236),
-                                            bgTarget
-                                    },
-                                    new float[]{0f, 0.28f, 0.58f, 0.84f, 1f},
-                                    Shader.TileMode.CLAMP
-                            );
+                        if (rustBottomFadeShader == null || rustCachedW != w || rustCachedH != bannerH
+                                || rustCachedBgColor != bgTarget || rustCachedHasBmp != hasCustomBmp || rustCachedDark != isDarkNow) {
+                            if (hasCustomBmp) {
+                                // Keep banner vivid; subtle dark contrast behind name & pills, crisp short feather at bottom 15%
+                                rustBottomFadeShader = new android.graphics.LinearGradient(
+                                        0, bottomStart, 0, bannerH,
+                                        new int[]{
+                                                0x00000000,
+                                                0x48000000,
+                                                ColorUtils.setAlphaComponent(bgTarget, 155),
+                                                bgTarget
+                                        },
+                                        new float[]{0f, 0.62f, 0.88f, 1f},
+                                        Shader.TileMode.CLAMP
+                                );
+                            } else {
+                                rustBottomFadeShader = new android.graphics.LinearGradient(
+                                        0, bannerH * 0.72f, 0, bannerH,
+                                        new int[]{
+                                                ColorUtils.setAlphaComponent(bgTarget, 0),
+                                                ColorUtils.setAlphaComponent(bgTarget, 165),
+                                                bgTarget
+                                        },
+                                        new float[]{0f, 0.62f, 1f},
+                                        Shader.TileMode.CLAMP
+                                );
+                            }
                             rustCachedBgColor = bgTarget;
                         }
                         rustCachedW = w;
                         rustCachedH = bannerH;
 
-                        final float expandT = Math.max(0f, Math.min(1f, (v - height) / Math.max(1f, dp(64))));
+                        final float expandT = Utilities.clamp01((v - height) / Math.max(1f, dp(88)));
                         final float animFade = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress);
-                        final float layerAlpha = hasCustomBmp
-                                ? animFade * (0.28f + 0.72f * expandT)
-                                : animFade * (0.14f + 0.42f * expandT);
+                        final float layerAlpha = animFade * expandT;
 
-                        canvas.save();
-                        canvas.clipRect(0, 0, w, y1);
-                        if (hasCustomBmp) {
-                            int bw = Math.max(1, rustBannerBitmap.getWidth());
-                            int bh = Math.max(1, rustBannerBitmap.getHeight());
-                            float scale = Math.max((float) w / bw, (float) bannerH / bh);
-                            float dw = bw * scale;
-                            float dh = bh * scale;
-                            float left = (w - dw) * 0.5f;
-                            float parallax = -((extraHeight + searchTransitionOffset) * 0.20f);
-                            float top = Math.min(0f, ((bannerH - dh) * 0.45f) + parallax * 0.12f);
-                            rustBannerRect.set(left, top, left + dw, top + dh);
+                        if (layerAlpha > 0.01f) {
                             canvas.save();
                             canvas.clipRect(0, 0, w, bannerH);
-                            rustBannerPaint.setShader(null);
-                            rustBannerPaint.setFilterBitmap(true);
-                            rustBannerPaint.setDither(true);
-                            rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
-                            canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
-                            rustBannerPaint.setAlpha(0xFF);
-                            canvas.restore();
-                            if (bannerH < y1) {
-                                rustBannerPaint.setColor(bgTarget);
+                            if (hasCustomBmp) {
+                                int bw = Math.max(1, rustBannerBitmap.getWidth());
+                                int bh = Math.max(1, rustBannerBitmap.getHeight());
+                                float scale = Math.max((float) w / bw, (float) bannerH / bh);
+                                float dw = bw * scale;
+                                float dh = bh * scale;
+                                float left = (w - dw) * 0.5f;
+                                float parallax = -((extraHeight + searchTransitionOffset) * 0.14f);
+                                float top = Math.min(0f, (bannerH - dh) * 0.42f + parallax * 0.10f);
+                                rustBannerRect.set(left, top, left + dw, top + dh);
+                                rustBannerPaint.setShader(null);
+                                rustBannerPaint.setFilterBitmap(true);
+                                rustBannerPaint.setDither(true);
                                 rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
-                                canvas.drawRect(0, bannerH, w, y1, rustBannerPaint);
+                                canvas.drawBitmap(rustBannerBitmap, null, rustBannerRect, rustBannerPaint);
                                 rustBannerPaint.setAlpha(0xFF);
+
+                                rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
+                                if (rustTopScrimShader != null) {
+                                    rustScrimPaint.setShader(rustTopScrimShader);
+                                    canvas.drawRect(0, 0, w, topScrimEnd, rustScrimPaint);
+                                }
+                                rustScrimPaint.setShader(rustBottomFadeShader);
+                                canvas.drawRect(0, bottomStart, w, bannerH, rustScrimPaint);
+                                rustScrimPaint.setShader(null);
+                                rustScrimPaint.setAlpha(0xFF);
+                            } else {
+                                if (isDarkNow) {
+                                    rustBannerPaint.setShader(rustGradShader);
+                                    rustBannerPaint.setAlpha((int) (160 * layerAlpha));
+                                    canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
+                                }
+                                rustBannerPaint.setShader(rustAutoGlowShader);
+                                rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
+                                canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
+                                rustBannerPaint.setShader(null);
+                                rustBannerPaint.setAlpha(0xFF);
+
+                                rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
+                                rustScrimPaint.setShader(rustBottomFadeShader);
+                                canvas.drawRect(0, bannerH * 0.72f, w, bannerH, rustScrimPaint);
+                                rustScrimPaint.setShader(null);
+                                rustScrimPaint.setAlpha(0xFF);
                             }
-                        } else {
-                            rustBannerPaint.setShader(rustGradShader);
-                            rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
-                            canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
-                            rustBannerPaint.setShader(null);
-                            rustBannerPaint.setAlpha(0xFF);
+                            canvas.restore();
                         }
-                        rustScrimPaint.setAlpha((int) (0xFF * layerAlpha));
-                        rustScrimPaint.setShader(rustTopScrimShader);
-                        canvas.drawRect(0, 0, w, bannerH * 0.48f, rustScrimPaint);
-                        rustScrimPaint.setShader(rustBottomFadeShader);
-                        canvas.drawRect(0, bannerH * 0.40f, w, bannerH, rustScrimPaint);
-                        rustScrimPaint.setShader(null);
-                        rustScrimPaint.setAlpha(0xFF);
-                        canvas.restore();
                     }
                 }
                 if (hasEmoji && !capturing) {

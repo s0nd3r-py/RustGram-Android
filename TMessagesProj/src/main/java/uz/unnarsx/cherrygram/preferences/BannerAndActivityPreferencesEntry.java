@@ -376,8 +376,10 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         private final RectF cardRect = new RectF();
         private final android.graphics.Path cardClipPath = new android.graphics.Path();
         private LinearGradient gradShader;
+        private android.graphics.RadialGradient autoGlowShader;
         private LinearGradient scrimShader;
         private int cachedW, cachedH, cachedC1, cachedC2, cachedBg;
+        private boolean cachedDark, cachedHasBmp;
         private Bitmap customBmp;
         private String cachedPath = "";
 
@@ -423,6 +425,9 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                 cachedPath = "";
                 customBmp = null;
             }
+            boolean hasBmp = customBmp != null && !customBmp.isRecycled() && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM;
+            boolean whiteName = hasBmp || Theme.isCurrentThemeDark();
+            nameView.setTextColor(whiteName ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
             invalidate();
         }
 
@@ -436,59 +441,88 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             cardRect.set(padX, padY, w - padX, h - padY);
             float r = dp(16);
             int bgColor = getThemedColor(Theme.key_windowBackgroundWhite);
+            boolean isDark = Theme.isCurrentThemeDark();
             int mode = CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode();
+            boolean hasBmp = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && customBmp != null && !customBmp.isRecycled();
             int c1 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
             int c2 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
-            if (gradShader == null || cachedW != w || cachedH != h || cachedC1 != c1 || cachedC2 != c2) {
-                gradShader = new LinearGradient(cardRect.left, cardRect.top, cardRect.left, cardRect.bottom, c1, c2, Shader.TileMode.CLAMP);
+            if (gradShader == null || autoGlowShader == null || cachedW != w || cachedH != h || cachedC1 != c1 || cachedC2 != c2 || cachedDark != isDark) {
+                gradShader = new LinearGradient(cardRect.left, cardRect.top, cardRect.left + cardRect.width() * 0.45f, cardRect.bottom, c1, c2, Shader.TileMode.CLAMP);
+                autoGlowShader = new android.graphics.RadialGradient(
+                        cardRect.centerX(), cardRect.top + cardRect.height() * 0.42f, Math.max(cardRect.width() * 0.65f, cardRect.height()),
+                        new int[]{
+                                ColorUtils.setAlphaComponent(c1, isDark ? 210 : 104),
+                                ColorUtils.setAlphaComponent(c2, isDark ? 128 : 44),
+                                0x00000000
+                        },
+                        new float[]{0f, 0.58f, 1f},
+                        Shader.TileMode.CLAMP
+                );
                 cardClipPath.rewind();
                 cardClipPath.addRoundRect(cardRect, r, r, android.graphics.Path.Direction.CW);
                 cachedC1 = c1;
                 cachedC2 = c2;
+                cachedDark = isDark;
             }
-            if (scrimShader == null || cachedW != w || cachedH != h || cachedBg != bgColor) {
-                scrimShader = new LinearGradient(
-                        0, cardRect.top, 0, cardRect.bottom,
-                        new int[]{0x28000000, 0x00000000, ColorUtils.setAlphaComponent(bgColor, 180), bgColor},
-                        new float[]{0f, 0.42f, 0.80f, 1f},
-                        Shader.TileMode.CLAMP
-                );
+            if (scrimShader == null || cachedW != w || cachedH != h || cachedBg != bgColor || cachedHasBmp != hasBmp) {
+                scrimShader = hasBmp
+                        ? new LinearGradient(
+                                0, cardRect.top, 0, cardRect.bottom,
+                                new int[]{0x42000000, 0x00000000, 0x52000000, bgColor},
+                                new float[]{0f, 0.28f, 0.84f, 1f},
+                                Shader.TileMode.CLAMP
+                        )
+                        : new LinearGradient(
+                                0, cardRect.top + cardRect.height() * 0.72f, 0, cardRect.bottom,
+                                new int[]{ColorUtils.setAlphaComponent(bgColor, 0), bgColor},
+                                new float[]{0f, 1f},
+                                Shader.TileMode.CLAMP
+                        );
                 cachedBg = bgColor;
+                cachedHasBmp = hasBmp;
             }
             cachedW = w;
             cachedH = h;
 
             canvas.save();
             canvas.clipPath(cardClipPath);
+            bannerPaint.setShader(null);
+            bannerPaint.setColor(bgColor);
+            canvas.drawRect(cardRect, bannerPaint);
             if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-                bannerPaint.setShader(null);
-                bannerPaint.setColor(bgColor);
-                canvas.drawRect(cardRect, bannerPaint);
-            } else if (customBmp != null && !customBmp.isRecycled()) {
+                // Keep clean card base
+            } else if (hasBmp) {
                 float cw = cardRect.width();
                 float ch = cardRect.height();
                 float scale = Math.max(cw / customBmp.getWidth(), ch / customBmp.getHeight());
                 float dw = customBmp.getWidth() * scale;
                 float dh = customBmp.getHeight() * scale;
                 float left = cardRect.centerX() - dw * 0.5f;
-                float top = cardRect.centerY() - dh * 0.5f;
+                float top = cardRect.centerY() - dh * 0.45f;
                 bannerRect.set(left, top, left + dw, top + dh);
                 bannerPaint.setShader(null);
+                bannerPaint.setFilterBitmap(true);
                 canvas.drawBitmap(customBmp, null, bannerRect, bannerPaint);
                 scrimPaint.setShader(scrimShader);
                 canvas.drawRect(cardRect, scrimPaint);
                 scrimPaint.setShader(null);
             } else {
-                bannerPaint.setShader(gradShader);
+                if (isDark) {
+                    bannerPaint.setShader(gradShader);
+                    bannerPaint.setAlpha(155);
+                    canvas.drawRect(cardRect, bannerPaint);
+                    bannerPaint.setAlpha(255);
+                }
+                bannerPaint.setShader(autoGlowShader);
                 canvas.drawRect(cardRect, bannerPaint);
                 bannerPaint.setShader(null);
                 scrimPaint.setShader(scrimShader);
-                canvas.drawRect(cardRect, scrimPaint);
+                canvas.drawRect(cardRect.left, cardRect.top + cardRect.height() * 0.72f, cardRect.right, cardRect.bottom, scrimPaint);
                 scrimPaint.setShader(null);
             }
             canvas.restore();
 
-            rimPaint.setColor(Theme.isCurrentThemeDark() ? 0x1FFFFFFF : 0x16000000);
+            rimPaint.setColor(isDark ? 0x1FFFFFFF : 0x16000000);
             canvas.drawRoundRect(cardRect, r, r, rimPaint);
         }
 
