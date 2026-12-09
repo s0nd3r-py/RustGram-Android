@@ -10166,7 +10166,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (!rustBannerVisible || rustBannerBitmap == null || rustBannerBitmap.isRecycled()) {
             return false;
         }
-        return !hasColorById && !hasEmoji;
+        return topView == null || (!topView.hasColorById && !topView.hasEmoji);
     }
 
     private void refreshRustBannerForegroundColors() {
