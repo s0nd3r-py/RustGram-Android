@@ -580,7 +580,7 @@
     <string name="RG_Banner_Header">Банер профілю</string>
     <string name="RG_Banner_Mode">Режим банера</string>
     <string name="RG_Banner_Mode_Auto">Авто за аватаркою</string>
-    <string name="RG_Banner_Mode_Custom">Вибрати з галереї</string>
+    <string name="RG_Banner_Mode_Custom">Своє фото</string>
     <string name="RG_Banner_Mode_Off">Вимкнено</string>
     <string name="RG_Banner_Uploading">Завантаження банера в хмару Telegram…</string>
     <string name="RG_Banner_Uploaded">Банер профілю оновлено</string>

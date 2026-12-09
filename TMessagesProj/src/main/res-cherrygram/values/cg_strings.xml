@@ -551,7 +551,7 @@
     <string name="RG_AutoUpdateComponents_Desc">Automatically check and update badges, lists, filters and app modules in background.</string>
     <string name="RG_UiStyle">Interface Style</string>
     <string name="RG_UiStyle_MUIUX">MUIUX (HyperOS)</string>
-    <string name="RG_UiStyle_AIOS">AIOS (Liquid Glass)</string>
+    <string name="RG_UiStyle_AIOS">iOS (Liquid Glass)</string>
     <string name="RG_ColorScheme">Color Scheme</string>
     <string name="RG_ColorScheme_Desc">Warm Rust accent with OLED Black, Tokyo Night, Catppuccin, Dracula, Nord, Gruvbox &amp; Light themes.</string>
     <string name="RG_BubbleRadius">Message Bubble Corner Radius</string>
@@ -780,7 +780,7 @@
     <string name="RG_Banner_Header">Profile Banner</string>
     <string name="RG_Banner_Mode">Banner Style</string>
     <string name="RG_Banner_Mode_Auto">Auto from Avatar</string>
-    <string name="RG_Banner_Mode_Custom">Choose from Gallery</string>
+    <string name="RG_Banner_Mode_Custom">Custom photo</string>
     <string name="RG_Banner_Mode_Off">Disabled</string>
     <string name="RG_Banner_Uploading">Uploading banner to Telegram Cloud…</string>
     <string name="RG_Banner_Uploaded">Profile banner updated</string>
@@ -890,7 +890,7 @@
     <!-- Support RustGram & Supporter Badges -->
     <string name="DP_SupportProject">Support RustGram</string>
     <string name="DP_SupportBadgeShort">Supporter Badge</string>
-    <string name="DP_SupportBtn">Support via Stars, Gifts &amp; Collectibles</string>
+    <string name="DP_SupportBtn">Support</string>
     <string name="RG_Badge_Sheet_Title">RustGram Supporter</string>
     <string name="RG_Badge_Sheet_Desc">Supporter badges are synced via RustGram Cloud and visible next to your name in profiles and chats for all RustGram users.</string>
     <string name="RG_Badge_Reason_Stars">Supported via Telegram Stars reaction on the official channel</string>

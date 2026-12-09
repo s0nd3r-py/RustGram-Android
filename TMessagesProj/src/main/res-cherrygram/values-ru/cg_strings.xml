@@ -542,7 +542,7 @@
     <string name="RG_AutoUpdateComponents_Desc">Автоматически проверять и обновлять компоненты, списки и модули приложения в фоне.</string>
     <string name="RG_UiStyle">Стиль UI</string>
     <string name="RG_UiStyle_MUIUX">MUIUX (HyperOS)</string>
-    <string name="RG_UiStyle_AIOS">AIOS (Liquid Glass)</string>
+    <string name="RG_UiStyle_AIOS">iOS (Liquid Glass)</string>
     <string name="RG_ColorScheme">Палитра темы</string>
     <string name="RG_ColorScheme_Desc">Оранжевый акцент Rust, OLED Black, Tokyo Night, Catppuccin, Dracula и светлые темы.</string>
     <string name="RG_Themes_Dark">Тёмные темы</string>
@@ -771,7 +771,7 @@
     <string name="RG_Banner_Header">Баннер профиля</string>
     <string name="RG_Banner_Mode">Режим баннера</string>
     <string name="RG_Banner_Mode_Auto">Авто по аватарке</string>
-    <string name="RG_Banner_Mode_Custom">Выбрать из галереи</string>
+    <string name="RG_Banner_Mode_Custom">Своё фото</string>
     <string name="RG_Banner_Mode_Off">Выключен</string>
     <string name="RG_Banner_Uploading">Загрузка баннера в облако Telegram…</string>
     <string name="RG_Banner_Uploaded">Баннер профиля обновлён</string>
@@ -880,8 +880,8 @@
 
     <!-- Поддержка RustGram и значок саппортера -->
     <string name="DP_SupportProject">Поддержать RustGram</string>
-    <string name="DP_SupportBadgeShort">Значок саппортера</string>
-    <string name="DP_SupportBtn">Поддержать звёздами, подарками или NFT</string>
+    <string name="DP_SupportBadgeShort">Бейдж саппортера</string>
+    <string name="DP_SupportBtn">Поддержать</string>
     <string name="RG_Badge_Sheet_Title">Саппортер RustGram</string>
     <string name="RG_Badge_Sheet_Desc">Значок саппортера синхронизируется через RustGram Cloud и отображается рядом с вашим именем в профилях и чатах у всех пользователей RustGram.</string>
     <string name="RG_Badge_Reason_Stars">Поддержал проект реакцией Telegram Stars в официальном канале</string>

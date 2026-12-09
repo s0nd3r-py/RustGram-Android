@@ -145,8 +145,8 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         listView.addItemDecoration(headerView.new Background(), 0);
 
         ArrayList<AboutHeaderView.Link> modules = new ArrayList<>();
-        modules.add(new AboutHeaderView.Link(ROW_ENGINE, R.drawable.msg_speed, "RustGram Core", "tgnet · AES-CTR · Moka"));
-        modules.add(new AboutHeaderView.Link(ROW_CLOUD_SYNC, R.drawable.msg_link, "Cloud Sync", "Cloudflare Workers · DO SQLite"));
+        modules.add(new AboutHeaderView.Link(ROW_ENGINE, R.drawable.msg_speed, "Rust Core", "tgnet · AES · Moka"));
+        modules.add(new AboutHeaderView.Link(ROW_CLOUD_SYNC, R.drawable.msg_link, "Cloud Sync", "Workers · SQLite"));
         modules.add(new AboutHeaderView.Link(ROW_DIAGNOSTICS, R.drawable.msg_info, getString(R.string.RG_Engine_Diagnostics), getString(R.string.RG_Engine_Diagnostics_Open)));
         modulesGroup = headerView.createGroup(getString(R.string.RG_About_Modules), null, modules, 8);
 
@@ -155,7 +155,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
                 ? BuildConfig.GIT_COMMIT_HASH.substring(0, 7)
                 : "main";
         project.add(new AboutHeaderView.Link(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub · " + commitShort));
-        project.add(new AboutHeaderView.Link(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportProject), getString(R.string.DP_SupportBadgeShort)));
+        project.add(new AboutHeaderView.Link(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn), getString(R.string.DP_SupportBadgeShort)));
         projectGroup = headerView.createGroup(getString(R.string.CGP_About_Project), null, project, 12);
 
         footerView = new AboutHeaderView.FullWidthLayout(context);
@@ -177,15 +177,15 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
                 () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_GITHUB_URL, null), Constants.CG_GITHUB_URL);
         footerLinks.addView(githubFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36));
 
-        policyFooterBtn = createFooterLink(context, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy),
-                () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_PRIVACY_URL, null), Constants.CG_PRIVACY_URL);
-        footerLinks.addView(policyFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 8, 0, 0, 0));
-
         supportFooterBtn = createFooterLink(context, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn),
                 () -> CherrygramPreferencesNavigator.INSTANCE.createDonate(AboutPreferencesEntry.this), null);
         footerLinks.addView(supportFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, 8, 0, 0, 0));
 
         footerView.addView(footerLinks, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 16, 14, 16, 0));
+
+        policyFooterBtn = createFooterLink(context, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy),
+                () -> Browser.openInTelegramBrowser(getContext(), Constants.CG_PRIVACY_URL, null), Constants.CG_PRIVACY_URL);
+        footerView.addView(policyFooterBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 36, Gravity.CENTER_HORIZONTAL, 16, 8, 16, 0));
 
         updateRows(false);
         return view;
