@@ -3159,6 +3159,21 @@ impl ConnectionsManagerActor {
             }
 
             if !discard_response {
+                if let Some(ref kind) = req_internal_kind {
+                    match kind {
+                        InternalRequestKind::AuthExportAuthorization(target_dc_id) => {
+                            if let Some(d) = self.datacenters.get_mut(target_dc_id) {
+                                d.exporting_authorization = false;
+                            }
+                        }
+                        InternalRequestKind::AuthImportAuthorization => {
+                            if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                                d.exporting_authorization = false;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 is_error = true;
                 if let RequestCallback::Java { on_complete: true, .. } = req.callback {
                     if let Some(ref d) = self.delegate {
@@ -4120,7 +4135,7 @@ impl ConnectionsManagerActor {
 
             if ((req.connection_type_raw & ConnectionType::Generic as u32) != 0
                 || base_ct == ConnectionType::Upload
-                || req.download_size != 0)
+                || base_ct == ConnectionType::Download)
                 && conn_tok == 0
             {
                 self.requests_queue.push(req);
@@ -5006,6 +5021,7 @@ impl ConnectionsManagerActor {
             self.recreate_dc_sessions(id, HandshakeType::All);
             if let Some(dc) = self.datacenters.get_mut(&id) {
                 dc.authorized = false;
+                dc.exporting_authorization = false;
             }
         }
         if target_dc_id == -1 {

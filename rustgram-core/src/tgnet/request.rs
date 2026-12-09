@@ -385,7 +385,13 @@ impl Request {
     }
 
     pub fn connection_num(&self) -> u8 {
-        ((self.connection_type_raw >> 16) & 0xff) as u8
+        let raw = ((self.connection_type_raw >> 16) & 0xff) as usize;
+        match self.base_connection_type() {
+            ConnectionType::Download => (raw % super::defines::DOWNLOAD_CONNECTIONS_COUNT) as u8,
+            ConnectionType::Upload => (raw % super::defines::UPLOAD_CONNECTIONS_COUNT) as u8,
+            ConnectionType::Proxy => (raw % super::defines::PROXY_CONNECTIONS_COUNT) as u8,
+            _ => 0,
+        }
     }
 
     pub fn add_respond_message_id(&mut self, id: i64) {

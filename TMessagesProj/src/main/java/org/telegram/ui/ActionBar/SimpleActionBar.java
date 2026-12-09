@@ -372,20 +372,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             }
         }
 
-        if (getMeasuredWidth() > 0 && getMeasuredHeight() > 0) {
-            if (CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar()) {
-                if (snowflakesEffect == null) {
-                    snowflakesEffect = new org.telegram.ui.Components.SnowflakesEffect(0);
-                }
-                final int clipTop = occupyStatusBar ? Math.min(AndroidUtilities.statusBarHeight, getMeasuredHeight()) : 0;
-                canvas.save();
-                canvas.clipRect(0, clipTop, getMeasuredWidth(), getMeasuredHeight());
-                snowflakesEffect.onDraw(this, canvas);
-                canvas.restore();
-            } else {
-                snowflakesEffect = null;
-            }
-        }
+        snowflakesEffect = null;
 
         super.dispatchDraw(canvas);
     }

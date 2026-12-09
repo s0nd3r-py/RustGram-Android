@@ -1543,12 +1543,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             if (hasCustomBmp) {
                                 int bw = Math.max(1, rustBannerBitmap.getWidth());
                                 int bh = Math.max(1, rustBannerBitmap.getHeight());
-                                float scale = Math.max((float) w / bw, (float) bannerH / bh);
+                                final float widthScale = (float) w / bw;
+                                final float coverScale = Math.max(widthScale, (float) bannerH / bh);
+                                // Preserve wide landscape banners (e.g. 16:9 / 2:1) edge-to-edge without chopping sides.
+                                final boolean wideFit = (long) bw * bannerH > (long) bh * w;
+                                float scale = wideFit ? widthScale : coverScale;
                                 float dw = bw * scale;
                                 float dh = bh * scale;
                                 float left = (w - dw) * 0.5f;
                                 float parallax = -((extraHeight + searchTransitionOffset) * 0.14f);
-                                float top = Math.min(0f, (bannerH - dh) * 0.42f + parallax * 0.10f);
+                                float top = wideFit ? Math.max(0f, Math.min(dp(18), parallax * 0.08f)) : Math.min(0f, (bannerH - dh) * 0.42f + parallax * 0.10f);
+                                float imageBottom = Math.min(bannerH, top + dh);
+                                if (imageBottom < bannerH) {
+                                    rustBannerPaint.setShader(null);
+                                    rustBannerPaint.setColor(bgTarget);
+                                    rustBannerPaint.setAlpha((int) (0xFF * layerAlpha));
+                                    canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
+                                }
                                 rustBannerRect.set(left, top, left + dw, top + dh);
                                 rustBannerPaint.setShader(null);
                                 rustBannerPaint.setFilterBitmap(true);
@@ -1562,8 +1573,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     rustScrimPaint.setShader(rustTopScrimShader);
                                     canvas.drawRect(0, 0, w, topScrimEnd, rustScrimPaint);
                                 }
-                                rustScrimPaint.setShader(rustBottomFadeShader);
-                                canvas.drawRect(0, bottomStart, w, bannerH, rustScrimPaint);
+                                if (wideFit && imageBottom < bannerH - dp(8)) {
+                                    float fadeTop = Math.max(top, imageBottom - Math.max(dp(42), dh * 0.32f));
+                                    android.graphics.LinearGradient wideFade = new android.graphics.LinearGradient(
+                                            0, fadeTop, 0, imageBottom,
+                                            new int[]{0x00000000, ColorUtils.setAlphaComponent(bgTarget, 170), bgTarget},
+                                            new float[]{0f, 0.58f, 1f},
+                                            Shader.TileMode.CLAMP
+                                    );
+                                    rustScrimPaint.setShader(wideFade);
+                                    canvas.drawRect(0, fadeTop, w, imageBottom, rustScrimPaint);
+                                } else {
+                                    rustScrimPaint.setShader(rustBottomFadeShader);
+                                    canvas.drawRect(0, bottomStart, w, bannerH, rustScrimPaint);
+                                }
                                 rustScrimPaint.setShader(null);
                                 rustScrimPaint.setAlpha(0xFF);
                             } else {

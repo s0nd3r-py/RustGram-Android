@@ -2283,9 +2283,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                                     code = "" + intCode;
                                                 }
                                             } else if (path.startsWith("joinchat/")) {
-                                                group = path.replace("joinchat/", "");
+                                                group = path.substring("joinchat/".length()).trim();
+                                                while (group.endsWith("/")) {
+                                                    group = group.substring(0, group.length() - 1);
+                                                }
                                             } else if (path.startsWith("+")) {
-                                                group = path.replace("+", "");
+                                                group = path.substring(1).trim();
+                                                while (group.endsWith("/")) {
+                                                    group = group.substring(0, group.length() - 1);
+                                                }
                                                 if (AndroidUtilities.isNumeric(group)) {
                                                     username = group;
                                                     group = null;

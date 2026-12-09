@@ -2783,8 +2783,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             return;
         }
 
+        final boolean allowActionBarParticles = !(parentFragment instanceof org.telegram.ui.ProfileActivity)
+                && (parentFragment instanceof org.telegram.ui.ChatActivity
+                        || parentFragment instanceof org.telegram.ui.DialogsActivity
+                        || (actionBarColor != 0 && actionBarColor != Color.TRANSPARENT));
         if (!inCrossfade && getMeasuredWidth() > 0 && getMeasuredHeight() > 0) {
-            if (CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar()) {
+            if (CherrygramAppearanceConfig.INSTANCE.getDrawSnowInActionBar() && allowActionBarParticles) {
                 if (snowflakesEffect == null) {
                     snowflakesEffect = new SnowflakesEffect(0);
                 }

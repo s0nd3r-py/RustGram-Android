@@ -293,12 +293,12 @@ public class SnowflakesEffect {
 
     private static float getStyleSizeScale(int style, int viewType) {
         if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
-            return viewType == 0 ? 0.25f : 0.31f;
+            return viewType == 0 ? 0.40f : 0.48f;
         }
         if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
-            return viewType == 0 ? 0.30f : 0.36f;
+            return viewType == 0 ? 0.44f : 0.52f;
         }
-        return viewType == 0 ? 0.26f : 0.33f;
+        return viewType == 0 ? 0.42f : 0.50f;
     }
 
     public void onDraw(View parent, Canvas canvas) {
