@@ -523,7 +523,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             searchButton.setBackground(searchButtonBackground);
 
             int searchSize = DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS;
-            tabsContainer.addView(searchButton, LayoutHelper.createLinear(searchSize, searchSize, -dp(10), 0, 0, 0));
+            tabsContainer.addView(searchButton, LayoutHelper.createLinear(searchSize, searchSize, -dp(2), 0, 0, 0));
 
             contentView.addView(tabsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
             tabsContainer.setPadding(dp(8), 0, dp(8), 0);

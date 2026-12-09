@@ -160,11 +160,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
             final boolean isDark = Theme.isCurrentThemeDark();
-            final int pocketColor = isDark
-                    ? ColorUtils.blendARGB(ColorUtils.setAlphaComponent(Color.BLACK, 0x4A), Theme.multAlpha(colorSelected, 0.16f), 0.35f)
-                    : Theme.multAlpha(colorSelected, 0.13f);
+            final int pocketColor = isDark ? 0x62000000 : 0x15000000;
             paintCounterBackground.setColor(Theme.multAlpha(pocketColor, alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
+            tmpRectF.inset(dpf2(2.5f), dpf2(3.5f));
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
             final float s = lerp(0.75f, 1f, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
             canvas.save();

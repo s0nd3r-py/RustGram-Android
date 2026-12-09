@@ -654,6 +654,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         );
         frameLayout.addView(globalPetOverlayView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         inAppNotificationOverlay = new me.s0nd3r.rustgram.ui.RustInAppNotificationOverlay(this);
+        inAppNotificationOverlay.setBackdropRootView(drawerLayoutContainer);
         inAppNotificationOverlay.setDelegate((account, dialogId, topicId, messageId) -> openNotificationChat(account, dialogId, topicId, messageId));
         frameLayout.addView(inAppNotificationOverlay, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         actionBarLayout.setFragmentStackChangedListener(() -> {

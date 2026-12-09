@@ -326,12 +326,10 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             final int selectedColor = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
             final boolean isDark = Theme.isCurrentThemeDark();
             if (isForMainTabsCG) {
-                selectorPaint.setColor(isDark
-                        ? ColorUtils.blendARGB(ColorUtils.setAlphaComponent(Color.BLACK, 0x52), Theme.multAlpha(selectedColor, 0.16f), 0.35f)
-                        : Theme.multAlpha(selectedColor, 0.13f));
+                selectorPaint.setColor(isDark ? 0x62000000 : 0x15000000);
                 selectorRimPaint.setStyle(Paint.Style.STROKE);
-                selectorRimPaint.setStrokeWidth(Math.max(1f, dp(0.65f)));
-                selectorRimPaint.setColor(isDark ? 0x1AFFFFFF : 0x18000000);
+                selectorRimPaint.setStrokeWidth(Math.max(1f, dp(0.6f)));
+                selectorRimPaint.setColor(isDark ? 0x1CFFFFFF : 0x26FFFFFF);
             } else {
                 selectorPaint.setColor(Theme.multAlpha(selectedColor, 0.09f));
                 selectorRimPaint.setColor(0);
@@ -362,7 +360,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                         x + sWidth / 2f, (getHeight() + sHeight) / 2f
                 );
                 if (isForMainTabsCG) {
-                    selectorRectF.inset(dp(1), dp(1));
+                    selectorRectF.inset(dp(2.5f), dp(3.5f));
                 }
                 final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
                 canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);

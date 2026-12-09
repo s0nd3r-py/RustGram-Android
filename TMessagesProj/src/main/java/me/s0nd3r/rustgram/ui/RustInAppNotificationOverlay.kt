@@ -1,16 +1,22 @@
 package me.s0nd3r.rustgram.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Outline
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -21,11 +27,13 @@ import androidx.dynamicanimation.animation.SpringForce
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
 import org.telegram.messenger.NotificationCenter
+import org.telegram.messenger.Utilities
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AvatarDrawable
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.LayoutHelper
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
@@ -35,6 +43,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     private var delegate: Delegate? = null
+    private var backdropRootRef: WeakReference<View>? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     private val bannerContainer: LinearLayout
@@ -44,11 +53,20 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     private val bodyView: TextView
 
     private val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cardRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = AndroidUtilities.dpf2(0.8f)
+        strokeWidth = AndroidUtilities.dpf2(0.75f)
     }
+    private val blurPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val cardRect = RectF()
+    private val blurSrcRect = Rect()
+    private val blurDstRect = RectF()
+
+    private var backdropBlurBitmap: Bitmap? = null
+    private var sheenShader: LinearGradient? = null
+    private var cachedSheenH = -1f
+    private var cachedDarkMode = false
 
     private var activeAccount = 0
     private var activeDialogId = 0L
@@ -76,9 +94,30 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 val w = width.toFloat()
                 val h = height.toFloat()
                 if (w > 0f && h > 0f) {
-                    val radius = AndroidUtilities.dpf2(26f).coerceAtMost(h * 0.5f)
-                    cardRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
+                    val radius = h * 0.5f
+                    val isDark = Theme.isCurrentThemeDark()
+                    if (sheenShader == null || cachedSheenH != h || cachedDarkMode != isDark) {
+                        cachedSheenH = h
+                        cachedDarkMode = isDark
+                        sheenShader = LinearGradient(
+                            0f, 0f, 0f, h,
+                            if (isDark) 0x26FFFFFF else 0x55FFFFFF,
+                            if (isDark) 0x04FFFFFF else 0x10FFFFFF,
+                            Shader.TileMode.CLAMP
+                        )
+                    }
+                    val blurBmp = backdropBlurBitmap
+                    if (blurBmp != null && !blurBmp.isRecycled) {
+                        blurSrcRect.set(0, 0, blurBmp.width, blurBmp.height)
+                        blurDstRect.set(0f, 0f, w, h)
+                        canvas.drawBitmap(blurBmp, blurSrcRect, blurDstRect, blurPaint)
+                    }
+                    cardRect.set(0f, 0f, w, h)
                     canvas.drawRoundRect(cardRect, radius, radius, cardBgPaint)
+                    sheenPaint.shader = sheenShader
+                    canvas.drawRoundRect(cardRect, radius, radius, sheenPaint)
+                    sheenPaint.shader = null
+                    cardRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f)
                     canvas.drawRoundRect(cardRect, radius, radius, cardRimPaint)
                 }
                 super.onDraw(canvas)
@@ -87,23 +126,31 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             setWillNotDraw(false)
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = AndroidUtilities.dp(58f)
             setPadding(
-                AndroidUtilities.dp(10f),
-                AndroidUtilities.dp(10f),
-                AndroidUtilities.dp(14f),
-                AndroidUtilities.dp(10f)
+                AndroidUtilities.dp(8f),
+                AndroidUtilities.dp(8f),
+                AndroidUtilities.dp(18f),
+                AndroidUtilities.dp(8f)
             )
-            elevation = AndroidUtilities.dpf2(10f)
+            elevation = AndroidUtilities.dpf2(4f)
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    val r = view.height * 0.5f
+                    outline.setRoundRect(0, 0, view.width, view.height, r)
+                }
+            }
+            clipToOutline = true
             isClickable = true
             isFocusable = false
         }
 
         avatarView = BackupImageView(context).apply {
-            setRoundRadius(AndroidUtilities.dp(20f))
+            setRoundRadius(AndroidUtilities.dp(21f))
         }
         bannerContainer.addView(
             avatarView,
-            LayoutHelper.createLinear(40, 40, Gravity.CENTER_VERTICAL, 0, 0, 12, 0)
+            LayoutHelper.createLinear(42, 42, Gravity.CENTER_VERTICAL, 0, 0, 11, 0)
         )
 
         val textColumn = LinearLayout(context).apply {
@@ -120,7 +167,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         }
         bodyView = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
-            maxLines = 2
+            maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             NotificationCenter.listenEmojiLoading(this)
         }
@@ -143,9 +190,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             LayoutHelper.MATCH_PARENT,
             LayoutHelper.WRAP_CONTENT.toFloat(),
             Gravity.TOP or Gravity.CENTER_HORIZONTAL,
-            10f,
+            8f,
             (topOffset / AndroidUtilities.density),
-            10f,
+            8f,
             0f
         )
         addView(bannerContainer, bannerLp)
@@ -153,10 +200,11 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         springY = SpringAnimation(bannerContainer, DynamicAnimation.TRANSLATION_Y, 0f).apply {
             spring = SpringForce(0f)
                 .setStiffness(750f)
-                .setDampingRatio(0.80f)
+                .setDampingRatio(0.82f)
             addEndListener { _, canceled, value, _ ->
                 if (!canceled && !isShowing && abs(value) > AndroidUtilities.dp(40f)) {
                     bannerContainer.translationX = 0f
+                    releaseBackdropBlur()
                     visibility = GONE
                 }
             }
@@ -168,6 +216,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             addEndListener { _, canceled, value, _ ->
                 if (!canceled && !isShowing && abs(value) > AndroidUtilities.dp(60f)) {
                     bannerContainer.translationY = 0f
+                    releaseBackdropBlur()
                     visibility = GONE
                 }
             }
@@ -177,23 +226,62 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         updateColors()
     }
 
+    fun setBackdropRootView(view: View?) {
+        backdropRootRef = if (view != null) WeakReference(view) else null
+    }
+
     fun setDelegate(delegate: Delegate?) {
         this.delegate = delegate
     }
 
     fun updateColors() {
         val isDark = Theme.isCurrentThemeDark()
-        val surfaceBase = Theme.getColor(Theme.key_windowBackgroundWhite)
-        val glassTint = if (isDark) {
-            ColorUtils.blendARGB(surfaceBase, 0xFF141D26.toInt(), 0.55f)
+        if (isDark) {
+            cardBgPaint.color = 0xA4131B22.toInt()
+            cardRimPaint.color = 0x36FFFFFF
+            titleView.setTextColor(0xFFFFFFFF.toInt())
+            bodyView.setTextColor(0xE0EBEBF5.toInt())
         } else {
-            ColorUtils.blendARGB(surfaceBase, 0xFFF7F9FC.toInt(), 0.65f)
+            cardBgPaint.color = 0xC6F7F9FC.toInt()
+            cardRimPaint.color = 0x22000000
+            titleView.setTextColor(0xFF111820.toInt())
+            bodyView.setTextColor(0xCC3C3C43.toInt())
         }
-        cardBgPaint.color = ColorUtils.setAlphaComponent(glassTint, if (isDark) 236 else 242)
-        cardRimPaint.color = if (isDark) 0x26FFFFFF else 0x16000000
-        titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))
-        bodyView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText))
+        cachedSheenH = -1f
         bannerContainer.invalidate()
+    }
+
+    private fun captureBackdropBlur(topPx: Int) {
+        val root = backdropRootRef?.get() ?: return
+        val rw = root.width
+        val rh = root.height
+        if (rw <= 0 || rh <= 0) return
+        val stripW = (rw - AndroidUtilities.dp(16f)).coerceAtLeast(1)
+        val stripH = AndroidUtilities.dp(64f)
+        val scale = 0.1f
+        val bw = (stripW * scale).toInt().coerceIn(24, 180)
+        val bh = (stripH * scale).toInt().coerceIn(8, 36)
+        try {
+            val bmp = backdropBlurBitmap?.takeIf { !it.isRecycled && it.width == bw && it.height == bh }
+                ?: Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also {
+                    backdropBlurBitmap?.recycle()
+                    backdropBlurBitmap = it
+                }
+            val canvas = Canvas(bmp)
+            canvas.scale(bw.toFloat() / stripW.toFloat(), bh.toFloat() / stripH.toFloat())
+            canvas.translate(-AndroidUtilities.dp(8f).toFloat(), -topPx.toFloat())
+            root.draw(canvas)
+            Utilities.stackBlurBitmap(bmp, 12)
+        } catch (_: Throwable) {
+            releaseBackdropBlur()
+        }
+    }
+
+    private fun releaseBackdropBlur() {
+        backdropBlurBitmap?.let {
+            if (!it.isRecycled) it.recycle()
+        }
+        backdropBlurBitmap = null
     }
 
     fun showNotification(
@@ -213,9 +301,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         activeTopicId = topicId
         activeMessageId = messageId
 
+        val desiredTop = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(6f)
         val lp = bannerContainer.layoutParams as? LayoutParams
         if (lp != null) {
-            val desiredTop = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(6f)
             val maxW = AndroidUtilities.dp(460f)
             val targetW = if (width > maxW + AndroidUtilities.dp(24f)) maxW else LayoutParams.MATCH_PARENT
             if (lp.topMargin != desiredTop || lp.width != targetW) {
@@ -224,6 +312,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 bannerContainer.layoutParams = lp
             }
         }
+        captureBackdropBlur(desiredTop)
 
         avatarView.imageReceiver.currentAccount = account
         if (chat != null) {
@@ -272,6 +361,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         isShowing = false
         isTouching = false
         recycleVelocityTracker()
+        releaseBackdropBlur()
         bannerContainer.translationX = 0f
         bannerContainer.translationY = 0f
         visibility = GONE
@@ -365,5 +455,6 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         super.onDetachedFromWindow()
         AndroidUtilities.cancelRunOnUIThread(dismissRunnable)
         recycleVelocityTracker()
+        releaseBackdropBlur()
     }
 }
