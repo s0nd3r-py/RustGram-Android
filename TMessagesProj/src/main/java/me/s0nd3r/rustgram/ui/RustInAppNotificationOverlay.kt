@@ -141,7 +141,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         val topOffset = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(6f)
         val bannerLp = LayoutHelper.createFrame(
             LayoutHelper.MATCH_PARENT,
-            LayoutHelper.WRAP_CONTENT,
+            LayoutHelper.WRAP_CONTENT.toFloat(),
             Gravity.TOP or Gravity.CENTER_HORIZONTAL,
             10f,
             (topOffset / AndroidUtilities.density),
@@ -152,7 +152,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
         springY = SpringAnimation(bannerContainer, DynamicAnimation.TRANSLATION_Y, 0f).apply {
             spring = SpringForce(0f)
-                .setStiffness(SpringForce.STIFFNESS_MEDIUM_LOW)
+                .setStiffness(750f)
                 .setDampingRatio(0.80f)
             addEndListener { _, canceled, value, _ ->
                 if (!canceled && !isShowing && abs(value) > AndroidUtilities.dp(40f)) {
