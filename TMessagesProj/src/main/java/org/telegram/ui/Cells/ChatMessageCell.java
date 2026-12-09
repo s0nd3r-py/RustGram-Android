@@ -20708,7 +20708,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         int tintTarget = dark ? 0xFF3E1C21 : 0xFFFFDCDC;
         int tinted = androidx.core.graphics.ColorUtils.blendARGB(baseColor, tintTarget, dark ? 0.34f : 0.28f);
         MessageDrawable d = selected ? rustDeletedBgSelectedDrawable : rustDeletedBgDrawable;
-        d.setOverrideColor(tinted);
+        d.overrideColor = tinted;
         return d;
     }
 
