@@ -127,19 +127,24 @@ public class UpdateHelper extends BaseRemoteHelper {
                     }
 
                     int currentBuild = BuildConfig.RUSTGRAM_BUILD_NUMBER;
+                    if (currentBuild <= 0) {
+                        currentBuild = Math.max(0, (org.telegram.messenger.SharedConfig.buildVersion() / 10) - 7304);
+                    }
                     boolean shouldUpdate = updateAlways || (currentBuild > 0 && remoteBuild > currentBuild);
                     if (!shouldUpdate) {
                         AndroidUtilities.runOnUIThread(() -> delegate.onTLResponse(null, null));
                         return;
                     }
 
-                    String downloadUrl = selectBestApkAsset(json.optJSONArray("assets"));
+                    JSONArray assets = json.optJSONArray("assets");
+                    String downloadUrl = selectBestApkAsset(assets);
                     if (TextUtils.isEmpty(downloadUrl)) {
                         downloadUrl = json.optString("html_url", GITHUB_RELEASES_URL);
                     }
+                    String remoteVersion = extractRemoteVersion(assets, CGResourcesHelper.getCherryVersion());
 
                     TLRPC.TL_help_appUpdate appUpdate = new TLRPC.TL_help_appUpdate();
-                    appUpdate.version = "v" + CGResourcesHelper.getCherryVersion() + " (#" + remoteBuild + ")";
+                    appUpdate.version = "v" + remoteVersion + " (#" + remoteBuild + ")";
                     appUpdate.build_flavor = CGResourcesHelper.getBuildType();
                     appUpdate.release_date = formatReleaseDate(json.optString("published_at", ""));
                     String body = json.optString("body", "").trim();
@@ -163,6 +168,68 @@ public class UpdateHelper extends BaseRemoteHelper {
         }
         String digits = tagName.replaceAll("[^0-9]", "");
         return Utilities.parseInt(digits);
+    }
+
+    private static String extractRemoteVersion(JSONArray assets, String fallback) {
+        if (assets != null) {
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.optJSONObject(i);
+                if (asset == null) continue;
+                String name = asset.optString("name", "");
+                if (name.startsWith("RustGram-") && name.endsWith(".apk")) {
+                    String rest = name.substring("RustGram-".length(), name.length() - ".apk".length());
+                    int dash = rest.indexOf('-');
+                    if (dash > 0) {
+                        return rest.substring(0, dash);
+                    }
+                }
+            }
+        }
+        return fallback;
+    }
+
+    public void postUpdateNotification(android.content.Context context, TLRPC.TL_help_appUpdate update) {
+        if (context == null || update == null || TextUtils.isEmpty(update.version)) {
+            return;
+        }
+        try {
+            android.content.SharedPreferences prefs = context.getSharedPreferences("rustgram_updater", android.content.Context.MODE_PRIVATE);
+            String lastNotified = prefs.getString("last_notified_version", "");
+            if (update.version.equals(lastNotified)) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            android.app.NotificationManager nm = (android.app.NotificationManager) context.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                        "rustgram_app_updates",
+                        "App Updates",
+                        android.app.NotificationManager.IMPORTANCE_DEFAULT
+                );
+                nm.createNotificationChannel(ch);
+            }
+            android.content.Intent intent = new android.content.Intent(context, org.telegram.ui.LaunchActivity.class);
+            intent.setAction("me.s0nd3r.rustgram.OPEN_UPDATE");
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE
+                    : android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(context, 4901, intent, piFlags);
+            androidx.core.app.NotificationCompat.Builder builder = new androidx.core.app.NotificationCompat.Builder(context, "rustgram_app_updates")
+                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+                    .setContentTitle("RustGram " + update.version)
+                    .setContentText(!TextUtils.isEmpty(update.text) ? update.text : "Доступно обновление RustGram")
+                    .setContentIntent(pi)
+                    .setAutoCancel(true);
+            nm.notify(4901, builder.build());
+            prefs.edit().putString("last_notified_version", update.version).apply();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static String formatReleaseDate(String isoDate) {

@@ -83,7 +83,7 @@ object CGResourcesHelper {
     fun getAboutString(): String {
         return getAppName() + " v" + getCherryVersion() + " (" + getAbiCode() + ")" +
                     "\n" +
-                    "Based on Telegram v" + BuildVars.BUILD_VERSION_STRING + " (" + getSourceCodeVersion() + ")" +
+                    "Based on Telegram v13.2.2 (" + getSourceCodeVersion() + ")" +
                     "\n" +
                     Constants.CG_AUTHOR +
                     "\n" +

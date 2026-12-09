@@ -121,8 +121,12 @@ public class AboutHeaderView extends LinearLayout {
         addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
 
         ChipsLayout chipsLayout = new ChipsLayout(context);
-        versionChip = createChip(context, "v" + CGResourcesHelper.getCherryVersion());
-        telegramChip = createChip(context, "TG Base " + BuildVars.BUILD_VERSION_STRING + " · " + CGResourcesHelper.getAbiCode());
+        String verStr = "v" + CGResourcesHelper.getCherryVersion();
+        if (org.telegram.messenger.BuildConfig.RUSTGRAM_BUILD_NUMBER > 0) {
+            verStr += " (#" + org.telegram.messenger.BuildConfig.RUSTGRAM_BUILD_NUMBER + ")";
+        }
+        versionChip = createChip(context, verStr);
+        telegramChip = createChip(context, "TG Base 13.2.2 · " + CGResourcesHelper.getAbiCode());
         buildChip = createChip(context, CGResourcesHelper.getBuildType());
         chipsLayout.addView(versionChip);
         chipsLayout.addView(telegramChip);

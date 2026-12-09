@@ -381,13 +381,17 @@ object GeckoModuleManager {
 
     private fun resolveGeckoAsset(abi: String): ReleaseAssetInfo? {
         val candidates = ArrayList<String>()
+        candidates.add("https://api.github.com/repos/$GITHUB_REPO/releases/tags/geckoview-runtime")
         if (BuildConfig.RUSTGRAM_BUILD_NUMBER > 0) {
             candidates.add("https://api.github.com/repos/$GITHUB_REPO/releases/tags/build-${BuildConfig.RUSTGRAM_BUILD_NUMBER}")
         }
         candidates.add("https://api.github.com/repos/$GITHUB_REPO/releases/latest")
-        candidates.add("https://api.github.com/repos/$GITHUB_REPO/releases?per_page=5")
+        candidates.add("https://api.github.com/repos/$GITHUB_REPO/releases?per_page=8")
 
-        val exactTarget = "rustgram-geckoview-$abi.apk"
+        val preferredTargets = listOf(
+            "rustgram-geckoview-$abi.rgm",
+            "rustgram-geckoview-$abi.apk"
+        )
         for (url in candidates) {
             try {
                 val req = Request.Builder()
@@ -401,10 +405,10 @@ object GeckoModuleManager {
                     if (raw.startsWith("[")) {
                         val arr = JSONArray(raw)
                         for (i in 0 until arr.length()) {
-                            findAssetInRelease(arr.optJSONObject(i), exactTarget)?.let { return it }
+                            findAssetInRelease(arr.optJSONObject(i), preferredTargets)?.let { return it }
                         }
                     } else if (raw.startsWith("{")) {
-                        findAssetInRelease(JSONObject(raw), exactTarget)?.let { return it }
+                        findAssetInRelease(JSONObject(raw), preferredTargets)?.let { return it }
                     }
                 }
             } catch (t: Throwable) {
@@ -414,17 +418,18 @@ object GeckoModuleManager {
         return null
     }
 
-    private fun findAssetInRelease(release: JSONObject?, targetNameLower: String): ReleaseAssetInfo? {
+    private fun findAssetInRelease(release: JSONObject?, preferredTargetsLower: List<String>): ReleaseAssetInfo? {
         if (release == null) return null
         val tag = release.optString("tag_name", "latest")
         val assets = release.optJSONArray("assets") ?: return null
         var universalFallback: ReleaseAssetInfo? = null
+        var apkMatchFallback: ReleaseAssetInfo? = null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name", "")
             val lower = name.lowercase(Locale.US)
             val dl = asset.optString("browser_download_url", "")
-            if (dl.isEmpty() || !lower.endsWith(".apk")) continue
+            if (dl.isEmpty() || (!lower.endsWith(".rgm") && !lower.endsWith(".apk"))) continue
             val size = asset.optLong("size", 0L)
             val digestRaw = asset.optString("digest", "")
             val sha256 = if (digestRaw.startsWith("sha256:", ignoreCase = true)) {
@@ -432,14 +437,18 @@ object GeckoModuleManager {
             } else {
                 null
             }
-            if (lower == targetNameLower) {
-                return ReleaseAssetInfo(tag, dl, size, sha256)
+            val info = ReleaseAssetInfo(tag, dl, size, sha256)
+            if (lower == preferredTargetsLower[0]) {
+                return info
             }
-            if (lower == "rustgram-geckoview-universal.apk") {
-                universalFallback = ReleaseAssetInfo(tag, dl, size, sha256)
+            if (preferredTargetsLower.size > 1 && lower == preferredTargetsLower[1]) {
+                apkMatchFallback = info
+            }
+            if (lower == "rustgram-geckoview-universal.rgm" || lower == "rustgram-geckoview-universal.apk") {
+                universalFallback = info
             }
         }
-        return universalFallback
+        return apkMatchFallback ?: universalFallback
     }
 
     private fun verifyApkSignatureAndContents(context: Context, apkFile: File, abi: String) {

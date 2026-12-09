@@ -329,17 +329,28 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RustGram-Release-APK
-          path: |
-            TMessagesProj_App/**/*.apk
-            feature_geckoview/build/outputs/apk/release/*.apk
+          path: TMessagesProj_App/**/*.apk
           if-no-files-found: error
+
+      - name: Stage GeckoView runtime payloads
+        run: |
+          mkdir -p geckoview-payloads
+          cp feature_geckoview/build/outputs/apk/release/RustGram-GeckoView-arm64-v8a.apk geckoview-payloads/rustgram-geckoview-arm64-v8a.rgm
+          cp feature_geckoview/build/outputs/apk/release/RustGram-GeckoView-armeabi-v7a.apk geckoview-payloads/rustgram-geckoview-armeabi-v7a.rgm
+          ls -lh geckoview-payloads/
+
+      - name: Publish GeckoView On-Demand Runtime
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: geckoview-runtime
+          name: GeckoView On-Demand Runtime
+          prerelease: true
+          files: geckoview-payloads/*.rgm
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: RustGram Build ${{ github.run_number }}
-          files: |
-            TMessagesProj_App/**/*.apk
-            feature_geckoview/build/outputs/apk/release/*.apk
+          name: RustGram 0.1.0 (Build ${{ github.run_number }})
+          files: TMessagesProj_App/**/*.apk
           generate_release_notes: true

@@ -557,7 +557,7 @@ public class SharedConfig {
             } else {
                 passcodeSalt = new byte[0];
             }
-            lastUpdateCheckTime = preferences.getLong("appUpdateCheckTime", System.currentTimeMillis());
+            lastUpdateCheckTime = preferences.getLong("appUpdateCheckTime", 0L);
             try {
                 String update = preferences.getString("appUpdate", null);
                 if (update != null) {
@@ -570,23 +570,17 @@ public class SharedConfig {
                     }
                 }
                 if (pendingAppUpdate != null) {
-                    long updateTime = 0;
                     int updateVersion = 0;
-                    String updateVersionString = null;
                     try {
                         PackageInfo packageInfo = ApplicationLoader.applicationContext.getPackageManager().getPackageInfo(ApplicationLoader.applicationContext.getPackageName(), 0);
                         updateVersion = packageInfo.versionCode;
-                        updateVersionString = packageInfo.versionName;
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
                     if (updateVersion == 0) {
                         updateVersion = buildVersion();
                     }
-                    if (updateVersionString == null) {
-                        updateVersionString = BuildVars.BUILD_VERSION_STRING;
-                    }
-                    if (pendingAppUpdateBuildVersion != updateVersion || pendingAppUpdate.version == null || updateVersionString.compareTo(pendingAppUpdate.version) >= 0 || BuildVars.DEBUG_PRIVATE_VERSION) {
+                    if (pendingAppUpdateBuildVersion != updateVersion || pendingAppUpdate.version == null || BuildVars.DEBUG_PRIVATE_VERSION) {
                         pendingAppUpdate = null;
                         AndroidUtilities.runOnUIThread(SharedConfig::saveConfig);
                     }

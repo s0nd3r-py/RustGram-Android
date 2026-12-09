@@ -1721,6 +1721,15 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (AndroidUtilities.handleProxyIntent(this, intent, true)) {
             return true;
         }
+        if (intent != null && "me.s0nd3r.rustgram.OPEN_UPDATE".equals(intent.getAction())) {
+            AndroidUtilities.runOnUIThread(() -> {
+                if (SharedConfig.pendingAppUpdate != null && getSafeLastFragment() != null) {
+                    showUpdaterBottomSheet(getSafeLastFragment(), true, SharedConfig.pendingAppUpdate);
+                } else {
+                    checkAppUpdate(true, null);
+                }
+            }, 350L);
+        }
         if (intent == null || !Intent.ACTION_MAIN.equals(intent.getAction())) {
             if (PhotoViewer.hasInstance() && PhotoViewer.getInstance().isVisible()) {
                 PhotoViewer.getInstance().closePhoto(false, true);
@@ -6441,17 +6450,29 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         final int accountNum = currentAccount;
         if (progress != null) progress.init();
         UpdateHelper.getInstance().checkNewVersionAvailable((serverRes, error) -> {
-//            SharedConfig.lastUpdateCheckTime = System.currentTimeMillis();
+            if (error == null) {
+                SharedConfig.lastUpdateCheckTime = System.currentTimeMillis();
+            }
             SharedConfig.saveConfig();
             AndroidUtilities.runOnUIThread(() -> ApplicationLoader.applicationLoaderInstance.playUpdaterFilterUpdate(serverRes, res -> {
                 if (res != null) {
                     CherrygramCoreConfig.INSTANCE.setAutoOTA(true);
                     SharedConfig.setNewAppVersionAvailable(res);
+                    UpdateHelper.getInstance().postUpdateNotification(LaunchActivity.this, res);
                     if (res.can_not_skip) {
                         showUpdateActivity(accountNum, res, false);
                     } else {
-//                        ApplicationLoader.applicationLoaderInstance.showUpdateAppPopup(LaunchActivity.this, res, accountNum);
-                        showUpdaterBottomSheet(getSafeLastFragment(), true, res);
+                        BaseFragment targetFrag = getSafeLastFragment();
+                        if (targetFrag != null && targetFrag.getFragmentView() != null) {
+                            showUpdaterBottomSheet(targetFrag, true, res);
+                        } else {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                BaseFragment delayed = getSafeLastFragment();
+                                if (!isFinishing() && delayed != null) {
+                                    showUpdaterBottomSheet(delayed, true, res);
+                                }
+                            }, 1200L);
+                        }
                     }
                     if (ApplicationLoader.applicationLoaderInstance != null && CherrygramCoreConfig.isPlayStoreBuild()) {
                         ApplicationLoader.applicationLoaderInstance.playUpdaterRegisterWatcher();
