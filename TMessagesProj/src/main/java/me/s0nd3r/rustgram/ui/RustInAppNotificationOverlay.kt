@@ -300,11 +300,11 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val node = GlassSourceRenderNode(colorSource)
                 node.setUnderSource(colorSource)
-                node.setBlur(AndroidUtilities.dp(22).toFloat())
+                node.setBlur(AndroidUtilities.dp(22f).toFloat())
                 glassRenderNode = node
                 factory = BlurredBackgroundDrawableViewFactory(node)
                 factory.setLiquidGlassEffectAllowed(true)
-                factory.setOutset(if (LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS)) AndroidUtilities.dp(8) else AndroidUtilities.dp(48))
+                factory.setOutset(if (LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS)) AndroidUtilities.dp(8f) else AndroidUtilities.dp(48f))
             } else {
                 glassRenderNode = null
                 factory = BlurredBackgroundDrawableViewFactory(colorSource)
