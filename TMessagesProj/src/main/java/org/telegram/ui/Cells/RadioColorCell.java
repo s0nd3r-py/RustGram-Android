@@ -80,6 +80,12 @@ public class RadioColorCell extends FrameLayout {
         radioButton.setColor(color1, color2);
     }
 
+    public void setTextTypeface(android.graphics.Typeface tf) {
+        if (textView != null) {
+            textView.setTypeface(tf);
+        }
+    }
+
     public void setTextAndValue(CharSequence text, boolean checked) {
         textView.setText(text);
         text2View.setVisibility(View.GONE);

@@ -167,7 +167,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();
-            items.add(UItem.asCustom(clawdPreviewView, 200));
+            items.add(UItem.asCustom(clawdPreviewView, 168));
         }
         items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
                 .slug("clawdPetMode")
@@ -504,17 +504,35 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void showCustomFontDialog(View view) {
-        ArrayList<String> titles = new ArrayList<>();
+        if (getContext() == null) return;
+        int cur = CherrygramAppearanceConfig.INSTANCE.getCustomFont();
+        org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext(), getResourceProvider());
+        builder.setTitle(getString(R.string.RG_CustomFont));
+        android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        builder.setView(list);
         for (int i = 0; i <= 7; i++) {
-            titles.add(RustFontController.getFontTitle(i));
+            final int fontId = i;
+            org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
+            cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
+            cell.setCheckColor(
+                    Theme.getColor(Theme.key_dialogRadioBackground, getResourceProvider()),
+                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked, getResourceProvider())
+            );
+            cell.setTextTypeface(RustFontController.getPreviewTypeface(fontId));
+            cell.setTextAndValue(RustFontController.getFontTitle(fontId), cur == fontId);
+            cell.setOnClickListener(v -> {
+                builder.getDismissRunnable().run();
+                RustFontController.applyCustomFont(fontId);
+                SettingsHelper.updateButtonValue(view, RustFontController.getFontTitle(fontId));
+                Theme.applyCommonTheme();
+                getParentLayout().rebuildAllFragmentViews(false, false);
+                updateRows(true);
+            });
+            list.addView(cell);
         }
-        PopupHelper.show(titles, getString(R.string.RG_CustomFont), CherrygramAppearanceConfig.INSTANCE.getCustomFont(), getContext(), idx -> {
-            RustFontController.applyCustomFont(idx);
-            SettingsHelper.updateButtonValue(view, RustFontController.getFontTitle(idx));
-            Theme.applyCommonTheme();
-            getParentLayout().rebuildAllFragmentViews(false, false);
-            updateRows(true);
-        });
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
     }
 
     private void showAvatarShapeDialog(View view) {

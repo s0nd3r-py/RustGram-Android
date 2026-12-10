@@ -440,6 +440,11 @@ object RustThemeController {
             colors.put(Theme.key_dialogCheckboxSquareUnchecked, textSecondary)
             colors.put(Theme.key_dialogCheckboxSquareCheck, badgeText)
             colors.put(Theme.key_dialogCheckboxSquareDisabled, divider)
+            colors.put(Theme.key_radioBackground, textSecondary)
+            colors.put(Theme.key_radioBackgroundChecked, accent)
+            colors.put(Theme.key_dialogRadioBackground, textSecondary)
+            colors.put(Theme.key_dialogRadioBackgroundChecked, accent)
+            colors.put(Theme.key_dialogButton, accent)
             return
         }
 
@@ -536,6 +541,10 @@ object RustThemeController {
         colors.put(Theme.key_chat_gifSaveHintText, textPrimary)
         colors.put(Theme.key_radioBackground, textSecondary)
         colors.put(Theme.key_radioBackgroundChecked, accent)
+        colors.put(Theme.key_dialogRadioBackground, textSecondary)
+        colors.put(Theme.key_dialogRadioBackgroundChecked, accent)
+        colors.put(Theme.key_dialogButton, accent)
+        colors.put(Theme.key_dialogTextBlue2, accent)
         colors.put(Theme.key_windowBackgroundChecked, accent)
         colors.put(Theme.key_windowBackgroundCheckText, badgeText)
 

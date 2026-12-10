@@ -45,9 +45,11 @@ class ClawdPetPreviewView(
             LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat())
         )
 
-        overlayView.bindSurface(
-            topInset = { AndroidUtilities.dp(8f).toFloat() },
-            bottomInset = { AndroidUtilities.dp(8f).toFloat() },
+        overlayView.bindPreview(
+            messagesContainer = messagesPreview,
+            previewCells = messagesPreview.previewCells,
+            topInset = { AndroidUtilities.dp(4f).toFloat() },
+            bottomInset = { AndroidUtilities.dp(4f).toFloat() },
             isActiveFilter = { true }
         )
         overlayView.setAccentProvider { getThemedColor(Theme.key_chats_actionBackground) }

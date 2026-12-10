@@ -136,7 +136,7 @@ class BotForegroundService : Service() {
                 override fun onStdout(line: String) = appendLog(botId, false, line, token)
                 override fun onStderr(line: String) = appendLog(botId, true, line, token)
             }
-            appendLog(botId, false, "▶ Запуск ${project.name} (${project.language.displayName})…", token)
+            appendLog(botId, false, "[start] ${project.name} (${project.language.displayName})", token)
             val result: BotExitResult = when (project.language) {
                 BotLanguage.PYTHON -> {
                     val provider = BotModuleManager.getOrLoadProvider(applicationContext)
@@ -191,7 +191,7 @@ class BotForegroundService : Service() {
             appendLog(
                 botId,
                 result.exitCode != 0 && !handle.stopRequested.get(),
-                "■ Бот остановлен (код ${result.exitCode})",
+                "[stop] код выхода ${result.exitCode}",
                 token
             )
             emitSnapshot(handle)
@@ -206,7 +206,7 @@ class BotForegroundService : Service() {
         if (h.state == BotRunState.RUNNING) {
             h.paused.set(true)
             h.state = BotRunState.PAUSED
-            appendLog(botId, false, "⏸ Бот поставлен на паузу", null)
+            appendLog(botId, false, "[pause] Бот на паузе", null)
             emitSnapshot(h)
             updateNotificationOrStop()
         }
@@ -218,7 +218,7 @@ class BotForegroundService : Service() {
             h.paused.set(false)
             synchronized(h.pauseLock) { h.pauseLock.notifyAll() }
             h.state = BotRunState.RUNNING
-            appendLog(botId, false, "▶ Бот возобновлён", null)
+            appendLog(botId, false, "[resume] Бот возобновлён", null)
             emitSnapshot(h)
             updateNotificationOrStop()
         }

@@ -132,6 +132,31 @@ object RustFontController {
     }
 
     @JvmStatic
+    fun getPreviewTypeface(fontId: Int): Typeface? {
+        if (fontId == FONT_DEFAULT) return null
+        val assetName = when (fontId) {
+            FONT_GEOLOGICA -> "fonts/geologica.ttf"
+            FONT_MINECRAFT -> "fonts/minecraft.ttf"
+            FONT_CONSOLE -> "fonts/console.ttf"
+            FONT_COMFORTAA -> "fonts/comfortaa.ttf"
+            FONT_HANDWRITING -> "fonts/handwriting.ttf"
+            FONT_UNBOUNDED -> "fonts/unbounded.ttf"
+            FONT_LORA -> "fonts/lora.ttf"
+            else -> return null
+        }
+        val key = (fontId shl 16) or 0x7FFF
+        customCache[key]?.let { return it }
+        val ctx = ApplicationLoader.applicationContext ?: return null
+        return try {
+            val tf = Typeface.createFromAsset(ctx.assets, assetName)
+            customCache[key] = tf
+            tf
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @JvmStatic
     fun applyCustomFont(fontId: Int) {
         CherrygramAppearanceConfig.customFont = fontId
         for (i in 0 until FAST_CACHE_SIZE) {

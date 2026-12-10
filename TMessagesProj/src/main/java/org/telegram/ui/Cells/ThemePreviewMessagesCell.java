@@ -100,7 +100,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
         setWillNotDraw(false);
         setOrientation(LinearLayout.VERTICAL);
-        setPadding(0, AndroidUtilities.dp(11), 0, AndroidUtilities.dp(11));
+        setPadding(0, AndroidUtilities.dp(type == TYPE_CLAWD_PREVIEW ? 10 : 11), 0, AndroidUtilities.dp(type == TYPE_CLAWD_PREVIEW ? 28 : 11));
 
         shadowDrawable = Theme.getThemedDrawableByKey(context, R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow, resourcesProvider);
 
@@ -546,6 +546,10 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     }
 
     @Override
+    public ChatMessageCell[] getPreviewCells() {
+        return cells;
+    }
+
     public void invalidate() {
         super.invalidate();
         for (int a = 0; a < cells.length; a++) {
@@ -677,7 +681,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             }
         }
         // inside a section the preview has no shadow edge
-        if (!(getParent() instanceof RecyclerListView && ((RecyclerListView) getParent()).hasSections())) {
+        if (!(type == TYPE_CLAWD_PREVIEW || (getParent() instanceof RecyclerListView && ((RecyclerListView) getParent()).hasSections()))) {
             shadowDrawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
             shadowDrawable.draw(canvas);
         }

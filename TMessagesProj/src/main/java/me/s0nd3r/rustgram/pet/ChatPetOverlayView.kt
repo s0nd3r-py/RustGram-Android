@@ -54,6 +54,8 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var lastSubmittedHash: Int = 0
 
     private var linkedListView: RecyclerListView? = null
+    private var previewContainer: android.view.ViewGroup? = null
+    private var previewMessageCells: Array<ChatMessageCell>? = null
     private var topInsetProvider: (() -> Float)? = null
     private var bottomInsetProvider: (() -> Float)? = null
     private var activeFilterProvider: (() -> Boolean)? = null
@@ -218,6 +220,23 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         isActiveFilter: () -> Boolean
     ) {
         linkedListView = null
+        previewContainer = null
+        previewMessageCells = null
+        topInsetProvider = topInset
+        bottomInsetProvider = bottomInset
+        activeFilterProvider = isActiveFilter
+    }
+
+    fun bindPreview(
+        messagesContainer: android.view.ViewGroup,
+        previewCells: Array<ChatMessageCell>?,
+        topInset: () -> Float,
+        bottomInset: () -> Float,
+        isActiveFilter: () -> Boolean
+    ) {
+        linkedListView = null
+        previewContainer = messagesContainer
+        previewMessageCells = previewCells
         topInsetProvider = topInset
         bottomInsetProvider = bottomInset
         activeFilterProvider = isActiveFilter
@@ -476,22 +495,30 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     private fun collectBubbles(): Int {
         if (previewMode) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return 0
-            // Exact alignment with ClawdPetPreviewView authentic Telegram bubbles
-            bubblesFloatBuf.put(0, AndroidUtilities.dp(16f).toFloat())
-            bubblesFloatBuf.put(1, h * 0.56f)
-            bubblesFloatBuf.put(2, (w * 0.62f).coerceAtLeast(AndroidUtilities.dp(160f).toFloat()))
-            bubblesFloatBuf.put(3, h * 0.87f)
-            bubbleIdsIntBuf.put(0, -1)
-
-            bubblesFloatBuf.put(4, (w * 0.42f).coerceAtMost(w - AndroidUtilities.dp(160f).toFloat()))
-            bubblesFloatBuf.put(5, h * 0.25f)
-            bubblesFloatBuf.put(6, w - AndroidUtilities.dp(16f).toFloat())
-            bubblesFloatBuf.put(7, h * 0.50f)
-            bubbleIdsIntBuf.put(1, -2)
-            return 2
+            val cells = previewMessageCells
+            val host = previewContainer
+            if (cells != null && host != null) {
+                var count = 0
+                for (a in cells.indices) {
+                    if (count >= MAX_BUBBLES) break
+                    val cell = cells[a] ?: continue
+                    if (cell.visibility != VISIBLE || cell.currentBackgroundDrawable == null) continue
+                    val bLeft = host.x + cell.x + cell.getBackgroundDrawableLeft().toFloat() + AndroidUtilities.dp(4f)
+                    val bRight = host.x + cell.x + cell.getBackgroundDrawableRight().toFloat() - AndroidUtilities.dp(4f)
+                    val bTop = host.y + cell.y + cell.getBackgroundDrawableTop().toFloat() + AndroidUtilities.dp(2f)
+                    val bBottom = host.y + cell.y + cell.getBackgroundDrawableBottom().toFloat() - AndroidUtilities.dp(2f)
+                    if (bRight - bLeft < AndroidUtilities.dp(40f) || bBottom - bTop < AndroidUtilities.dp(14f)) continue
+                    val base = count * 4
+                    bubblesFloatBuf.put(base, bLeft)
+                    bubblesFloatBuf.put(base + 1, bTop)
+                    bubblesFloatBuf.put(base + 2, bRight)
+                    bubblesFloatBuf.put(base + 3, bBottom)
+                    bubbleIdsIntBuf.put(count, -(a + 1))
+                    count++
+                }
+                return count
+            }
+            return 0
         }
 
         val listView = linkedListView ?: return 0
