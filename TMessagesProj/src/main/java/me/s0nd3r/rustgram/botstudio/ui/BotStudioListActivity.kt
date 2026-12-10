@@ -33,6 +33,7 @@ import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry
+import java.util.Locale
 
 /**
  * Native CherryGram/Telegram Settings hub for RustGram Bot Studio.
@@ -52,6 +53,7 @@ class BotStudioListActivity : BaseCGPreferencesEntry(), BotModuleManager.Downloa
 
     private fun dp(v: Int): Int = AndroidUtilities.dp(v.toFloat())
     private var currentBots: List<BotProject> = emptyList()
+    private var lastListProgressStep = -1
 
     override fun getTitle(): CharSequence = "Bot Studio"
 
@@ -78,6 +80,22 @@ class BotStudioListActivity : BaseCGPreferencesEntry(), BotModuleManager.Downloa
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         currentBots = BotStorageManager.listBots()
+        val ctx = context ?: parentActivity
+        val pyState = BotModuleManager.getState(ctx)
+        val pyReady = pyState == BotModuleManager.STATE_READY
+        val pyVal = formatPythonStatus(ctx, pyState)
+
+        // Promote Python 3.11 install CTA at the very top while it is not installed so setup is obvious.
+        if (!pyReady && pyState != BotModuleManager.STATE_UNSUPPORTED) {
+            items.add(UItem.asHeader("Быстрая настройка"))
+            val pyLabel = if (pyState == BotModuleManager.STATE_NOT_INSTALLED) {
+                "Установить Python 3.11 + pip"
+            } else {
+                "Python 3.11 + pip"
+            }
+            items.add(UItem.asButton(ROW_PYTHON_RUNTIME, R.drawable.msg_download, pyLabel, pyVal).accent())
+            items.add(UItem.asShadow("Нажмите выше, чтобы скачать изолированный модуль Python 3.11 (~16 МБ) с прогрессом загрузки и поддержкой pip."))
+        }
 
         items.add(UItem.asHeader("Новый бот"))
         items.add(
@@ -126,19 +144,12 @@ class BotStudioListActivity : BaseCGPreferencesEntry(), BotModuleManager.Downloa
             items.add(UItem.asShadow(null))
         }
 
-        val ctx = context ?: parentActivity
-        val pyState = BotModuleManager.getState(ctx)
-        val pyVal = when (pyState) {
-            BotModuleManager.STATE_READY -> "Установлен"
-            BotModuleManager.STATE_DOWNLOADING -> "Загрузка ${BotModuleManager.getDownloadProgress()}%"
-            BotModuleManager.STATE_EXTRACTING -> "Распаковка"
-            BotModuleManager.STATE_UNSUPPORTED -> "Недоступно"
-            else -> "Скачать (~16 МБ)"
-        }
         val noDoze = ctx != null && BotForegroundService.isIgnoringBatteryOptimizations(ctx)
 
         items.add(UItem.asHeader("Ядро и фоновая работа"))
-        items.add(UItem.asButton(ROW_PYTHON_RUNTIME, R.drawable.msg_download, "Python 3.11 + pip", pyVal))
+        if (pyReady || pyState == BotModuleManager.STATE_UNSUPPORTED) {
+            items.add(UItem.asButton(ROW_PYTHON_RUNTIME, R.drawable.msg_download, "Python 3.11 + pip", pyVal))
+        }
         items.add(UItem.asButton(ROW_JS_ENGINE, R.drawable.msg_settings, "JavaScript (ES6+)", "Встроен"))
         items.add(UItem.asButton(ROW_NATIVE_TEMPLATES, R.drawable.msg_folders, "Rust / Go / C++", "Шаблоны"))
         items.add(
@@ -178,24 +189,41 @@ class BotStudioListActivity : BaseCGPreferencesEntry(), BotModuleManager.Downloa
         }
     }
 
-    private fun handlePythonRuntimeClick() {
-        val ctx = context ?: return
-        when (BotModuleManager.getState(ctx)) {
-            BotModuleManager.STATE_READY -> {
-                BulletinFactory.of(this).createSuccessBulletin("Python 3.11 + pip готов к работе").show()
-            }
+    private fun formatPythonStatus(ctx: android.content.Context?, pyState: Int): String {
+        return when (pyState) {
+            BotModuleManager.STATE_READY -> "Установлен · ${BotModuleManager.getInstalledSizeMb(ctx)} МБ"
             BotModuleManager.STATE_DOWNLOADING -> {
-                BotModuleManager.cancelDownload()
-                BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Загрузка отменена").show()
+                val total = BotModuleManager.getTotalBytes()
+                val done = BotModuleManager.getDownloadedBytes()
+                if (total > 0L) {
+                    val pct = BotModuleManager.getDownloadProgress()
+                    String.format(Locale.US, "%d%% · %.1f/%.1f МБ", pct, done / (1024.0 * 1024.0), total / (1024.0 * 1024.0))
+                } else {
+                    "Подключение…"
+                }
             }
-            BotModuleManager.STATE_UNSUPPORTED -> {
-                BulletinFactory.of(this).createErrorBulletin("Требуется Android 8.0+ (ARM/ARM64)").show()
-            }
-            else -> {
-                BotModuleManager.startDownload(ctx)
-                updateRows(true)
-            }
+            BotModuleManager.STATE_EXTRACTING -> "Распаковка…"
+            BotModuleManager.STATE_UNSUPPORTED -> "Недоступно"
+            else -> "Скачать (~16 МБ)"
         }
+    }
+
+    private fun handlePythonRuntimeClick() {
+        val act = parentActivity ?: return
+        val state = BotModuleManager.getState(act)
+        if (state == BotModuleManager.STATE_UNSUPPORTED) {
+            BulletinFactory.of(this).createErrorBulletin("Требуется Android 8.0+ (ARM/ARM64)").show()
+            return
+        }
+        val autoStart = (state == BotModuleManager.STATE_NOT_INSTALLED)
+        showDialog(
+            ModuleDownloadSheet(
+                act,
+                resourceProvider,
+                ModuleDownloadSheet.ModuleKind.PYTHON_RUNTIME,
+                autoStartDownload = autoStart
+            )
+        )
     }
 
     private fun requestIgnoreBatteryOptimizations() {
@@ -358,6 +386,13 @@ class BotStudioListActivity : BaseCGPreferencesEntry(), BotModuleManager.Downloa
 
     override fun onStateChanged(state: Int, progressPercent: Int, downloadedBytes: Long, totalBytes: Long, errorMessage: String?) {
         if (parentActivity == null) return
+        if (state == BotModuleManager.STATE_DOWNLOADING && totalBytes > 0L) {
+            val step = progressPercent / 5
+            if (step == lastListProgressStep && progressPercent in 1..99) return
+            lastListProgressStep = step
+        } else {
+            lastListProgressStep = -1
+        }
         updateRows(true)
         if (!errorMessage.isNullOrEmpty()) {
             BulletinFactory.of(this).createErrorBulletin(errorMessage).show()

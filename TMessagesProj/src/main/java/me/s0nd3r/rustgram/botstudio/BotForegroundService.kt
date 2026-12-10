@@ -424,7 +424,7 @@ class BotForegroundService : Service() {
             }
             val provider = BotModuleManager.getOrLoadProvider(context)
             if (provider == null) {
-                callback(false, "Сначала скачайте Python 3.12 Runtime")
+                callback(false, "Сначала скачайте Python 3.11 Runtime")
                 return
             }
             val token = BotSecretVault.getBotToken(botId)

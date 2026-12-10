@@ -1,6 +1,7 @@
 package uz.unnarsx.cherrygram.preferences
 
 import android.view.View
+import me.s0nd3r.rustgram.botstudio.ui.ModuleDownloadSheet
 import me.s0nd3r.rustgram.core.RustEventDispatcher
 import me.s0nd3r.rustgram.web.GeckoModuleManager
 import org.telegram.messenger.AndroidUtilities
@@ -17,6 +18,7 @@ import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
@@ -30,6 +32,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     private val geckoModuleRow = 7
 
     private var dcPingSummary = "Тест"
+    private var lastGeckoProgressStep = -1
 
     private val geckoDownloadListener = object : GeckoModuleManager.DownloadListener {
         override fun onStateChanged(
@@ -39,6 +42,13 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
             totalBytes: Long,
             errorMessage: String?
         ) {
+            if (state == GeckoModuleManager.STATE_DOWNLOADING && totalBytes > 0L) {
+                val step = progressPercent / 5
+                if (step == lastGeckoProgressStep && progressPercent in 1..99) return
+                lastGeckoProgressStep = step
+            } else {
+                lastGeckoProgressStep = -1
+            }
             listView?.adapter?.update(true)
             if (state == GeckoModuleManager.STATE_READY) {
                 BulletinFactory.of(this@RustEnginePreferencesEntry)
@@ -140,7 +150,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                     if (idx == CherrygramCoreConfig.MINIAPP_ENGINE_GECKOVIEW &&
                         GeckoModuleManager.getState(ctx) == GeckoModuleManager.STATE_NOT_INSTALLED
                     ) {
-                        GeckoModuleManager.startDownload(ctx)
+                        openGeckoDownloadSheet(autoStart = true)
                     }
                 }
             }
@@ -151,30 +161,25 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     private fun handleGeckoModuleClick() {
-        val ctx = context ?: ApplicationLoader.applicationContext ?: return
-        when (GeckoModuleManager.getState(ctx)) {
-            GeckoModuleManager.STATE_UNSUPPORTED -> {
-                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_GeckoModule_Unsupported)).show()
-            }
-            GeckoModuleManager.STATE_NOT_INSTALLED -> {
-                GeckoModuleManager.startDownload(ctx)
-            }
-            GeckoModuleManager.STATE_DOWNLOADING -> {
-                GeckoModuleManager.cancelDownload()
-            }
-            GeckoModuleManager.STATE_READY -> {
-                val act = parentActivity ?: return
-                AlertDialog.Builder(act)
-                    .setTitle(getString(R.string.RG_GeckoModule_RemoveTitle))
-                    .setMessage(getString(R.string.RG_GeckoModule_RemoveDesc))
-                    .setPositiveButton(getString(R.string.Delete)) { _, _ ->
-                        GeckoModuleManager.uninstall(ctx)
-                        BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_GeckoModule_Removed)).show()
-                    }
-                    .setNegativeButton(getString(R.string.Cancel), null)
-                    .show()
-            }
+        val act = parentActivity ?: return
+        val state = GeckoModuleManager.getState(act)
+        if (state == GeckoModuleManager.STATE_UNSUPPORTED) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_GeckoModule_Unsupported)).show()
+            return
         }
+        openGeckoDownloadSheet(autoStart = (state == GeckoModuleManager.STATE_NOT_INSTALLED))
+    }
+
+    private fun openGeckoDownloadSheet(autoStart: Boolean) {
+        val act = parentActivity ?: return
+        showDialog(
+            ModuleDownloadSheet(
+                act,
+                resourceProvider,
+                ModuleDownloadSheet.ModuleKind.GECKOVIEW,
+                autoStartDownload = autoStart
+            )
+        )
     }
 
     private fun getMiniAppEngineName(): String {
@@ -187,7 +192,15 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     private fun getGeckoModuleStatus(): String {
         val ctx = context ?: ApplicationLoader.applicationContext
         return when (GeckoModuleManager.getState(ctx)) {
-            GeckoModuleManager.STATE_DOWNLOADING -> formatString(R.string.RG_GeckoModule_Downloading, GeckoModuleManager.getDownloadProgress())
+            GeckoModuleManager.STATE_DOWNLOADING -> {
+                val total = GeckoModuleManager.getTotalBytes()
+                val done = GeckoModuleManager.getDownloadedBytes()
+                if (total > 0L) {
+                    String.format(Locale.US, "%d%% · %.1f/%.1f МБ", GeckoModuleManager.getDownloadProgress(), done / (1024.0 * 1024.0), total / (1024.0 * 1024.0))
+                } else {
+                    "Подключение…"
+                }
+            }
             GeckoModuleManager.STATE_EXTRACTING -> getString(R.string.RG_GeckoModule_Extracting)
             GeckoModuleManager.STATE_READY -> formatString(R.string.RG_GeckoModule_Installed, GeckoModuleManager.getInstalledSizeMb(ctx).toInt())
             GeckoModuleManager.STATE_UNSUPPORTED -> getString(R.string.RG_GeckoModule_Unsupported)

@@ -77,6 +77,9 @@ object BotModuleManager {
     private var totalBytes = 0L
 
     @Volatile
+    private var lastError: String? = null
+
+    @Volatile
     private var cachedProvider: BotRuntimeProvider? = null
 
     private val providerLock = Any()
@@ -110,6 +113,46 @@ object BotModuleManager {
 
     @JvmStatic
     fun getDownloadProgress(): Int = currentProgress
+
+    @JvmStatic
+    fun getDownloadedBytes(): Long = downloadedBytes
+
+    @JvmStatic
+    fun getTotalBytes(): Long = totalBytes
+
+    @JvmStatic
+    fun getLastError(): String? = lastError
+
+    @JvmStatic
+    fun getInstalledSizeMb(context: Context?): Long {
+        if (context == null) return 0L
+        val dir = getModuleDir(context)
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.walkTopDown().forEach { f ->
+            if (f.isFile) total += f.length()
+        }
+        return (total / (1024L * 1024L)).coerceAtLeast(1L)
+    }
+
+    @JvmStatic
+    fun uninstall(context: Context?) {
+        val ctx = context?.applicationContext ?: ApplicationLoader.applicationContext ?: return
+        cancelDownload()
+        synchronized(providerLock) { cachedProvider = null }
+        try {
+            val apk = getModuleApkFile(ctx)
+            if (apk.exists()) apk.setWritable(true, false)
+            getModuleDir(ctx).deleteRecursively()
+        } catch (t: Throwable) {
+            FileLog.e(t)
+        }
+        currentProgress = 0
+        downloadedBytes = 0L
+        totalBytes = 0L
+        lastError = null
+        notifyListeners(STATE_NOT_INSTALLED, 0, 0L, 0L, null)
+    }
 
     @JvmStatic
     fun isReady(context: Context?): Boolean {
@@ -202,6 +245,7 @@ object BotModuleManager {
         currentProgress = 0
         downloadedBytes = 0L
         totalBytes = 0L
+        lastError = null
         notifyListeners(STATE_DOWNLOADING, 0, 0L, 0L, null)
 
         Utilities.globalQueue.postRunnable {
@@ -284,13 +328,15 @@ object BotModuleManager {
 
                 extracting.set(false)
                 currentProgress = 100
+                lastError = null
                 notifyListeners(STATE_READY, 100, downloadedBytes, totalBytes, null)
             } catch (t: Throwable) {
                 FileLog.e(t)
                 extracting.set(false)
                 downloading.set(false)
                 if (partFile.exists()) partFile.delete()
-                val message = if (cancelled.get()) null else (t.message ?: "Download failed")
+                val message = if (cancelled.get()) null else (t.message ?: "Ошибка загрузки")
+                lastError = message
                 notifyListeners(getState(ctx), 0, 0L, 0L, message)
             } finally {
                 activeCall.set(null)
@@ -329,6 +375,27 @@ object BotModuleManager {
                         }
                     } else if (raw.startsWith("{")) {
                         findMatchingAsset(JSONObject(raw), abi)?.let { return it }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        // Fallback directly to predictable GitHub Releases download URLs to avoid REST API rate limits (60 req/hr).
+        val directCandidates = listOf(
+            "https://github.com/$GITHUB_REPO/releases/download/bot-runtime/rustgram-python-$abi.rgm",
+            "https://github.com/$GITHUB_REPO/releases/download/bot-runtime/rustgram-botpython-$abi.apk"
+        )
+        for (dlUrl in directCandidates) {
+            try {
+                val headReq = Request.Builder()
+                    .url(dlUrl)
+                    .head()
+                    .header("User-Agent", "RustGram-Android")
+                    .build()
+                httpClient.newCall(headReq).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                        return ReleaseAssetInfo("bot-runtime", dlUrl, len, null)
                     }
                 }
             } catch (_: Throwable) {

@@ -7,8 +7,10 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.botstudio.BotAiAssistant
 import me.s0nd3r.rustgram.botstudio.BotForegroundService
 import me.s0nd3r.rustgram.botstudio.BotLanguage
@@ -31,19 +33,23 @@ import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry
 import java.io.File
+import java.util.Locale
 
 /**
  * Native CherryGram/Telegram detail dashboard for a single bot:
- * process controls, clean diagnostic error actions, token management,
- * project files, pip packages, AI generation, and themed live logs.
+ * process controls, visible Python runtime installer/progress, clean diagnostic error actions,
+ * token management, project files, pip packages with live install sheet, AI generation, and logs.
  */
-class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), BotForegroundService.StatusListener {
+class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(),
+    BotForegroundService.StatusListener,
+    BotModuleManager.DownloadListener {
 
     companion object {
         private const val ROW_STATUS_INFO = 1
         private const val ROW_START_STOP = 2
         private const val ROW_PAUSE_RESUME = 3
         private const val ROW_RESTART = 4
+        private const val ROW_PYTHON_RUNTIME = 15
         private const val ROW_INSTALL_MISSING = 5
         private const val ROW_APPLY_AUTOFIX = 6
         private const val ROW_TOKEN = 7
@@ -66,6 +72,8 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
 
     private var logsPreviewBox: ScrollView? = null
     private var logsPreviewContainer: LinearLayout? = null
+    private var activePipLogSink: ((BotLogEntry) -> Unit)? = null
+    private var lastRuntimeProgressStep = -1
 
     override fun getTitle(): CharSequence {
         val project = BotStorageManager.getBot(botId)
@@ -76,11 +84,14 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
 
     override fun onFragmentCreate(): Boolean {
         BotForegroundService.addListener(this)
+        BotModuleManager.addListener(this)
         return super.onFragmentCreate()
     }
 
     override fun onFragmentDestroy() {
         BotForegroundService.removeListener(this)
+        BotModuleManager.removeListener(this)
+        activePipLogSink = null
         super.onFragmentDestroy()
     }
 
@@ -110,6 +121,25 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
 
         items.add(UItem.asHeader("Управление · @${project.username}"))
         items.add(UItem.asButton(ROW_STATUS_INFO, R.drawable.msg_info, "Состояние", stateLabel))
+        val ctx = context ?: parentActivity
+        if (project.language == BotLanguage.PYTHON && !BotModuleManager.isReady(ctx)) {
+            val pyState = BotModuleManager.getState(ctx)
+            val pyStatus = when (pyState) {
+                BotModuleManager.STATE_DOWNLOADING -> {
+                    val total = BotModuleManager.getTotalBytes()
+                    val done = BotModuleManager.getDownloadedBytes()
+                    if (total > 0L) {
+                        String.format(Locale.US, "%d%% · %.1f/%.1f МБ", BotModuleManager.getDownloadProgress(), done / (1024.0 * 1024.0), total / (1024.0 * 1024.0))
+                    } else {
+                        "Подключение…"
+                    }
+                }
+                BotModuleManager.STATE_EXTRACTING -> "Распаковка…"
+                BotModuleManager.STATE_UNSUPPORTED -> "Недоступно"
+                else -> "Скачать (~16 МБ)"
+            }
+            items.add(UItem.asButton(ROW_PYTHON_RUNTIME, R.drawable.msg_download, "Python 3.11 + pip", pyStatus).accent())
+        }
         if (isActive) {
             items.add(UItem.asButton(ROW_START_STOP, R.drawable.msg_cancel, "Остановить бота").red())
             items.add(
@@ -277,6 +307,7 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
         when (item.id) {
             ROW_START_STOP -> toggleRunStop(ctx, project)
             ROW_PAUSE_RESUME -> togglePauseResume(ctx)
+            ROW_PYTHON_RUNTIME -> openPythonDownloadSheet(autoStart = BotModuleManager.getState(ctx) == BotModuleManager.STATE_NOT_INSTALLED, startBotWhenReady = false)
             ROW_RESTART -> {
                 if (ensureRuntimeReadyOrPrompt(ctx, project)) {
                     BotForegroundService.restartBot(ctx, botId)
@@ -284,11 +315,7 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
             }
             ROW_INSTALL_MISSING -> {
                 val missing = currentSnapshot.missingPackage ?: return
-                BotForegroundService.installPackagesAndOptionallyRestart(ctx, botId, listOf(missing), true) { ok, msg ->
-                    if (!ok && parentActivity != null) {
-                        BulletinFactory.of(this).createErrorBulletin(msg).show()
-                    }
-                }
+                runPipInstallWithDialog(ctx, listOf(missing), restartAfter = true)
             }
             ROW_APPLY_AUTOFIX -> {
                 val fix = currentSnapshot.autoFix ?: return
@@ -364,18 +391,36 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
 
     private fun ensureRuntimeReadyOrPrompt(ctx: Context, project: BotProject): Boolean {
         if (project.language == BotLanguage.PYTHON && !BotModuleManager.isReady(ctx)) {
-            val b = AlertDialog.Builder(ctx, resourceProvider)
-            b.setTitle("Нужен Python 3.11 Runtime")
-            b.setMessage("Чтобы запускать Python-ботов, скачайте on-demand модуль Python 3.11 (~16 МБ). Скачать сейчас?")
-            b.setPositiveButton("Скачать") { _, _ ->
-                BotModuleManager.startDownload(ctx)
-                BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Загрузка Python Runtime запущена…").show()
+            if (!BotModuleManager.isDeviceSupported()) {
+                BulletinFactory.of(this).createErrorBulletin("Требуется Android 8.0+ (ARM/ARM64)").show()
+                return false
             }
-            b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-            showDialog(b.create())
+            openPythonDownloadSheet(
+                autoStart = (BotModuleManager.getState(ctx) == BotModuleManager.STATE_NOT_INSTALLED),
+                startBotWhenReady = true
+            )
             return false
         }
         return true
+    }
+
+    private fun openPythonDownloadSheet(autoStart: Boolean, startBotWhenReady: Boolean) {
+        val act = parentActivity ?: return
+        showDialog(
+            ModuleDownloadSheet(
+                act,
+                resourceProvider,
+                ModuleDownloadSheet.ModuleKind.PYTHON_RUNTIME,
+                autoStartDownload = autoStart,
+                onReadyCallback = if (startBotWhenReady) {
+                    {
+                        if (parentActivity != null) {
+                            BotForegroundService.startBot(act, botId)
+                        }
+                    }
+                } else null
+            )
+        )
     }
 
     private fun showFullLogsDialog(ctx: Context) {
@@ -403,7 +448,7 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
 
     private fun showPipInstallDialog(ctx: Context) {
         if (!BotModuleManager.isReady(ctx)) {
-            BulletinFactory.of(this).createErrorBulletin("Сначала установите Python 3.11 Runtime").show()
+            openPythonDownloadSheet(autoStart = true, startBotWhenReady = false)
             return
         }
         val input = EditTextBoldCursor(ctx).apply {
@@ -424,16 +469,77 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             if (pkgs.isEmpty()) return@setPositiveButton
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Установка ${pkgs.joinToString()}…").show()
-            BotForegroundService.installPackagesAndOptionallyRestart(ctx, botId, pkgs, false) { ok, msg ->
-                if (parentActivity == null) return@installPackagesAndOptionallyRestart
-                updateRows(true)
-                if (ok) BulletinFactory.of(this).createSuccessBulletin(msg).show()
-                else BulletinFactory.of(this).createErrorBulletin(msg).show()
-            }
+            runPipInstallWithDialog(ctx, pkgs, restartAfter = false)
         }
         b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
+    }
+
+    private fun runPipInstallWithDialog(ctx: Context, pkgs: List<String>, restartAfter: Boolean) {
+        val accent = getThemedColor(Theme.key_featuredStickers_addButton)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val headerRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val spinner = ProgressBar(ctx).apply { isIndeterminate = true }
+        val statusTv = TextView(ctx).apply {
+            text = "pip install ${pkgs.joinToString(" ")}…"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+            typeface = AndroidUtilities.bold()
+            setTextColor(getThemedColor(Theme.key_dialogTextBlack))
+        }
+        headerRow.addView(spinner, LayoutHelper.createLinear(20, 20, 0f, 0f, 10f, 0f))
+        headerRow.addView(statusTv, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        root.addView(headerRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 10f))
+
+        val logTv = TextView(ctx).apply {
+            text = "Подготовка окружения…"
+            typeface = Typeface.MONOSPACE
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11.5f)
+            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText))
+        }
+        val logScroll = ScrollView(ctx).apply {
+            background = Theme.createRoundRectDrawable(
+                dp(8),
+                ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), 12)
+            )
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            addView(logTv)
+        }
+        root.addView(logScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 150))
+
+        val dialog = AlertDialog.Builder(ctx, resourceProvider)
+            .setTitle("Установка пакетов Python")
+            .setView(root)
+            .setPositiveButton("Скрыть", null)
+            .create()
+        dialog.setCanceledOnTouchOutside(false)
+
+        val logLines = ArrayList<String>()
+        activePipLogSink = { entry ->
+            logLines.add(entry.text)
+            if (logLines.size > 40) logLines.removeAt(0)
+            logTv.text = logLines.joinToString("\n")
+            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+        dialog.setOnDismissListener { activePipLogSink = null }
+        showDialog(dialog)
+
+        BotForegroundService.installPackagesAndOptionallyRestart(ctx, botId, pkgs, restartAfter) { ok, msg ->
+            if (parentActivity == null) return@installPackagesAndOptionallyRestart
+            spinner.visibility = View.GONE
+            statusTv.text = msg
+            statusTv.setTextColor(
+                if (ok) accent else getThemedColor(Theme.key_text_RedRegular)
+            )
+            updateRows(true)
+            if (ok) BulletinFactory.of(this).createSuccessBulletin(msg).show()
+            else BulletinFactory.of(this).createErrorBulletin(msg).show()
+        }
     }
 
     private fun showFileOptionsDialog(relPath: String, isEntry: Boolean) {
@@ -597,10 +703,23 @@ class BotDetailActivity(private val botId: String) : BaseCGPreferencesEntry(), B
 
     override fun onBotLogAppended(botId: String, entry: BotLogEntry) {
         if (botId == this.botId && parentActivity != null) {
+            activePipLogSink?.invoke(entry)
             val container = logsPreviewContainer ?: return
             val scroll = logsPreviewBox ?: return
             appendLogTextView(container, entry)
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }
+    }
+
+    override fun onStateChanged(state: Int, progressPercent: Int, downloadedBytes: Long, totalBytes: Long, errorMessage: String?) {
+        if (parentActivity == null) return
+        if (state == BotModuleManager.STATE_DOWNLOADING && totalBytes > 0L) {
+            val step = progressPercent / 5
+            if (step == lastRuntimeProgressStep && progressPercent in 1..99) return
+            lastRuntimeProgressStep = step
+        } else {
+            lastRuntimeProgressStep = -1
+        }
+        updateRows(true)
     }
 }

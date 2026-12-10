@@ -14,6 +14,7 @@ import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.botstudio.BotAiAssistant
 import me.s0nd3r.rustgram.botstudio.BotFatherClient
 import me.s0nd3r.rustgram.botstudio.BotLanguage
+import me.s0nd3r.rustgram.botstudio.BotModuleManager
 import me.s0nd3r.rustgram.botstudio.BotProject
 import me.s0nd3r.rustgram.botstudio.BotSecretVault
 import me.s0nd3r.rustgram.botstudio.BotStorageManager
@@ -47,6 +48,7 @@ class BotCreatorSheet(
     private val progressBar: ProgressBar
     private val statusText: TextView
     private val errorText: TextView
+    private val runtimeHintText: TextView
     private val submitBtn: TextView
     private val langChips = ArrayList<TextView>()
 
@@ -109,7 +111,14 @@ class BotCreatorSheet(
             chipsRow.addView(chip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, if (idx == 0) 0f else 8f, 0f, 0f, 0f))
         }
         chipsScroll.addView(chipsRow)
-        root.addView(chipsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+        root.addView(chipsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 6f))
+
+        runtimeHintText = TextView(activity).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText3))
+            text = "Для запуска Python-бота потребуется загрузка модуля ~16 МБ (1 раз)."
+        }
+        root.addView(runtimeHintText, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 10f))
         refreshLangChips()
 
         aiPromptEdit = createField("Промпт для ИИ (опционально — если пусто, создастся шаблон)", true)
@@ -191,6 +200,11 @@ class BotCreatorSheet(
                 if (selected) getThemedColor(Theme.key_featuredStickers_buttonText)
                 else getThemedColor(Theme.key_dialogTextBlack)
             )
+        }
+        runtimeHintText.visibility = if (selectedLang == BotLanguage.PYTHON && !BotModuleManager.isReady(activity)) {
+            View.VISIBLE
+        } else {
+            View.GONE
         }
     }
 

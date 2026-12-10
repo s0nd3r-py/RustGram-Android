@@ -87,6 +87,9 @@ object GeckoModuleManager {
     private var totalBytes = 0L
 
     @Volatile
+    private var lastError: String? = null
+
+    @Volatile
     private var cachedProvider: MiniAppEngineProvider? = null
 
     private val providerLock = Any()
@@ -168,6 +171,15 @@ object GeckoModuleManager {
 
     @JvmStatic
     fun getDownloadProgress(): Int = currentProgress
+
+    @JvmStatic
+    fun getDownloadedBytes(): Long = downloadedBytes
+
+    @JvmStatic
+    fun getTotalBytes(): Long = totalBytes
+
+    @JvmStatic
+    fun getLastError(): String? = lastError
 
     @JvmStatic
     fun getInstalledSizeMb(context: Context?): Long {
@@ -262,6 +274,7 @@ object GeckoModuleManager {
         currentProgress = 0
         downloadedBytes = 0L
         totalBytes = 0L
+        lastError = null
         notifyListeners(STATE_DOWNLOADING, 0, 0L, 0L, null)
 
         Utilities.globalQueue.postRunnable {
@@ -353,6 +366,7 @@ object GeckoModuleManager {
 
                 extracting.set(false)
                 currentProgress = 100
+                lastError = null
                 notifyListeners(STATE_READY, 100, downloadedBytes, totalBytes, null)
             } catch (t: Throwable) {
                 FileLog.e(t)
@@ -362,7 +376,8 @@ object GeckoModuleManager {
                 if (partFile.exists()) {
                     partFile.delete()
                 }
-                val message = if (cancelled.get()) null else (t.message ?: "Download failed")
+                val message = if (cancelled.get()) null else (t.message ?: "Ошибка загрузки")
+                lastError = message
                 notifyListeners(getState(ctx), 0, 0L, 0L, message)
             } finally {
                 activeCall.set(null)
@@ -413,6 +428,27 @@ object GeckoModuleManager {
                 }
             } catch (t: Throwable) {
                 FileLog.e(t)
+            }
+        }
+        val directUrls = listOf(
+            "https://github.com/$GITHUB_REPO/releases/download/geckoview-runtime/rustgram-geckoview-$abi.rgm",
+            "https://github.com/$GITHUB_REPO/releases/download/geckoview-runtime/rustgram-geckoview-$abi.apk",
+            "https://github.com/$GITHUB_REPO/releases/download/geckoview-runtime/rustgram-geckoview-universal.rgm"
+        )
+        for (dlUrl in directUrls) {
+            try {
+                val headReq = Request.Builder()
+                    .url(dlUrl)
+                    .head()
+                    .header("User-Agent", "RustGram-Android")
+                    .build()
+                httpClient.newCall(headReq).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val len = resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                        return ReleaseAssetInfo("geckoview-runtime", dlUrl, len, null)
+                    }
+                }
+            } catch (_: Throwable) {
             }
         }
         return null

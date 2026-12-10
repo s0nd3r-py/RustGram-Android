@@ -88,15 +88,23 @@ class BotCodeEditorActivity(
                         saveCurrentFile(showToast = false)
                         val proj = BotStorageManager.getBot(botId)
                         if (proj?.language == BotLanguage.PYTHON && !BotModuleManager.isReady(context)) {
-                            val b = AlertDialog.Builder(context, resourceProvider)
-                            b.setTitle("Нужен Python 3.11 Runtime")
-                            b.setMessage("Скачайте on-demand модуль Python 3.11 перед запуском?")
-                            b.setPositiveButton("Скачать") { _, _ ->
-                                BotModuleManager.startDownload(context)
-                                BulletinFactory.of(this@BotCodeEditorActivity).createSimpleBulletin(R.raw.info, "Загрузка Python Runtime запущена…").show()
+                            val act = parentActivity
+                            if (act != null) {
+                                showDialog(
+                                    ModuleDownloadSheet(
+                                        act,
+                                        resourceProvider,
+                                        ModuleDownloadSheet.ModuleKind.PYTHON_RUNTIME,
+                                        autoStartDownload = (BotModuleManager.getState(context) == BotModuleManager.STATE_NOT_INSTALLED),
+                                        onReadyCallback = {
+                                            if (parentActivity != null) {
+                                                BotForegroundService.restartBot(act, botId)
+                                                BulletinFactory.of(this@BotCodeEditorActivity).createSuccessBulletin("Сохранено и перезапущено").show()
+                                            }
+                                        }
+                                    )
+                                )
                             }
-                            b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                            showDialog(b.create())
                         } else {
                             BotForegroundService.restartBot(context, botId)
                             BulletinFactory.of(this@BotCodeEditorActivity).createSuccessBulletin("Сохранено и перезапущено").show()
