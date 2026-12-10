@@ -47,7 +47,7 @@ class ClawdPetPreviewView(
 
         overlayView.bindPreview(
             messagesContainer = messagesPreview,
-            previewCells = messagesPreview.previewCells,
+            previewCells = messagesPreview.cells,
             topInset = { AndroidUtilities.dp(4f).toFloat() },
             bottomInset = { AndroidUtilities.dp(4f).toFloat() },
             isActiveFilter = { true }

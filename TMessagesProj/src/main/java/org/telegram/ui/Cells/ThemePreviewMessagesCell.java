@@ -546,10 +546,6 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     }
 
     @Override
-    public ChatMessageCell[] getPreviewCells() {
-        return cells;
-    }
-
     public void invalidate() {
         super.invalidate();
         for (int a = 0; a < cells.length; a++) {
