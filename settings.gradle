@@ -2,6 +2,8 @@ include ':TMessagesProj'
 include ':TMessagesProj_App'
 include ':miniapp_contract'
 include ':feature_geckoview'
+include ':bot_contract'
+include ':feature_bot_python'
 include ':TMessagesProj_AppHuawei'
 project(':TMessagesProj_AppHuawei').projectDir = new File(rootDir, 'variants/TMessagesProj_AppHuawei')
 include ':TMessagesProj_AppHockeyApp'

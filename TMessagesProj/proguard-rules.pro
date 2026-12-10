@@ -188,6 +188,10 @@
 
 -keep class me.s0nd3r.rustgram.core.** { *; }
 -keep class me.s0nd3r.rustgram.web.** { *; }
+-keep class me.s0nd3r.rustgram.botstudio.contract.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn java.lang.management.**
 -keep class org.mozilla.gecko.process.GeckoChildProcessServices* { *; }
 -keep class org.mozilla.gecko.media.MediaManager { *; }
 -keep class org.mozilla.gecko.crashhelper.CrashHelper { *; }

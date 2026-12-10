@@ -1721,6 +1721,12 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (AndroidUtilities.handleProxyIntent(this, intent, true)) {
             return true;
         }
+        if (intent != null && me.s0nd3r.rustgram.botstudio.BotForegroundService.ACTION_OPEN_BOT_STUDIO.equals(intent.getAction())) {
+            AndroidUtilities.runOnUIThread(() -> {
+                presentFragment(new me.s0nd3r.rustgram.botstudio.ui.BotStudioListActivity());
+            });
+            return true;
+        }
         if (intent != null && "me.s0nd3r.rustgram.OPEN_UPDATE".equals(intent.getAction())) {
             AndroidUtilities.runOnUIThread(() -> {
                 if (SharedConfig.pendingAppUpdate != null && getSafeLastFragment() != null) {

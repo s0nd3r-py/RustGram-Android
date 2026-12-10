@@ -799,6 +799,8 @@
     <string name="RG_Banner_DragHint">Drag to reposition • pinch or slide to zoom</string>
     <string name="RG_Banner_SaveAndUpload">Save Banner</string>
     <string name="RG_Banner_ProcessingVideo">Preparing video…</string>
+    <string name="RG_BotStudio_Title">Bot Studio</string>
+    <string name="RG_BotStudio_Desc">Create, code and host Telegram bots</string>
     <string name="RG_Presence_Header">Live Activity</string>
     <string name="RG_Presence_Share">Share Live Activity</string>
     <string name="RG_Presence_ShareVoice">Public Voice Chats</string>

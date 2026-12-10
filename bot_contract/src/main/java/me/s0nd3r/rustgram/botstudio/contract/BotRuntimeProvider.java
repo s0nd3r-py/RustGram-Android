@@ -1,0 +1,38 @@
+package me.s0nd3r.rustgram.botstudio.contract;
+
+import java.io.File;
+import java.util.List;
+import java.util.Map;
+
+public interface BotRuntimeProvider {
+    String getLanguageId();
+    String getRuntimeVersion();
+
+    /**
+     * Ensures the runtime is initialized using the host context plus optional downloaded APK path.
+     */
+    boolean initialize(Object hostContext, String featureApkPath, File nativeLibDir);
+
+    BotExitResult runScript(
+            String botId,
+            File botSrcDir,
+            File botVenvDir,
+            File botDataDir,
+            String entryFile,
+            String botToken,
+            Map<String, String> env,
+            BotLogSink logSink,
+            BotExecutionControl control
+    );
+
+    /** Requests asynchronous cancellation of a currently executing bot thread. */
+    void requestStop(String botId);
+
+    BotPipResult installPackages(
+            File botVenvDir,
+            List<String> packages,
+            BotLogSink logSink
+    );
+
+    List<String> listInstalledPackages(File botVenvDir);
+}

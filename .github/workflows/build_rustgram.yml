@@ -245,6 +245,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Python 3.12 for Bot Studio Python runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Android SDK Build-Tools
         run: |
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
@@ -318,7 +323,7 @@ jobs:
           GRADLE_OPTS: "-Xmx4g -XX:+UseParallelGC"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
+          ./gradlew :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease :feature_bot_python:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
             -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
             -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
             -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
@@ -346,6 +351,21 @@ jobs:
           name: GeckoView On-Demand Runtime
           prerelease: true
           files: geckoview-payloads/*.rgm
+
+      - name: Stage Bot Studio Python runtime payloads
+        run: |
+          mkdir -p bot-python-payloads
+          cp feature_bot_python/build/outputs/apk/release/RustGram-BotPython-arm64-v8a.apk bot-python-payloads/rustgram-python-arm64-v8a.rgm
+          cp feature_bot_python/build/outputs/apk/release/RustGram-BotPython-armeabi-v7a.apk bot-python-payloads/rustgram-python-armeabi-v7a.rgm
+          ls -lh bot-python-payloads/
+
+      - name: Publish Bot Studio Python On-Demand Runtime
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bot-runtime
+          name: Bot Studio Python 3.12 On-Demand Runtime
+          prerelease: true
+          files: bot-python-payloads/*.rgm
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

@@ -599,6 +599,8 @@
     <string name="RG_Banner_DragHint">Перетягуйте пальцем для зсуву • щипок або повзунок для розміру</string>
     <string name="RG_Banner_SaveAndUpload">Зберегти банер</string>
     <string name="RG_Banner_ProcessingVideo">Підготовка відео…</string>
+    <string name="RG_BotStudio_Title">Bot Studio</string>
+    <string name="RG_BotStudio_Desc">Створення, код і запуск Telegram-ботів</string>
     <string name="RG_Presence_Header">Live-активність</string>
     <string name="RG_Presence_Share">Ділитися активністю</string>
     <string name="RG_Presence_ShareVoice">Публічні голосові чати</string>

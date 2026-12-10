@@ -63,6 +63,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int bannerActivityRow = 13;
     private final int controlCenterRow = 14;
     private final int diagnosticsRow = 15;
+    private final int botStudioRow = 16;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -256,6 +257,17 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                         true
                 )
         );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
+                        botStudioRow,
+                        0xFF2B82E6, 0xFF1557B0,
+                        R.drawable.msg_bot,
+                        getString(R.string.RG_BotStudio_Title),
+                        getString(R.string.RG_BotStudio_Desc),
+                        true
+                )
+                .slug("rg_bot_studio")
+        );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CGP_Header_About)));
@@ -310,6 +322,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(this);
         } else if (item.id == pluginsRow) {
             CherrygramPreferencesNavigator.INSTANCE.createPlugins(this);
+        } else if (item.id == botStudioRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createBotStudio(this);
         } else if (item.id == supportRow) {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
         } else if (item.id == proxyRow) {

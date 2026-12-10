@@ -76,6 +76,9 @@ object CherrygramPreferencesNavigator {
     fun createDiagnostics(fragment: BaseFragment): BaseFragment =
         RustDiagnosticsEntry().also(fragment::presentFragment)
 
+    fun createBotStudio(fragment: BaseFragment): BaseFragment =
+        me.s0nd3r.rustgram.botstudio.ui.BotStudioListActivity().also(fragment::presentFragment)
+
     @JvmOverloads
     fun createDonate(fragment: BaseFragment, force: Boolean = false): BaseFragment =
         DonatesPreferencesEntry().forceShowDonates(force).also(fragment::presentFragment)
