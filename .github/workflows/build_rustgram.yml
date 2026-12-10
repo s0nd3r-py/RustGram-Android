@@ -154,11 +154,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.11
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Install Android NDK, CMake and ccache
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -251,10 +251,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Python 3.12 for Bot Studio Python runtime
+      - name: Set up Python 3.11 for Bot Studio Python runtime
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Install Android SDK Build-Tools
         run: |
@@ -369,7 +369,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: bot-runtime
-          name: Bot Studio Python 3.12 On-Demand Runtime
+          name: Bot Studio Python 3.11 On-Demand Runtime
           prerelease: true
           files: bot-python-payloads/*.rgm
 

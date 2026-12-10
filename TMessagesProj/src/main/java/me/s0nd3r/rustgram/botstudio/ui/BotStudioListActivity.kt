@@ -189,7 +189,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
             BotModuleManager.STATE_UNSUPPORTED -> "Не поддерживается"
             else -> "Скачать (~18 МБ)"
         }
-        pythonRow.setTextAndValueAndIcon("Python 3.12 + pip Runtime", valText, R.drawable.msg_download, true)
+        pythonRow.setTextAndValueAndIcon("Python 3.11 + pip Runtime", valText, R.drawable.msg_download, true)
 
         val noDoze = BotForegroundService.isIgnoringBatteryOptimizations(ctx)
         batteryRow.setTextAndValueAndIcon(

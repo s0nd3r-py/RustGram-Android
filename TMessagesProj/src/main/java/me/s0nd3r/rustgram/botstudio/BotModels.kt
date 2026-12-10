@@ -13,7 +13,7 @@ enum class BotLanguage(
 ) {
     PYTHON(
         id = "python",
-        displayName = "Python 3.12",
+        displayName = "Python 3.11",
         defaultEntryFile = "main.py",
         fileExtension = ".py",
         supportsPip = true,

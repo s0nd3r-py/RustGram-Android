@@ -434,8 +434,8 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
         val ctx = context ?: return false
         if (project.language == BotLanguage.PYTHON && !BotModuleManager.isReady(ctx)) {
             val b = AlertDialog.Builder(ctx, resourceProvider)
-            b.setTitle("Нужен Python 3.12 Runtime")
-            b.setMessage("Чтобы запускать Python-ботов, скачайте on-demand модуль Python (~18 МБ). Скачать сейчас?")
+            b.setTitle("Нужен Python 3.11 Runtime")
+            b.setMessage("Чтобы запускать Python-ботов, скачайте on-demand модуль Python 3.11 (~18 МБ). Скачать сейчас?")
             b.setPositiveButton("Скачать") { _, _ ->
                 BotModuleManager.startDownload(ctx)
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Загрузка Python Runtime запущена…").show()

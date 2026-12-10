@@ -29,7 +29,7 @@ class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
 
     override fun getLanguageId(): String = "python"
 
-    override fun getRuntimeVersion(): String = "Python 3.12 (CPython)"
+    override fun getRuntimeVersion(): String = "Python 3.11 (CPython)"
 
     override fun initialize(hostContext: Any, featureApkPath: String, nativeLibDir: File): Boolean {
         val ctx = hostContext as? Context ?: return false
