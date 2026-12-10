@@ -1,6 +1,7 @@
 package me.s0nd3r.rustgram.botstudio.ui
 
 import android.app.Activity
+import android.content.DialogInterface
 import android.graphics.Color
 import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.LayerDrawable
@@ -47,15 +48,31 @@ class ModuleDownloadSheet(
 
     private var callbackDispatched = false
 
-    private val pythonListener = BotModuleManager.DownloadListener { state, pct, done, total, err ->
-        if (kind == ModuleKind.PYTHON_RUNTIME) {
-            renderState(state, pct, done, total, err)
+    private val pythonListener = object : BotModuleManager.DownloadListener {
+        override fun onStateChanged(
+            state: Int,
+            progressPercent: Int,
+            downloadedBytes: Long,
+            totalBytes: Long,
+            errorMessage: String?
+        ) {
+            if (kind == ModuleKind.PYTHON_RUNTIME) {
+                renderState(state, progressPercent, downloadedBytes, totalBytes, errorMessage)
+            }
         }
     }
 
-    private val geckoListener = GeckoModuleManager.DownloadListener { state, pct, done, total, err ->
-        if (kind == ModuleKind.GECKOVIEW) {
-            renderState(state, pct, done, total, err)
+    private val geckoListener = object : GeckoModuleManager.DownloadListener {
+        override fun onStateChanged(
+            state: Int,
+            progressPercent: Int,
+            downloadedBytes: Long,
+            totalBytes: Long,
+            errorMessage: String?
+        ) {
+            if (kind == ModuleKind.GECKOVIEW) {
+                renderState(state, progressPercent, downloadedBytes, totalBytes, errorMessage)
+            }
         }
     }
 
@@ -165,18 +182,18 @@ class ModuleDownloadSheet(
         root.addView(secondaryBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42))
 
         setCustomView(root)
-        setOnShowListener {
+        setOnShowListener(DialogInterface.OnShowListener {
             BotModuleManager.addListener(pythonListener)
             GeckoModuleManager.addListener(geckoListener)
             syncCurrentState()
             if (autoStartDownload && currentState() == STATE_NOT_INSTALLED) {
                 startDownload()
             }
-        }
-        setOnDismissListener {
+        })
+        setOnDismissListener(DialogInterface.OnDismissListener {
             BotModuleManager.removeListener(pythonListener)
             GeckoModuleManager.removeListener(geckoListener)
-        }
+        })
         syncCurrentState()
     }
 
