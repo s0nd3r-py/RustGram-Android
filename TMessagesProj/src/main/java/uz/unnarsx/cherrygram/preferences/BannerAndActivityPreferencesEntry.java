@@ -118,7 +118,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
                 && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())) {
             int pct = Math.round(CherrygramAppearanceConfig.INSTANCE.getBannerScale() * 100f);
-            items.add(UItem.asButton(customizeLayoutRow, R.drawable.msg_crop, getString(R.string.RG_Banner_CustomizeLayout), pct + "%")
+            items.add(UItem.asButton(customizeLayoutRow, R.drawable.msg_photo_cropfix, getString(R.string.RG_Banner_CustomizeLayout), pct + "%")
                     .slug("customizeLayout"));
         }
         items.add(SettingsHelper.asSwitchCG(showOtherBannersRow, getString(R.string.RG_Banner_ShowOthers))
@@ -264,11 +264,11 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         if (getParentActivity() == null) return;
         try {
             ChatAttachAlert chatAttachAlert = new ChatAttachAlert(getParentActivity(), this, false, false, true, getResourceProvider());
-            chatAttachAlert.enablePollAttachMode(
-                    (1 << ChatAttachAlert.LAYOUT_TYPE_MEDIA) | (1 << ChatAttachAlert.LAYOUT_TYPE_DOCUMENTS)
-            );
-            chatAttachAlert.setMaxSelectedPhotos(1, true);
             chatAttachAlert.getPhotoLayout().loadGalleryPhotos();
+            chatAttachAlert.setMaxSelectedPhotos(1, true);
+            chatAttachAlert.enablePollAttachMode(
+                    (1 << ChatAttachAlert.LAYOUT_TYPE_PHOTO) | (1 << ChatAttachAlert.LAYOUT_TYPE_DOCUMENTS)
+            );
             chatAttachAlert.setDelegate(new ChatAttachAlert.ChatAttachViewDelegate() {
                 @Override
                 public void didPressedButton(int button, boolean arg, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long effectId, boolean invertMedia, boolean forceDocument, long payStars) {
@@ -384,8 +384,8 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
 
     private void handlePickedSearchImage(MediaController.SearchImage img) {
         if (getParentActivity() == null || img == null) return;
-        String path = img.imagePath != null ? img.imagePath : img.pathToAttach;
-        if (!TextUtils.isEmpty(path)) {
+        String path = img.imagePath != null ? img.imagePath : img.getPath();
+        if (!TextUtils.isEmpty(path) && new File(path).exists()) {
             handlePickedFilePath(path);
             return;
         }
