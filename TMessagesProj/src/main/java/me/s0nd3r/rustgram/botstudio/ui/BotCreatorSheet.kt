@@ -6,6 +6,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -89,24 +90,26 @@ class BotCreatorSheet(
         }
         root.addView(langLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 6f))
 
+        val chipsScroll = HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false }
         val chipsRow = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
-        val langs = listOf(BotLanguage.PYTHON, BotLanguage.JAVASCRIPT)
+        val langs = BotLanguage.entries
         for ((idx, lang) in langs.withIndex()) {
             val chip = TextView(activity).apply {
                 text = lang.displayName
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
                 typeface = AndroidUtilities.bold()
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setPadding(dp(14), dp(8), dp(14), dp(8))
                 setOnClickListener {
                     selectedLang = lang
                     refreshLangChips()
                 }
             }
             langChips.add(chip)
-            chipsRow.addView(chip, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, if (idx == 0) 0 else 8, 0, 0, 0))
+            chipsRow.addView(chip, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, if (idx == 0) 0f else 8f, 0f, 0f, 0f))
         }
-        root.addView(chipsRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+        chipsScroll.addView(chipsRow)
+        root.addView(chipsScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
         refreshLangChips()
 
         aiPromptEdit = createField("Промпт для ИИ (опционально — если пусто, создастся шаблон)", true)
@@ -179,7 +182,7 @@ class BotCreatorSheet(
     private fun refreshLangChips() {
         val accent = getThemedColor(Theme.key_featuredStickers_addButton)
         val surface = ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), 14)
-        val langs = listOf(BotLanguage.PYTHON, BotLanguage.JAVASCRIPT)
+        val langs = BotLanguage.entries
         for (i in langChips.indices) {
             val chip = langChips[i]
             val selected = langs[i] == selectedLang

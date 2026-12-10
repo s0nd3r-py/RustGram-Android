@@ -5,11 +5,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import me.s0nd3r.rustgram.botstudio.AiProviderKind
 import me.s0nd3r.rustgram.botstudio.BotFatherClient
 import me.s0nd3r.rustgram.botstudio.BotForegroundService
@@ -47,6 +49,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
     private lateinit var rootList: LinearLayout
     private lateinit var pythonRow: TextCell
     private lateinit var batteryRow: TextCell
+    private lateinit var aiRow: TextCell
     private lateinit var botsContainer: LinearLayout
 
     override fun createView(context: Context): View {
@@ -83,16 +86,11 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
             setTextAndIcon("Добавить по готовому токену", R.drawable.msg_secret, true)
             setOnClickListener { openImportTokenDialog() }
         })
-        actionsCard.addView(TextCell(context, resourceProvider).apply {
-            val aiKeySet = BotSecretVault.getAiApiKey().isNotEmpty()
-            setTextAndValueAndIcon(
-                "ИИ-генератор (OpenAI / Gemini / Claude)",
-                if (aiKeySet) BotSecretVault.getAiProvider().displayName else "Настроить ключ",
-                R.drawable.msg_bot,
-                false
-            )
+        aiRow = TextCell(context, resourceProvider).apply {
             setOnClickListener { openAiSettingsDialog() }
-        })
+        }
+        refreshAiRow()
+        actionsCard.addView(aiRow)
         rootList.addView(actionsCard)
         rootList.addView(ShadowSectionCell(context, resourceProvider))
 
@@ -118,10 +116,10 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         }
         runtimeCard.addView(pythonRow)
         runtimeCard.addView(TextCell(context, resourceProvider).apply {
-            setTextAndValueAndIcon("JavaScript Engine (ES6+ / Rhino)", "Встроен", R.drawable.msg_settings, true)
+            setTextAndValueAndIcon("JavaScript (ES6+)", "Встроен", R.drawable.msg_settings, true)
         })
         runtimeCard.addView(TextCell(context, resourceProvider).apply {
-            setTextAndValueAndIcon("Rust / Go / C++ (расширения)", "Шаблоны готовы", R.drawable.msg_view_file, true)
+            setTextAndValueAndIcon("Rust / Go / C++", "Шаблоны", R.drawable.msg_folders, true)
             setOnClickListener {
                 BulletinFactory.of(this@BotStudioListActivity)
                     .createSimpleBulletin(R.raw.info, "Выберите язык при создании или подгружайте бинарник ABI в будущих модулях")
@@ -149,15 +147,26 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         return scroll
     }
 
+    private fun refreshAiRow() {
+        val aiKeySet = BotSecretVault.getAiApiKey().isNotEmpty()
+        aiRow.setTextAndValueAndIcon(
+            "ИИ-генератор",
+            if (aiKeySet) BotSecretVault.getAiProvider().displayName else "Настроить",
+            R.drawable.msg_bot,
+            false
+        )
+    }
+
     private fun refreshBotsList() {
         val ctx = context ?: return
         botsContainer.removeAllViews()
         val bots: List<BotProject> = BotStorageManager.listBots()
         if (bots.isEmpty()) {
-            botsContainer.addView(TextCell(ctx, resourceProvider).apply {
-                setColors(Theme.key_windowBackgroundWhiteGrayText3, Theme.key_windowBackgroundWhiteGrayText3)
-                setText("Пока нет созданных ботов. Нажмите «Создать бота» выше.", false)
-                isEnabled = false
+            botsContainer.addView(TextView(ctx).apply {
+                text = "Пока нет созданных ботов. Нажмите «Создать бота через @BotFather» или добавьте токен выше."
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+                setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText3))
+                setPadding(dp(20), dp(10), dp(20), dp(14))
             })
             return
         }
@@ -189,15 +198,15 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
             BotModuleManager.STATE_READY -> "Установлен"
             BotModuleManager.STATE_DOWNLOADING -> "Загрузка ${BotModuleManager.getDownloadProgress()}%"
             BotModuleManager.STATE_EXTRACTING -> "Распаковка…"
-            BotModuleManager.STATE_UNSUPPORTED -> "Не поддерживается"
-            else -> "Скачать (~18 МБ)"
+            BotModuleManager.STATE_UNSUPPORTED -> "Недоступно"
+            else -> "Скачать (~16 МБ)"
         }
-        pythonRow.setTextAndValueAndIcon("Python 3.11 + pip Runtime", valText, R.drawable.msg_download, true)
+        pythonRow.setTextAndValueAndIcon("Python 3.11 + pip", valText, R.drawable.msg_download, true)
 
         val noDoze = BotForegroundService.isIgnoringBatteryOptimizations(ctx)
         batteryRow.setTextAndValueAndIcon(
-            "Работа в фоне (Doze / Батарея)",
-            if (noDoze) "Без ограничений" else "Рекомендуется разрешить",
+            "Фон (Doze / Батарея)",
+            if (noDoze) "Без лимитов" else "Разрешить",
             R.drawable.msg_speed,
             false
         )
@@ -268,14 +277,18 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Добавить бота по токену")
         b.setView(wrap)
-        b.setPositiveButton("Проверить и добавить") { _, _ ->
+        b.setPositiveButton("Добавить") { _, _ ->
             val rawToken = tokenEdit.text?.toString()?.trim().orEmpty()
             val spinner = AlertDialog(ctx, AlertDialog.ALERT_TYPE_SPINNER).apply {
-                setMessage("Проверка токена через Telegram Bot API…")
+                setMessage("Проверка токена…")
                 show()
             }
             BotFatherClient.verifyBotTokenAsync(rawToken) { ok, uid, fname, uname, err ->
-                spinner.dismiss()
+                try {
+                    spinner.dismiss()
+                } catch (_: Throwable) {
+                }
+                if (parentActivity == null) return@verifyBotTokenAsync
                 if (!ok) {
                     BulletinFactory.of(this).createErrorBulletin(err ?: "Неверный токен").show()
                 } else {
@@ -312,32 +325,41 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         updateProviderLabel()
         root.addView(providerBtn)
 
+        fun fieldCaption(label: String): TextView = TextView(ctx).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+            setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueHeader))
+        }
+
+        root.addView(fieldCaption("API-ключ (Android KeyStore)"), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 10f, 0f, 2f))
         val keyEdit = EditTextBoldCursor(ctx).apply {
-            hint = "API-ключ (хранится в Android KeyStore)"
+            hint = "Вставьте API-ключ…"
             setText(BotSecretVault.getAiApiKey())
             isSingleLine = true
             setTextColor(getThemedColor(Theme.key_dialogTextBlack))
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
-        root.addView(keyEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0f, 8f, 0f, 8f))
+        root.addView(keyEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42, 0f, 0f, 0f, 8f))
 
+        root.addView(fieldCaption("Модель"), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 2f))
         val modelEdit = EditTextBoldCursor(ctx).apply {
-            hint = "Модель (по умолчанию ${providers[selectedIdx].defaultModel})"
+            hint = providers[selectedIdx].defaultModel
             setText(BotSecretVault.getAiModel())
             isSingleLine = true
             setTextColor(getThemedColor(Theme.key_dialogTextBlack))
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
-        root.addView(modelEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0f, 0f, 0f, 8f))
+        root.addView(modelEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42, 0f, 0f, 0f, 8f))
 
+        root.addView(fieldCaption("Endpoint (для Custom OpenAI)"), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 2f))
         val endpointEdit = EditTextBoldCursor(ctx).apply {
-            hint = "Custom Endpoint (только для Custom OpenAI)"
+            hint = "https://..."
             setText(BotSecretVault.getAiEndpoint())
             isSingleLine = true
             setTextColor(getThemedColor(Theme.key_dialogTextBlack))
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
-        root.addView(endpointEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46))
+        root.addView(endpointEdit, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42))
 
         providerBtn.setOnClickListener {
             selectedIdx = (selectedIdx + 1) % providers.size
@@ -357,6 +379,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
                 modelEdit.text?.toString().orEmpty(),
                 endpointEdit.text?.toString().orEmpty()
             )
+            refreshAiRow()
             BulletinFactory.of(this).createSuccessBulletin("Настройки ИИ сохранены").show()
         }
         b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)

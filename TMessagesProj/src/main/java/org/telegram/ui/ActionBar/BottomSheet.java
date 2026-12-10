@@ -1311,7 +1311,7 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
     public void setAllowNestedScroll(boolean value) {
         allowNestedScroll = value;
-        if (!allowNestedScroll) {
+        if (!allowNestedScroll && containerView != null) {
             containerView.setTranslationY(0);
             onContainerViewTranslation();
         }

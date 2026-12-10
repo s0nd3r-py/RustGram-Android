@@ -68,7 +68,7 @@ object BotAiAssistant {
 
     private fun buildSystemPrompt(project: BotProject): String {
         val langHint = if (project.language == BotLanguage.PYTHON) {
-            "Python 3.12 using pyTelegramBotAPI (`import telebot`) or python-telegram-bot, reading token from `os.environ.get('BOT_TOKEN')`."
+            "Python 3.11 using pyTelegramBotAPI (`import telebot`) or python-telegram-bot, reading token from `os.environ.get('BOT_TOKEN')`."
         } else {
             "JavaScript ES6+ using built-in `TelegramBot(process.env.BOT_TOKEN)` (onCommand, onText, sendMessage, startPolling) and CommonJS `require`."
         }

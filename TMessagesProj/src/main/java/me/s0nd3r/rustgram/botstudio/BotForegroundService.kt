@@ -141,7 +141,7 @@ class BotForegroundService : Service() {
                 BotLanguage.PYTHON -> {
                     val provider = BotModuleManager.getOrLoadProvider(applicationContext)
                     if (provider == null) {
-                        val msg = "Python 3.12 Runtime не установлен. Нажмите «Скачать Python Runtime» в Bot Studio."
+                        val msg = "Python 3.11 Runtime не установлен. Нажмите «Скачать Python Runtime» в Bot Studio."
                         sink.onStderr(msg)
                         BotExitResult(1, null, msg, null)
                     } else {
@@ -177,7 +177,7 @@ class BotForegroundService : Service() {
                     )
                 }
                 else -> {
-                    val msg = "Язык ${project.language.displayName} сейчас работает как шаблон проекта. Прямое выполнение поддерживается для Python 3.12 и JavaScript."
+                    val msg = "Язык ${project.language.displayName} сейчас работает как шаблон проекта. Прямое выполнение поддерживается для Python 3.11 и JavaScript."
                     sink.onStderr(msg)
                     BotExitResult(1, null, msg, null)
                 }

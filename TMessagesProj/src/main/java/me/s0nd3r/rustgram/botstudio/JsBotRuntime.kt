@@ -343,10 +343,11 @@ object JsBotRuntime {
             httpClient.newCall(builder.build()).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 val res = cx.newObject(rootScope)
+                res.prototype = rootScope
                 ScriptableObject.putProperty(res, "ok", resp.isSuccessful)
                 ScriptableObject.putProperty(res, "status", resp.code)
                 ScriptableObject.putProperty(res, "bodyText", text)
-                cx.evaluateString(rootScope, "this.json = function() { return JSON.parse(this.bodyText || '{}'); }; this.text = function() { return this.bodyText; };", "<fetch>", 1, res)
+                cx.evaluateString(res, "this.json = function() { return JSON.parse(this.bodyText || '{}'); }; this.text = function() { return this.bodyText; };", "<fetch>", 1, null)
                 return res
             }
         }

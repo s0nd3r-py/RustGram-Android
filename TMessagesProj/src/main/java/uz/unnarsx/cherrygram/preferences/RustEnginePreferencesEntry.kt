@@ -29,7 +29,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     private val miniAppEngineRow = 6
     private val geckoModuleRow = 7
 
-    private var dcPingSummary = "..."
+    private var dcPingSummary = "Тест"
 
     private val geckoDownloadListener = object : GeckoModuleManager.DownloadListener {
         override fun onStateChanged(

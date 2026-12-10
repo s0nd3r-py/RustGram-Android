@@ -6060,6 +6060,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     if (adapter == photoVideoAdapter) {
                         if (photoVideoAdapter.getItemCount() == oldItemCount) {
                             AndroidUtilities.updateVisibleRows(listView);
+                        } else if (listView != null) {
+                            AndroidUtilities.notifyDataSetChanged(listView);
                         } else {
                             photoVideoAdapter.notifyDataSetChanged();
                         }
@@ -6164,27 +6166,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             }
             if (updated) {
                 scrolling = true;
-                if (photoVideoAdapter != null) {
-                    photoVideoAdapter.notifyDataSetChanged();
-                }
-                if (documentsAdapter != null) {
-                    documentsAdapter.notifyDataSetChanged();
-                }
-                if (voiceAdapter != null) {
-                    voiceAdapter.notifyDataSetChanged();
-                }
-                if (linksAdapter != null) {
-                    linksAdapter.notifyDataSetChanged();
-                }
-                if (audioAdapter != null) {
-                    audioAdapter.notifyDataSetChanged();
-                }
-                if (pollAdapter != null) {
-                    pollAdapter.notifyDataSetChanged();
-                }
-                if (gifAdapter != null) {
-                    gifAdapter.notifyDataSetChanged();
-                }
+                updateAdapters();
 
                 if (type == 0 ||  type == 1 || type == 2 || type == 4) {
                     loadFastScrollData(true);

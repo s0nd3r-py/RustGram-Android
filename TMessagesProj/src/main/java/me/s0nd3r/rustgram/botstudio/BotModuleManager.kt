@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipFile
 
 /**
- * Manages the on-demand downloadable Python 3.12 runtime (:feature_bot_python) from
+ * Manages the on-demand downloadable Python 3.11 runtime (:feature_bot_python) from
  * GitHub release tag `bot-runtime`, keeping base APKs slim while delivering real CPython + pip.
  */
 object BotModuleManager {

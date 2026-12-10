@@ -2900,7 +2900,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             } catch (Exception e) {
                                                 FileLog.e(e);
                                             }
-                                            return factory.createErrorBulletin(getString(R.string.CG_UnknownCherrySettingsOption));
+                                            return factory.createErrorBulletin(LocaleController.getString(R.string.CG_UnknownCherrySettingsOption));
                                         }), progress);
                                     } else if ((url.startsWith("tg:search") || url.startsWith("tg://search"))) {
                                         url = url.replace("tg:search", "tg://telegram.org").replace("tg://search", "tg://telegram.org");
@@ -6490,7 +6490,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             if (error == null) {
                                 BulletinFactory.of(fragment).createSimpleBulletin(R.raw.chats_infotip, LocaleController.getString(R.string.YourVersionIsLatest)).show();
                             } else {
-                                AlertsCreator.createSimpleAlert(this, getString(R.string.ErrorOccurred) + "\n" + error).show();
+                                AlertsCreator.createSimpleAlert(this, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error).show();
                             }
                         }
                     }

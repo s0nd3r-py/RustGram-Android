@@ -180,6 +180,42 @@ def _install_hooks_once():
         time.sleep = cooperative_sleep
         asyncio.sleep = cooperative_async_sleep
 
+        orig_thread_init = threading.Thread.__init__
+        orig_thread_run = threading.Thread.run
+
+        def patched_thread_init(self, *args, **kwargs):
+            orig_thread_init(self, *args, **kwargs)
+            ptid = threading.get_ident()
+            with _ROUTER_LOCK:
+                if ptid in _THREAD_SINKS:
+                    self._rg_parent_ctx = (
+                        _THREAD_SINKS[ptid],
+                        _THREAD_CONTROLS.get(ptid),
+                        _THREAD_TOKENS.get(ptid, ""),
+                    )
+
+        def patched_thread_run(self, *args, **kwargs):
+            ctx = getattr(self, "_rg_parent_ctx", None)
+            ctid = threading.get_ident()
+            if ctx is not None:
+                sink, ctl, tok = ctx
+                with _ROUTER_LOCK:
+                    _THREAD_SINKS[ctid] = sink
+                    if ctl is not None:
+                        _THREAD_CONTROLS[ctid] = ctl
+                    _THREAD_TOKENS[ctid] = tok
+            try:
+                return orig_thread_run(self, *args, **kwargs)
+            finally:
+                if ctx is not None:
+                    with _ROUTER_LOCK:
+                        _THREAD_SINKS.pop(ctid, None)
+                        _THREAD_CONTROLS.pop(ctid, None)
+                        _THREAD_TOKENS.pop(ctid, None)
+
+        threading.Thread.__init__ = patched_thread_init
+        threading.Thread.run = patched_thread_run
+
 
 def _detect_auto_fix(exc, src_dir, entry_file):
     if isinstance(exc, SyntaxError):
@@ -309,17 +345,19 @@ def run_bot_entry(bot_id, src_dir, venv_dir, data_dir, entry_file, bot_token, en
             os.chdir(prev_cwd)
         except Exception:
             pass
-        for k, old_v in prev_env.items():
-            if old_v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = old_v
         with _ROUTER_LOCK:
             _THREAD_SINKS.pop(tid, None)
             _THREAD_CONTROLS.pop(tid, None)
             _THREAD_TOKENS.pop(tid, None)
             if _BOT_THREADS.get(bot_id) == tid:
                 _BOT_THREADS.pop(bot_id, None)
+            other_active = bool(_BOT_THREADS)
+        if not other_active:
+            for k, old_v in prev_env.items():
+                if old_v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = old_v
 
     return [
         exit_code,

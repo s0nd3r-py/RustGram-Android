@@ -19,6 +19,7 @@ import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.botstudio.BotAiAssistant
 import me.s0nd3r.rustgram.botstudio.BotForegroundService
 import me.s0nd3r.rustgram.botstudio.BotLanguage
+import me.s0nd3r.rustgram.botstudio.BotModuleManager
 import me.s0nd3r.rustgram.botstudio.BotSecretVault
 import me.s0nd3r.rustgram.botstudio.BotStorageManager
 import org.telegram.messenger.AndroidUtilities
@@ -85,8 +86,21 @@ class BotCodeEditorActivity(
                     MENU_SAVE -> saveCurrentFile(showToast = true)
                     MENU_RUN -> {
                         saveCurrentFile(showToast = false)
-                        BotForegroundService.restartBot(context, botId)
-                        BulletinFactory.of(this@BotCodeEditorActivity).createSuccessBulletin("Сохранено и перезапущено").show()
+                        val proj = BotStorageManager.getBot(botId)
+                        if (proj?.language == BotLanguage.PYTHON && !BotModuleManager.isReady(context)) {
+                            val b = AlertDialog.Builder(context, resourceProvider)
+                            b.setTitle("Нужен Python 3.11 Runtime")
+                            b.setMessage("Скачайте on-demand модуль Python 3.11 перед запуском?")
+                            b.setPositiveButton("Скачать") { _, _ ->
+                                BotModuleManager.startDownload(context)
+                                BulletinFactory.of(this@BotCodeEditorActivity).createSimpleBulletin(R.raw.info, "Загрузка Python Runtime запущена…").show()
+                            }
+                            b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                            showDialog(b.create())
+                        } else {
+                            BotForegroundService.restartBot(context, botId)
+                            BulletinFactory.of(this@BotCodeEditorActivity).createSuccessBulletin("Сохранено и перезапущено").show()
+                        }
                     }
                     MENU_AI -> openAiEditDialog()
                 }
@@ -122,7 +136,8 @@ class BotCodeEditorActivity(
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             setTextColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), 95))
             gravity = Gravity.END
-            setPadding(dp(10), 0, dp(10), 0)
+            includeFontPadding = false
+            setPadding(dp(10), dp(4), dp(10), 0)
             minWidth = dp(42)
         }
         editorRow.addView(lineNumberView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT))
@@ -134,9 +149,11 @@ class BotCodeEditorActivity(
             background = null
             gravity = Gravity.TOP or Gravity.START
             isSingleLine = false
+            includeFontPadding = false
+            minHeight = dp(360)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setHorizontallyScrolling(true)
-            setPadding(dp(4), 0, dp(8), 0)
+            setPadding(dp(4), dp(4), dp(8), dp(24))
         }
         editorRow.addView(codeEdit, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
         editorScroll.addView(editorRow)
@@ -191,7 +208,12 @@ class BotCodeEditorActivity(
     private fun insertSymbol(text: String) {
         val start = codeEdit.selectionStart.coerceAtLeast(0)
         val end = codeEdit.selectionEnd.coerceAtLeast(0)
-        codeEdit.text?.replace(minOf(start, end), maxOf(start, end), text)
+        val lo = minOf(start, end)
+        val hi = maxOf(start, end)
+        codeEdit.text?.replace(lo, hi, text)
+        if (text == "()" || text == "[]" || text == "{}") {
+            codeEdit.setSelection((lo + 1).coerceAtMost(codeEdit.text?.length ?: 0))
+        }
     }
 
     private fun rebuildFileTabs() {
@@ -357,14 +379,19 @@ class BotCodeEditorActivity(
             val srcMap = HashMap<String, String>()
             val root = BotStorageManager.getSrcDir(botId)
             for (f in BotStorageManager.listSourceFiles(botId)) {
-                srcMap[f.relativeTo(root).path.replace("\\", "/")] = BotStorageManager.readSourceFile(botId, f.name)
+                val rel = f.relativeTo(root).path.replace("\\", "/")
+                srcMap[rel] = BotStorageManager.readSourceFile(botId, rel)
             }
             val spinner = AlertDialog(ctx, AlertDialog.ALERT_TYPE_SPINNER).apply {
                 setMessage("ИИ генерирует изменения…")
                 show()
             }
             BotAiAssistant.generateBotCodeAsync(proj, srcMap, prompt) { ok, files, msg ->
-                spinner.dismiss()
+                try {
+                    spinner.dismiss()
+                } catch (_: Throwable) {
+                }
+                if (parentActivity == null) return@generateBotCodeAsync
                 if (!ok) {
                     BulletinFactory.of(this).createErrorBulletin(msg).show()
                 } else {

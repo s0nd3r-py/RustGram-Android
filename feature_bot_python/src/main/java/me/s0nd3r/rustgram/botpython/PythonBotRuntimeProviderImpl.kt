@@ -16,7 +16,7 @@ import me.s0nd3r.rustgram.botstudio.contract.BotRuntimeProvider
 import java.io.File
 
 /**
- * Dynamically loaded CPython 3.12 runtime (:feature_bot_python) via DexClassLoader.
+ * Dynamically loaded CPython 3.11 runtime (:feature_bot_python) via DexClassLoader.
  */
 class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
 
@@ -47,7 +47,8 @@ class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
                 Python.start(AndroidPlatform(wrapped))
                 initialized = true
                 true
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                android.util.Log.e("RustBotPython", "Failed to start Chaquopy Python 3.11 runtime", t)
                 false
             }
         }

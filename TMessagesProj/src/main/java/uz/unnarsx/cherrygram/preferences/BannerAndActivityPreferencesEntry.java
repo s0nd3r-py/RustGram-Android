@@ -494,7 +494,6 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         final float[] editOy = new float[]{draft != null ? 0.0f : CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY()};
 
         BottomSheet sheet = new BottomSheet(act, false, getResourceProvider());
-        sheet.setAllowNestedScroll(false);
 
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -614,6 +613,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         sheet.setOnDismissListener(d -> editorPreview.release());
         sheet.setCustomView(root);
         showDialog(sheet);
+        sheet.setAllowNestedScroll(false);
     }
 
     private class BannerEditorPreviewView extends FrameLayout {

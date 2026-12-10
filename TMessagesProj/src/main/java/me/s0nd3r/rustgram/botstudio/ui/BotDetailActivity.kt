@@ -237,6 +237,10 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 dp(12),
                 if (Theme.isCurrentThemeDark()) 0xFF0E1319.toInt() else 0xFFF3F6FA.toInt()
             )
+            setOnTouchListener { v, _ ->
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+                false
+            }
         }
         logsContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         logsScroll.addView(logsContainer)
@@ -282,7 +286,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
     private fun refreshTokenRow() {
         val tok = BotSecretVault.getBotToken(botId)
         val shown = if (tokenRevealed) tok else BotSecretVault.maskToken(tok)
-        tokenCell?.setTextAndValueAndIcon("Токен (долгое нажатие — копировать)", shown, R.drawable.msg_secret, true)
+        tokenCell?.setTextAndValueAndIcon("Токен бота", shown, R.drawable.msg_secret, true)
     }
 
     private fun refreshPipRow(project: BotProject) {
@@ -305,7 +309,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 setTextAndValueAndIcon(
                     rel,
                     if (isEntry) "Точка входа" else "${f.length()} Б",
-                    R.drawable.msg_view_file,
+                    R.drawable.msg_edit,
                     true
                 )
                 setOnClickListener { presentFragment(BotCodeEditorActivity(botId, rel)) }
@@ -594,7 +598,11 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 show()
             }
             BotAiAssistant.generateBotCodeAsync(project, srcMap, prompt) { ok, files, msg ->
-                spinner.dismiss()
+                try {
+                    spinner.dismiss()
+                } catch (_: Throwable) {
+                }
+                if (parentActivity == null) return@generateBotCodeAsync
                 if (!ok) {
                     BulletinFactory.of(this).createErrorBulletin(msg).show()
                 } else {
