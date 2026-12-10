@@ -154,6 +154,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Python 3.12
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Android NDK, CMake and ccache
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         run: |
@@ -355,8 +361,8 @@ jobs:
       - name: Stage Bot Studio Python runtime payloads
         run: |
           mkdir -p bot-python-payloads
-          cp feature_bot_python/build/outputs/apk/release/RustGram-BotPython-arm64-v8a.apk bot-python-payloads/rustgram-python-arm64-v8a.rgm
-          cp feature_bot_python/build/outputs/apk/release/RustGram-BotPython-armeabi-v7a.apk bot-python-payloads/rustgram-python-armeabi-v7a.rgm
+          cp feature_bot_python/build/outputs/apk/arm64/release/RustGram-BotPython-arm64-v8a.apk bot-python-payloads/rustgram-python-arm64-v8a.rgm
+          cp feature_bot_python/build/outputs/apk/armv7/release/RustGram-BotPython-armeabi-v7a.apk bot-python-payloads/rustgram-python-armeabi-v7a.rgm
           ls -lh bot-python-payloads/
 
       - name: Publish Bot Studio Python On-Demand Runtime
