@@ -22,6 +22,7 @@ import me.s0nd3r.rustgram.botstudio.BotRuntimeSnapshot
 import me.s0nd3r.rustgram.botstudio.BotSecretVault
 import me.s0nd3r.rustgram.botstudio.BotStorageManager
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.AlertDialog
@@ -36,10 +37,12 @@ import org.telegram.ui.Components.EditTextBoldCursor
 import org.telegram.ui.Components.LayoutHelper
 
 /**
- * Main hub of RustGram Bot Studio: runtime engines (Python 3.12 on-demand & JS built-in),
+ * Main hub of RustGram Bot Studio: runtime engines (Python 3.11 on-demand & JS built-in),
  * Doze battery helper, @BotFather silent creation, token import, AI settings, and My Bots list.
  */
 class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener, BotForegroundService.StatusListener {
+
+    private fun dp(v: Int): Int = AndroidUtilities.dp(v.toFloat())
 
     private lateinit var rootList: LinearLayout
     private lateinit var pythonRow: TextCell
@@ -63,7 +66,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         rootList = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
-        scroll.addView(rootList, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        scroll.addView(rootList, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
 
         // Section 1: Quick Create / Import / AI
         val actionsCard = LinearLayout(context).apply {
@@ -118,7 +121,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
             setTextAndValueAndIcon("JavaScript Engine (ES6+ / Rhino)", "Встроен", R.drawable.msg_settings, true)
         })
         runtimeCard.addView(TextCell(context, resourceProvider).apply {
-            setTextAndValueAndIcon("Rust / Go / C++ (расширения)", "Шаблоны готовы", R.drawable.msg_file, true)
+            setTextAndValueAndIcon("Rust / Go / C++ (расширения)", "Шаблоны готовы", R.drawable.msg_view_file, true)
             setOnClickListener {
                 BulletinFactory.of(this@BotStudioListActivity)
                     .createSimpleBulletin(R.raw.info, "Выберите язык при создании или подгружайте бинарник ABI в будущих модулях")
@@ -204,7 +207,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         val ctx = context ?: return
         when (BotModuleManager.getState(ctx)) {
             BotModuleManager.STATE_READY -> {
-                BulletinFactory.of(this).createSuccessBulletin("Python 3.12 + pip готов к работе").show()
+                BulletinFactory.of(this).createSuccessBulletin("Python 3.11 + pip готов к работе").show()
             }
             BotModuleManager.STATE_DOWNLOADING -> {
                 BotModuleManager.cancelDownload()
@@ -260,7 +263,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
         val wrap = FrameLayout(ctx).apply {
-            addView(tokenEdit, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(tokenEdit, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Добавить бота по токену")
@@ -289,7 +292,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
                 }
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
@@ -300,7 +303,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(8), AndroidUtilities.dp(20), AndroidUtilities.dp(4))
+            setPadding(dp(20), dp(8), dp(20), dp(4))
         }
         val providerBtn = TextCell(ctx, resourceProvider)
         fun updateProviderLabel() {
@@ -347,7 +350,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Настройки ИИ-генератора")
         b.setView(root)
-        b.setPositiveButton(getString(R.string.Save)) { _, _ ->
+        b.setPositiveButton(LocaleController.getString(R.string.Save)) { _, _ ->
             BotSecretVault.saveAiConfig(
                 providers[selectedIdx],
                 keyEdit.text?.toString().orEmpty(),
@@ -356,7 +359,7 @@ class BotStudioListActivity : BaseFragment(), BotModuleManager.DownloadListener,
             )
             BulletinFactory.of(this).createSuccessBulletin("Настройки ИИ сохранены").show()
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 

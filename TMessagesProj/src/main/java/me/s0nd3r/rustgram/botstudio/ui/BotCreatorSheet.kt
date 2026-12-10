@@ -17,7 +17,6 @@ import me.s0nd3r.rustgram.botstudio.BotProject
 import me.s0nd3r.rustgram.botstudio.BotSecretVault
 import me.s0nd3r.rustgram.botstudio.BotStorageManager
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.BottomSheet
 import org.telegram.ui.ActionBar.Theme
@@ -37,6 +36,8 @@ class BotCreatorSheet(
     private var selectedLang = BotLanguage.PYTHON
     private var inRetryUsernameMode = false
     private var createdCompleted = false
+
+    private fun dp(v: Int): Int = AndroidUtilities.dp(v.toFloat())
 
     private val nameEdit: EditTextBoldCursor
     private val usernameEdit: EditTextBoldCursor

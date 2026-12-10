@@ -18,9 +18,9 @@ import me.s0nd3r.rustgram.botstudio.contract.BotExitResult
 import me.s0nd3r.rustgram.botstudio.contract.BotLogSink
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.messenger.LaunchActivity
 import org.telegram.messenger.R
 import org.telegram.messenger.Utilities
+import org.telegram.ui.LaunchActivity
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper
 import java.text.SimpleDateFormat
 import java.util.Date

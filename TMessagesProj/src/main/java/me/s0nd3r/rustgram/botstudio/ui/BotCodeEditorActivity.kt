@@ -22,7 +22,7 @@ import me.s0nd3r.rustgram.botstudio.BotLanguage
 import me.s0nd3r.rustgram.botstudio.BotSecretVault
 import me.s0nd3r.rustgram.botstudio.BotStorageManager
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.AndroidUtilities.dp
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.AlertDialog
@@ -60,6 +60,8 @@ class BotCodeEditorActivity(
     private var dirty = false
     private var highlighting = false
 
+    private fun dp(v: Int): Int = AndroidUtilities.dp(v.toFloat())
+
     private lateinit var fileTabsRow: LinearLayout
     private lateinit var lineNumberView: TextView
     private lateinit var codeEdit: EditTextBoldCursor
@@ -74,7 +76,7 @@ class BotCodeEditorActivity(
         val menu = actionBar.createMenu()
         menu.addItem(MENU_AI, R.drawable.msg_bot)
         menu.addItem(MENU_SAVE, R.drawable.ic_ab_done)
-        menu.addItem(MENU_RUN, R.drawable.msg_play)
+        menu.addItem(MENU_RUN, R.drawable.msg_round_play_m)
 
         actionBar.setActionBarMenuOnItemClick(object : ActionBar.ActionBarMenuOnItemClick() {
             override fun onItemClick(id: Int) {
@@ -165,7 +167,7 @@ class BotCodeEditorActivity(
                 )
                 setOnClickListener { insertSymbol(ins) }
             }
-            symbolRow.addView(btn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 34, 0, 0, 6, 0))
+            symbolRow.addView(btn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 34, 0f, 0f, 6f, 0f))
         }
         symbolScroll.addView(symbolRow)
         root.addView(symbolScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
@@ -220,7 +222,7 @@ class BotCodeEditorActivity(
                     }
                 }
             }
-            fileTabsRow.addView(tab, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 0, 6, 0))
+            fileTabsRow.addView(tab, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 6f, 0f))
         }
 
         val addTab = TextView(ctx).apply {
@@ -308,7 +310,7 @@ class BotCodeEditorActivity(
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
         val wrap = android.widget.FrameLayout(ctx).apply {
-            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Новый файл")
@@ -324,7 +326,7 @@ class BotCodeEditorActivity(
                 loadFileIntoEditor(name)
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
@@ -343,7 +345,7 @@ class BotCodeEditorActivity(
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
         val wrap = android.widget.FrameLayout(ctx).apply {
-            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Улучшить код через ИИ")
@@ -375,7 +377,7 @@ class BotCodeEditorActivity(
                 }
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 

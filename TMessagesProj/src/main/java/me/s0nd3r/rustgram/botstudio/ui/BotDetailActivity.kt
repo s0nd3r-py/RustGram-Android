@@ -23,7 +23,7 @@ import me.s0nd3r.rustgram.botstudio.BotRuntimeSnapshot
 import me.s0nd3r.rustgram.botstudio.BotSecretVault
 import me.s0nd3r.rustgram.botstudio.BotStorageManager
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.AndroidUtilities.dp
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.ActionBar
 import org.telegram.ui.ActionBar.AlertDialog
@@ -42,6 +42,8 @@ import org.telegram.ui.Components.LayoutHelper
  * multi-file workspace manager, pip package installer, AI assistant, and live log console.
  */
 class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegroundService.StatusListener {
+
+    private fun dp(v: Int): Int = AndroidUtilities.dp(v.toFloat())
 
     private var tokenRevealed = false
     private lateinit var contentContainer: LinearLayout
@@ -76,7 +78,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
         contentContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
-        scroll.addView(contentContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        scroll.addView(contentContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
 
         buildUi(context)
         BotForegroundService.addListener(this)
@@ -303,7 +305,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 setTextAndValueAndIcon(
                     rel,
                     if (isEntry) "Точка входа" else "${f.length()} Б",
-                    R.drawable.msg_file,
+                    R.drawable.msg_view_file,
                     true
                 )
                 setOnClickListener { presentFragment(BotCodeEditorActivity(botId, rel)) }
@@ -440,7 +442,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 BotModuleManager.startDownload(ctx)
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Загрузка Python Runtime запущена…").show()
             }
-            b.setNegativeButton(getString(R.string.Cancel), null)
+            b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
             showDialog(b.create())
             return false
         }
@@ -450,7 +452,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
     private fun showPipInstallDialog() {
         val ctx = context ?: return
         if (!BotModuleManager.isReady(ctx)) {
-            BulletinFactory.of(this).createErrorBulletin("Сначала установите Python 3.12 Runtime").show()
+            BulletinFactory.of(this).createErrorBulletin("Сначала установите Python 3.11 Runtime").show()
             return
         }
         val input = EditTextBoldCursor(ctx).apply {
@@ -460,7 +462,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
         val wrap = FrameLayout(ctx).apply {
-            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Установить пакет (pip)")
@@ -478,7 +480,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 }
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
@@ -517,7 +519,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
             setTextColor(getThemedColor(Theme.key_dialogTextBlack))
         }
         val wrap = FrameLayout(ctx).apply {
-            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Переименовать файл")
@@ -528,7 +530,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 refreshFilesList()
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
@@ -542,7 +544,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
         val wrap = FrameLayout(ctx).apply {
-            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Новый файл")
@@ -555,7 +557,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 presentFragment(BotCodeEditorActivity(botId, name))
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
@@ -573,7 +575,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
             setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText))
         }
         val wrap = FrameLayout(ctx).apply {
-            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8))
+            addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.FILL_HORIZONTAL, 20f, 8f, 20f, 8f))
         }
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("ИИ-генерация кода")
@@ -604,7 +606,7 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
                 }
             }
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
@@ -613,12 +615,12 @@ class BotDetailActivity(private val botId: String) : BaseFragment(), BotForegrou
         val b = AlertDialog.Builder(ctx, resourceProvider)
         b.setTitle("Удалить бота «${project.name}»?")
         b.setMessage("Локальные файлы, виртуальное окружение и сохранённый токен будут удалены с устройства.")
-        b.setPositiveButton(getString(R.string.Delete)) { _, _ ->
+        b.setPositiveButton(LocaleController.getString(R.string.Delete)) { _, _ ->
             BotForegroundService.stopBot(ctx, botId)
             BotStorageManager.deleteBot(botId)
             finishFragment()
         }
-        b.setNegativeButton(getString(R.string.Cancel), null)
+        b.setNegativeButton(LocaleController.getString(R.string.Cancel), null)
         showDialog(b.create())
     }
 
