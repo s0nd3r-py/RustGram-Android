@@ -1471,7 +1471,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         // The header continues under the actions. Fade to its actual color,
                         // rather than the list background, which leaves a rectangular seam.
                         final int background = currentColor;
-                        final float fadeStart = bannerH * 0.36f;
+                        final float fadeStart = bannerH * 0.20f;
+                        final float fadeEnd = bannerH * 0.62f;
                         if (rustGradShader == null || rustCachedW != w || rustCachedH != bannerH
                                 || rustCachedBgColor != background || rustCachedC1 != rustBannerGradColor1
                                 || rustCachedC2 != rustBannerGradColor2) {
@@ -1481,7 +1482,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0,
                                     Math.max(1, AndroidUtilities.statusBarHeight + dp(64)),
                                     0x50000000, Color.TRANSPARENT, Shader.TileMode.CLAMP);
-                            rustBottomFadeShader = new android.graphics.LinearGradient(0, fadeStart, 0, bannerH,
+                            rustBottomFadeShader = new android.graphics.LinearGradient(0, fadeStart, 0, fadeEnd,
                                     new int[]{ColorUtils.setAlphaComponent(background, 0),
                                             ColorUtils.setAlphaComponent(background, 64),
                                             ColorUtils.setAlphaComponent(background, 200), background},
@@ -6844,7 +6845,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             statusColor = getThemedColor(Theme.key_actionBarDefaultSubtitle);
         }
-        onlineTextView.setTextColor(ColorUtils.blendARGB(shouldUseWhiteBannerForeground() ? 0xE2FFFFFF : applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
+        onlineTextView.setTextColor(ColorUtils.blendARGB(shouldUseWhiteBannerTitle() ? 0xE2FFFFFF : applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
         if (extraHeight > getHeaderOnlyExtraHeight()) {
             nameTextView.setPivotY(AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));
             nameTextView.setScaleX(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));
@@ -6856,7 +6857,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
 
-        nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+        nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerTitle() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
         actionBar.setItemsColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
         actionBar.setMenuOffsetSuppressed(true);
 
@@ -10198,12 +10199,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         return topView == null || (!topView.hasColorById && !topView.hasEmoji);
     }
 
+    private boolean shouldUseWhiteBannerTitle() {
+        // The centered title is below the photo fade; use the surface's text color
+        // in light themes. The pulled-down gallery still has white photo labels.
+        return shouldUseWhiteBannerForeground() && (Theme.isCurrentThemeDark() || isPulledDown);
+    }
+
     private void refreshRustBannerForegroundColors() {
         if (nameTextView != null) {
-            nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerTitle() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
         }
         if (onlineTextView != null) {
-            if (shouldUseWhiteBannerForeground()) {
+            if (shouldUseWhiteBannerTitle()) {
                 onlineTextView.setTextColor(ColorUtils.blendARGB(0xE2FFFFFF, 0xB3FFFFFF, currentExpandAnimatorValue));
             }
         }
@@ -13102,7 +13109,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             verifiedCheckDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, mediaHeaderAnimationProgress, 1.0f), PorterDuff.Mode.MULTIPLY);
         }
         if (nameTextView != null) {
-            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerTitle() ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
         }
         if (autoDeletePopupWrapper != null && autoDeletePopupWrapper.textView != null) {
             autoDeletePopupWrapper.textView.invalidate();
@@ -18192,7 +18199,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         ACTIONBAR_HEADER_PROGRESS.set(actionBar, mediaHeaderAnimationProgress);
         if (mediaHeaderAnimationProgress <= 0 && currentExpandAnimatorValue > 0) {
-            nameTextView.setTextColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(peerColor != null || shouldUseWhiteBannerTitle() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
             actionBar.setItemsColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
         }
     }
@@ -18218,7 +18225,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             scamDrawable.setColor(getThemedColor(Theme.key_avatar_subtitleInProfileBlue));
                         }
                         if (nameTextView != null) {
-                            nameTextView.setTextColor(shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_profile_title));
+                            nameTextView.setTextColor(shouldUseWhiteBannerTitle() ? Color.WHITE : getThemedColor(Theme.key_profile_title));
                         }
                         if (actionBar != null) {
                             actionBar.setItemsColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), false);

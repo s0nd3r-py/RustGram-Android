@@ -199,6 +199,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             mediaLoaded = false
             titleView.text = ""
             subtitleView.text = ""
+            avatarView.setImageDrawable(null)
             avatarView.visibility = GONE
             imageView.setImageDrawable(null)
             imageView.visibility = GONE
@@ -217,6 +218,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
 
     private fun showPlaceholder(info: RemotePresenceInfo) {
         showingPlaceholder = true
+        avatarView.setImageDrawable(null)
         avatarView.visibility = GONE
         imageView.visibility = VISIBLE
         imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
