@@ -639,4 +639,15 @@
     <string name="RG_NotificationPreview">Попередній перегляд сповіщення</string>
     <string name="RG_NotificationPreview_Title">RustGram</string>
     <string name="RG_NotificationPreview_Body">Так виглядають сповіщення. Змахніть, щоб закрити.</string>
+    <string name="RG_Diag_Connected">Підключено · %1$d мс</string>
+    <string name="RG_Diag_Standby">Очікування підключення</string>
+    <string name="RG_Diag_GameActivity">Ігрова активність</string>
+    <string name="RG_Diag_MusicActivity">Музична активність</string>
+    <string name="RG_Diag_AccessAllowed">Дозволено</string>
+    <string name="RG_Diag_AccessNeeded">Дозволити</string>
+    <string name="RG_Diag_Battery">Батарея %1$d%%</string>
+    <string name="RG_Diag_Charging">Заряджання</string>
+    <string name="RG_Diag_Metered">Лімітна мережа</string>
+    <string name="RG_Diag_Unmetered">Безлімітна мережа</string>
+    <string name="RG_Diag_RustCache">Банери й тимчасові файли</string>
 </resources>

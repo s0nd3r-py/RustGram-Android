@@ -952,4 +952,15 @@
     <string name="RG_GeckoModule_RemoveDesc">Mini Apps will automatically fall back to isolated System WebView. You can re-download the module anytime.</string>
     <string name="RG_GeckoModule_Removed">GeckoView module removed.</string>
     <string name="RG_GeckoModule_Ready">GeckoView module verified and ready!</string>
+    <string name="RG_Diag_Connected">Connected · %1$d ms</string>
+    <string name="RG_Diag_Standby">Waiting for connection</string>
+    <string name="RG_Diag_GameActivity">Game activity</string>
+    <string name="RG_Diag_MusicActivity">Music activity</string>
+    <string name="RG_Diag_AccessAllowed">Allowed</string>
+    <string name="RG_Diag_AccessNeeded">Allow</string>
+    <string name="RG_Diag_Battery">Battery %1$d%%</string>
+    <string name="RG_Diag_Charging">Charging</string>
+    <string name="RG_Diag_Metered">Metered network</string>
+    <string name="RG_Diag_Unmetered">Unmetered network</string>
+    <string name="RG_Diag_RustCache">Banners and temporary files</string>
 </resources>

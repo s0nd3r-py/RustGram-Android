@@ -943,4 +943,15 @@
     <string name="RG_GeckoModule_RemoveDesc">Mini Apps автоматически перейдут на изолированный System WebView. Модуль можно скачать заново в любой момент.</string>
     <string name="RG_GeckoModule_Removed">Модуль GeckoView удалён.</string>
     <string name="RG_GeckoModule_Ready">Модуль GeckoView проверен и готов к работе!</string>
+    <string name="RG_Diag_Connected">Подключено · %1$d мс</string>
+    <string name="RG_Diag_Standby">Ожидание подключения</string>
+    <string name="RG_Diag_GameActivity">Игровая активность</string>
+    <string name="RG_Diag_MusicActivity">Музыкальная активность</string>
+    <string name="RG_Diag_AccessAllowed">Разрешено</string>
+    <string name="RG_Diag_AccessNeeded">Разрешить</string>
+    <string name="RG_Diag_Battery">Батарея %1$d%%</string>
+    <string name="RG_Diag_Charging">Зарядка</string>
+    <string name="RG_Diag_Metered">Лимитная сеть</string>
+    <string name="RG_Diag_Unmetered">Безлимитная сеть</string>
+    <string name="RG_Diag_RustCache">Баннеры и временные файлы</string>
 </resources>
