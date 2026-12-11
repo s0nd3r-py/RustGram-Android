@@ -102,6 +102,10 @@ jobs:
           fi
           sccache --show-stats || true
 
+      - name: Verify direct PCM JNI boundary on the host JVM
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
+        run: pwsh -File Tools/tests/pcm_direct_jni.ps1
+
       - name: Upload Rust jniLibs artifact
         uses: actions/upload-artifact@v4
         with:
