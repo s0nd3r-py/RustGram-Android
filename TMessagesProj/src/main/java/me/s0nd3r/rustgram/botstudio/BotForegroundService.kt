@@ -18,6 +18,7 @@ import me.s0nd3r.rustgram.botstudio.contract.BotExitResult
 import me.s0nd3r.rustgram.botstudio.contract.BotLogSink
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
 import org.telegram.messenger.Utilities
 import org.telegram.ui.LaunchActivity
@@ -141,7 +142,7 @@ class BotForegroundService : Service() {
                 BotLanguage.PYTHON -> {
                     val provider = BotModuleManager.getOrLoadProvider(applicationContext)
                     if (provider == null) {
-                        val msg = "Python 3.11 Runtime не установлен. Нажмите «Скачать Python Runtime» в Bot Studio."
+                        val msg = pythonRuntimeUnavailableMessage(applicationContext)
                         sink.onStderr(msg)
                         BotExitResult(1, null, msg, null)
                     } else {
@@ -341,6 +342,11 @@ class BotForegroundService : Service() {
         private val listeners = CopyOnWriteArraySet<StatusListener>()
         private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
+        private fun pythonRuntimeUnavailableMessage(context: Context): String = getString(
+            if (BotModuleManager.isReady(context)) R.string.RG_Bot_RuntimeStartFailed
+            else R.string.RG_Bot_RuntimeStartMissing
+        )
+
         @JvmStatic
         fun addListener(l: StatusListener) = listeners.add(l)
 
@@ -424,7 +430,7 @@ class BotForegroundService : Service() {
             }
             val provider = BotModuleManager.getOrLoadProvider(context)
             if (provider == null) {
-                callback(false, "Сначала скачайте Python 3.11 Runtime")
+                callback(false, pythonRuntimeUnavailableMessage(context))
                 return
             }
             val token = BotSecretVault.getBotToken(botId)

@@ -6,9 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Outline
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.drawable.Drawable
-import android.os.SystemClock
 import android.text.TextUtils
 import android.util.Base64
 import android.util.LruCache
@@ -27,411 +25,283 @@ import org.telegram.messenger.LocaleController
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
-import org.telegram.tgnet.TLRPC
+import org.telegram.messenger.Utilities
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AvatarDrawable
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.LayoutHelper
-import kotlin.math.sin
 
-/**
- * Native Telegram-styled profile cell displaying Live Activity
- * (public voice chat, running game, or music track with artwork & app icon).
- */
+/** A regular two-line profile row; the profile owns its click action and background. */
 class ProfileLiveActivityCell @JvmOverloads constructor(
     context: Context,
     private val resourcesProvider: Theme.ResourcesProvider? = null
-) : FrameLayout(context) {
+) : FrameLayout(context), Theme.Colorable {
 
     private companion object {
+        // Thumbnails are decoded to at most 128 px. Full keys avoid artwork hash collisions.
         val artCache = LruCache<String, Bitmap>(24)
-        val pkgIconCache = LruCache<String, Drawable>(24)
+        val pkgIconCache = LruCache<String, Drawable.ConstantState>(24)
+        const val MAX_ART_ENCODED_LENGTH = 64 * 1024
     }
 
     private val avatarView = BackupImageView(context)
-    private val appIconView = ImageView(context)
-    private val badgeIconView = ImageView(context)
+    private val imageView = ImageView(context)
+    private val kindView = ImageView(context)
     private val titleView = TextView(context)
     private val subtitleView = TextView(context)
-    private val indicatorView = LiveIndicatorView(context)
+    private val textContainer = LinearLayout(context)
     private val dividerPaint = Paint()
-
     private var needDivider = false
-    private var currentKind = "none"
     private var boundInfo: RemotePresenceInfo? = null
     private var tickerScheduled = false
-    private val iconBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = AndroidUtilities.dpf2(0.6f)
-    }
-    private val iconRect = RectF()
+    private var mediaGeneration = 0
+    private var mediaLoaded = false
+    private var showingPlaceholder = true
+    private var accentColor = 0
 
     private val tickerRunnable = object : Runnable {
         override fun run() {
             tickerScheduled = false
             val info = boundInfo ?: return
-            if (isAttachedToWindow && visibility == VISIBLE && info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
+            if (canTick(info)) {
                 updateSubtitle(info)
-                tickerScheduled = true
-                postDelayed(this, 1000L)
+                scheduleTicker()
             }
         }
     }
-
-    private var lastBgColor = 0
-    private var lastTitleColor = 0
-    private var lastSubColor = 0
-    private var lastDividerColor = 0
-    private var lastAccentColor = 0
 
     init {
         setWillNotDraw(false)
-        setPadding(dp(26f), dp(10f), dp(24f), dp(10f))
+        val rtl = LocaleController.isRTL
+        val start = if (rtl) Gravity.RIGHT else Gravity.LEFT
+        val end = if (rtl) Gravity.LEFT else Gravity.RIGHT
 
-        avatarView.setRoundRadius(dp(10f))
-        addView(avatarView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
+        avatarView.setRoundRadius(dp(8f))
+        avatarView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(avatarView, LayoutHelper.createFrame(40, 40f, start or Gravity.CENTER_VERTICAL, 16f, 12f, 16f, 12f))
 
-        appIconView.scaleType = ImageView.ScaleType.CENTER_CROP
-        appIconView.outlineProvider = object : ViewOutlineProvider() {
+        imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+        imageView.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(10f).toFloat())
+                outline.setRoundRect(0, 0, view.width, view.height, dp(8f).toFloat())
             }
         }
-        appIconView.clipToOutline = true
-        addView(appIconView, LayoutHelper.createFrame(40, 40, Gravity.LEFT or Gravity.CENTER_VERTICAL))
+        imageView.clipToOutline = true
+        imageView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(imageView, LayoutHelper.createFrame(40, 40f, start or Gravity.CENTER_VERTICAL, 16f, 12f, 16f, 12f))
 
-        badgeIconView.scaleType = ImageView.ScaleType.CENTER_CROP
-        badgeIconView.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setOval(0, 0, view.width, view.height)
-            }
-        }
-        badgeIconView.clipToOutline = true
-        badgeIconView.setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
-        badgeIconView.visibility = GONE
-        addView(badgeIconView, LayoutHelper.createFrame(18, 18f, Gravity.LEFT or Gravity.BOTTOM, 24f, 0f, 0f, 0f))
-
-        val textContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15.5f)
-        titleView.typeface = AndroidUtilities.bold()
-        titleView.maxLines = 1
+        textContainer.orientation = LinearLayout.VERTICAL
+        textContainer.gravity = Gravity.CENTER_VERTICAL
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
+        titleView.typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
         titleView.isSingleLine = true
         titleView.ellipsize = TextUtils.TruncateAt.END
+        titleView.gravity = start
         textContainer.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
         subtitleView.typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
-        subtitleView.maxLines = 1
         subtitleView.isSingleLine = true
         subtitleView.ellipsize = TextUtils.TruncateAt.END
+        subtitleView.gravity = start
         textContainer.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 0f))
+        addView(textContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL,
+            if (rtl) 48f else 68f, 10f, if (rtl) 68f else 48f, 10f))
 
-        addView(textContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.CENTER_VERTICAL, 52f, 0f, 34f, 0f))
-        addView(indicatorView, LayoutHelper.createFrame(24, 24, Gravity.RIGHT or Gravity.CENTER_VERTICAL))
+        kindView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        kindView.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(kindView, LayoutHelper.createFrame(20, 20f, end or Gravity.CENTER_VERTICAL, 16f, 0f, 16f, 0f))
         updateThemeColors()
     }
 
-    fun updateThemeColors() {
-        val bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider)
-        val titleCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider)
-        val subCol = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider)
-        val divCol = Theme.getColor(Theme.key_divider, resourcesProvider)
-        val accentCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)
-        val rimCol = if (Theme.isCurrentThemeDark()) 0x22FFFFFF else 0x12000000
-        if (bg == lastBgColor && titleCol == lastTitleColor && subCol == lastSubColor && divCol == lastDividerColor && accentCol == lastAccentColor) {
-            return
-        }
-        lastBgColor = bg
-        lastTitleColor = titleCol
-        lastSubColor = subCol
-        lastDividerColor = divCol
-        lastAccentColor = accentCol
+    override fun updateColors() = updateThemeColors()
 
-        // Keep row background transparent so RecyclerListView.setSections() rounded card shows cleanly.
-        badgeIconView.setBackgroundColor(bg)
-        titleView.setTextColor(titleCol)
-        subtitleView.setTextColor(subCol)
-        dividerPaint.color = divCol
-        iconBorderPaint.color = rimCol
-        indicatorView.setAccentColor(accentCol)
+    fun updateThemeColors() {
+        accentColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)
+        titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider))
+        subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider))
+        dividerPaint.color = Theme.getColor(Theme.key_divider, resourcesProvider)
+        kindView.setColorFilter(Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider))
+        if (showingPlaceholder) imageView.setColorFilter(accentColor)
+        invalidate()
     }
 
-    private fun formatElapsed(elapsedSec: Long): String {
-        val sec = elapsedSec.coerceAtLeast(0L)
-        val hours = sec / 3600L
-        val mins = (sec % 3600L) / 60L
-        val rem = sec % 60L
-        return if (hours > 0L) {
-            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, mins, rem)
-        } else {
-            String.format(java.util.Locale.US, "%02d:%02d", mins, rem)
+    private fun canTick(info: RemotePresenceInfo): Boolean = isAttachedToWindow && isShown && windowVisibility == VISIBLE &&
+        info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")
+
+    private fun scheduleTicker() {
+        removeCallbacks(tickerRunnable)
+        tickerScheduled = false
+        val info = boundInfo ?: return
+        if (canTick(info)) {
+            tickerScheduled = true
+            postDelayed(tickerRunnable, 1000L - System.currentTimeMillis() % 1000L)
         }
     }
 
     private fun updateSubtitle(info: RemotePresenceInfo) {
-        val elapsedSuffix = if (info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
-            val elapsed = (System.currentTimeMillis() / 1000L - info.startedAtSec).coerceAtLeast(0L)
-            " · ${formatElapsed(elapsed)}"
-        } else {
-            ""
-        }
-        subtitleView.text = if (info.kind == "voice" && info.username.isNotEmpty()) {
-            "${info.subtitle} (@${info.username})$elapsedSuffix"
-        } else {
-            "${info.subtitle}$elapsedSuffix"
-        }
+        val detail = if (info.kind == "voice" && info.username.isNotEmpty()) {
+            listOf(info.subtitle, "@${info.username}").filter { it.isNotEmpty() }.joinToString(" · ")
+        } else info.subtitle
+        val text = if (info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
+            val seconds = (System.currentTimeMillis() / 1000L - info.startedAtSec).coerceAtLeast(0L)
+            val elapsed = if (seconds >= 3600L) {
+                String.format(java.util.Locale.US, "%d:%02d:%02d", seconds / 3600L, seconds / 60L % 60L, seconds % 60L)
+            } else String.format(java.util.Locale.US, "%d:%02d", seconds / 60L, seconds % 60L)
+            if (detail.isEmpty()) elapsed else "$detail · $elapsed"
+        } else detail
+        if (subtitleView.text.toString() != text) subtitleView.text = text
+        subtitleView.visibility = if (text.isEmpty()) GONE else VISIBLE
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        val info = boundInfo
-        if (!tickerScheduled && info != null && info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
-            tickerScheduled = true
-            postDelayed(tickerRunnable, 1000L)
-        }
+        if (!mediaLoaded) boundInfo?.let { loadMedia(it) }
+        boundInfo?.let { updateSubtitle(it) }
+        scheduleTicker()
     }
 
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
+        mediaGeneration++
         removeCallbacks(tickerRunnable)
         tickerScheduled = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        // Android may dispatch this from the superclass constructor.
+        if (tickerScheduled || isAttachedToWindow) scheduleTicker()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (tickerScheduled || isAttachedToWindow) scheduleTicker()
     }
 
     fun bind(info: RemotePresenceInfo?, divider: Boolean) {
-        val prev = boundInfo
-        if (prev != null && info != null
-            && prev.kind == info.kind
-            && prev.title == info.title
-            && prev.subtitle == info.subtitle
-            && prev.extraId == info.extraId
-            && prev.username == info.username
-            && (prev.artB64 == info.artB64 || info.artB64.isEmpty())
-            && needDivider == divider
-        ) {
-            updateThemeColors()
-            return
+        val previous = boundInfo
+        // Heartbeats may omit artwork; keep it only for the same track, never the next one.
+        val next = if (info != null && previous != null && info.artB64.isEmpty() &&
+            info.kind == "music" && previous.kind == info.kind && previous.title == info.title &&
+            previous.subtitle == info.subtitle && previous.extraId == info.extraId) {
+            info.copy(artB64 = previous.artB64)
+        } else info
+        val mediaChanged = previous?.kind != next?.kind || previous?.extraId != next?.extraId ||
+            previous?.artB64 != next?.artB64 || previous?.iconKey != next?.iconKey
+        boundInfo = next
+        if (needDivider != divider) {
+            needDivider = divider
+            requestLayout()
         }
         updateThemeColors()
-        needDivider = divider
-        boundInfo = info
-        removeCallbacks(tickerRunnable)
-        tickerScheduled = false
-        if (info == null) {
-            currentKind = "none"
-            badgeIconView.visibility = GONE
-            indicatorView.setMode(0)
-            invalidate()
-            return
+        if (next == null) {
+            mediaGeneration++
+            mediaLoaded = false
+            titleView.text = ""
+            subtitleView.text = ""
+            avatarView.visibility = GONE
+            imageView.setImageDrawable(null)
+            imageView.visibility = GONE
+            kindView.visibility = GONE
+        } else {
+            titleView.text = next.title.ifEmpty { next.subtitle }
+            updateSubtitle(next)
+            val opensChat = next.kind == "voice" && next.username.isNotEmpty()
+            kindView.setImageResource(if (opensChat) R.drawable.msg_arrowright else R.drawable.msg_info)
+            kindView.scaleX = if (opensChat && LocaleController.isRTL) -1f else 1f
+            kindView.visibility = VISIBLE
+            if (mediaChanged || !mediaLoaded) loadMedia(next)
         }
+        scheduleTicker()
+    }
 
-        currentKind = info.kind
-        titleView.text = info.title.ifEmpty { info.subtitle }
-        updateSubtitle(info)
-        if (isAttachedToWindow && info.startedAtSec > 0L && (info.kind == "game" || info.kind == "voice")) {
-            tickerScheduled = true
-            postDelayed(tickerRunnable, 1000L)
-        }
+    private fun showPlaceholder(info: RemotePresenceInfo) {
+        showingPlaceholder = true
+        avatarView.visibility = GONE
+        imageView.visibility = VISIBLE
+        imageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        imageView.setImageResource(when (info.kind) {
+            "music" -> R.drawable.files_music
+            "voice" -> R.drawable.msg_voicechat
+            "game" -> R.drawable.msg_bots
+            else -> R.drawable.msg_info
+        })
+        imageView.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+        imageView.setColorFilter(accentColor)
+    }
 
-        val accentColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)
-        val pkgIcon = loadPackageIconIfPresent(info.extraId)
-        val artBmp = if (info.kind == "music" && info.artB64.isNotEmpty()) decodeMusicArt(info.artB64) else null
+    private fun loadMedia(info: RemotePresenceInfo) {
+        val generation = ++mediaGeneration
+        mediaLoaded = false
+        showPlaceholder(info)
         if (info.kind == "voice") {
             val chatId = info.extraId.toLongOrNull() ?: 0L
-            val chat: TLRPC.Chat? = if (chatId != 0L) {
-                MessagesController.getInstance(UserConfig.selectedAccount).getChat(chatId)
-            } else null
+            val chat = if (chatId != 0L) MessagesController.getInstance(UserConfig.selectedAccount).getChat(chatId) else null
             if (chat != null) {
-                appIconView.visibility = GONE
-                badgeIconView.visibility = GONE
+                imageView.visibility = GONE
                 avatarView.visibility = VISIBLE
-                val ad = AvatarDrawable(chat)
-                avatarView.setImage(ImageLocation.getForChat(chat, ImageLocation.TYPE_SMALL), "50_50", ad, chat)
-            } else {
-                avatarView.visibility = GONE
-                badgeIconView.visibility = GONE
-                appIconView.visibility = VISIBLE
-                appIconView.setBackgroundColor(Theme.multAlpha(accentColor, 0.14f))
-                appIconView.setImageResource(R.drawable.msg_voice_unmuted)
-                appIconView.setColorFilter(accentColor)
-                appIconView.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+                avatarView.setImage(ImageLocation.getForChat(chat, ImageLocation.TYPE_SMALL), "50_50", AvatarDrawable(chat), chat)
             }
-        } else if (artBmp != null) {
-            avatarView.visibility = GONE
-            appIconView.visibility = VISIBLE
-            appIconView.clearColorFilter()
-            appIconView.setPadding(0, 0, 0, 0)
-            appIconView.setBackgroundColor(0)
-            appIconView.setImageBitmap(artBmp)
-            if (pkgIcon != null) {
-                badgeIconView.visibility = VISIBLE
-                badgeIconView.clearColorFilter()
-                badgeIconView.setPadding(dp(2f), dp(2f), dp(2f), dp(2f))
-                badgeIconView.setImageDrawable(pkgIcon)
-            } else if (info.kind == "music") {
-                badgeIconView.visibility = VISIBLE
-                badgeIconView.setPadding(dp(3.5f), dp(3.5f), dp(3.5f), dp(3.5f))
-                badgeIconView.setColorFilter(accentColor)
-                badgeIconView.setImageResource(R.drawable.files_music)
-            } else {
-                badgeIconView.visibility = GONE
-            }
-        } else if (pkgIcon != null) {
-            avatarView.visibility = GONE
-            appIconView.visibility = VISIBLE
-            appIconView.clearColorFilter()
-            appIconView.setPadding(0, 0, 0, 0)
-            appIconView.setBackgroundColor(0)
-            appIconView.setImageDrawable(pkgIcon)
-            if (info.kind == "music") {
-                badgeIconView.visibility = VISIBLE
-                badgeIconView.setPadding(dp(3.5f), dp(3.5f), dp(3.5f), dp(3.5f))
-                badgeIconView.setColorFilter(accentColor)
-                badgeIconView.setImageResource(R.drawable.files_music)
-            } else {
-                badgeIconView.visibility = GONE
-            }
-        } else {
-            avatarView.visibility = GONE
-            badgeIconView.visibility = GONE
-            appIconView.visibility = VISIBLE
-            appIconView.setBackgroundColor(Theme.multAlpha(accentColor, 0.14f))
-            val iconRes = when (info.kind) {
-                "game" -> R.drawable.msg_bots
-                "music" -> R.drawable.files_music
-                else -> R.drawable.msg_info
-            }
-            appIconView.setImageResource(iconRes)
-            appIconView.setColorFilter(accentColor)
-            appIconView.setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            mediaLoaded = true
+            return
         }
-
-        indicatorView.setMode(
-            when (info.kind) {
-                "music" -> 1
-                "voice" -> 2
-                else -> 0
+        val appContext = context.applicationContext
+        Utilities.globalQueue.postRunnable {
+            val art = if (info.kind == "music") decodeMusicArt(info.artB64) else null
+            val icon = if (art == null) loadPackageIcon(appContext, info.extraId) else null
+            AndroidUtilities.runOnUIThread {
+                if (generation != mediaGeneration || boundInfo == null || !isAttachedToWindow) return@runOnUIThread
+                mediaLoaded = true
+                if (art != null || icon != null) {
+                    showingPlaceholder = false
+                    imageView.clearColorFilter()
+                    imageView.setPadding(0, 0, 0, 0)
+                    imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                    if (art != null) imageView.setImageBitmap(art) else imageView.setImageDrawable(icon)
+                }
             }
-        )
-        invalidate()
+        }
     }
 
-    private fun decodeMusicArt(artB64: String): Bitmap? {
-        val key = "${artB64.length}:${artB64.hashCode()}"
-        artCache.get(key)?.let { if (!it.isRecycled) return it }
+    private fun decodeMusicArt(encoded: String): Bitmap? {
+        if (encoded.isEmpty() || encoded.length > MAX_ART_ENCODED_LENGTH) return null
+        artCache.get(encoded)?.let { if (!it.isRecycled) return it }
         return try {
-            val bytes = Base64.decode(artB64, Base64.NO_WRAP or Base64.URL_SAFE)
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            if (bmp != null) artCache.put(key, bmp)
-            bmp
-        } catch (_: Throwable) {
-            null
-        }
+            val bytes = Base64.decode(encoded, Base64.NO_WRAP or Base64.URL_SAFE)
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            if (options.outWidth <= 0 || options.outHeight <= 0) return null
+            var sample = 1
+            while (options.outWidth / sample > 128 || options.outHeight / sample > 128) sample *= 2
+            options.inJustDecodeBounds = false
+            options.inSampleSize = sample
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { artCache.put(encoded, it) }
+        } catch (_: Exception) { null }
     }
 
-    private fun loadPackageIconIfPresent(pkg: String): Drawable? {
+    private fun loadPackageIcon(appContext: Context, pkg: String): Drawable? {
         if (pkg.isEmpty() || pkg.all { it.isDigit() || it == '-' }) return null
-        pkgIconCache.get(pkg)?.let { return it }
+        pkgIconCache.get(pkg)?.let { return it.newDrawable(appContext.resources) }
         return try {
-            val icon = context.packageManager.getApplicationIcon(pkg)
-            pkgIconCache.put(pkg, icon)
-            icon
-        } catch (_: Throwable) {
-            null
-        }
+            appContext.packageManager.getApplicationIcon(pkg).also { icon ->
+                icon.constantState?.let { pkgIconCache.put(pkg, it) }
+            }
+        } catch (_: Exception) { null }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(
-            MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(dp(60f), MeasureSpec.EXACTLY)
-        )
+        val width = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY)
+        // Let larger system fonts grow the row instead of clipping either line.
+        super.onMeasure(width, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        super.onMeasure(width, MeasureSpec.makeMeasureSpec(maxOf(dp(64f), measuredHeight) + if (needDivider) 1 else 0, MeasureSpec.EXACTLY))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (appIconView.visibility == VISIBLE && appIconView.width > 0) {
-            iconRect.set(
-                appIconView.left.toFloat() + 0.5f,
-                appIconView.top.toFloat() + 0.5f,
-                appIconView.right.toFloat() - 0.5f,
-                appIconView.bottom.toFloat() - 0.5f
-            )
-            canvas.drawRoundRect(iconRect, dp(10f).toFloat(), dp(10f).toFloat(), iconBorderPaint)
-        }
         if (needDivider) {
-            canvas.drawLine(dp(78f).toFloat(), (measuredHeight - 1).toFloat(), (measuredWidth - dp(24f)).toFloat(), (measuredHeight - 1).toFloat(), dividerPaint)
-        }
-    }
-
-    private class LiveIndicatorView(context: Context) : View(context) {
-        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val barRect = RectF()
-        private var mode = 0 // 0=none, 1=equalizer, 2=voice live
-        private var phase = 0f
-        private var lastFrameMs = 0L
-        private var hostWindowVisible = true
-
-        override fun onWindowVisibilityChanged(visibility: Int) {
-            super.onWindowVisibilityChanged(visibility)
-            hostWindowVisible = visibility == VISIBLE
-            if (hostWindowVisible && mode != 0 && this.visibility == VISIBLE) {
-                lastFrameMs = 0L
-                invalidate()
-            }
-        }
-
-        fun setAccentColor(color: Int) {
-            if (barPaint.color == color) return
-            barPaint.color = color
-            invalidate()
-        }
-
-        fun setMode(newMode: Int) {
-            if (mode == newMode) return
-            mode = newMode
-            lastFrameMs = 0L
-            visibility = if (mode == 0) GONE else VISIBLE
-            invalidate()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            if (mode == 0) return
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (mode == 1) {
-                val nowMs = SystemClock.uptimeMillis()
-                val dtSec = if (lastFrameMs > 0L) ((nowMs - lastFrameMs).coerceIn(1L, 64L) / 1000f) else 0.016f
-                lastFrameMs = nowMs
-                phase += dtSec * 4.5f
-                // Smooth 3-bar music equalizer without erratic jitter
-                val barW = dp(3f).toFloat()
-                val gap = dp(2.5f).toFloat()
-                val startX = (w - (barW * 3 + gap * 2)) * 0.5f
-                val baseBottom = h * 0.78f
-                for (i in 0 until 3) {
-                    val norm = 0.42f + 0.48f * ((sin((phase + i * 1.4f).toDouble()).toFloat() + 1f) * 0.5f)
-                    val bh = h * 0.58f * norm
-                    val left = startX + i * (barW + gap)
-                    barRect.set(left, baseBottom - bh, left + barW, baseBottom)
-                    canvas.drawRoundRect(barRect, dp(1.5f).toFloat(), dp(1.5f).toFloat(), barPaint)
-                }
-                if (hostWindowVisible && isAttachedToWindow && visibility == VISIBLE) {
-                    postInvalidateDelayed(32L)
-                }
-            } else if (mode == 2) {
-                // Steady Telegram-style live voice dot + soft static halo (never blinks)
-                val cx = w * 0.5f
-                val cy = h * 0.5f
-                val baseAlpha = barPaint.alpha
-                barPaint.alpha = 52
-                canvas.drawCircle(cx, cy, dp(8.5f).toFloat(), barPaint)
-                barPaint.alpha = baseAlpha
-                canvas.drawCircle(cx, cy, dp(4f).toFloat(), barPaint)
-            }
+            val left = if (LocaleController.isRTL) 0f else dp(68f).toFloat()
+            val right = measuredWidth.toFloat() - if (LocaleController.isRTL) dp(68f) else 0
+            canvas.drawLine(left, (measuredHeight - 1).toFloat(), right, (measuredHeight - 1).toFloat(), dividerPaint)
         }
     }
 }

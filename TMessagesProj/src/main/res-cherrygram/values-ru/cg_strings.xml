@@ -191,7 +191,7 @@
     <string name="CGP_ToOfftopicChat">Чат для флуда</string>
     <string name="CGP_About_Project">Проект</string>
     <string name="CGP_About_Website">Сайт</string>
-    <string name="CGP_About_Credits">Основано на Telegram для Android и нативном ядре RustGram Core.</string>
+    <string name="CGP_About_Credits">На основе Telegram для Android.</string>
     <string name="CGP_About_Community">Сообщество</string>
     <string name="CGP_Source">Исходный код</string>
 
@@ -965,4 +965,6 @@
     <string name="RG_Engine_LatencyValue">%1$s мс</string>
     <string name="RG_Engine_ServerLatency">Сервер %1$d: %2$s</string>
     <string name="RG_Engine_ModuleDownloadProgress">%1$d%% · %2$.1f/%3$.1f МБ</string>
+    <string name="RG_Bot_RuntimeStartMissing">Установите модуль Python 3.11 в Bot Studio.</string>
+    <string name="RG_Bot_RuntimeStartFailed">Не удалось запустить Python. Переустановите модуль Python 3.11 в Bot Studio.</string>
 </resources>
