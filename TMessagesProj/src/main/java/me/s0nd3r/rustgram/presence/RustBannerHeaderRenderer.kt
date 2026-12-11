@@ -251,7 +251,7 @@ class RustBannerHeaderRenderer {
         hasCustomMedia = hasCustomBmp
 
         val isDarkNow = Theme.isCurrentThemeDark()
-        val topScrimEnd = minOf(bannerH.toFloat(), AndroidUtilities.statusBarHeight + AndroidUtilities.dp(58).toFloat())
+        val topScrimEnd = minOf(bannerH.toFloat(), AndroidUtilities.statusBarHeight + AndroidUtilities.dp(58f).toFloat())
         val bottomStart = maxOf(0f, bannerH * 0.42f)
 
         if (gradShader == null || autoGlowShader == null || cachedW != width || cachedH != bannerH ||
@@ -263,7 +263,7 @@ class RustBannerHeaderRenderer {
                 floatArrayOf(0f, 0.50f, 1f),
                 Shader.TileMode.CLAMP
             )
-            val glowY = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(72).toFloat()
+            val glowY = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(72f).toFloat()
             val glowR = maxOf(width * 0.72f, bannerH * 0.85f)
             val gA1 = if (isDarkNow) 210 else 96
             val gA2 = if (isDarkNow) 130 else 44
@@ -388,8 +388,8 @@ class RustBannerHeaderRenderer {
                 canvas.drawRect(0f, 0f, width.toFloat(), topScrimEnd, scrimPaint)
             }
             val wideFit = bw.toLong() * bannerH > bh.toLong() * width
-            if (wideFit && imageBottom < bannerH - AndroidUtilities.dp(8)) {
-                val fadeTop = maxOf(bannerRect.top, imageBottom - maxOf(AndroidUtilities.dp(56).toFloat(), bannerRect.height() * 0.36f))
+            if (wideFit && imageBottom < bannerH - AndroidUtilities.dp(8f)) {
+                val fadeTop = maxOf(bannerRect.top, imageBottom - maxOf(AndroidUtilities.dp(56f).toFloat(), bannerRect.height() * 0.36f))
                 if (wideFadeShader == null || wideCachedFadeTop != fadeTop || wideCachedImageBottom != imageBottom || wideCachedBgColor != bgTarget) {
                     wideFadeShader = LinearGradient(
                         0f, fadeTop, 0f, imageBottom,
