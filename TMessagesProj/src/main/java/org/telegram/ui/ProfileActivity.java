@@ -6845,7 +6845,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             statusColor = getThemedColor(Theme.key_actionBarDefaultSubtitle);
         }
-        onlineTextView.setTextColor(ColorUtils.blendARGB(shouldUseWhiteBannerTitle() ? 0xE2FFFFFF : applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
+        onlineTextView.setTextColor(ColorUtils.blendARGB(shouldUseWhiteBannerForeground() ? 0xE2FFFFFF : applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
         if (extraHeight > getHeaderOnlyExtraHeight()) {
             nameTextView.setPivotY(AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));
             nameTextView.setScaleX(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));
@@ -6857,7 +6857,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             showStatusButton.setBackgroundColor(ColorUtils.blendARGB(Theme.multAlpha(Theme.adaptHSV(actionBarBackgroundColor, +0.18f, -0.1f), 0.5f), 0x23ffffff, currentExpandAnimatorValue));
         }
 
-        nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerTitle() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+        nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
         actionBar.setItemsColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, value), false);
         actionBar.setMenuOffsetSuppressed(true);
 
@@ -10196,21 +10196,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (!rustBannerVisible || !hasBmp || extraHeight + searchTransitionOffset <= dp(8)) {
             return false;
         }
-        return topView == null || (!topView.hasColorById && !topView.hasEmoji);
-    }
-
-    private boolean shouldUseWhiteBannerTitle() {
-        // The centered title is below the photo fade; use the surface's text color
-        // in light themes. The pulled-down gallery still has white photo labels.
-        return shouldUseWhiteBannerForeground() && (Theme.isCurrentThemeDark() || isPulledDown);
+        // Light glass buttons need dark glyphs even when a photo is behind them.
+        return (Theme.isCurrentThemeDark() || isPulledDown)
+                && (topView == null || (!topView.hasColorById && !topView.hasEmoji));
     }
 
     private void refreshRustBannerForegroundColors() {
         if (nameTextView != null) {
-            nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerTitle() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
         }
         if (onlineTextView != null) {
-            if (shouldUseWhiteBannerTitle()) {
+            if (shouldUseWhiteBannerForeground()) {
                 onlineTextView.setTextColor(ColorUtils.blendARGB(0xE2FFFFFF, 0xB3FFFFFF, currentExpandAnimatorValue));
             } else {
                 Object key = onlineTextView.getTag();
@@ -13116,7 +13112,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             verifiedCheckDrawable.setColorFilter(AndroidUtilities.getOffsetColor(color1, color2, mediaHeaderAnimationProgress, 1.0f), PorterDuff.Mode.MULTIPLY);
         }
         if (nameTextView != null) {
-            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerTitle() ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(ColorUtils.blendARGB(ColorUtils.blendARGB((peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_profile_title), getThemedColor(Theme.key_player_actionBarTitle), mediaHeaderAnimationProgress), Color.WHITE, currentExpandAnimatorValue));
         }
         if (autoDeletePopupWrapper != null && autoDeletePopupWrapper.textView != null) {
             autoDeletePopupWrapper.textView.invalidate();
@@ -18206,7 +18202,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         ACTIONBAR_HEADER_PROGRESS.set(actionBar, mediaHeaderAnimationProgress);
         if (mediaHeaderAnimationProgress <= 0 && currentExpandAnimatorValue > 0) {
-            nameTextView.setTextColor(peerColor != null || shouldUseWhiteBannerTitle() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
+            nameTextView.setTextColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_profile_title), Color.WHITE, currentExpandAnimatorValue));
             actionBar.setItemsColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefaultIcon), Color.WHITE, currentExpandAnimatorValue), false);
         }
     }
@@ -18214,7 +18210,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void themeDelegateThemeColors() {
                     if (!isPulledDown) {
                         if (onlineTextView != null) {
-                            if (shouldUseWhiteBannerTitle()) {
+                            if (shouldUseWhiteBannerForeground()) {
                                 onlineTextView.setTextColor(0xE2FFFFFF);
                             } else {
                                 final Object onlineTextViewTag = onlineTextView.getTag();
@@ -18232,7 +18228,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             scamDrawable.setColor(getThemedColor(Theme.key_avatar_subtitleInProfileBlue));
                         }
                         if (nameTextView != null) {
-                            nameTextView.setTextColor(shouldUseWhiteBannerTitle() ? Color.WHITE : getThemedColor(Theme.key_profile_title));
+                            nameTextView.setTextColor(shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_profile_title));
                         }
                         if (actionBar != null) {
                             actionBar.setItemsColor(peerColor != null || shouldUseWhiteBannerForeground() ? Color.WHITE : getThemedColor(Theme.key_actionBarDefaultIcon), false);
