@@ -565,7 +565,7 @@
     <string name="RG_RustCryptoAccel">Rust Native Crypto Acceleration</string>
     <string name="RG_RustCryptoAccel_Desc">Route SHA-256/512, PBKDF2, AES-CBC/CTR and stack blur through rustgram-core.</string>
     <string name="RG_RustFlushCache">Flush &amp; Optimize Rust L1/L2 Cache</string>
-    <string name="RG_RustCacheStats">Rust L1/L2 Cache</string>
+    <string name="RG_RustCacheStats">Cache</string>
     <string name="RG_RustCacheFlushed">Rust cache flushed and optimized</string>
     <string name="RG_ConfirmSendStickers">Confirm sending stickers &amp; GIFs</string>
     <string name="RG_HideDateOnScroll">Hide floating date on scroll</string>
@@ -690,20 +690,20 @@
     <string name="RG_Plugins_InstallError">Failed to parse or install plugin</string>
 
     <string name="RG_Engine_Title">Rust Engine, Network &amp; Vault</string>
-    <string name="RG_Engine_CategoryDesc">Tokio DC latency prober, 120/144Hz unlock, DSP &amp; vault</string>
-    <string name="RG_Engine_Telemetry">Live Engine Telemetry</string>
+    <string name="RG_Engine_CategoryDesc">Connection, display, audio and local storage</string>
+    <string name="RG_Engine_Telemetry">Status</string>
     <string name="RG_Engine_DisplayRate">Display</string>
-    <string name="RG_Engine_PingDC">Tokio DC Latency Race</string>
-    <string name="RG_Engine_TelemetryDesc">Powered by Rust Tokio multi-thread I/O, Rayon workers and bundled SQLite WAL.</string>
-    <string name="RG_Engine_Exclusive">Exclusive Optimizations &amp; Tools</string>
-    <string name="RG_HighRefreshUnlock">Unlock 120/144Hz Refresh Rate</string>
-    <string name="RG_HighRefreshUnlock_Desc">Forces preferred high-FPS display mode and interpolators</string>
-    <string name="RG_VoiceStudio">Rust Voice Studio DSP</string>
+    <string name="RG_Engine_PingDC">Test connection</string>
+    <string name="RG_Engine_TelemetryDesc">Check response times from Telegram servers.</string>
+    <string name="RG_Engine_Exclusive">Performance</string>
+    <string name="RG_HighRefreshUnlock">High refresh rate</string>
+    <string name="RG_HighRefreshUnlock_Desc">Request the highest refresh rate supported by the display.</string>
+    <string name="RG_VoiceStudio">Voice processing</string>
     <string name="RG_VoiceStudio_Studio">Studio Voice</string>
-    <string name="RG_VoiceStudio_Gate">Noise Gate</string>
-    <string name="RG_VoiceStudio_Podcast">Warm Podcast</string>
-    <string name="RG_UrlShield_Title">Rust URL Phishing &amp; Tracker Shield</string>
-    <string name="RG_UrlShield_Desc">Detects Punycode/IDN spoofing and strips link trackers in Rust</string>
+    <string name="RG_VoiceStudio_Gate">Noise gate</string>
+    <string name="RG_VoiceStudio_Podcast">Warm voice</string>
+    <string name="RG_UrlShield_Title">Link protection</string>
+    <string name="RG_UrlShield_Desc">Warn about suspicious links and remove tracking parameters.</string>
     <string name="RG_UrlShield_Warn">Suspicious link detected (Punycode or unencrypted host). Open anyway?</string>
     <string name="RG_BlurBehindMessage">iOS Blur on Message Hold</string>
     <string name="RG_BlurBehindMessage_Desc">Highlights and pops out the selected message while smoothly blurring the chat background like Telegram on iPhone</string>
@@ -963,4 +963,15 @@
     <string name="RG_Diag_Metered">Metered network</string>
     <string name="RG_Diag_Unmetered">Unmetered network</string>
     <string name="RG_Diag_RustCache">Banners and temporary files</string>
+    <string name="RG_Engine_DisplayRateValue">%1$d Hz (max. %2$d Hz)</string>
+    <string name="RG_Engine_CacheValue">Chats: %1$s · L1: %2$s · L2: %3$s</string>
+    <string name="RG_Engine_VaultValue">Deleted: %1$s · Edits: %2$s</string>
+    <string name="RG_Engine_StatsUnavailable">Unavailable</string>
+    <string name="RG_Engine_PingStart">Test</string>
+    <string name="RG_Engine_PingProgress">Testing…</string>
+    <string name="RG_Engine_PingTimeout">No response</string>
+    <string name="RG_Engine_NoConnection">No connection</string>
+    <string name="RG_Engine_LatencyValue">%1$s ms</string>
+    <string name="RG_Engine_ServerLatency">Server %1$d: %2$s</string>
+    <string name="RG_Engine_ModuleDownloadProgress">%1$d%% · %2$.1f/%3$.1f MB</string>
 </resources>
