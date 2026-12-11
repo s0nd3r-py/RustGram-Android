@@ -140,15 +140,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_UI)));
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        appearanceRow,
-                        Theme.isCurrentThemeDay() ? colors.getSecond() : colors.getFirst(),
-                        Theme.isCurrentThemeDay() ? colors.getFirst() : colors.getSecond(),
-                        R.drawable.settings_palette_filled_solar,
-                        getString(R.string.AP_Header_Appearance),
-                        getString(R.string.CGP_Appearance_Desc),
-                        true
-                )
+                UItem.asButton(appearanceRow, R.drawable.settings_palette_filled_solar, getString(R.string.AP_Header_Appearance))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance)
         );
         items.add(
