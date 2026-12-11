@@ -82,6 +82,10 @@ class RustBannerHeaderRenderer {
 
     private var onUpdated: Runnable? = null
 
+    val needsAnimationFrame: Boolean
+        get() = active && bannerVisible && hostView?.isShown == true &&
+            (bannerVideoDrawable != null || bannerMovie != null)
+
     fun bindSelf(account: Int, host: View, force: Boolean = false, onUpdated: Runnable? = null) {
         if (hostView !== host) {
             bindingGeneration++
