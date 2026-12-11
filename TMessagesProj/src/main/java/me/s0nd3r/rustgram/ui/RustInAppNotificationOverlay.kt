@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.os.Build
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -13,6 +14,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -25,13 +27,22 @@ import me.s0nd3r.rustgram.core.RustFontController
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
+import org.telegram.messenger.FileLog
 import org.telegram.messenger.NotificationCenter
 import org.telegram.tgnet.TLRPC
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AvatarDrawable
 import org.telegram.ui.Components.BackupImageView
 import org.telegram.ui.Components.LayoutHelper
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable
+import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl
+import org.telegram.ui.Components.chat.ViewPositionWatcher
+import org.telegram.utils.glass.GlassEngine
+import org.telegram.utils.glass.source.GlassSourceRenderNode
+import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlin.math.ceil
 
 class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
@@ -50,6 +61,23 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
     private val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cardRect = RectF()
+    private val backdropBounds = RectF()
+    private val lastBackdropBounds = RectF()
+    private val bannerBounds = RectF()
+    private var backdropRootRef: WeakReference<View>? = null
+    private var overlayParentRef: WeakReference<ViewGroup>? = null
+    private var glassEngine: GlassEngine? = null
+    private var glassRenderNode: GlassSourceRenderNode? = null
+    private var glassDrawable: BlurredBackgroundDrawable? = null
+    private var capturePending = true
+    private var captureFailed = false
+    private var captureWidth = 0
+    private var captureHeight = 0
+    private var captureObserver: ViewTreeObserver? = null
+    private val backdropPreDrawListener = ViewTreeObserver.OnPreDrawListener {
+        updateGlassBeforeDraw()
+        true
+    }
 
     private var activeAccount = 0
     private var activeDialogId = 0L
@@ -77,9 +105,15 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 val w = width.toFloat()
                 val h = height.toFloat()
                 if (w > 0f && h > 0f) {
-                    val radius = AndroidUtilities.dpf2(16f)
-                    cardRect.set(0f, 0f, w, h)
-                    canvas.drawRoundRect(cardRect, radius, radius, cardBgPaint)
+                    val glass = glassDrawable.takeUnless { captureFailed }
+                    if (glass != null) {
+                        glass.setBounds(0, 0, width, height)
+                        glass.draw(canvas)
+                    } else {
+                        val radius = AndroidUtilities.dpf2(20f)
+                        cardRect.set(0f, 0f, w, h)
+                        canvas.drawRoundRect(cardRect, radius, radius, cardBgPaint)
+                    }
                 }
                 super.onDraw(canvas)
             }
@@ -197,8 +231,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 .setDampingRatio(0.82f)
             addEndListener { _, canceled, value, _ ->
                 if (!canceled && !isShowing && abs(value) > AndroidUtilities.dp(40f)) {
-                    bannerContainer.translationX = 0f
-                    visibility = GONE
+                    finishDismiss()
                 }
             }
         }
@@ -208,8 +241,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                 .setDampingRatio(0.82f)
             addEndListener { _, canceled, value, _ ->
                 if (!canceled && !isShowing && abs(value) > AndroidUtilities.dp(60f)) {
-                    bannerContainer.translationY = 0f
-                                visibility = GONE
+                    finishDismiss()
                 }
             }
         }
@@ -218,11 +250,163 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         updateColors()
     }
 
-    // Retain the host API for LaunchActivity; this banner draws a normal themed
-    // surface and no longer captures or blurs the entire activity behind it.
-    fun setBackdropRootView(view: View?) = Unit
+    fun setBackdropRootView(view: View?) {
+        stopGlassTracking()
+        // The backdrop must exclude this overlay. An ancestor would record the
+        // notification into its own lens and recursively re-enter dispatchDraw.
+        if (view != null && !isSeparateBackdrop(view)) return
+        backdropRootRef = view?.let { WeakReference(it) }
+        capturePending = true
+        startGlassTracking()
+    }
 
-    fun setupLiquidGlassHost(backdropRoot: ViewGroup, overlayParent: ViewGroup) = Unit
+    fun setupLiquidGlassHost(backdropRoot: ViewGroup, overlayParent: ViewGroup) {
+        stopGlassTracking()
+        glassDrawable?.callback = null
+        glassEngine = null
+        glassRenderNode = null
+        captureFailed = false
+        overlayParentRef = WeakReference(overlayParent)
+        setBackdropRootView(backdropRoot)
+
+        val engine = GlassEngine()
+        val colorSource = engine.createThemedColorSource {
+            Theme.getColor(Theme.key_windowBackgroundWhite)
+        }
+        val factory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val node = GlassSourceRenderNode(colorSource)
+            node.setUnderSource(colorSource)
+            node.setBlur(AndroidUtilities.dpf2(18f))
+            glassRenderNode = node
+            // Disabling blur switches to an opaque color source, so power saving
+            // does not retain a live screen capture or shader work.
+            BlurredBackgroundDrawableViewFactory(node, node, colorSource)
+        } else {
+            BlurredBackgroundDrawableViewFactory(colorSource)
+        }
+        factory.setLiquidGlassEffectAllowed(true)
+        factory.setGlassEngine(engine)
+        factory.setOutset(AndroidUtilities.dp(8f))
+        glassEngine = engine
+        glassDrawable = factory.create(
+            bannerContainer,
+            BlurredBackgroundProviderImpl.topPanelChatActivity(null)
+        ).apply {
+            setRadius(AndroidUtilities.dpf2(20f))
+            callback = bannerContainer
+        }
+        updateColors()
+        startGlassTracking()
+    }
+
+    private fun startGlassTracking() {
+        if (!isAttachedToWindow || visibility != VISIBLE || windowVisibility != VISIBLE) return
+        val root = backdropRootRef?.get() ?: return
+        glassEngine?.setRoot(this)
+        if (captureObserver == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            capturePending = true
+            root.viewTreeObserver.takeIf { it.isAlive }?.let {
+                it.addOnPreDrawListener(backdropPreDrawListener)
+                captureObserver = it
+            }
+        }
+    }
+
+    private fun stopGlassTracking() {
+        captureObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(backdropPreDrawListener)
+        captureObserver = null
+        glassEngine?.setRoot(null)
+        // Release the recorded activity and its GPU surface while hidden; the
+        // next notification records only the strip it needs again.
+        val node = glassRenderNode
+        if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !node.inRecording()) {
+            try {
+                node.beginRecording(1, 1)
+                node.endRecording()
+            } catch (e: RuntimeException) {
+                FileLog.e(e)
+            }
+            glassDrawable?.invalidateDisplayList()
+        }
+        capturePending = true
+    }
+
+    private fun updateGlassBeforeDraw() {
+        if (visibility != VISIBLE || windowVisibility != VISIBLE) return
+        val root = backdropRootRef?.get() ?: return
+        if (captureFailed || !isSeparateBackdrop(root)) return
+        val parent = overlayParentRef?.get() ?: return
+        val glass = glassDrawable ?: return
+        val settings = GlassEngine.getCurrentGlassSettings()
+        glass.setGlassSettings(settings)
+        if (!settings.isBlurEnabled || !isHardwareAccelerated) return
+        if (!ViewPositionWatcher.computeRectInParent(root, parent, backdropBounds) ||
+            !ViewPositionWatcher.computeRectInParent(bannerContainer, parent, bannerBounds)) return
+
+        if (glass.sourceOffsetX != bannerBounds.left || glass.sourceOffsetY != bannerBounds.top) {
+            glass.setSourceOffset(bannerBounds.left, bannerBounds.top)
+            bannerContainer.invalidate()
+        }
+        val width = parent.width
+        val height = ceil(maxOf(
+            bannerBounds.bottom + AndroidUtilities.dp(48f),
+            (AndroidUtilities.statusBarHeight + AndroidUtilities.dp(150f)).toFloat()
+        )).toInt().coerceAtMost(parent.height)
+        if (width <= 0 || height <= 0) return
+        // The content subtree is a sibling: invalidating the banner does not
+        // dirty root, so this cannot become an idle invalidation loop.
+        if (root.isDirty || lastBackdropBounds != backdropBounds || captureWidth != width || captureHeight != height) {
+            capturePending = true
+        }
+        captureWidth = width
+        captureHeight = height
+        if (capturePending) bannerContainer.invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        val node = glassRenderNode
+        val root = backdropRootRef?.get()
+        if (capturePending && !captureFailed && node != null && root != null && isSeparateBackdrop(root) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated &&
+            GlassEngine.getCurrentGlassSettings().isBlurEnabled &&
+            captureWidth > 0 && captureHeight > 0 && !node.inRecording()) {
+            try {
+                val recording = node.beginRecording(captureWidth, captureHeight)
+                // This is a hardware recording of a sibling subtree, clipped to
+                // the notification strip. No bitmap readback or software blur.
+                recording.clipRect(0, 0, captureWidth, captureHeight)
+                recording.translate(backdropBounds.left, backdropBounds.top)
+                root.draw(recording)
+                capturePending = false
+                lastBackdropBounds.set(backdropBounds)
+            } catch (e: RuntimeException) {
+                // Unsupported/failed driver recording falls back to the themed
+                // surface rather than retrying the same failing work every frame.
+                captureFailed = true
+                FileLog.e(e)
+            } finally {
+                if (node.inRecording()) node.endRecording()
+            }
+            glassDrawable?.invalidateDisplayList()
+        }
+        super.dispatchDraw(canvas)
+    }
+
+    private fun isSeparateBackdrop(view: View): Boolean {
+        var ancestor: View? = this
+        while (ancestor != null) {
+            if (ancestor === view) return false
+            ancestor = ancestor.parent as? View
+        }
+        return true
+    }
+
+    private fun finishDismiss() {
+        visibility = GONE
+        stopGlassTracking()
+        bannerContainer.translationX = 0f
+        bannerContainer.translationY = 0f
+    }
 
     fun setDelegate(delegate: Delegate?) {
         this.delegate = delegate
@@ -236,6 +420,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         bodyView.setTextColor(ColorUtils.setAlphaComponent(subCol, 0xE6))
         titleView.typeface = RustFontController.getBoldTypefaceOrNull() ?: AndroidUtilities.bold()
         bodyView.typeface = RustFontController.getRegularTypefaceOrNull() ?: AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_REGULAR)
+        glassEngine?.invalidate()
+        glassDrawable?.updateColors()
+        capturePending = true
         bannerContainer.invalidate()
         avatarView.invalidate()
     }
@@ -290,6 +477,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         val wasVisible = isShowing && visibility == VISIBLE
         isShowing = true
         visibility = VISIBLE
+        startGlassTracking()
 
         springX.cancel()
         springY.cancel()
@@ -313,9 +501,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         isShowing = false
         isTouching = false
         recycleVelocityTracker()
-        bannerContainer.translationX = 0f
-        bannerContainer.translationY = 0f
-        visibility = GONE
+        finishDismiss()
     }
 
     private fun hideAnimated(upward: Boolean, horizontalTarget: Float = 0f) {
@@ -362,6 +548,14 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isTouching = false
+                if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    recycleVelocityTracker()
+                    draggingAxis = 0
+                    springX.animateToFinalPosition(0f)
+                    springY.animateToFinalPosition(0f)
+                    if (isShowing) AndroidUtilities.runOnUIThread(dismissRunnable, 2800L)
+                    return true
+                }
                 velocityTracker?.addMovement(ev)
                 velocityTracker?.computeCurrentVelocity(1000)
                 val vx = velocityTracker?.xVelocity ?: 0f
@@ -403,8 +597,21 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
+        stopGlassTracking()
+        springX.cancel()
+        springY.cancel()
         super.onDetachedFromWindow()
         AndroidUtilities.cancelRunOnUIThread(dismissRunnable)
         recycleVelocityTracker()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        startGlassTracking()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) startGlassTracking() else stopGlassTracking()
     }
 }

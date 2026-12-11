@@ -1541,16 +1541,40 @@ pub fn deserialize_server_message(
     if depth >= MAX_DESERIALIZE_DEPTH {
         return Err(TgNetError::MaxDepthExceeded);
     }
-    if bytes < 4 || bytes > stream.remaining() {
+    if bytes < 4 || bytes > stream.remaining() || bytes % 4 != 0 {
         return Err(TgNetError::BufferUnderflow("server message bytes"));
     }
+    // Every nested message has its own byte boundary. Without narrowing the
+    // limit, a truncated known constructor can consume the next container entry
+    // (or encrypted padding) and accidentally parse it as part of its body.
+    let previous_limit = stream.limit();
+    let end_pos = stream.position() + bytes;
+    stream.set_limit(end_pos);
+    let parsed = deserialize_server_message_body(stream, bytes, depth);
+    stream.set_limit(previous_limit);
+    match parsed {
+        Ok(_) if stream.position() != end_pos => Err(TgNetError::Protocol(
+            "server message has trailing bytes".into(),
+        )),
+        result => result,
+    }
+}
+
+fn deserialize_server_message_body(
+    stream: &mut NativeByteBuffer,
+    bytes: usize,
+    depth: usize,
+) -> Result<ParsedMtprotoObject, TgNetError> {
     let start_pos = stream.position();
     let constructor = stream.read_uint32()?;
     match constructor {
-        TlMsgsAck::CONSTRUCTOR => Ok(ParsedMtprotoObject::MsgsAck(TlMsgsAck::deserialize(stream, constructor)?)),
+        TlMsgsAck::CONSTRUCTOR => Ok(ParsedMtprotoObject::MsgsAck(TlMsgsAck::deserialize(
+            stream,
+            constructor,
+        )?)),
         TlMessageHeader::MSG_CONTAINER_CONSTRUCTOR => {
             let count = stream.read_uint32()? as usize;
-            if count > stream.remaining() / 16 {
+            if count > stream.remaining() / 20 {
                 return Err(TgNetError::BufferUnderflow("TL_msg_container count"));
             }
             let mut msgs = Vec::with_capacity(count);
@@ -1559,11 +1583,16 @@ pub fn deserialize_server_message(
             }
             Ok(ParsedMtprotoObject::MsgContainer(msgs))
         }
-        TlPong::CONSTRUCTOR => Ok(ParsedMtprotoObject::Pong(TlPong::deserialize(stream, constructor)?)),
+        TlPong::CONSTRUCTOR => Ok(ParsedMtprotoObject::Pong(TlPong::deserialize(
+            stream,
+            constructor,
+        )?)),
         TlNewSessionCreated::CONSTRUCTOR => Ok(ParsedMtprotoObject::NewSessionCreated(
             TlNewSessionCreated::read_params(stream)?,
         )),
-        MsgsStateInfo::CONSTRUCTOR => Ok(ParsedMtprotoObject::MsgsStateInfo(MsgsStateInfo::read_params(stream)?)),
+        MsgsStateInfo::CONSTRUCTOR => Ok(ParsedMtprotoObject::MsgsStateInfo(
+            MsgsStateInfo::read_params(stream)?,
+        )),
         TlMessageHeader::RPC_RESULT_CONSTRUCTOR => {
             let req_msg_id = stream.read_int64()?;
             let body_bytes = bytes.saturating_sub(12);
@@ -1579,20 +1608,37 @@ pub fn deserialize_server_message(
             })
         }
         BadMsgNotification::NOTIFICATION_CONSTRUCTOR
-        | BadMsgNotification::BAD_SERVER_SALT_CONSTRUCTOR => Ok(
-            ParsedMtprotoObject::BadMsgNotification(BadMsgNotification::deserialize(stream, constructor)?),
-        ),
-        MsgDetailedInfo::NEW_CONSTRUCTOR | MsgDetailedInfo::DETAILED_CONSTRUCTOR => Ok(
-            ParsedMtprotoObject::MsgDetailedInfo(MsgDetailedInfo::deserialize(stream, constructor)?),
-        ),
-        TlGzipPacked::CONSTRUCTOR => Ok(ParsedMtprotoObject::GzipPacked(TlGzipPacked::read_packed(stream)?)),
-        TlError::CONSTRUCTOR => Ok(ParsedMtprotoObject::Error(TlError::deserialize(stream, constructor)?)),
-        TlRpcError::CONSTRUCTOR => Ok(ParsedMtprotoObject::RpcError(TlRpcError::read_rpc_error(stream)?)),
-        TlRpcError::REQ_CONSTRUCTOR => Ok(ParsedMtprotoObject::RpcError(TlRpcError::read_rpc_req_error(stream)?)),
-        TlFutureSalts::CONSTRUCTOR => Ok(ParsedMtprotoObject::FutureSalts(TlFutureSalts::deserialize(stream, constructor)?)),
-        DestroySessionRes::OK_CONSTRUCTOR | DestroySessionRes::NONE_CONSTRUCTOR => Ok(
-            ParsedMtprotoObject::DestroySessionRes(DestroySessionRes::deserialize(stream, constructor)?),
-        ),
+        | BadMsgNotification::BAD_SERVER_SALT_CONSTRUCTOR => {
+            Ok(ParsedMtprotoObject::BadMsgNotification(
+                BadMsgNotification::deserialize(stream, constructor)?,
+            ))
+        }
+        MsgDetailedInfo::NEW_CONSTRUCTOR | MsgDetailedInfo::DETAILED_CONSTRUCTOR => {
+            Ok(ParsedMtprotoObject::MsgDetailedInfo(
+                MsgDetailedInfo::deserialize(stream, constructor)?,
+            ))
+        }
+        TlGzipPacked::CONSTRUCTOR => Ok(ParsedMtprotoObject::GzipPacked(
+            TlGzipPacked::read_packed(stream)?,
+        )),
+        TlError::CONSTRUCTOR => Ok(ParsedMtprotoObject::Error(TlError::deserialize(
+            stream,
+            constructor,
+        )?)),
+        TlRpcError::CONSTRUCTOR => Ok(ParsedMtprotoObject::RpcError(TlRpcError::read_rpc_error(
+            stream,
+        )?)),
+        TlRpcError::REQ_CONSTRUCTOR => Ok(ParsedMtprotoObject::RpcError(
+            TlRpcError::read_rpc_req_error(stream)?,
+        )),
+        TlFutureSalts::CONSTRUCTOR => Ok(ParsedMtprotoObject::FutureSalts(
+            TlFutureSalts::deserialize(stream, constructor)?,
+        )),
+        DestroySessionRes::OK_CONSTRUCTOR | DestroySessionRes::NONE_CONSTRUCTOR => {
+            Ok(ParsedMtprotoObject::DestroySessionRes(
+                DestroySessionRes::deserialize(stream, constructor)?,
+            ))
+        }
         TlUpdatesTooLong::CONSTRUCTOR => Ok(ParsedMtprotoObject::UpdatesTooLong(TlUpdatesTooLong)),
         _ => {
             stream.set_position(start_pos);
@@ -1600,5 +1646,81 @@ pub fn deserialize_server_message(
             stream.read_bytes_into(unparsed.as_bytes_mut())?;
             Ok(ParsedMtprotoObject::Unparsed(unparsed))
         }
+    }
+}
+
+#[cfg(test)]
+mod message_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn truncated_pong_cannot_read_from_the_following_message() {
+        let mut stream = NativeByteBuffer::new(20);
+        stream.write_uint32(TlPong::CONSTRUCTOR).unwrap();
+        stream.write_int64(123).unwrap();
+        stream.write_int64(456).unwrap();
+        stream.flip();
+        let limit = stream.limit();
+        assert!(deserialize_server_message(&mut stream, 4, 0).is_err());
+        assert_eq!(stream.position(), 4);
+        assert_eq!(stream.limit(), limit);
+        assert_eq!(stream.read_int64().unwrap(), 123);
+    }
+
+    #[test]
+    fn nested_message_does_not_consume_the_next_container_header() {
+        let mut stream = NativeByteBuffer::new(64);
+        stream
+            .write_uint32(TlMessageHeader::MSG_CONTAINER_CONSTRUCTOR)
+            .unwrap();
+        stream.write_int32(2).unwrap();
+        stream.write_int64(101).unwrap();
+        stream.write_int32(1).unwrap();
+        stream.write_int32(4).unwrap();
+        stream.write_uint32(TlPong::CONSTRUCTOR).unwrap();
+        // These bytes used to be accepted as the truncated pong's two longs.
+        stream.write_int64(103).unwrap();
+        stream.write_int32(1).unwrap();
+        stream.write_int32(20).unwrap();
+        stream.write_uint32(TlPong::CONSTRUCTOR).unwrap();
+        stream.write_int64(999).unwrap();
+        stream.write_int64(888).unwrap();
+        stream.flip();
+        let limit = stream.limit();
+        assert!(deserialize_server_message(&mut stream, limit, 0).is_err());
+        assert_eq!(stream.position(), 28);
+        assert_eq!(stream.limit(), limit);
+        assert_eq!(stream.read_int64().unwrap(), 103);
+    }
+
+    #[test]
+    fn a_valid_pong_leaves_following_bytes_untouched() {
+        let mut stream = NativeByteBuffer::new(24);
+        stream.write_uint32(TlPong::CONSTRUCTOR).unwrap();
+        stream.write_int64(123).unwrap();
+        stream.write_int64(456).unwrap();
+        stream.write_int32(0x11223344).unwrap();
+        stream.flip();
+        let ParsedMtprotoObject::Pong(pong) =
+            deserialize_server_message(&mut stream, 20, 0).unwrap()
+        else {
+            panic!("expected pong")
+        };
+        assert_eq!(pong.msg_id, 123);
+        assert_eq!(pong.ping_id, 456);
+        assert_eq!(stream.read_int32().unwrap(), 0x11223344);
+    }
+
+    #[test]
+    fn known_messages_reject_trailing_data_within_their_boundary() {
+        let mut stream = NativeByteBuffer::new(8);
+        stream.write_uint32(TlUpdatesTooLong::CONSTRUCTOR).unwrap();
+        stream.write_int32(42).unwrap();
+        stream.flip();
+        assert!(matches!(
+            deserialize_server_message(&mut stream, 8, 0),
+            Err(TgNetError::Protocol(_))
+        ));
+        assert_eq!(stream.limit(), 8);
     }
 }

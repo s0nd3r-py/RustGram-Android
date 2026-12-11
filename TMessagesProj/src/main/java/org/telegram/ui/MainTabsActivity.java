@@ -1707,21 +1707,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsView.requestLayout();
     }
 
-//    private int selectedTab = -1;
-
     public void selectTab(int position, boolean animated) {
-        /*if (selectedTab != position) {
-            if (selectedTab >= 0 && selectedTab < tabs.length) {
-                tabs[selectedTab].setSelected(false, animated);
+        if (tabsView != null && position >= 0 && position < tabs.length) {
+            // The layout owns the shared selection pill as well as the tab
+            // colors. Updating only the children leaves the pill on the old tab.
+            tabsView.setTabSelected(tabs[position], animated);
+        } else {
+            for (int a = 0; a < tabs.length; a++) {
+                tabs[a].setSelected(a == position, animated);
             }
-            if (position >= 0 && position < tabs.length) {
-                tabs[position].setSelected(true, animated);
-            }
-            selectedTab = position;
-        }*/
-
-        for (int a = 0; a < tabs.length; a++) {
-            tabs[a].setSelected(a == position, animated);
         }
     }
 

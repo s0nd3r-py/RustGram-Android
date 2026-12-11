@@ -102,6 +102,10 @@ jobs:
           fi
           sccache --show-stats || true
 
+      - name: Verify direct PCM JNI boundary on the host JVM
+        if: steps.rust-bin-cache.outputs.cache-hit != 'true'
+        run: pwsh -File Tools/tests/pcm_direct_jni.ps1
+
       - name: Upload Rust jniLibs artifact
         uses: actions/upload-artifact@v4
         with:
@@ -251,6 +255,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Verify native dialog ordering bridge
+        run: |
+          mkdir -p /tmp/rustgram-java-tests
+          javac -d /tmp/rustgram-java-tests TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustDialogOrder.java Tools/tests/RustDialogOrderTest.java
+          java -cp /tmp/rustgram-java-tests RustDialogOrderTest
 
       - name: Set up Python 3.11 for Bot Studio Python runtime
         uses: actions/setup-python@v5

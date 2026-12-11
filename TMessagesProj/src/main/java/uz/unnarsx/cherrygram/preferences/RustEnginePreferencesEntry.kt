@@ -18,7 +18,6 @@ import org.telegram.ui.Components.UniversalAdapter
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
-import java.util.Locale
 import kotlin.math.roundToInt
 
 class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
@@ -31,7 +30,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     private val miniAppEngineRow = 6
     private val geckoModuleRow = 7
 
-    private var dcPingSummary = "Тест"
+    private var dcPingSummary = getString(R.string.RG_Engine_PingStart)
     private var lastGeckoProgressStep = -1
 
     private val geckoDownloadListener = object : GeckoModuleManager.DownloadListener {
@@ -77,11 +76,19 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     override fun getKey(): String = "rg_engine"
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        val fpsText = "${AndroidUtilities.screenRefreshRate.roundToInt()} Hz (Max ${AndroidUtilities.screenMaxRefreshRate.roundToInt()} Hz)"
+        val fpsText = formatString(
+            R.string.RG_Engine_DisplayRateValue,
+            AndroidUtilities.screenRefreshRate.roundToInt(),
+            AndroidUtilities.screenMaxRefreshRate.roundToInt()
+        )
         val storage = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount)
-        val cacheText = if (storage != null) "${storage.cachedDialogs}d / L1:${storage.l1Hits} / L2:${storage.l2Hits}" else "Active"
+        val cacheText = if (storage != null) {
+            formatString(R.string.RG_Engine_CacheValue, storage.cachedDialogs.toString(), storage.l1Hits.toString(), storage.l2Hits.toString())
+        } else getString(R.string.RG_Engine_StatsUnavailable)
         val vault = RustEventDispatcher.getVaultStats(UserConfig.selectedAccount)
-        val vaultText = if (vault != null) "${vault.deletedCount} del · ${vault.editsCount} edits" else "0"
+        val vaultText = if (vault != null) {
+            formatString(R.string.RG_Engine_VaultValue, vault.deletedCount.toString(), vault.editsCount.toString())
+        } else "0"
 
         items.add(UItem.asHeader(getString(R.string.RG_Engine_Telemetry)))
         items.add(UItem.asButton(100, R.drawable.msg_speed, getString(R.string.RG_Engine_DisplayRate), fpsText))
@@ -196,9 +203,9 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
                 val total = GeckoModuleManager.getTotalBytes()
                 val done = GeckoModuleManager.getDownloadedBytes()
                 if (total > 0L) {
-                    String.format(Locale.US, "%d%% · %.1f/%.1f МБ", GeckoModuleManager.getDownloadProgress(), done / (1024.0 * 1024.0), total / (1024.0 * 1024.0))
+                    formatString(R.string.RG_Engine_ModuleDownloadProgress, GeckoModuleManager.getDownloadProgress(), done / (1024.0 * 1024.0), total / (1024.0 * 1024.0))
                 } else {
-                    "Подключение…"
+                    getString(R.string.Connecting)
                 }
             }
             GeckoModuleManager.STATE_EXTRACTING -> getString(R.string.RG_GeckoModule_Extracting)
@@ -209,7 +216,7 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     private fun runDcLatencyProbe(view: View) {
-        SettingsHelper.updateButtonValue(view, "Probing...")
+        SettingsHelper.updateButtonValue(view, getString(R.string.RG_Engine_PingProgress))
         Utilities.globalQueue.postRunnable {
             val dcs = listOf(
                 "149.154.175.53:443",
@@ -221,10 +228,15 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
             val res = RustEventDispatcher.probeDcLatencies(dcs, 1500)
             val lines = res.mapIndexed { idx, r ->
                 val dcNum = idx + 1
-                if (r.reachable) "DC$dcNum: ${r.latencyMs} ms" else "DC$dcNum: timeout"
+                val latency = if (r.reachable) {
+                    formatString(R.string.RG_Engine_LatencyValue, r.latencyMs.toString())
+                } else getString(R.string.RG_Engine_PingTimeout)
+                formatString(R.string.RG_Engine_ServerLatency, dcNum, latency)
             }
             val best = res.filter { it.reachable }.minByOrNull { it.latencyMs }
-            val summary = if (best != null) "${best.latencyMs} ms" else "offline"
+            val summary = if (best != null) {
+                formatString(R.string.RG_Engine_LatencyValue, best.latencyMs.toString())
+            } else getString(R.string.RG_Engine_NoConnection)
             AndroidUtilities.runOnUIThread {
                 dcPingSummary = summary
                 SettingsHelper.updateButtonValue(view, summary)

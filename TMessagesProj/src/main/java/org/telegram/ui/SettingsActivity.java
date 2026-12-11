@@ -260,6 +260,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView = new SizeNotifierFrameLayout(context) {
             @Override
             protected void dispatchDraw(Canvas canvas) {
+                final boolean contentChanged = listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating());
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
                 if (rustBannerRenderer != null && rustBannerRenderer.getBannerVisible() && listView != null && (searchItem == null || !searchItem.isSearchFieldVisible2())) {
@@ -269,7 +270,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     }
                 }
                 super.dispatchDraw(canvas);
-                glassEngine.invalidate();
+                if (contentChanged || (rustBannerRenderer != null && rustBannerRenderer.getNeedsAnimationFrame())) {
+                    glassEngine.invalidate();
+                }
                 if (!hasMainTabs) {
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
                 }
@@ -708,10 +711,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             listView.adapter.update(false);
         }
         if (rustBannerRenderer != null && contentView != null) {
+            rustBannerRenderer.setActive(true);
             rustBannerRenderer.bindSelf(currentAccount, contentView, false, this::updateColors);
             updateColors();
         }
         telegramSettingsHelper.updateOtherItem();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (rustBannerRenderer != null) {
+            rustBannerRenderer.setActive(false);
+        }
     }
 
     private void setActionBarVisibilityFactor(float factor) {

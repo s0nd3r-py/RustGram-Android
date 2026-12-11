@@ -16,6 +16,101 @@ pub struct PcmBeatResult {
 const BEAM_RATIO: f32 = 0.1;
 const BEAM_SILENCE: f32 = 2000.0;
 
+/// Recording hot path: writes directly to the encoder's PCM buffer without
+/// serializing intermediate PCM arrays across the Kotlin/Rust boundary.
+/// State is [gain_a, gain_b, energy_a, energy_b]. Keep the PCM16 quantization
+/// between mixing and enhancement identical to the original two-call pipeline.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn mix_and_enhance_stereo_pcm16_into(
+    stereo_pcm: &[u8],
+    mono_pcm: &mut [u8],
+    sample_rate: f32,
+    profile: u8,
+    state: &mut [f32; 4],
+) -> Option<usize> {
+    let frames = stereo_pcm.len() / 4;
+    let output_len = frames.checked_mul(2)?;
+    if mono_pcm.len() < output_len
+        || (profile > 0 && (!sample_rate.is_finite() || state.iter().any(|v| !v.is_finite())))
+    {
+        return None;
+    }
+    if frames == 0 {
+        return Some(0);
+    }
+    if profile == 0 {
+        // Match Kotlin's arithmetic right shift, including negative odd sums.
+        for (input, output) in stereo_pcm.chunks_exact(4).zip(mono_pcm.chunks_exact_mut(2)) {
+            let a = i16::from_le_bytes([input[0], input[1]]) as i32;
+            let b = i16::from_le_bytes([input[2], input[3]]) as i32;
+            output.copy_from_slice(&(((a + b) >> 1) as i16).to_le_bytes());
+        }
+        return Some(output_len);
+    }
+
+    let [mut gain_a, mut gain_b, mut energy_a, mut energy_b] = *state;
+    let safe_rate = if sample_rate > 1.0 { sample_rate } else { 48000.0 };
+    let mut diff_a = 0i64;
+    let mut diff_b = 0i64;
+    let mut prev_a = i16::from_le_bytes([stereo_pcm[0], stereo_pcm[1]]) as i32;
+    let mut prev_b = i16::from_le_bytes([stereo_pcm[2], stereo_pcm[3]]) as i32;
+    for input in stereo_pcm.chunks_exact(4) {
+        let a = i16::from_le_bytes([input[0], input[1]]) as i32;
+        let b = i16::from_le_bytes([input[2], input[3]]) as i32;
+        let da = (a - prev_a) as i64;
+        let db = (b - prev_b) as i64;
+        diff_a += da * da;
+        diff_b += db * db;
+        prev_a = a;
+        prev_b = b;
+    }
+    let e = 1.0 - (-(frames as f32 / safe_rate) / 0.2).exp();
+    let g = 1.0 - (-1.0 / (safe_rate * 0.01)).exp();
+    energy_a += (diff_a as f32 / frames as f32 - energy_a) * e;
+    energy_b += (diff_b as f32 / frames as f32 - energy_b) * e;
+    let (target_a, target_b) = if energy_a + energy_b > BEAM_SILENCE {
+        if energy_a < energy_b * BEAM_RATIO {
+            (0.0, 1.0)
+        } else if energy_b < energy_a * BEAM_RATIO {
+            (1.0, 0.0)
+        } else {
+            (0.5, 0.5)
+        }
+    } else {
+        (0.5, 0.5)
+    };
+    for (input, output) in stereo_pcm.chunks_exact(4).zip(mono_pcm.chunks_exact_mut(2)) {
+        gain_a += (target_a - gain_a) * g;
+        gain_b += (target_b - gain_b) * g;
+        let a = i16::from_le_bytes([input[0], input[1]]) as f32;
+        let b = i16::from_le_bytes([input[2], input[3]]) as f32;
+        let mixed = (a * gain_a + b * gain_b)
+            .round()
+            .clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+        output.copy_from_slice(&mixed.to_le_bytes());
+    }
+    let (gate_thresh, drive, presence) = match profile {
+        1 => (0.012f32, 1.35f32, 0.28f32),
+        2 => (0.028f32, 1.15f32, 0.10f32),
+        3 => (0.015f32, 1.55f32, 0.22f32),
+        _ => (0.010f32, 1.20f32, 0.15f32),
+    };
+    let mut prev = 0.0f32;
+    let mut env = 0.0f32;
+    for output in mono_pcm[..output_len].chunks_exact_mut(2) {
+        let s = f32::from(i16::from_le_bytes([output[0], output[1]])) / 32768.0;
+        env = env * 0.96 + s.abs() * 0.04;
+        let gate_gain = if env < gate_thresh { (env / gate_thresh).powi(2) } else { 1.0 };
+        let high = s - prev;
+        prev = s;
+        let limited = ((s + high * presence) * gate_gain * drive).tanh();
+        let quant = (limited * 32767.0).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+        output.copy_from_slice(&quant.to_le_bytes());
+    }
+    *state = [gain_a, gain_b, energy_a, energy_b];
+    Some(output_len)
+}
+
 pub fn mix_stereo_pcm16_to_mono(
     stereo_pcm: &[u8],
     sample_rate: f32,
@@ -196,4 +291,91 @@ pub fn encode_telegram_waveform(pcm_i16_bytes: &[u8]) -> Vec<u8> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod recording_tests {
+    use super::*;
+
+    fn random_pcm(frames: usize, seed: &mut u32) -> Vec<u8> {
+        (0..frames * 4).map(|_| {
+            *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (*seed >> 24) as u8
+        }).collect()
+    }
+
+    #[test]
+    fn direct_mixer_matches_two_call_pipeline_across_chunks() {
+        for rate in [0.0, 1.0, 16000.0, 44100.0, 48000.0, 96000.0] {
+            for profile in [1, 2, 3, 4, 255] {
+                let mut old_state = [0.5, 0.5, 0.0, 0.0];
+                let mut new_state = old_state;
+                let mut seed = 123;
+                for frames in [1, 2, 3, 127, 1024, 2048, 7] {
+                    let input = random_pcm(frames, &mut seed);
+                    let mixed = mix_stereo_pcm16_to_mono(
+                        &input, rate, old_state[0], old_state[1], old_state[2], old_state[3],
+                    );
+                    old_state = [mixed.gain_a, mixed.gain_b, mixed.energy_a, mixed.energy_b];
+                    let expected = enhance_voice_pcm(&mixed.mono_pcm, profile);
+                    let mut output = vec![0xA5; frames * 2 + 7];
+                    assert_eq!(mix_and_enhance_stereo_pcm16_into(
+                        &input, &mut output, rate, profile, &mut new_state,
+                    ), Some(frames * 2));
+                    assert_eq!(&output[..frames * 2], expected, "rate={rate}, profile={profile}, frames={frames}");
+                    assert_eq!(&output[frames * 2..], &[0xA5; 7]);
+                    assert_eq!(new_state, old_state);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn direct_mixer_off_matches_kotlin_arithmetic_average() {
+        let mut seed = 42;
+        let mut input = random_pcm(4096, &mut seed);
+        for (a, b) in [(i16::MIN, i16::MIN), (i16::MAX, i16::MAX), (-1, 0), (0, 1), (i16::MIN, i16::MAX)] {
+            input.extend_from_slice(&a.to_le_bytes());
+            input.extend_from_slice(&b.to_le_bytes());
+        }
+        input.extend_from_slice(&[1, 2, 3]); // Incomplete trailing stereo frame is ignored.
+        let expected: Vec<u8> = input.chunks_exact(4).flat_map(|c| {
+            let a = i16::from_le_bytes([c[0], c[1]]) as i32;
+            let b = i16::from_le_bytes([c[2], c[3]]) as i32;
+            (((a + b) >> 1) as i16).to_le_bytes()
+        }).collect();
+        let mut output = vec![0; expected.len()];
+        let mut state = [0.1, 0.9, 32.0, 64.0];
+        let before = state;
+        assert_eq!(mix_and_enhance_stereo_pcm16_into(&input, &mut output, 48000.0, 0, &mut state), Some(expected.len()));
+        assert_eq!(output, expected);
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn direct_mixer_rejects_invalid_input_without_mutation() {
+        let input = [0, 1, 2, 3];
+        let mut state = [0.5, 0.5, 0.0, 0.0];
+        let before = state;
+        let mut short = [0xA5];
+        assert_eq!(mix_and_enhance_stereo_pcm16_into(&input, &mut short, 48000.0, 1, &mut state), None);
+        assert_eq!(short, [0xA5]);
+        assert_eq!(state, before);
+        for rate in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut output = [0xA5; 2];
+            assert_eq!(mix_and_enhance_stereo_pcm16_into(&input, &mut output, rate, 1, &mut state), None);
+            assert_eq!(output, [0xA5; 2]);
+            assert_eq!(state, before);
+        }
+        state[0] = f32::NAN;
+        let bits = state.map(f32::to_bits);
+        let mut output = [0xA5; 2];
+        assert_eq!(mix_and_enhance_stereo_pcm16_into(&input, &mut output, 48000.0, 1, &mut state), None);
+        assert_eq!(output, [0xA5; 2]);
+        assert_eq!(state.map(f32::to_bits), bits);
+        state = before;
+        assert_eq!(mix_and_enhance_stereo_pcm16_into(&[], &mut output, 48000.0, 1, &mut state), Some(0));
+        assert_eq!(output, [0xA5; 2]);
+        assert_eq!(state, before);
+    }
 }

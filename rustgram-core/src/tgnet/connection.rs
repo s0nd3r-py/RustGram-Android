@@ -275,6 +275,13 @@ pub struct Connection {
 }
 
 impl Connection {
+    #[cfg(test)]
+    pub(super) fn test_outbound_queue(&mut self, capacity: usize) -> mpsc::Receiver<OutboundPacket> {
+        let (tx, rx) = mpsc::channel(capacity);
+        self.outbound_tx = Some(tx);
+        rx
+    }
+
     pub fn new(dc_id: u32, connection_type: ConnectionType, connection_num: u8) -> Self {
         Self {
             session: ConnectionSession::new(),

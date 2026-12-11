@@ -23,6 +23,12 @@ public final class RustNativeBridge {
 
     public static native byte[] nativeEncodeWaveform(byte[] pcm);
 
+    /** Buffers start at byte 0; state contains gainA, gainB, energyA, energyB. */
+    public static native int nativeMixStereoPcm16Direct(
+            ByteBuffer input, ByteBuffer output, int frames,
+            float sampleRate, int profile, float[] state
+    );
+
     public static native boolean nativeStepSpoilerParticles(
             ByteBuffer particlesBuf,
             int[] stateArr,
