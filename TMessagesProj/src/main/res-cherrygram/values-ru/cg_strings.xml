@@ -774,6 +774,7 @@
     <string name="RG_Presence_PlayingGame">Играет</string>
     <string name="RG_Presence_ListeningMusic">Слушает музыку</string>
     <string name="RG_Presence_ManualSubtitle">Пользовательский статус</string>
+    <string name="RG_EditHistory">История изменений</string>
     <string name="RG_BannerAndActivity">Баннер и активность</string>
     <string name="RG_Banner_Header">Баннер профиля</string>
     <string name="RG_Banner_Mode">Баннер</string>

@@ -1509,7 +1509,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 if (minBuferSize <= 0) {
                     minBuferSize = 1280;
                 }
-                recordBufferSize = minBuferSize;
+                recordBufferSize = Math.max(minBuferSize * 4, 4096);
 
                 for (int a = 0; a < 5; a++) {
                     ByteBuffer buffer = ByteBuffer.allocateDirect(recordBufferSize);

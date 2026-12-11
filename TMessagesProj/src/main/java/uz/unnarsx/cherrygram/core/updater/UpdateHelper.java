@@ -114,12 +114,38 @@ public class UpdateHelper extends BaseRemoteHelper {
                         .build();
 
                 try (Response response = httpClient.newCall(request).execute()) {
-                    if (!response.isSuccessful() || response.body() == null) {
-                        onError("HTTP " + response.code(), delegate);
-                        return;
+                    String tagName = "";
+                    JSONArray assets = null;
+                    String body = "";
+                    String releaseDate = "";
+                    String htmlUrl = GITHUB_RELEASES_URL;
+                    if (response.isSuccessful() && response.body() != null) {
+                        JSONObject json = new JSONObject(response.body().string());
+                        tagName = json.optString("tag_name", "");
+                        assets = json.optJSONArray("assets");
+                        body = json.optString("body", "").trim();
+                        releaseDate = formatReleaseDate(json.optString("published_at", ""));
+                        htmlUrl = json.optString("html_url", GITHUB_RELEASES_URL);
+                    } else {
+                        // Fallback directly to GitHub release redirect when REST API hits 403 rate limits.
+                        Request redirectReq = new Request.Builder()
+                                .url(GITHUB_RELEASES_URL + "/latest")
+                                .head()
+                                .header("User-Agent", "RustGram-Android")
+                                .build();
+                        try (Response rResp = httpClient.newCall(redirectReq).execute()) {
+                            String finalUrl = rResp.request().url().toString();
+                            int tagIdx = finalUrl.indexOf("/releases/tag/");
+                            if (tagIdx != -1) {
+                                tagName = finalUrl.substring(tagIdx + "/releases/tag/".length());
+                                htmlUrl = finalUrl;
+                            } else if (!response.isSuccessful()) {
+                                onError("HTTP " + response.code(), delegate);
+                                return;
+                            }
+                        }
                     }
-                    JSONObject json = new JSONObject(response.body().string());
-                    String tagName = json.optString("tag_name", "");
+
                     int remoteBuild = parseBuildNumber(tagName);
                     if (remoteBuild <= 0) {
                         onError(null, delegate);
@@ -136,18 +162,21 @@ public class UpdateHelper extends BaseRemoteHelper {
                         return;
                     }
 
-                    JSONArray assets = json.optJSONArray("assets");
                     String downloadUrl = selectBestApkAsset(assets);
+                    if (TextUtils.isEmpty(downloadUrl) && !TextUtils.isEmpty(tagName)) {
+                        String versionStr = CGResourcesHelper.getCherryVersion();
+                        String abi = selectPrimaryAbi();
+                        downloadUrl = GITHUB_RELEASES_URL + "/download/" + tagName + "/RustGram-" + versionStr + "-" + abi + ".apk";
+                    }
                     if (TextUtils.isEmpty(downloadUrl)) {
-                        downloadUrl = json.optString("html_url", GITHUB_RELEASES_URL);
+                        downloadUrl = htmlUrl;
                     }
                     String remoteVersion = extractRemoteVersion(assets, CGResourcesHelper.getCherryVersion());
 
                     TLRPC.TL_help_appUpdate appUpdate = new TLRPC.TL_help_appUpdate();
                     appUpdate.version = "v" + remoteVersion + " (#" + remoteBuild + ")";
                     appUpdate.build_flavor = CGResourcesHelper.getBuildType();
-                    appUpdate.release_date = formatReleaseDate(json.optString("published_at", ""));
-                    String body = json.optString("body", "").trim();
+                    appUpdate.release_date = releaseDate;
                     appUpdate.text = !TextUtils.isEmpty(body) ? body : ("RustGram Build #" + remoteBuild);
                     appUpdate.url = downloadUrl;
                     appUpdate.flags |= 4;
@@ -277,6 +306,15 @@ public class UpdateHelper extends BaseRemoteHelper {
             return byAbi.get("universal");
         }
         return anyApk;
+    }
+
+    private static String selectPrimaryAbi() {
+        for (String abi : Build.SUPPORTED_ABIS) {
+            if ("arm64-v8a".equals(abi) || "armeabi-v7a".equals(abi)) {
+                return abi;
+            }
+        }
+        return "universal";
     }
 
     public boolean isDownloading() {

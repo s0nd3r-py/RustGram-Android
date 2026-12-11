@@ -178,9 +178,16 @@ android {
     applicationVariants.configureEach { variant ->
         variant.outputs.configureEach { output ->
             def abi = output.getFilter('ABI')
-            if (abi == null) abi = 'universal'
+            def abiCode = 0
+            if (abi == 'armeabi-v7a') {
+                abiCode = 5
+            } else if (abi == 'arm64-v8a') {
+                abiCode = 9
+            } else {
+                abi = 'universal'
+            }
             outputFileName = "RustGram-${APP_VERSION_NAME_CHERRY}-${abi}.apk"
-            output.versionCodeOverride = defaultConfig.versionCode * 10
+            output.versionCodeOverride = defaultConfig.versionCode * 10 + abiCode
         }
     }
 

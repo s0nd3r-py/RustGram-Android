@@ -783,14 +783,23 @@ object RustPresenceSync {
         }
     }
 
-    @JvmStatic
-    fun getCachedProfileFast(userId: Long): RemoteProfileData? {
-        val raw = RustNativeBridge.nativeProfileGetCachedOnly(userId) ?: return null
-        return parseProfileJson(userId, raw)
-    }
-
     private val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
     private val lastProfileForceFetchMs = HashMap<Long, Long>()
+    private val profileMemCache = LruCache<Long, RemoteProfileData>(256)
+
+    @JvmStatic
+    fun getCachedProfileFast(userId: Long): RemoteProfileData? {
+        profileMemCache.get(userId)?.let { return it }
+        val raw = RustNativeBridge.nativeProfileGetCachedOnly(userId) ?: return null
+        return parseProfileJson(userId, raw)?.also { profileMemCache.put(userId, it) }
+    }
+
+    @JvmStatic
+    fun invalidateProfileCache(userId: Long) {
+        if (userId > 0L) {
+            profileMemCache.remove(userId)
+        }
+    }
 
     @JvmStatic
     fun fetchProfileAsync(userId: Long, forceRefresh: Boolean = false, callback: (RemoteProfileData?) -> Unit) {
@@ -841,6 +850,9 @@ object RustPresenceSync {
             }
             Log.i(TAG, "fetchProfileAsync uid=$userId rawLen=${raw?.length ?: -1}")
             val parsed = parseProfileJson(userId, raw)
+            if (parsed != null) {
+                profileMemCache.put(userId, parsed)
+            }
             val callbacks = synchronized(lock) {
                 inFlightProfileCallbacks.remove(userId) ?: emptyList()
             }

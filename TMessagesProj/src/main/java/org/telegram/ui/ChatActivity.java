@@ -729,6 +729,9 @@ public class ChatActivity extends BaseFragment implements
     private int hintMessageType;
     private MessageObject hint2MessageObject;
     private MessageObject hint3MessageObject;
+    private ImageReceiver scrimSenderAvatarReceiver;
+    private AvatarDrawable scrimSenderAvatarDrawable;
+    private long scrimSenderAvatarLastId;
 
     private ChatActivitySearchContainer messagesSearchListContainer;
     public RecyclerListView messagesSearchListView;
@@ -1328,6 +1331,7 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_WELCOME_REVERT = 116;
     public final static int OPTION_SEND_MONEY = 117;
     public final static int OPTION_STOP_LIVE_LOCATION = 118;
+    public final static int OPTION_EDIT_HISTORY = 1094;
 
     private final static int[] allowedNotificationsDuringChatListAnimations = new int[]{
             NotificationCenter.cgUnreadCounterChanged,
@@ -19457,6 +19461,53 @@ public class ChatActivity extends BaseFragment implements
                                 cell.drawCompactScrimBackground(canvas, scrimViewProgress);
                             }
                             child.draw(canvas);
+                            if (cell != null) {
+                                ImageReceiver cellAvatar = cell.getAvatarImage();
+                                if (cellAvatar != null && cellAvatar.hasBitmapImage() && cellAvatar.getVisible()) {
+                                    canvas.save();
+                                    canvas.translate(-child.getX(), -child.getY());
+                                    cellAvatar.setAlpha(scrimViewProgress);
+                                    cellAvatar.draw(canvas);
+                                    canvas.restore();
+                                } else if (cell.getMessageObject() != null && !cell.getMessageObject().isOutOwner()) {
+                                    MessageObject scrimMsg = cell.getMessageObject();
+                                    long senderId = scrimMsg.getFromChatId();
+                                    if (senderId == 0 && dialog_id > 0) {
+                                        senderId = dialog_id;
+                                    }
+                                    if (senderId != 0) {
+                                        if (scrimSenderAvatarReceiver == null) {
+                                            scrimSenderAvatarReceiver = new ImageReceiver(contentView);
+                                            scrimSenderAvatarReceiver.setRoundRadius(dp(15));
+                                            scrimSenderAvatarDrawable = new AvatarDrawable();
+                                        }
+                                        if (scrimSenderAvatarLastId != senderId) {
+                                            scrimSenderAvatarLastId = senderId;
+                                            if (senderId > 0) {
+                                                TLRPC.User su = getMessagesController().getUser(senderId);
+                                                if (su != null) {
+                                                    scrimSenderAvatarDrawable.setInfo(currentAccount, su);
+                                                    scrimSenderAvatarReceiver.setForUserOrChat(su, scrimSenderAvatarDrawable);
+                                                }
+                                            } else {
+                                                TLRPC.Chat sc = getMessagesController().getChat(-senderId);
+                                                if (sc != null) {
+                                                    scrimSenderAvatarDrawable.setInfo(currentAccount, sc);
+                                                    scrimSenderAvatarReceiver.setForUserOrChat(sc, scrimSenderAvatarDrawable);
+                                                }
+                                            }
+                                        }
+                                        int avSize = dp(28);
+                                        float ax = Math.max(dp(10), cell.getBackgroundDrawableLeft() + dp(4));
+                                        float ay = cell.getBackgroundDrawableTop() >= avSize + dp(8)
+                                                ? cell.getBackgroundDrawableTop() - avSize - dp(4)
+                                                : Math.max(dp(4), child.getMeasuredHeight() - avSize - dp(4));
+                                        scrimSenderAvatarReceiver.setImageCoords(ax, ay, avSize, avSize);
+                                        scrimSenderAvatarReceiver.setAlpha(scrimViewProgress);
+                                        scrimSenderAvatarReceiver.draw(canvas);
+                                    }
+                                }
+                            }
                             if (cell != null && cell.hasOutboundsContent()) {
                                 canvas.save();
                                 canvas.translate(0, cell.getPaddingTop());
@@ -36114,6 +36165,10 @@ public class ChatActivity extends BaseFragment implements
                 getMediaDataController().addRecentSticker(MediaDataController.TYPE_FAVE, selectedObject, selectedObject.getDocument(), (int) (System.currentTimeMillis() / 1000), true);
                 break;
             }
+            case OPTION_EDIT_HISTORY: {
+                showMessageEditHistoryDialog(selectedObject);
+                break;
+            }
             case OPTION_COPY_LINK: {
                 TLRPC.TL_channels_exportMessageLink req = new TLRPC.TL_channels_exportMessageLink();
                 if (selectedObject == replyingMessageObject && isComments) {
@@ -48560,8 +48615,59 @@ public class ChatActivity extends BaseFragment implements
             icons.add(R.drawable.outline_revert_24);
         }
 
+        if (message != null && message.messageOwner != null && message.getId() > 0) {
+            boolean isEditedMsg = (message.messageOwner.flags & TLRPC.MESSAGE_FLAG_EDITED) != 0;
+            java.util.List<me.s0nd3r.rustgram.core.RustMessageEdit> localEdits =
+                    me.s0nd3r.rustgram.core.RustEventDispatcher.getMessageEdits(currentAccount, dialog_id, message.getId());
+            if (isEditedMsg || (localEdits != null && !localEdits.isEmpty())) {
+                items.add(LocaleController.getString(R.string.RG_EditHistory));
+                options.add(OPTION_EDIT_HISTORY);
+                icons.add(R.drawable.msg_recent);
+            }
+        }
+
         CGMessageMenuInjector.INSTANCE.injectSelectMessage(this, message, type, threadMessageObjects, items, options, icons);
         CGMessageMenuInjector.INSTANCE.injectJSON(this, false, items, options, icons);
+    }
+
+    private void showMessageEditHistoryDialog(MessageObject msg) {
+        if (getParentActivity() == null || msg == null || msg.messageOwner == null) {
+            return;
+        }
+        java.util.List<me.s0nd3r.rustgram.core.RustMessageEdit> edits =
+                me.s0nd3r.rustgram.core.RustEventDispatcher.getMessageEdits(currentAccount, dialog_id, msg.getId());
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        builder.setTitle(LocaleController.getString(R.string.RG_EditHistory));
+        if (edits == null || edits.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            if (msg.messageOwner.edit_date > 0) {
+                sb.append("Последнее изменение: ")
+                        .append(LocaleController.formatDateTime(msg.messageOwner.edit_date))
+                        .append("\n\n");
+            }
+            sb.append("Предыдущие версии ещё не зафиксированы в локальном хранилище (сохраняются при редактировании в реальном времени, когда RustGram активен).");
+            builder.setMessage(sb.toString());
+        } else {
+            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss", java.util.Locale.getDefault());
+            StringBuilder sb = new StringBuilder();
+            for (int i = edits.size() - 1; i >= 0; i--) {
+                me.s0nd3r.rustgram.core.RustMessageEdit e = edits.get(i);
+                long tsMs = e.getEditedAt() > 1_000_000_000_000L ? e.getEditedAt() : e.getEditedAt() * 1000L;
+                sb.append("#").append(i + 1).append(" · ").append(fmt.format(new java.util.Date(tsMs))).append("\n");
+                if (!TextUtils.isEmpty(e.getOldText())) {
+                    sb.append("Было: ").append(e.getOldText()).append("\n");
+                }
+                if (!TextUtils.isEmpty(e.getNewText())) {
+                    sb.append("Стало: ").append(e.getNewText()).append("\n");
+                }
+                if (i > 0) {
+                    sb.append("\n");
+                }
+            }
+            builder.setMessage(sb.toString().trim());
+        }
+        builder.setPositiveButton(LocaleController.getString(R.string.Close), null);
+        showDialog(builder.create());
     }
 
     private boolean showWelcomeMessageRevertOption(MessageObject messageObject) {

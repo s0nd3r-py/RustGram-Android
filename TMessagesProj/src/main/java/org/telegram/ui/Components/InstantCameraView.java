@@ -3069,7 +3069,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
             }
 
-            if (previewSize != null) {
+            if (previewSize != null && previewSize[surfaceIndex] != null) {
                 GLES20.glUniform2f(previewSizeHandle, previewSize[surfaceIndex].getWidth(), previewSize[surfaceIndex].getHeight());
                 GLES20.glUniform2f(texelSizeHandle, (float) 1f / previewSize[surfaceIndex].getWidth() / 2f, (float) 1f / previewSize[surfaceIndex].getHeight() / 2f);
             }
@@ -4466,6 +4466,20 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     @Override
+    public void onCameraXPreviewSizeReady(int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        previewSize[0] = new org.telegram.messenger.camera.Size(width, height);
+        CameraGLThread thread = cameraThread;
+        if (thread != null) {
+            thread.postRunnable(() -> {
+                thread.updateTextureScale();
+                thread.setOrientation();
+            });
+        }
+    }
+
     public boolean isFrontFaceCamera() {
         return isFrontface;
     }

@@ -836,8 +836,42 @@ impl ConnectionsManagerActor {
         self.snapshot.start_monotonic.elapsed().as_millis() as i64
     }
 
+    fn sanitize_time_difference(&self, candidate: i32) -> i32 {
+        const MIN_VALID_UNIX_SEC: i64 = 1_600_000_000; // 2020-09-13
+        const MAX_OFFSET_SEC: i64 = 86_400 * 365 * 5;
+        let sys_now = self.now_millis() / 1000;
+        let cand_i64 = i64::from(candidate);
+        if cand_i64.abs() > MAX_OFFSET_SEC {
+            return 0;
+        }
+        if sys_now >= MIN_VALID_UNIX_SEC && (sys_now + cand_i64) < MIN_VALID_UNIX_SEC {
+            return 0;
+        }
+        candidate
+    }
+
+    fn set_time_difference_checked(&mut self, candidate: i32) {
+        const MIN_VALID_UNIX_SEC: i64 = 1_600_000_000;
+        const MAX_OFFSET_SEC: i64 = 86_400 * 365 * 5;
+        let sys_now = self.now_millis() / 1000;
+        let cand_i64 = i64::from(candidate);
+        if cand_i64.abs() > MAX_OFFSET_SEC {
+            return;
+        }
+        if sys_now >= MIN_VALID_UNIX_SEC && (sys_now + cand_i64) < MIN_VALID_UNIX_SEC {
+            return;
+        }
+        self.time_difference = candidate;
+    }
+
     fn current_time(&self) -> i32 {
-        (self.now_millis() / 1000) as i32 + self.time_difference
+        let sys_now = (self.now_millis() / 1000) as i32;
+        let t = sys_now.saturating_add(self.time_difference);
+        if sys_now >= 1_600_000_000 && t < 1_600_000_000 {
+            sys_now
+        } else {
+            t
+        }
     }
 
     fn generate_message_id(&mut self) -> i64 {
@@ -1232,7 +1266,8 @@ impl ConnectionsManagerActor {
                 }
                 if buf.read_bool().unwrap_or(false) {
                     self.current_datacenter_id = buf.read_uint32().unwrap_or(0);
-                    self.time_difference = buf.read_int32().unwrap_or(0);
+                    let raw_td = buf.read_int32().unwrap_or(0);
+                    self.time_difference = self.sanitize_time_difference(raw_td);
                     self.last_dc_update_time = buf.read_int32().unwrap_or(0);
                     self.push_session_id = buf.read_int64().unwrap_or(0);
                     if version >= 2 {
@@ -1242,7 +1277,8 @@ impl ConnectionsManagerActor {
                         let last_server_time = buf.read_int32().unwrap_or(0);
                         let cur_time = self.current_time();
                         if cur_time > self.time_difference && cur_time < last_server_time {
-                            self.time_difference += last_server_time - cur_time;
+                            let next_td = self.time_difference.saturating_add(last_server_time - cur_time);
+                            self.set_time_difference_checked(next_td);
                         }
                     }
                     let sess_count = buf.read_uint32().unwrap_or(0) as usize;
@@ -1993,6 +2029,10 @@ impl ConnectionsManagerActor {
                         conn.reconnect_at_ms = Some(now + i64::from(conn.last_reconnect_timeout_ms));
                         conn.last_reconnect_timeout_ms = (conn.last_reconnect_timeout_ms * 2).min(400);
                     }
+                } else if matches!(conn_type, ConnectionType::Download | ConnectionType::Upload) && error != 0 {
+                    conn.wait_for_reconnect_timer = true;
+                    conn.reconnect_at_ms = Some(now + i64::from(conn.last_reconnect_timeout_ms.max(100)));
+                    conn.last_reconnect_timeout_ms = (conn.last_reconnect_timeout_ms * 2).clamp(100, 400);
                 } else if (conn_type == ConnectionType::GenericMedia && dc_hs)
                     || (conn_type == ConnectionType::Generic
                         && (dc_hs
@@ -2505,7 +2545,7 @@ impl ConnectionsManagerActor {
             || self.updating_dc_settings_workaround
             || self.updating_dc_settings
         {
-            self.time_difference = time_diff;
+            self.set_time_difference_checked(time_diff);
             self.recreate_dc_sessions(dc_id, hs_type);
             self.clear_requests_for_datacenter(dc_id, hs_type);
         }
@@ -2681,9 +2721,10 @@ impl ConnectionsManagerActor {
                         ((now_mono - self.ping_time_ms) as i32 + self.current_ping_time_live) / 2;
                     if diff.abs() < 10 {
                         self.current_ping_time = (diff + self.current_ping_time) / 2;
-                        if message_id != 0 {
-                            self.time_difference = ((time_message - self.now_millis()) / 1000) as i32
+                        if effective_mid != 0 {
+                            let cand = ((time_message - self.now_millis()) / 1000) as i32
                                 - self.current_ping_time / 2;
+                            self.set_time_difference_checked(cand);
                         }
                     }
                     self.sending_ping = false;
@@ -2718,9 +2759,10 @@ impl ConnectionsManagerActor {
                             inner_msg_id
                         };
                         if real_id != 0 {
-                            let t = ((message_id as f64) / 4_294_967_296.0 * 1000.0) as i64;
-                            self.time_difference =
+                            let t = (((real_id as u64) >> 32) as i64) * 1000;
+                            let cand =
                                 ((t - self.now_millis()) / 1000) as i32 - self.current_ping_time / 2;
+                            self.set_time_difference_checked(cand);
                         }
                         self.recreate_dc_sessions(dc_id, HandshakeType::All);
                         self.save_config();
@@ -2744,12 +2786,20 @@ impl ConnectionsManagerActor {
                 BadMsgNotification::BadServerSalt { bad_msg_id, .. } => {
                     let media = conn_type.is_media();
                     self.request_salts_for_datacenter(dc_id, media, conn_type == ConnectionType::Temp);
-                    if message_id != 0 {
-                        let t = ((message_id as f64) / 4_294_967_296.0 * 1000.0) as i64;
-                        self.time_difference =
+                    let real_id = if message_id != 0 {
+                        message_id
+                    } else if container_msg_id != 0 {
+                        container_msg_id
+                    } else {
+                        inner_msg_id
+                    };
+                    if real_id != 0 {
+                        let t = (((real_id as u64) >> 32) as i64) * 1000;
+                        let cand =
                             ((t - self.now_millis()) / 1000) as i32 - self.current_ping_time / 2;
-                        if message_id > self.last_outgoing_message_id {
-                            self.last_outgoing_message_id = message_id;
+                        self.set_time_difference_checked(cand);
+                        if real_id > self.last_outgoing_message_id {
+                            self.last_outgoing_message_id = real_id;
                         }
                     }
                     let contains = self
@@ -3171,6 +3221,16 @@ impl ConnectionsManagerActor {
                                 d.exporting_authorization = false;
                             }
                         }
+                        InternalRequestKind::HelpGetConfig => {
+                            self.updating_dc_settings = false;
+                            self.updating_dc_settings_workaround = false;
+                        }
+                        InternalRequestKind::HelpGetCdnConfig => {
+                            self.loading_cdn_keys = false;
+                        }
+                        InternalRequestKind::AccountRegisterDevice => {
+                            self.registering_for_push = false;
+                        }
                         _ => {}
                     }
                 }
@@ -3207,11 +3267,13 @@ impl ConnectionsManagerActor {
                         }
                     } else {
                         discard_response = true;
+                        self.running_requests[pos].retry_count = 0;
                         if (req.connection_type_raw & (ConnectionType::Download as u32 | ConnectionType::Upload as u32)) != 0 {
                             retry_requests_from_dc = Some((req.connection_type_raw, dc_id));
                         }
                         if let Some(dc) = self.datacenters.get_mut(&dc_id) {
                             dc.authorized = false;
+                            dc.exporting_authorization = false;
                         }
                         self.save_config();
                     }
@@ -3889,13 +3951,16 @@ impl ConnectionsManagerActor {
                         req.last_resend_time = 0;
                         req.is_resending = true;
                     }
-                    req.retry_count += 1;
+                    let was_dispatched = req.connection_token != 0;
+                    if was_dispatched {
+                        req.retry_count += 1;
+                    }
                     if !req.failed_by_salt {
-                        if base_ct == ConnectionType::Download && (req.failed_by_flood_wait == 0 || !timed_out) {
+                        if base_ct == ConnectionType::Download && was_dispatched && (req.failed_by_flood_wait == 0 || !timed_out) {
                             let retry_max = if (req.request_flags & request_flag::FORCE_DOWNLOAD) != 0 {
-                                10
+                                20
                             } else {
-                                6
+                                12
                             };
                             if req.retry_count >= retry_max && !req.premium_flood_wait {
                                 if let RequestCallback::Java { on_complete: true, .. } = req.callback {
@@ -4629,6 +4694,9 @@ impl ConnectionsManagerActor {
     }
 
     fn clear_requests_for_datacenter(&mut self, dc_id: u32, htype: HandshakeType) {
+        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+            dc.exporting_authorization = false;
+        }
         for i in 0..self.running_requests.len() {
             let r_dc = self.resolve_dc_id(self.running_requests[i].datacenter_id);
             if r_dc != dc_id {
@@ -4639,6 +4707,26 @@ impl ConnectionsManagerActor {
                 || (htype == HandshakeType::MediaTemp && r_media)
                 || (htype == HandshakeType::Temp && !r_media)
             {
+                if let Some(kind) = self.running_requests[i].internal_kind.clone() {
+                    match kind {
+                        InternalRequestKind::HelpGetConfig => {
+                            self.updating_dc_settings = false;
+                            self.updating_dc_settings_workaround = false;
+                        }
+                        InternalRequestKind::HelpGetCdnConfig => {
+                            self.loading_cdn_keys = false;
+                        }
+                        InternalRequestKind::AccountRegisterDevice => {
+                            self.registering_for_push = false;
+                        }
+                        InternalRequestKind::AuthExportAuthorization(target_dc) => {
+                            if let Some(d) = self.datacenters.get_mut(&target_dc) {
+                                d.exporting_authorization = false;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 self.running_requests[i].clear(true);
             }
         }
@@ -5117,7 +5205,8 @@ impl ConnectionsManagerActor {
             let diff = (self.now_monotonic_millis() - self.last_monotonic_pause_time) / 1000;
             let sys_diff = i64::from(self.current_time() - self.last_system_pause_time);
             if sys_diff < 0 || (sys_diff - diff).abs() > 2 {
-                self.time_difference -= (sys_diff - diff) as i32;
+                let next_td = self.time_difference.saturating_sub((sys_diff - diff) as i32);
+                self.set_time_difference_checked(next_td);
             }
         }
         if partial {
@@ -5166,7 +5255,8 @@ impl ConnectionsManagerActor {
         if let Some(cfg) = cfg {
             if cfg.date <= current_date && current_date <= cfg.expires {
                 if real_date > 0 && self.requesting_second_address_by_tls_mismatch {
-                    self.time_difference += real_date - current_date;
+                    let next_td = self.time_difference.saturating_add(real_date - current_date);
+                    self.set_time_difference_checked(next_td);
                     self.requesting_second_address_by_tls_mismatch = false;
                 }
                 for rule in cfg.rules {
@@ -5413,5 +5503,13 @@ mod init_connection_tests {
         assert_eq!(lang, "ru");
         assert_eq!(app, "13.2.2 (73510)");
         assert_eq!(pack, "android");
+    }
+
+    #[test]
+    fn sanitize_time_difference_rejects_1970_epoch_underflow() {
+        let mgr = ManagerState::new(0);
+        assert_eq!(mgr.sanitize_time_difference(-1_796_000_000), 0);
+        assert_eq!(mgr.sanitize_time_difference(120), 120);
+        assert!(mgr.current_time() >= 1_600_000_000);
     }
 }

@@ -261,8 +261,10 @@ object AudioEnhance {
     fun createRecorder(sampleRate: Int, monoBufferSize: Int, preferStereo: Boolean = useMultiMic()): AudioRecord {
         val source = getAudioSource()
         if (preferStereo) {
+            val minStereo = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
+            val safeStereoBuf = maxOf(monoBufferSize * 2, if (minStereo > 0) minStereo * 4 else 8192)
             val stereo = try {
-                AudioRecord(source, sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT, monoBufferSize * 2)
+                AudioRecord(source, sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT, safeStereoBuf)
             } catch (e: Exception) {
                 CherrygramLogger.e(e)
                 null
@@ -272,11 +274,14 @@ object AudioEnhance {
                 stereo.release()
             }
         }
-        return AudioRecord(source, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, monoBufferSize)
+        val minMono = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val safeMonoBuf = maxOf(monoBufferSize, if (minMono > 0) minMono * 4 else 4096)
+        return AudioRecord(source, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, safeMonoBuf)
     }
 
     class MonoMixer {
         private var tmp: ByteBuffer? = null
+        private var scratchStereo: ByteArray = ByteArray(0)
         private var lastRecorder: AudioRecord? = null
         private var gainA = 0.5f
         private var gainB = 0.5f
@@ -306,14 +311,18 @@ object AudioEnhance {
             val frames = r / 4
             if (frames == 0) return 0
 
-            if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
-                val pcmBytes = ByteArray(frames * 4)
+            val profile = uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.voiceEnhanceProfile
+            if (profile > 0 && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+                val byteLen = frames * 4
+                if (scratchStereo.size != byteLen) {
+                    scratchStereo = ByteArray(byteLen)
+                }
                 val dupIn = t.duplicate()
                 dupIn.position(0)
-                dupIn.limit(frames * 4)
-                dupIn.get(pcmBytes)
+                dupIn.limit(byteLen)
+                dupIn.get(scratchStereo, 0, byteLen)
                 val res = me.s0nd3r.rustgram.core.RustEventDispatcher.mixStereoPcm16ToMono(
-                    pcmBytes,
+                    scratchStereo,
                     recorder.sampleRate.toFloat(),
                     gainA,
                     gainB,
@@ -325,12 +334,7 @@ object AudioEnhance {
                     gainB = res.gainB
                     energyA = res.energyA
                     energyB = res.energyB
-                    val profile = uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.voiceEnhanceProfile
-                    val finalPcm = if (profile > 0) {
-                        me.s0nd3r.rustgram.core.RustEventDispatcher.enhanceVoicePcm(res.monoPcm, profile)
-                    } else {
-                        res.monoPcm
-                    }
+                    val finalPcm = me.s0nd3r.rustgram.core.RustEventDispatcher.enhanceVoicePcm(res.monoPcm, profile)
                     val o = out.duplicate()
                     o.clear()
                     o.put(finalPcm)
@@ -338,49 +342,16 @@ object AudioEnhance {
                 }
             }
 
+            // Fast zero-allocation PCM16 stereo->mono mix when DSP profile is off.
+            val o = out.duplicate()
+            o.clear()
             t.position(0)
-            t.limit(r)
+            t.limit(frames * 4)
             val inp = t.asShortBuffer()
-
-            var dA = 0L
-            var dB = 0L
-            var prevA = inp.get(0).toInt()
-            var prevB = inp.get(1).toInt()
             for (i in 0 until frames) {
                 val a = inp.get(i * 2).toInt()
                 val b = inp.get(i * 2 + 1).toInt()
-                val da = a - prevA
-                val db = b - prevB
-                dA += da.toLong() * da
-                dB += db.toLong() * db
-                prevA = a
-                prevB = b
-            }
-
-            val rate = recorder.sampleRate.toFloat()
-            val e = 1f - exp(-(frames / rate) / 0.2f)
-            val g = 1f - exp(-1f / (rate * 0.01f))
-            energyA += (dA.toFloat() / frames - energyA) * e
-            energyB += (dB.toFloat() / frames - energyB) * e
-
-            var targetA = 0.5f
-            var targetB = 0.5f
-            if (energyA + energyB > SILENCE) {
-                if (energyA < energyB * RATIO) {
-                    targetA = 0f; targetB = 1f
-                } else if (energyB < energyA * RATIO) {
-                    targetA = 1f; targetB = 0f
-                }
-            }
-
-            val o = out.duplicate()
-            o.clear()
-            for (i in 0 until frames) {
-                gainA += (targetA - gainA) * g
-                gainB += (targetB - gainB) * g
-                val s = (inp.get(i * 2) * gainA + inp.get(i * 2 + 1) * gainB)
-                    .roundToInt()
-                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                val s = ((a + b) shr 1).coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                 o.put(i * 2, (s and 0xFF).toByte())
                 o.put(i * 2 + 1, ((s shr 8) and 0xFF).toByte())
             }

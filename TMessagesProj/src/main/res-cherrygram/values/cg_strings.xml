@@ -783,6 +783,7 @@
     <string name="RG_Presence_PlayingGame">Playing game</string>
     <string name="RG_Presence_ListeningMusic">Listening to music</string>
     <string name="RG_Presence_ManualSubtitle">Custom status</string>
+    <string name="RG_EditHistory">Edit History</string>
     <string name="RG_BannerAndActivity">Banner &amp; Activity</string>
     <string name="RG_Banner_Header">Profile Banner</string>
     <string name="RG_Banner_Mode">Banner Style</string>

@@ -129,6 +129,7 @@ class CameraXController(
     var normalizedExposure: Float = 0.5f
         private set
     private var ultraWideStartAllowed: Boolean = true
+    private var previewOnlyMode: Boolean = false
     private var onLensSwitchStarted: Runnable? = null
     private var onLensSettled: Runnable? = null
     private var lensSwitchListener: LensSwitchListener? = null
@@ -161,6 +162,10 @@ class CameraXController(
 
     fun setUltraWideStartAllowed(allowed: Boolean) {
         this.ultraWideStartAllowed = allowed
+    }
+
+    fun setPreviewOnlyMode(enabled: Boolean) {
+        this.previewOnlyMode = enabled
     }
 
     fun setFrontFace(frontface: Boolean) {
@@ -204,7 +209,7 @@ class CameraXController(
 
             val resBuilder = ResolutionSelector.Builder()
             val ratio = CherrygramCameraConfig.cameraAspectRatio
-            if (ratio == CherrygramCameraConfig.Camera4to3) {
+            if (previewOnlyMode || ratio == CherrygramCameraConfig.Camera4to3) {
                 resBuilder.setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
             } else if (ratio == CherrygramCameraConfig.Camera16to9) {
                 resBuilder.setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
@@ -218,18 +223,24 @@ class CameraXController(
                     surfaceProvider?.let { p.setSurfaceProvider(it) }
                 }
 
-            imageCapture = ImageCapture.Builder()
-                .setFlashMode(currentFlashMode)
-                .setTargetRotation(captureRotation)
-                .setResolutionSelector(resSelector)
-                .build()
+            camera = if (previewOnlyMode) {
+                imageCapture = null
+                videoCapture = null
+                provider.bindToLifecycle(lifecycleOwner, selector, preview)
+            } else {
+                imageCapture = ImageCapture.Builder()
+                    .setFlashMode(currentFlashMode)
+                    .setTargetRotation(captureRotation)
+                    .setResolutionSelector(resSelector)
+                    .build()
 
-            val recorder = Recorder.Builder()
-                .setQualitySelector(QualitySelector.from(Quality.HIGHEST))
-                .build()
-            videoCapture = VideoCapture.withOutput(recorder)
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(QualitySelector.from(Quality.HIGHEST))
+                    .build()
+                videoCapture = VideoCapture.withOutput(recorder)
 
-            camera = provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, videoCapture)
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, videoCapture)
+            }
             val boundCamera = camera
             if (boundCamera != null && currentZoomRatio > 0f) {
                 boundCamera.cameraControl.setZoomRatio(min(getMaxZoomRatio(), max(getMinZoomRatio(), currentZoomRatio)))
@@ -422,9 +433,16 @@ class CameraXController(
                     val duration = max(0L, System.currentTimeMillis() - startTime)
                     val thumb = File(path.parentFile, path.name + ".jpg")
                     try {
-                        val bmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+                        val retriever = android.media.MediaMetadataRetriever()
+                        retriever.setDataSource(path.absolutePath)
+                        val frame = retriever.getFrameAtTime(0L)
+                        retriever.release()
+                        val bmp = frame ?: Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
                         FileOutputStream(thumb).use { fos ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 80, fos)
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                        }
+                        if (frame != null) {
+                            bmp.recycle()
                         }
                     } catch (e: Exception) {
                         FileLog.e(e)

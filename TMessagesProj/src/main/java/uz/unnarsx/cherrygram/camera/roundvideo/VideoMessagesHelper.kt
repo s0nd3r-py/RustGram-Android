@@ -32,10 +32,12 @@ class VideoMessagesHelper {
         val provider = Preview.SurfaceProvider { request ->
             val size = request.resolution
             surfaceTexture.setDefaultBufferSize(size.width, size.height)
+            view.onCameraXPreviewSizeReady(size.width, size.height)
             val surface = Surface(surfaceTexture)
             request.provideSurface(surface, { r -> r.run() }) { surface.release() }
         }
         cameraXController = CameraXController(lifecycle, null, provider).apply {
+            setPreviewOnlyMode(true)
             initCamera(context, !CherrygramCameraConfig.rearCam, null)
         }
         lifecycle.start()

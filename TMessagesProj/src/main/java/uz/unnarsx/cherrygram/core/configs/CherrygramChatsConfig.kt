@@ -76,7 +76,7 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     /** Actions finish */
 
     /** Media start */
-    var recordMultiMic by sharedPreferences.boolean("CP_RecordMultiMic", true)
+    var recordMultiMic by sharedPreferences.boolean("RG_RecordMultiMic_v2", false)
     var recordInStereo by sharedPreferences.boolean("CP_RecordInStereo", false)
     var muteSystemSounds by sharedPreferences.boolean("CP_MuteSystemSounds", false)
     var voiceMessagesAutoPlay by sharedPreferences.boolean("CP_VoiceMessagesAutoPlay", true)

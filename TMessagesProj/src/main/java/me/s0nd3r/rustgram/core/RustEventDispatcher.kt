@@ -1,6 +1,7 @@
 package me.s0nd3r.rustgram.core
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
@@ -16,6 +17,7 @@ object RustEventDispatcher : RustCoreEventCallback {
     private val initialized = AtomicBoolean(false)
     private val nativeLoaded = AtomicBoolean(false)
     private val storagePaths = ConcurrentHashMap<Int, String>()
+    private val deletedVaultCache = LruCache<String, Boolean>(4096)
     private val dialogSortBufferTL = object : ThreadLocal<ByteBuffer>() {
         override fun initialValue(): ByteBuffer {
             return ByteBuffer.allocateDirect(4096 * 24).order(ByteOrder.LITTLE_ENDIAN)
@@ -844,6 +846,7 @@ object RustEventDispatcher : RustCoreEventCallback {
             val path = storagePaths[account]
             if (path != null) {
                 vaultRecordDeleted(account, dialogId, msgId, senderId, msgDate.toLong(), text, mediaKind)
+                deletedVaultCache.put("$account:$dialogId:$msgId", true)
             }
         } catch (_: Throwable) {
         }
@@ -851,11 +854,15 @@ object RustEventDispatcher : RustCoreEventCallback {
 
     @JvmStatic
     fun isMessageDeletedInVault(account: Int, dialogId: Long, msgId: Int): Boolean {
-        if (!initialized.get()) {
+        if (!initialized.get() || !storagePaths.containsKey(account)) {
             return false
         }
+        val key = "$account:$dialogId:$msgId"
+        deletedVaultCache.get(key)?.let { return it }
         return try {
-            vaultIsMessageDeleted(account, dialogId, msgId)
+            val deleted = vaultIsMessageDeleted(account, dialogId, msgId)
+            deletedVaultCache.put(key, deleted)
+            deleted
         } catch (_: Throwable) {
             false
         }

@@ -439,6 +439,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private ProfileGooeyView avatarGooey;
     private ProfileStoriesView storyView;
     public ProfileGiftsView giftsView;
+    private final float[] giftsOffset = new float[2];
+
+    private void getGiftsViewOffset(float[] out) {
+        float x = 0f, y = 0f;
+        View view = giftsView;
+        while (view != null && view != fragmentView) {
+            x += view.getX();
+            y += view.getY();
+            if (!(view.getParent() instanceof View)) {
+                break;
+            }
+            view = (View) view.getParent();
+            x -= view.getScrollX();
+            y -= view.getScrollY();
+        }
+        out[0] = x;
+        out[1] = y;
+    }
 
     private View scrimView = null;
     private Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG) {
@@ -1310,9 +1328,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private final Paint rustBannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rustScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rustBannerRect = new RectF();
-        private android.graphics.LinearGradient rustGradShader, rustTopScrimShader, rustBottomFadeShader;
+        private android.graphics.LinearGradient rustGradShader, rustTopScrimShader, rustBottomFadeShader, rustWideFadeShader;
         private android.graphics.RadialGradient rustAutoGlowShader;
         private int rustCachedW, rustCachedH, rustCachedBgColor, rustCachedC1, rustCachedC2;
+        private float rustWideCachedFadeTop = -1f, rustWideCachedBottom = -1f;
+        private int rustWideCachedBg = 0;
         private boolean rustCachedHasBmp, rustCachedDark;
 
         public void setBackgroundColorId(MessagesController.PeerColor peerColor, boolean animated) {
@@ -1630,20 +1650,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 final boolean wideFit = (long) bw * bannerH > (long) bh * w;
                                 if (wideFit && imageBottom < bannerH - dp(8)) {
                                     float fadeTop = Math.max(rustBannerRect.top, imageBottom - Math.max(dp(56), rustBannerRect.height() * 0.36f));
-                                    android.graphics.LinearGradient wideFade = new android.graphics.LinearGradient(
-                                            0, fadeTop, 0, imageBottom,
-                                            new int[]{
-                                                    ColorUtils.setAlphaComponent(bgTarget, 0),
-                                                    ColorUtils.setAlphaComponent(bgTarget, 18),
-                                                    ColorUtils.setAlphaComponent(bgTarget, 65),
-                                                    ColorUtils.setAlphaComponent(bgTarget, 136),
-                                                    ColorUtils.setAlphaComponent(bgTarget, 206),
-                                                    bgTarget
-                                            },
-                                            new float[]{0f, 0.20f, 0.40f, 0.62f, 0.82f, 1f},
-                                            Shader.TileMode.CLAMP
-                                    );
-                                    rustScrimPaint.setShader(wideFade);
+                                    if (rustWideFadeShader == null || rustWideCachedFadeTop != fadeTop
+                                            || rustWideCachedBottom != imageBottom || rustWideCachedBg != bgTarget) {
+                                        rustWideFadeShader = new android.graphics.LinearGradient(
+                                                0, fadeTop, 0, imageBottom,
+                                                new int[]{
+                                                        ColorUtils.setAlphaComponent(bgTarget, 0),
+                                                        ColorUtils.setAlphaComponent(bgTarget, 18),
+                                                        ColorUtils.setAlphaComponent(bgTarget, 65),
+                                                        ColorUtils.setAlphaComponent(bgTarget, 136),
+                                                        ColorUtils.setAlphaComponent(bgTarget, 206),
+                                                        bgTarget
+                                                },
+                                                new float[]{0f, 0.20f, 0.40f, 0.62f, 0.82f, 1f},
+                                                Shader.TileMode.CLAMP
+                                        );
+                                        rustWideCachedFadeTop = fadeTop;
+                                        rustWideCachedBottom = imageBottom;
+                                        rustWideCachedBg = bgTarget;
+                                    }
+                                    rustScrimPaint.setShader(rustWideFadeShader);
                                     canvas.drawRect(0, fadeTop, w, imageBottom, rustScrimPaint);
                                 } else {
                                     rustScrimPaint.setShader(rustBottomFadeShader);
@@ -3331,6 +3357,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 if (sharedMediaLayout != null && sharedMediaLayout.checkPinchToZoom(ev)) {
                     return true;
+                }
+                if (giftsView != null) {
+                    final boolean wasSpinning = giftsView.isSpinning();
+                    getGiftsViewOffset(giftsOffset);
+                    if (giftsView.onSpinTouchEvent(ev, ev.getX() - giftsOffset[0], ev.getY() - giftsOffset[1])) {
+                        if (!wasSpinning) {
+                            final MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                        }
+                        return true;
+                    }
                 }
                 if (avatarContainer2 != null && avatarContainer2.dispatchGiftTouch(ev)) {
                     return true;
@@ -6045,7 +6084,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         }
+        giftsView.setBubbles(true);
         avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        final View giftsFrontLayer = giftsView.getFrontLayer();
+        if (giftsFrontLayer != null) {
+            int frontIndex = avatarGooey != null ? (avatarContainer2.indexOfChild(avatarGooey) + 1) : -1;
+            if (frontIndex >= 0 && frontIndex <= avatarContainer2.getChildCount()) {
+                avatarContainer2.addView(giftsFrontLayer, frontIndex, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            } else {
+                avatarContainer2.addView(giftsFrontLayer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            }
+        }
         updateProfileData(true);
         fetchRustProfileBannerAndPresence(true);
 

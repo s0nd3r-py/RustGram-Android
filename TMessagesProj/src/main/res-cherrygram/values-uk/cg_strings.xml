@@ -583,6 +583,7 @@
     <string name="RG_Presence_PlayingGame">Грає</string>
     <string name="RG_Presence_ListeningMusic">Слухає музику</string>
     <string name="RG_Presence_ManualSubtitle">Користувацький статус</string>
+    <string name="RG_EditHistory">Історія змін</string>
     <string name="RG_BannerAndActivity">Банер та активність</string>
     <string name="RG_Banner_Header">Банер профілю</string>
     <string name="RG_Banner_Mode">Банер</string>

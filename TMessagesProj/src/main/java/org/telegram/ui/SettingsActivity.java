@@ -203,6 +203,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private View navigationBar;
     private View actionBarFadeView;
+    private me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer rustBannerRenderer;
 
     private int versionViewPressCount = 0;
 
@@ -227,7 +228,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.starBalanceUpdated)
-            .add(NotificationCenter.newSuggestionsAvailable);
+            .add(NotificationCenter.newSuggestionsAvailable)
+            .add(NotificationCenter.mainUserInfoChanged);
 
         if (arguments != null) {
             hasMainTabs = arguments.getBoolean("hasMainTabs", false);
@@ -260,6 +262,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             protected void dispatchDraw(Canvas canvas) {
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
+                if (rustBannerRenderer != null && rustBannerRenderer.getBannerVisible() && listView != null && (searchItem == null || !searchItem.isSearchFieldVisible2())) {
+                    int bannerH = Math.round(listView.getY() + top());
+                    if (bannerH > 0) {
+                        rustBannerRenderer.draw(canvas, getMeasuredWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1.0f);
+                    }
+                }
                 super.dispatchDraw(canvas);
                 glassEngine.invalidate();
                 if (!hasMainTabs) {
@@ -540,6 +548,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarFadeHeight(mSystemInsets.top);
         updateActionBarVisible(true, false);
 
+        if (rustBannerRenderer == null) {
+            rustBannerRenderer = new me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer();
+        }
+        rustBannerRenderer.bindSelf(currentAccount, contentView, true, this::updateColors);
+
         telegramSettingsHelper.bindViews(avatarTouchView, avatarView, cameraButton, imageUpdater, listView);
         telegramSettingsHelper.checkAvatarActions();
 
@@ -550,6 +563,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
+        if (rustBannerRenderer != null) {
+            rustBannerRenderer.release();
+        }
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -563,8 +579,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (listView != null) {
                 listView.adapter.update(true);
             }
-        } else if (id == NotificationCenter.updateInterfaces) {
+        } else if (id == NotificationCenter.updateInterfaces || id == NotificationCenter.mainUserInfoChanged) {
             setInfo();
+            if (rustBannerRenderer != null && contentView != null) {
+                rustBannerRenderer.bindSelf(currentAccount, contentView, id == NotificationCenter.mainUserInfoChanged, this::updateColors);
+                updateColors();
+            }
         } else if (id == NotificationCenter.newSuggestionsAvailable) {
             if (listView != null) {
                 listView.adapter.update(true);
@@ -606,8 +626,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private int lastNavigationBarColor;
 
     public void updateColors() {
-        titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        final boolean hasBannerOverlay = rustBannerRenderer != null && rustBannerRenderer.getBannerVisible() && rustBannerRenderer.getHasCustomMedia();
+        if (hasBannerOverlay) {
+            titleView.setTextColor(Color.WHITE);
+            titleView.setShadowLayer(dp(4), 0, dp(1), 0x88000000);
+            subtitleView.setTextColor(0xE0FFFFFF);
+            subtitleView.setShadowLayer(dp(3), 0, dp(1), 0x77000000);
+        } else {
+            titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            titleView.setShadowLayer(0f, 0f, 0f, 0);
+            subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+            subtitleView.setShadowLayer(0f, 0f, 0f, 0);
+        }
         searchItem.updateColor();
 
         final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
@@ -676,6 +706,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         super.onResume();
         if (listView.adapter != null) {
             listView.adapter.update(false);
+        }
+        if (rustBannerRenderer != null && contentView != null) {
+            rustBannerRenderer.bindSelf(currentAccount, contentView, false, this::updateColors);
+            updateColors();
         }
         telegramSettingsHelper.updateOtherItem();
     }

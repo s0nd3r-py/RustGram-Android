@@ -31,6 +31,54 @@ object CherrygramAppearanceConfig {
 
     private val sharedPreferences: SharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
 
+    @Volatile
+    private var migratedAccount0 = false
+
+    private fun activeAccountUid(): Long {
+        val account = UserConfig.selectedAccount
+        val uid = UserConfig.getInstance(account).getClientUserId()
+        if (uid > 0L && account == 0 && !migratedAccount0) {
+            migratedAccount0 = true
+            migrateLegacyBannerKeysIfNeeded(uid)
+        }
+        return uid
+    }
+
+    private fun scopedKey(base: String): String {
+        val uid = activeAccountUid()
+        return if (uid > 0L) "${base}_u$uid" else base
+    }
+
+    private fun migrateLegacyBannerKeysIfNeeded(uid: Long) {
+        val flag = "RG_AcctScopedMigrated_v1_u$uid"
+        if (sharedPreferences.getBoolean(flag, false)) return
+        val editor = sharedPreferences.edit().putBoolean(flag, true)
+        val keys = arrayOf(
+            "RG_WorkerTokUid_v1", "RG_WorkerToken_v1",
+            "RG_BannerMode_v1", "RG_BannerGrad1_v1", "RG_BannerGrad2_v1",
+            "RG_BannerTgDocId_v1", "RG_BannerTgHash_v1", "RG_BannerTgRef_v1",
+            "RG_BannerTgDc_v1", "RG_BannerTgSize_v1", "RG_BannerPreviewB64_v1",
+            "RG_BannerSvcMsgId_v1", "RG_BannerLocalPath_v1", "RG_BannerImageVer_v1",
+            "RG_BannerScale_v1", "RG_BannerOffsetX_v1", "RG_BannerOffsetY_v1",
+            "RG_SharePresence_v1", "RG_ShowOtherBanners_v1",
+            "RG_PresenceVoice_v1", "RG_PresenceGames_v1", "RG_PresenceMusic_v1",
+            "RG_PresenceExcludedGames_v1", "RG_PresenceExcludedMusic_v1"
+        )
+        for (k in keys) {
+            val target = "${k}_u$uid"
+            if (!sharedPreferences.contains(target) && sharedPreferences.contains(k)) {
+                when (val v = sharedPreferences.all[k]) {
+                    is String -> editor.putString(target, v)
+                    is Int -> editor.putInt(target, v)
+                    is Long -> editor.putLong(target, v)
+                    is Float -> editor.putFloat(target, v)
+                    is Boolean -> editor.putBoolean(target, v)
+                }
+            }
+        }
+        editor.apply()
+    }
+
     /** Header start */
     var centerTitle by sharedPreferences.boolean("AP_CenterTitle", true)
     var hideSearchFiled by sharedPreferences.boolean("AP_HideSearchField", true)
@@ -99,7 +147,7 @@ object CherrygramAppearanceConfig {
     const val CLAWD_COMPANION_AUTO = 0
     const val CLAWD_COMPANION_DM_ALWAYS = 1
     const val CLAWD_COMPANION_OFF = 2
-    var clawdCompanionMode by sharedPreferences.int("RG_ClawdCompanionMode_v2", CLAWD_COMPANION_DM_ALWAYS)
+    var clawdCompanionMode by sharedPreferences.int("RG_ClawdCompanionMode_v3", CLAWD_COMPANION_AUTO)
 
     fun isCompanionEnabledForDialog(dialogId: Long): Boolean {
         return sharedPreferences.getBoolean("RG_ClawdCompanionDlg_$dialogId", false)
@@ -112,38 +160,108 @@ object CherrygramAppearanceConfig {
     var petRealtimeSync by sharedPreferences.boolean("RG_PetRealtimeSync_v1", true)
     var petIdleOpacityPct by sharedPreferences.int("RG_PetIdleOpacity_v1", 100)
 
-    /** Profile Banner & Live Presence start */
+    /** Profile Banner & Live Presence start (strictly scoped per active account UID) */
     const val BANNER_MODE_AUTO = 0
     const val BANNER_MODE_CUSTOM = 1
     const val BANNER_MODE_OFF = 2
 
     var rustgramWorkerUrl by sharedPreferences.string("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL)
-    var cachedWorkerTokenUid by sharedPreferences.string("RG_WorkerTokUid_v1", "")
-    var cachedWorkerSessionToken by sharedPreferences.string("RG_WorkerToken_v1", "")
 
-    var profileBannerMode by sharedPreferences.int("RG_BannerMode_v1", BANNER_MODE_AUTO)
-    var bannerGradientHex1 by sharedPreferences.string("RG_BannerGrad1_v1", "#2C6FB8")
-    var bannerGradientHex2 by sharedPreferences.string("RG_BannerGrad2_v1", "#163B66")
-    var bannerTgDocId by sharedPreferences.string("RG_BannerTgDocId_v1", "")
-    var bannerTgAccessHash by sharedPreferences.string("RG_BannerTgHash_v1", "")
-    var bannerTgFileRefB64 by sharedPreferences.string("RG_BannerTgRef_v1", "")
-    var bannerTgDcId by sharedPreferences.int("RG_BannerTgDc_v1", 0)
-    var bannerTgDocSize by sharedPreferences.long("RG_BannerTgSize_v1", 0L)
-    var bannerPreviewB64 by sharedPreferences.string("RG_BannerPreviewB64_v1", "")
-    var bannerServiceMsgId by sharedPreferences.int("RG_BannerSvcMsgId_v1", 0)
-    var bannerLocalCachePath by sharedPreferences.string("RG_BannerLocalPath_v1", "")
-    var bannerImageVersion by sharedPreferences.string("RG_BannerImageVer_v1", "")
-    var bannerScale by sharedPreferences.float("RG_BannerScale_v1", 1.0f)
-    var bannerOffsetX by sharedPreferences.float("RG_BannerOffsetX_v1", 0.0f)
-    var bannerOffsetY by sharedPreferences.float("RG_BannerOffsetY_v1", 0.0f)
+    var cachedWorkerTokenUid: String
+        get() = sharedPreferences.getString(scopedKey("RG_WorkerTokUid_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerTokUid_v1"), v).apply()
 
-    var sharePresenceEnabled by sharedPreferences.boolean("RG_SharePresence_v1", true)
-    var showOtherBannersEnabled by sharedPreferences.boolean("RG_ShowOtherBanners_v1", true)
-    var presenceShareVoice by sharedPreferences.boolean("RG_PresenceVoice_v1", true)
-    var presenceShareGames by sharedPreferences.boolean("RG_PresenceGames_v1", true)
-    var presenceShareMusic by sharedPreferences.boolean("RG_PresenceMusic_v1", true)
-    var presenceExcludedGames by sharedPreferences.string("RG_PresenceExcludedGames_v1", "")
-    var presenceExcludedMusic by sharedPreferences.string("RG_PresenceExcludedMusic_v1", "")
+    var cachedWorkerSessionToken: String
+        get() = sharedPreferences.getString(scopedKey("RG_WorkerToken_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerToken_v1"), v).apply()
+
+    var profileBannerMode: Int
+        get() = sharedPreferences.getInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_AUTO)
+        set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerMode_v1"), v).apply()
+
+    var bannerGradientHex1: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerGrad1_v1"), "#2C6FB8") ?: "#2C6FB8"
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerGrad1_v1"), v).apply()
+
+    var bannerGradientHex2: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerGrad2_v1"), "#163B66") ?: "#163B66"
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerGrad2_v1"), v).apply()
+
+    var bannerTgDocId: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerTgDocId_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerTgDocId_v1"), v).apply()
+
+    var bannerTgAccessHash: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerTgHash_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerTgHash_v1"), v).apply()
+
+    var bannerTgFileRefB64: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerTgRef_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerTgRef_v1"), v).apply()
+
+    var bannerTgDcId: Int
+        get() = sharedPreferences.getInt(scopedKey("RG_BannerTgDc_v1"), 0)
+        set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerTgDc_v1"), v).apply()
+
+    var bannerTgDocSize: Long
+        get() = sharedPreferences.getLong(scopedKey("RG_BannerTgSize_v1"), 0L)
+        set(v) = sharedPreferences.edit().putLong(scopedKey("RG_BannerTgSize_v1"), v).apply()
+
+    var bannerPreviewB64: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerPreviewB64_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerPreviewB64_v1"), v).apply()
+
+    var bannerServiceMsgId: Int
+        get() = sharedPreferences.getInt(scopedKey("RG_BannerSvcMsgId_v1"), 0)
+        set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerSvcMsgId_v1"), v).apply()
+
+    var bannerLocalCachePath: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerLocalPath_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerLocalPath_v1"), v).apply()
+
+    var bannerImageVersion: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerImageVer_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerImageVer_v1"), v).apply()
+
+    var bannerScale: Float
+        get() = sharedPreferences.getFloat(scopedKey("RG_BannerScale_v1"), 1.0f)
+        set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerScale_v1"), v).apply()
+
+    var bannerOffsetX: Float
+        get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetX_v1"), 0.0f)
+        set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetX_v1"), v).apply()
+
+    var bannerOffsetY: Float
+        get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
+        set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetY_v1"), v).apply()
+
+    var sharePresenceEnabled: Boolean
+        get() = sharedPreferences.getBoolean(scopedKey("RG_SharePresence_v1"), true)
+        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_SharePresence_v1"), v).apply()
+
+    var showOtherBannersEnabled: Boolean
+        get() = sharedPreferences.getBoolean(scopedKey("RG_ShowOtherBanners_v1"), true)
+        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_ShowOtherBanners_v1"), v).apply()
+
+    var presenceShareVoice: Boolean
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceVoice_v1"), true)
+        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceVoice_v1"), v).apply()
+
+    var presenceShareGames: Boolean
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), true)
+        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceGames_v1"), v).apply()
+
+    var presenceShareMusic: Boolean
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), true)
+        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceMusic_v1"), v).apply()
+
+    var presenceExcludedGames: String
+        get() = sharedPreferences.getString(scopedKey("RG_PresenceExcludedGames_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_PresenceExcludedGames_v1"), v).apply()
+
+    var presenceExcludedMusic: String
+        get() = sharedPreferences.getString(scopedKey("RG_PresenceExcludedMusic_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_PresenceExcludedMusic_v1"), v).apply()
     /** Profile Banner & Live Presence finish */
     /** Appearance finish */
 
