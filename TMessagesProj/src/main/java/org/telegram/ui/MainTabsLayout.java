@@ -6,7 +6,6 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Build;
@@ -17,7 +16,6 @@ import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.graphics.ColorUtils;
 import androidx.dynamicanimation.animation.DynamicAnimation;
 import androidx.dynamicanimation.animation.FloatPropertyCompat;
 import androidx.dynamicanimation.animation.SpringAnimation;
@@ -323,17 +321,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
         if (drawCustomSelector) {
-            final int selectedColor = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
-            final boolean isDark = Theme.isCurrentThemeDark();
-            if (isForMainTabsCG) {
-                selectorPaint.setColor(isDark ? 0x16FFFFFF : 0x15000000);
-                selectorRimPaint.setStyle(Paint.Style.STROKE);
-                selectorRimPaint.setStrokeWidth(Math.max(1f, dp(0.6f)));
-                selectorRimPaint.setColor(isDark ? 0x22FFFFFF : 0x26FFFFFF);
-            } else {
-                selectorPaint.setColor(Theme.multAlpha(selectedColor, 0.09f));
-                selectorRimPaint.setColor(0);
-            }
+            selectorPaint.setColor(Theme.multAlpha(
+                    Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
         }
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
@@ -364,9 +353,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 }
                 final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
                 canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
-                if (isForMainTabsCG && Color.alpha(selectorRimPaint.getColor()) > 0) {
-                    canvas.drawRoundRect(selectorRectF, r, r, selectorRimPaint);
-                }
             }
         }
 
@@ -374,7 +360,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     }
 
     final Paint selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    final Paint selectorRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     final RectF selectorRectF = new RectF();
     final SpringAnimation scaleX = new SpringAnimation(this, DynamicAnimation.SCALE_X, 1f);
     final SpringAnimation scaleY = new SpringAnimation(this, DynamicAnimation.SCALE_Y, 1f);

@@ -129,31 +129,16 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.RG_ControlCenter_Title)));
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        controlCenterRow,
-                        0xFF1E9688, 0xFF0E6E63,
-                        R.drawable.settings_customize_filled_solar,
-                        getString(R.string.RG_ControlCenter_Title),
-                        getString(R.string.RG_ControlCenter_Desc),
-                        true
-                )
+                UItem.asButton(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title))
                 .slug("rg_control_center")
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        diagnosticsRow,
-                        0xFF5D6B7A, 0xFF36414D,
-                        R.drawable.bug_solar,
-                        getString(R.string.RG_Diagnostics_Title),
-                        getString(R.string.RG_Diagnostics_Desc),
-                        true
-                )
+                UItem.asButton(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title))
                 .slug("rg_diagnostics")
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_UI)));
-        Pair<Integer, Integer> colors = TelegramSettingsHelper.Helper.INSTANCE.getProfileButtonColor(getUserConfig().getCurrentUser(), true);
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         appearanceRow,
@@ -167,130 +152,56 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance)
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        bannerActivityRow,
-                        0xFF3E8BE8, 0xFF1D5BB5,
-                        R.drawable.msg_openprofile,
-                        getString(R.string.RG_BannerAndActivity),
-                        getString(R.string.RG_Banner_Header) + " · " + getString(R.string.RG_Presence_Header),
-                        true
-                )
+                UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
                 .slug("rg_banner_and_activity")
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        chatsRow, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
-                        R.drawable.settings_chats_filled_solar,
-                        getString(R.string.FilterChats),
-                        getString(R.string.CGP_Chats_Desc),
-                        true
-                )
+                UItem.asButton(chatsRow, R.drawable.settings_chats_filled_solar, getString(R.string.FilterChats))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats)
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        cameraRow,
-                        0xFFE54C7F, 0xFFA33156,
-                        R.drawable.settings_camera_filled_solar,
-                        getString(R.string.CP_Category_Camera),
-                        getString(R.string.CGP_Camera_Desc),
-                        true
-                )
+                UItem.asButton(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Behavior)));
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        generalRow,
-                        IconBackgroundColors.ORANGE_DEEP.bottom, IconBackgroundColors.RED.bottom,
-                        R.drawable.settings_filled_solar,
-                        getString(R.string.AP_Header_General),
-                        getString(R.string.CGP_General_Desc),
-                        true
-                )
+                UItem.asButton(generalRow, R.drawable.settings_filled_solar, getString(R.string.AP_Header_General))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General)
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        privacyRow,
-                        IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom,
-                        R.drawable.settings_privacy_solar_filled,
-                        getString(R.string.SettingsPrivacySecurity),
-                        getString(R.string.CGP_Privacy_Desc),
-                        true
-                )
+                UItem.asButton(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy)
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        experimentalRow,
-                        IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom,
-                        R.drawable.settings_tube_filled_solar,
-                        getString(R.string.EP_Category_Experimental),
-                        getString(R.string.CGP_Experimental_Desc),
-                        true
-                )
+                UItem.asButton(experimentalRow, R.drawable.settings_tube_filled_solar, getString(R.string.EP_Category_Experimental))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental)
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Engine)));
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        rustEngineRow,
-                        0xFFF48444, 0xFFC2410C,
-                        R.drawable.settings_filled_solar,
-                        getString(R.string.RG_Engine_Title),
-                        getString(R.string.RG_Engine_CategoryDesc),
-                        true
-                )
+                UItem.asButton(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title))
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        pluginsRow,
-                        IconBackgroundColors.BLUE_ALT.top, IconBackgroundColors.BLUE_ALT.bottom,
-                        R.drawable.settings_customize_filled_solar,
-                        getString(R.string.RG_Plugins_Title),
-                        getString(R.string.RG_Plugins_CategoryDesc),
-                        true
-                )
+                UItem.asButton(pluginsRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_Plugins_Title))
         );
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        botStudioRow,
-                        0xFF2B82E6, 0xFF1557B0,
-                        R.drawable.msg_bot,
-                        getString(R.string.RG_BotStudio_Title),
-                        getString(R.string.RG_BotStudio_Desc),
-                        true
-                )
+                UItem.asButton(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title))
                 .slug("rg_bot_studio")
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CGP_Header_About)));
         items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        aboutRow,
-                        0xFFF48444, 0xFFC2410C,
-                        R.drawable.settings_info_filled_solar,
-                        getString(R.string.CGP_Header_About),
-                        getString(R.string.CGP_Header_About_Desc),
-                        true
-                )
+                UItem.asButton(aboutRow, R.drawable.settings_info_filled_solar, getString(R.string.CGP_Header_About))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About)
         );
         if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
             items.add(UItem.asShadow(null));
             items.add(
-                    SettingsActivity.SettingCell.Factory.of(
-                            proxyRow,
-                            IconBackgroundColors.BLUE_DEEP.top, IconBackgroundColors.BLUE_DEEP.bottom,
-                            R.drawable.settings_language,
-                            getString(R.string.Proxy)
-                    )
+                    UItem.asButton(proxyRow, R.drawable.settings_language, getString(R.string.Proxy))
             );
         }
         items.add(UItem.asShadow(null));

@@ -134,6 +134,7 @@ pub enum ConnectionEvent {
 }
 
 pub const OUTBOUND_QUEUE_CAPACITY: usize = 256;
+const MAX_WRITE_BATCH_BYTES: usize = 256 * 1024;
 
 #[derive(Debug)]
 pub struct TaggedConnectionEvent {
@@ -151,7 +152,13 @@ pub enum ConnectionEventSink {
 
 impl ConnectionEventSink {
     #[inline]
-    fn try_emit(&self, dc_id: u32, conn_type: ConnectionType, conn_num: u8, event: ConnectionEvent) {
+    fn try_emit(
+        &self,
+        dc_id: u32,
+        conn_type: ConnectionType,
+        conn_num: u8,
+        event: ConnectionEvent,
+    ) {
         match self {
             Self::Direct(tx) => {
                 let _ = tx.try_send(event);
@@ -175,6 +182,11 @@ impl ConnectionEventSink {
         event: ConnectionEvent,
         cancel_rx: &mut watch::Receiver<bool>,
     ) -> bool {
+        // changed() only reports versions not yet seen by this receiver. Once
+        // cancellation was observed by another stage it must remain terminal.
+        if *cancel_rx.borrow() || cancel_rx.has_changed().is_err() {
+            return false;
+        }
         match self {
             Self::Direct(tx) => {
                 tokio::select! {
@@ -217,7 +229,13 @@ async fn emit_disconnect(
     };
     let _ = tokio::time::timeout(
         Duration::from_millis(200),
-        sink.emit_cancelable(params.dc_id, params.connection_type, params.connection_num, ev, cancel_rx),
+        sink.emit_cancelable(
+            params.dc_id,
+            params.connection_type,
+            params.connection_num,
+            ev,
+            cancel_rx,
+        ),
     )
     .await;
 }
@@ -335,7 +353,12 @@ impl Connection {
         self.outbound_tx = Some(outbound_tx);
         self.cancel_tx = Some(cancel_tx);
 
-        tgnet_runtime().spawn(run_connection_task(params, event_tx, outbound_rx, cancel_rx));
+        tgnet_runtime().spawn(run_connection_task(
+            params,
+            event_tx,
+            outbound_rx,
+            cancel_rx,
+        ));
     }
 
     pub fn send_packet(
@@ -442,7 +465,15 @@ async fn run_connection_task(
     } {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
-            emit_disconnect(&event_tx, &params, 1, e.raw_os_error().unwrap_or(-1), false, &mut cancel_rx).await;
+            emit_disconnect(
+                &event_tx,
+                &params,
+                1,
+                e.raw_os_error().unwrap_or(-1),
+                false,
+                &mut cancel_rx,
+            )
+            .await;
             return;
         }
         Err(_) => {
@@ -454,16 +485,17 @@ async fn run_connection_task(
     // If SOCKS5 proxy without MTProto secret is configured, run SOCKS5 CONNECT first.
     if let Some(ref proxy) = params.proxy {
         if proxy.is_active() && proxy.secret.is_empty() {
-            if socks5_handshake(
-                &mut stream,
-                proxy,
-                &params.target_ip,
-                params.target_port,
-                connect_timeout,
-            )
-            .await
-            .is_err()
-            {
+            let result = tokio::select! {
+                result = socks5_handshake(
+                    &mut stream,
+                    proxy,
+                    &params.target_ip,
+                    params.target_port,
+                    connect_timeout,
+                ) => result,
+                _ = cancel_rx.changed() => return,
+            };
+            if result.is_err() {
                 emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                 return;
             }
@@ -474,14 +506,18 @@ async fn run_connection_task(
     let mut pending_plain_rx = Vec::new();
     if let Some((ref mut framer, ref domain)) = tls_setup {
         let hello = framer.build_client_hello(domain, params.current_time_sec);
-        if stream.write_all(&hello).await.is_err() {
+        if tokio::select! {
+            result = tokio::time::timeout(connect_timeout, stream.write_all(&hello)) => !matches!(result, Ok(Ok(()))),
+            _ = cancel_rx.changed() => return,
+        } {
             emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
+        let hello_deadline = tokio::time::Instant::now() + connect_timeout;
         let mut tmp = [0u8; 4096];
         loop {
             let n = match tokio::select! {
-                res = tokio::time::timeout(connect_timeout, stream.read(&mut tmp)) => res,
+                res = tokio::time::timeout_at(hello_deadline, stream.read(&mut tmp)) => res,
                 _ = cancel_rx.changed() => return,
             } {
                 Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
@@ -496,7 +532,8 @@ async fn run_connection_task(
                         match framer.unwrap_incoming(&leftover) {
                             Ok(app) => pending_plain_rx.extend_from_slice(&app),
                             Err(_) => {
-                                emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
+                                emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx)
+                                    .await;
                                 return;
                             }
                         }
@@ -505,7 +542,8 @@ async fn run_connection_task(
                 }
                 Ok(None) => continue,
                 Err(e) => {
-                    let mismatch = matches!(e, TgNetError::Protocol(ref msg) if msg.contains("HMAC"));
+                    let mismatch =
+                        matches!(e, TgNetError::Protocol(ref msg) if msg.contains("HMAC"));
                     emit_disconnect(&event_tx, &params, 1, -1, mismatch, &mut cancel_rx).await;
                     return;
                 }
@@ -515,7 +553,16 @@ async fn run_connection_task(
 
     let token = next_connection_token();
     if !event_tx
-        .emit_cancelable(dc_id, conn_type, conn_num, ConnectionEvent::Connected { generation: gen, token }, &mut cancel_rx)
+        .emit_cancelable(
+            dc_id,
+            conn_type,
+            conn_num,
+            ConnectionEvent::Connected {
+                generation: gen,
+                token,
+            },
+            &mut cancel_rx,
+        )
         .await
     {
         return;
@@ -531,9 +578,16 @@ async fn run_connection_task(
 
     let mut frames_scratch = Vec::with_capacity(8);
     if !pending_plain_rx.is_empty() {
-        if dispatch_decoded_frames(&mut transport, &pending_plain_rx, &params, &event_tx, &mut frames_scratch, &mut cancel_rx)
-            .await
-            .is_err()
+        if dispatch_decoded_frames(
+            &mut transport,
+            &pending_plain_rx,
+            &params,
+            &event_tx,
+            &mut frames_scratch,
+            &mut cancel_rx,
+        )
+        .await
+        .is_err()
         {
             emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
@@ -541,20 +595,32 @@ async fn run_connection_task(
     }
 
     let (mut reader, mut writer) = stream.into_split();
-    let buf_cap = if is_media { 128 * 1024 } else { READ_BUFFER_SIZE.min(64 * 1024) };
+    let buf_cap = if is_media {
+        128 * 1024
+    } else {
+        READ_BUFFER_SIZE.min(64 * 1024)
+    };
     let mut read_buf = vec![0u8; buf_cap];
     let mut write_buf = Vec::with_capacity(16 * 1024);
     let mut tls_write_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
     let mut tls_read_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
     let mut tls_framer = tls_setup.map(|(f, _)| f);
+    let mut write_pos = 0;
 
     loop {
+        if *cancel_rx.borrow() {
+            return;
+        }
+        let write_len = if tls_framer.is_some() {
+            tls_write_buf.len()
+        } else {
+            write_buf.len()
+        };
         tokio::select! {
-            biased;
             _ = cancel_rx.changed() => {
                 return;
             }
-            maybe_pkt = outbound_rx.recv() => {
+            maybe_pkt = outbound_rx.recv(), if write_pos == write_len => {
                 let Some(first_pkt) = maybe_pkt else {
                     return;
                 };
@@ -565,8 +631,12 @@ async fn run_connection_task(
                     first_pkt.report_ack,
                     first_pkt.encrypted_mtproto,
                 );
-                // Coalesce up to 15 additional ready packets into one write syscall.
+                // Coalesce small packets without encrypting a whole upload queue
+                // before the socket gets a chance to receive or cancel.
                 for _ in 0..15 {
+                    if write_buf.len() >= MAX_WRITE_BATCH_BYTES {
+                        break;
+                    }
                     match outbound_rx.try_recv() {
                         Ok(next_pkt) => {
                             transport.encode_packet_into(
@@ -579,28 +649,30 @@ async fn run_connection_task(
                         Err(_) => break,
                     }
                 }
-                let to_send: &[u8] = if let Some(ref mut framer) = tls_framer {
+                if let Some(ref mut framer) = tls_framer {
                     tls_write_buf.clear();
                     framer.wrap_outgoing_into(&write_buf, &mut tls_write_buf);
-                    &tls_write_buf
-                } else {
-                    &write_buf
-                };
-                if writer.write_all(to_send).await.is_err() {
-                    emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
-                    return;
                 }
-                event_tx.try_emit(
-                    dc_id,
-                    conn_type,
-                    conn_num,
-                    ConnectionEvent::BytesSent {
-                        amount: to_send.len() as i32,
-                        network_type: net_type,
-                    },
-                );
-                if write_buf.capacity() > 256 * 1024 {
-                    write_buf.shrink_to(32 * 1024);
+                // Keep partially written bytes until the socket becomes writable.
+                // The select loop can still receive replies and cancellation.
+                write_pos = 0;
+            }
+            write_res = async {
+                let pending = if tls_framer.is_some() { &tls_write_buf } else { &write_buf };
+                writer.write(&pending[write_pos..]).await
+            }, if write_pos < write_len => {
+                match write_res {
+                    Ok(0) | Err(_) => {
+                        emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
+                        return;
+                    }
+                    Ok(n) => {
+                        write_pos += n;
+                        event_tx.try_emit(dc_id, conn_type, conn_num, ConnectionEvent::BytesSent {
+                            amount: n as i32,
+                            network_type: net_type,
+                        });
+                    }
                 }
             }
             read_res = reader.read(&mut read_buf) => {
@@ -684,10 +756,18 @@ async fn dispatch_decoded_frames(
             },
         };
         if !event_tx
-            .emit_cancelable(params.dc_id, params.connection_type, params.connection_num, ev, cancel_rx)
+            .emit_cancelable(
+                params.dc_id,
+                params.connection_type,
+                params.connection_num,
+                ev,
+                cancel_rx,
+            )
             .await
         {
-            return Err(TgNetError::Io("connection cancelled or actor stopped".into()));
+            return Err(TgNetError::Io(
+                "connection cancelled or actor stopped".into(),
+            ));
         }
     }
     Ok(())
@@ -711,20 +791,38 @@ async fn resolve_endpoint(
                 reply: tx,
             };
             if event_tx
-                .emit_cancelable(params.dc_id, params.connection_type, params.connection_num, ev, cancel_rx)
+                .emit_cancelable(
+                    params.dc_id,
+                    params.connection_type,
+                    params.connection_num,
+                    ev,
+                    cancel_rx,
+                )
                 .await
             {
-                if let Ok(Ok(Some(resolved))) =
-                    tokio::time::timeout(Duration::from_secs(10), rx).await
-                {
+                let resolved = tokio::select! {
+                    result = tokio::time::timeout(Duration::from_secs(10), rx) => result,
+                    _ = cancel_rx.changed() => return Err(TgNetError::Io("connection cancelled".into())),
+                };
+                if let Ok(Ok(Some(resolved))) = resolved {
                     if let Ok(ip) = resolved.parse::<IpAddr>() {
                         return Ok(SocketAddr::new(ip, proxy.port));
                     }
                 }
+            } else {
+                return Err(TgNetError::Io(
+                    "connection cancelled or actor stopped".into(),
+                ));
             }
             // Fallback to OS async resolver if delegate did not answer.
-            if let Ok(mut addrs) = tokio::net::lookup_host((proxy.address.as_str(), proxy.port)).await
-            {
+            let resolved = tokio::select! {
+                result = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    tokio::net::lookup_host((proxy.address.as_str(), proxy.port)),
+                ) => result,
+                _ = cancel_rx.changed() => return Err(TgNetError::Io("connection cancelled".into())),
+            };
+            if let Ok(Ok(mut addrs)) = resolved {
                 if let Some(first) = addrs.next() {
                     return Ok(first);
                 }
@@ -744,6 +842,20 @@ async fn socks5_handshake(
     target_port: u16,
     timeout: Duration,
 ) -> Result<(), TgNetError> {
+    tokio::time::timeout(
+        timeout,
+        socks5_negotiate(stream, proxy, target_ip, target_port),
+    )
+    .await
+    .map_err(|_| TgNetError::Io("socks5 handshake timeout".into()))?
+}
+
+async fn socks5_negotiate(
+    stream: &mut TcpStream,
+    proxy: &ProxyConfig,
+    target_ip: &str,
+    target_port: u16,
+) -> Result<(), TgNetError> {
     let greeting = build_socks5_greeting();
     stream
         .write_all(&greeting)
@@ -751,11 +863,14 @@ async fn socks5_handshake(
         .map_err(|e| TgNetError::Io(e.to_string()))?;
 
     let mut resp = [0u8; 2];
-    tokio::time::timeout(timeout, stream.read_exact(&mut resp))
+    stream
+        .read_exact(&mut resp)
         .await
-        .map_err(|_| TgNetError::Io("socks5 greeting timeout".into()))?
         .map_err(|e| TgNetError::Io(e.to_string()))?;
 
+    if resp[0] != 0x05 {
+        return Err(TgNetError::Protocol("invalid socks5 version".into()));
+    }
     match resp[1] {
         0x00 => {}
         0x02 => {
@@ -765,15 +880,19 @@ async fn socks5_handshake(
                 .await
                 .map_err(|e| TgNetError::Io(e.to_string()))?;
             let mut auth_resp = [0u8; 2];
-            tokio::time::timeout(timeout, stream.read_exact(&mut auth_resp))
+            stream
+                .read_exact(&mut auth_resp)
                 .await
-                .map_err(|_| TgNetError::Io("socks5 auth timeout".into()))?
                 .map_err(|e| TgNetError::Io(e.to_string()))?;
-            if auth_resp[1] != 0x00 {
+            if auth_resp != [0x01, 0x00] {
                 return Err(TgNetError::Protocol("socks5 auth failed".into()));
             }
         }
-        _ => return Err(TgNetError::Protocol("socks5 unsupported auth method".into())),
+        _ => {
+            return Err(TgNetError::Protocol(
+                "socks5 unsupported auth method".into(),
+            ))
+        }
     }
 
     let req = build_socks5_connect(target_ip, target_port)?;
@@ -783,10 +902,13 @@ async fn socks5_handshake(
         .map_err(|e| TgNetError::Io(e.to_string()))?;
 
     let mut connect_hdr = [0u8; 4];
-    tokio::time::timeout(timeout, stream.read_exact(&mut connect_hdr))
+    stream
+        .read_exact(&mut connect_hdr)
         .await
-        .map_err(|_| TgNetError::Io("socks5 connect timeout".into()))?
         .map_err(|e| TgNetError::Io(e.to_string()))?;
+    if connect_hdr[0] != 0x05 || connect_hdr[2] != 0x00 {
+        return Err(TgNetError::Protocol("invalid socks5 connect header".into()));
+    }
     if connect_hdr[1] != 0x00 {
         return Err(TgNetError::Protocol(format!(
             "socks5 connect status 0x{:02x}",
@@ -804,7 +926,7 @@ async fn socks5_handshake(
                 .map_err(|e| TgNetError::Io(e.to_string()))?;
             usize::from(len_b[0]) + 2
         }
-        _ => 4 + 2,
+        _ => return Err(TgNetError::Protocol("invalid socks5 address type".into())),
     };
     let mut tail = [0u8; 260];
     let n = tail_len.min(tail.len());
@@ -821,4 +943,264 @@ pub fn make_packet_buffer(data: &[u8]) -> PooledBuffer {
     let _ = b.write_bytes(data);
     b.flip();
     b
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    fn proxy(port: u16) -> ProxyConfig {
+        ProxyConfig {
+            address: "127.0.0.1".into(),
+            port,
+            username: String::new(),
+            password: String::new(),
+            secret: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn already_observed_cancellation_prevents_more_events() {
+        let (events_tx, mut events_rx) = mpsc::channel(1);
+        let sink = ConnectionEventSink::Direct(events_tx);
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        cancel_tx.send(true).unwrap();
+        cancel_rx.changed().await.unwrap();
+        assert!(
+            !sink
+                .emit_cancelable(
+                    2,
+                    ConnectionType::Generic,
+                    0,
+                    ConnectionEvent::Connected {
+                        generation: 1,
+                        token: 1
+                    },
+                    &mut cancel_rx,
+                )
+                .await
+        );
+        assert!(events_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn queued_upload_bytes_survive_interleaved_reads() {
+        use super::super::transport::Aes256CtrStream;
+
+        const PACKET_BYTES: usize = 1024 * 1024;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut init = [0u8; 64];
+            socket.read_exact(&mut init).await.unwrap();
+            let mut decrypt = Aes256CtrStream::new(
+                init[8..40].try_into().unwrap(),
+                init[40..56].try_into().unwrap(),
+            );
+            decrypt.apply_keystream(&mut [0; 64]);
+            let reversed: Vec<u8> = init[8..56].iter().rev().copied().collect();
+            let mut encrypt = Aes256CtrStream::new(
+                reversed[..32].try_into().unwrap(),
+                reversed[32..].try_into().unwrap(),
+            );
+            let mut chunk = [0u8; 1023];
+            for packet_index in 0..4u8 {
+                let mut header = [0; 4];
+                socket.read_exact(&mut header).await.unwrap();
+                decrypt.apply_keystream(&mut header);
+                assert_eq!(
+                    u32::from_le_bytes(header),
+                    ((PACKET_BYTES as u32 / 4) << 8) | 0x7f
+                );
+                let mut reply = [1, packet_index, 1, 2, 3];
+                encrypt.apply_keystream(&mut reply);
+                socket.write_all(&reply).await.unwrap();
+                let mut offset = 0;
+                while offset < PACKET_BYTES {
+                    let remaining = (PACKET_BYTES - offset).min(chunk.len());
+                    let count = socket.read(&mut chunk[..remaining]).await.unwrap();
+                    assert_ne!(count, 0);
+                    decrypt.apply_keystream(&mut chunk[..count]);
+                    for (index, byte) in chunk[..count].iter().enumerate() {
+                        assert_eq!(*byte, packet_index.wrapping_add((offset + index) as u8));
+                    }
+                    offset += count;
+                }
+            }
+        });
+        let params = ConnectParams {
+            dc_id: 2,
+            connection_type: ConnectionType::Generic,
+            connection_num: 0,
+            generation: 1,
+            target_ip: "127.0.0.1".into(),
+            target_port: address.port(),
+            dc_secret: Vec::new(),
+            test_backend: false,
+            network_type: 1,
+            current_time_sec: 1700000000,
+            timeout_secs: 4,
+            proxy: None,
+        };
+        let (events_tx, mut events_rx) = mpsc::channel(64);
+        let (packets_tx, packets_rx) = mpsc::channel(16);
+        for packet_index in 0..4u8 {
+            let payload: Vec<u8> = (0..PACKET_BYTES)
+                .map(|i| packet_index.wrapping_add(i as u8))
+                .collect();
+            packets_tx
+                .send(OutboundPacket {
+                    data: make_packet_buffer(&payload),
+                    report_ack: false,
+                    encrypted_mtproto: true,
+                })
+                .await
+                .unwrap();
+        }
+        let (_cancel_tx, cancel_rx) = watch::channel(false);
+        let task = tokio::spawn(run_connection_task(
+            params,
+            ConnectionEventSink::Direct(events_tx),
+            packets_rx,
+            cancel_rx,
+        ));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let mut replies = 0;
+            while let Some(event) = events_rx.recv().await {
+                if let ConnectionEvent::Packet { buffer, .. } = event {
+                    assert_eq!(buffer.as_bytes(), &[replies, 1, 2, 3]);
+                    replies += 1;
+                }
+            }
+            assert_eq!(replies, 4);
+            task.await.unwrap();
+            server.await.unwrap();
+        })
+        .await
+        .expect("full duplex upload must finish without dropped or repeated bytes");
+    }
+
+    #[tokio::test]
+    async fn socks5_incomplete_address_tail_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release_tx, release_rx) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut greeting = [0; 4];
+            socket.read_exact(&mut greeting).await.unwrap();
+            socket.write_all(&[5, 0]).await.unwrap();
+            let mut request = [0; 10];
+            socket.read_exact(&mut request).await.unwrap();
+            // Valid CONNECT header, but the proxy never sends its domain length.
+            socket.write_all(&[5, 0, 0, 3]).await.unwrap();
+            let _ = release_rx.await;
+        });
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            socks5_handshake(
+                &mut stream,
+                &proxy(address.port()),
+                "127.0.0.1",
+                443,
+                Duration::from_millis(100),
+            ),
+        )
+        .await
+        .expect("handshake must not hang on a partial reply");
+        assert!(matches!(result, Err(TgNetError::Io(message)) if message.contains("timeout")));
+        let _ = release_tx.send(());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn socks5_rejects_invalid_version() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut greeting = [0; 4];
+            socket.read_exact(&mut greeting).await.unwrap();
+            socket.write_all(&[4, 0]).await.unwrap();
+        });
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        assert!(
+            matches!(socks5_handshake(&mut stream, &proxy(address.port()), "127.0.0.1", 443, Duration::from_secs(1)).await,
+            Err(TgNetError::Protocol(message)) if message.contains("version"))
+        );
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn reply_is_received_while_large_upload_is_backpressured() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release_tx, release_rx) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut init = [0; 64];
+            socket.read_exact(&mut init).await.unwrap();
+            let reversed: Vec<u8> = init[8..56].iter().rev().copied().collect();
+            let mut cipher = super::super::transport::Aes256CtrStream::new(
+                reversed[..32].try_into().unwrap(),
+                reversed[32..].try_into().unwrap(),
+            );
+            let mut reply = [1, b'P', b'O', b'N', b'G'];
+            cipher.apply_keystream(&mut reply);
+            socket.write_all(&reply).await.unwrap();
+            // Stop reading: the upload cannot finish until the reply is dispatched.
+            let _ = release_rx.await;
+        });
+        let params = ConnectParams {
+            dc_id: 2,
+            connection_type: ConnectionType::Generic,
+            connection_num: 0,
+            generation: 1,
+            target_ip: "127.0.0.1".into(),
+            target_port: address.port(),
+            dc_secret: Vec::new(),
+            test_backend: false,
+            network_type: 1,
+            current_time_sec: 1700000000,
+            timeout_secs: 4,
+            proxy: None,
+        };
+        let (events_tx, mut events_rx) = mpsc::channel(64);
+        let (packets_tx, packets_rx) = mpsc::channel(16);
+        for _ in 0..8 {
+            packets_tx
+                .send(OutboundPacket {
+                    data: make_packet_buffer(&vec![0; 1024 * 1024]),
+                    report_ack: false,
+                    encrypted_mtproto: true,
+                })
+                .await
+                .unwrap();
+        }
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let task = tokio::spawn(run_connection_task(
+            params,
+            ConnectionEventSink::Direct(events_tx),
+            packets_rx,
+            cancel_rx,
+        ));
+        let received = tokio::time::timeout(Duration::from_secs(5), async {
+            while let Some(event) = events_rx.recv().await {
+                if let ConnectionEvent::Packet { buffer, .. } = event {
+                    assert_eq!(buffer.as_bytes(), b"PONG");
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        let _ = cancel_tx.send(true);
+        let _ = release_tx.send(());
+        task.await.unwrap();
+        server.await.unwrap();
+        assert!(received.expect("upload must not block reading the reply"));
+    }
 }

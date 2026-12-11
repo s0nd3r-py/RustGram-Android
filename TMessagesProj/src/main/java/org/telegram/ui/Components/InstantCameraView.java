@@ -4465,7 +4465,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         return zoomControlView;
     }
 
-    @Override
     public void onCameraXPreviewSizeReady(int width, int height) {
         if (width <= 0 || height <= 0) {
             return;

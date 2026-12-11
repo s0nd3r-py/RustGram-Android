@@ -159,9 +159,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
-            final boolean isDark = Theme.isCurrentThemeDark();
-            final int pocketColor = isDark ? 0x16FFFFFF : 0x15000000;
-            paintCounterBackground.setColor(Theme.multAlpha(pocketColor, alpha));
+            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             tmpRectF.inset(dpf2(2.5f), dpf2(3.5f));
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
@@ -243,7 +241,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         isSelectedAnimator.setValue(selected, animated);
         checkPlayAnimation(animated);
 
-        textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
+        // Keep the label width stable while changing tabs; selection is conveyed by color.
     }
 
     public boolean isTabSelected() {

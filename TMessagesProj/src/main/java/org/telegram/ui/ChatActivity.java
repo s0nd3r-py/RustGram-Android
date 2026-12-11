@@ -48642,7 +48642,7 @@ public class ChatActivity extends BaseFragment implements
             StringBuilder sb = new StringBuilder();
             if (msg.messageOwner.edit_date > 0) {
                 sb.append("Последнее изменение: ")
-                        .append(LocaleController.formatDateTime(msg.messageOwner.edit_date))
+                        .append(LocaleController.formatDateTime(msg.messageOwner.edit_date, false))
                         .append("\n\n");
             }
             sb.append("Предыдущие версии ещё не зафиксированы в локальном хранилище (сохраняются при редактировании в реальном времени, когда RustGram активен).");

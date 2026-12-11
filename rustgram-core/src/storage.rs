@@ -3,7 +3,7 @@ use crate::runtime::{emit_notification, is_ui_scrolling};
 use dashmap::DashMap;
 use moka::sync::Cache;
 use rusqlite::{params, Connection, OpenFlags};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
@@ -11,6 +11,29 @@ use std::thread;
 use std::time::Duration;
 
 const MAX_MESSAGES_PER_DIALOG: usize = 250;
+
+/// Merge a batch without re-sorting and re-locking the hot history for every
+/// message. Old pages must never evict newer messages from the bounded cache.
+fn merge_message_batch(ring: &mut VecDeque<CachedMessage>, messages: &[&CachedMessage]) {
+    let mut latest = HashMap::with_capacity(messages.len());
+    for &message in messages {
+        // The last occurrence in a batch contains the newest version.
+        latest.insert(message.message_id, message);
+    }
+    let mut updates: Vec<_> = latest.values().copied().collect();
+    if updates.len() > MAX_MESSAGES_PER_DIALOG {
+        updates.select_nth_unstable_by(MAX_MESSAGES_PER_DIALOG - 1, |a, b| {
+            b.message_id.cmp(&a.message_id)
+        });
+        updates.truncate(MAX_MESSAGES_PER_DIALOG);
+    }
+    ring.retain(|message| !latest.contains_key(&message.message_id));
+    // At most 250 incoming payloads are cloned, including for a large import.
+    ring.extend(updates.into_iter().cloned());
+    ring.make_contiguous()
+        .sort_unstable_by(|a, b| b.message_id.cmp(&a.message_id));
+    ring.truncate(MAX_MESSAGES_PER_DIALOG);
+}
 
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct CachedDialog {
@@ -355,7 +378,9 @@ impl AccountStorage {
             self.l1_hits.fetch_add(1, Ordering::Relaxed);
             let mut items: Vec<CachedDialog> =
                 self.dialogs_l1.iter().map(|e| e.value().clone()).collect();
-            items.sort_unstable_by(|a, b| b.date.cmp(&a.date).then(b.top_message.cmp(&a.top_message)));
+            items.sort_unstable_by(|a, b| {
+                b.date.cmp(&a.date).then(b.top_message.cmp(&a.top_message))
+            });
             items.truncate(limit as usize);
             return Ok(items);
         }
@@ -391,21 +416,21 @@ impl AccountStorage {
         if messages.is_empty() {
             return Ok(());
         }
-        for msg in &messages {
-            let ring = self
-                .messages_l1
-                .get_with(msg.dialog_id, || Arc::new(RwLock::new(VecDeque::with_capacity(MAX_MESSAGES_PER_DIALOG))));
+        let mut by_dialog: HashMap<i64, Vec<&CachedMessage>> = HashMap::new();
+        for message in &messages {
+            by_dialog
+                .entry(message.dialog_id)
+                .or_default()
+                .push(message);
+        }
+        for (dialog_id, batch) in by_dialog {
+            let ring = self.messages_l1.get_with(dialog_id, || {
+                Arc::new(RwLock::new(VecDeque::with_capacity(
+                    MAX_MESSAGES_PER_DIALOG,
+                )))
+            });
             if let Ok(mut guard) = ring.write() {
-                if let Some(pos) = guard.iter().position(|m| m.message_id == msg.message_id) {
-                    guard[pos] = msg.clone();
-                } else {
-                    if guard.len() >= MAX_MESSAGES_PER_DIALOG {
-                        guard.pop_back();
-                    }
-                    guard.push_front(msg.clone());
-                    let slice = guard.make_contiguous();
-                    slice.sort_unstable_by(|a, b| b.message_id.cmp(&a.message_id));
-                }
+                merge_message_batch(&mut guard, &batch);
             };
         }
         self.writer_tx
@@ -415,7 +440,12 @@ impl AccountStorage {
             })
     }
 
-    pub fn get_messages(&self, dialog_id: i64, limit: u32, max_id: i32) -> RustResult<Vec<CachedMessage>> {
+    pub fn get_messages(
+        &self,
+        dialog_id: i64,
+        limit: u32,
+        max_id: i32,
+    ) -> RustResult<Vec<CachedMessage>> {
         if max_id == 0 || max_id == i32::MAX {
             if let Some(ring) = self.messages_l1.get(&dialog_id) {
                 if let Ok(guard) = ring.read() {
@@ -454,9 +484,11 @@ impl AccountStorage {
             out.push(row?);
         }
         if !out.is_empty() && (max_id == 0 || max_id == i32::MAX) {
-            let ring = self
-                .messages_l1
-                .get_with(dialog_id, || Arc::new(RwLock::new(VecDeque::with_capacity(MAX_MESSAGES_PER_DIALOG))));
+            let ring = self.messages_l1.get_with(dialog_id, || {
+                Arc::new(RwLock::new(VecDeque::with_capacity(
+                    MAX_MESSAGES_PER_DIALOG,
+                )))
+            });
             if let Ok(mut guard) = ring.write() {
                 guard.clear();
                 for msg in out.iter().take(MAX_MESSAGES_PER_DIALOG) {
@@ -488,7 +520,11 @@ impl AccountStorage {
 
     pub fn get_user_with_status(&self, user_id: i64) -> Option<(Vec<u8>, i32)> {
         let raw = self.users_l1.get(&user_id)?;
-        let status = self.user_status_l1.get(&user_id).map(|v| *v.value()).unwrap_or(0);
+        let status = self
+            .user_status_l1
+            .get(&user_id)
+            .map(|v| *v.value())
+            .unwrap_or(0);
         self.l1_hits.fetch_add(1, Ordering::Relaxed);
         Some((raw, status))
     }
@@ -574,7 +610,13 @@ impl AccountStorage {
             })
     }
 
-    pub fn index_message_text(&self, dialog_id: i64, message_id: i32, date: i32, text: String) -> RustResult<()> {
+    pub fn index_message_text(
+        &self,
+        dialog_id: i64,
+        message_id: i32,
+        date: i32,
+        text: String,
+    ) -> RustResult<()> {
         if text.is_empty() {
             return Ok(());
         }
@@ -719,5 +761,51 @@ impl AccountStorage {
 impl Drop for AccountStorage {
     fn drop(&mut self) {
         let _ = self.writer_tx.try_send(WriteOp::Shutdown);
+    }
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+
+    fn message(id: i32, text: &str) -> CachedMessage {
+        CachedMessage {
+            dialog_id: 42,
+            message_id: id,
+            date: id,
+            flags: 0,
+            text: text.into(),
+            raw_tl: id.to_le_bytes().to_vec(),
+        }
+    }
+
+    #[test]
+    fn loading_older_pages_keeps_the_newest_hot_messages() {
+        let mut ring: VecDeque<_> = (751..=1000).rev().map(|id| message(id, "new")).collect();
+        let older = message(700, "old page");
+        merge_message_batch(&mut ring, &[&older]);
+        assert_eq!(ring.len(), MAX_MESSAGES_PER_DIALOG);
+        assert_eq!(ring.front().unwrap().message_id, 1000);
+        assert_eq!(ring.back().unwrap().message_id, 751);
+        assert!(!ring.iter().any(|message| message.message_id == 700));
+    }
+
+    #[test]
+    fn merged_message_batch_deduplicates_edits_and_bounds_large_imports() {
+        let mut ring = VecDeque::from([message(600, "cached"), message(400, "old")]);
+        let mut incoming: Vec<_> = (1..=500).rev().map(|id| message(id, "import")).collect();
+        incoming.push(message(400, "edited"));
+        let references: Vec<_> = incoming.iter().collect();
+        merge_message_batch(&mut ring, &references);
+        let ids: Vec<_> = ring.iter().map(|message| message.message_id).collect();
+        let mut expected = vec![600];
+        expected.extend((252..=500).rev());
+        assert_eq!(ids, expected);
+        let edited = ring
+            .iter()
+            .find(|message| message.message_id == 400)
+            .unwrap();
+        assert_eq!(edited.text, "edited");
+        assert_eq!(edited.raw_tl, 400i32.to_le_bytes());
     }
 }

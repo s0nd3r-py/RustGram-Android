@@ -119,7 +119,8 @@ fn derive_key_with_secret(key32: &[u8], secret: Option<&[u8]>) -> [u8; 32] {
         out.copy_from_slice(key32);
         return out;
     }
-    let slice = if secret_bytes.len() >= 17 && (secret_bytes[0] == 0xdd || secret_bytes[0] == 0xee) {
+    let slice = if secret_bytes.len() >= 17 && (secret_bytes[0] == 0xdd || secret_bytes[0] == 0xee)
+    {
         &secret_bytes[1..17]
     } else {
         &secret_bytes[..secret_bytes.len().min(16)]
@@ -224,7 +225,12 @@ impl ObfuscatedTransport {
         }
     }
 
-    pub fn encode_packet(&mut self, payload: &mut [u8], report_ack: bool, encrypted_mtproto: bool) -> Vec<u8> {
+    pub fn encode_packet(
+        &mut self,
+        payload: &mut [u8],
+        report_ack: bool,
+        encrypted_mtproto: bool,
+    ) -> Vec<u8> {
         let mut out = Vec::with_capacity(
             (if self.first_packet_pending { 64 } else { 0 }) + 4 + payload.len() + 260,
         );
@@ -256,7 +262,9 @@ impl ObfuscatedTransport {
             }
         }
 
-        out.reserve((if self.first_packet_pending { 64 } else { 0 }) + 4 + payload.len() + additional_len);
+        out.reserve(
+            (if self.first_packet_pending { 64 } else { 0 }) + 4 + payload.len() + additional_len,
+        );
         if self.first_packet_pending {
             out.extend_from_slice(&self.init_header);
             self.first_packet_pending = false;
@@ -320,7 +328,8 @@ impl ObfuscatedTransport {
         }
         let append_start = self.rx_buf.len();
         self.rx_buf.extend_from_slice(incoming);
-        self.decrypt.apply_keystream(&mut self.rx_buf[append_start..]);
+        self.decrypt
+            .apply_keystream(&mut self.rx_buf[append_start..]);
 
         while self.rx_pos < self.rx_buf.len() {
             let avail = &self.rx_buf[self.rx_pos..];
@@ -361,6 +370,7 @@ impl ObfuscatedTransport {
 
             if ((self.protocol != ProtocolType::Dd && self.protocol != ProtocolType::Tls)
                 && packet_len % 4 != 0)
+                || packet_len == 0
                 || packet_len > 2 * 1024 * 1024
             {
                 return Err(TgNetError::Protocol(format!(
@@ -384,14 +394,12 @@ impl ObfuscatedTransport {
             self.rx_pos = body_end;
         }
 
-        // Compact consumed prefix once per batch; shrink oversized spare capacity after media bursts.
+        // Compact once per batch. Retain capacity for the next media packet rather
+        // than reallocating a multi-megabyte buffer for every download chunk.
         if self.rx_pos >= self.rx_buf.len() {
             self.rx_buf.clear();
             self.rx_pos = 0;
             self.expected_total_len = 0;
-            if self.rx_buf.capacity() > 256 * 1024 {
-                self.rx_buf.shrink_to(64 * 1024);
-            }
         } else if self.rx_pos > 16 * 1024 || self.rx_pos * 2 >= self.rx_buf.len() {
             let rem = self.rx_buf.len() - self.rx_pos;
             self.rx_buf.copy_within(self.rx_pos.., 0);
@@ -448,7 +456,9 @@ impl FakeTlsFramer {
     pub fn feed_server_hello(&mut self, data: &[u8]) -> Result<Option<Vec<u8>>, TgNetError> {
         self.handshake_buf.extend_from_slice(data);
         if self.handshake_buf.len() > 64 * 1024 {
-            return Err(TgNetError::Protocol("FakeTLS server hello too large".into()));
+            return Err(TgNetError::Protocol(
+                "FakeTLS server hello too large".into(),
+            ));
         }
         if self.handshake_buf.len() < 16 {
             return Ok(None);
@@ -457,7 +467,9 @@ impl FakeTlsFramer {
             return Err(TgNetError::Protocol("FakeTLS hello1 mismatch".into()));
         }
         let len1 = ((self.handshake_buf[3] as usize) << 8) | (self.handshake_buf[4] as usize);
-        if len1 > 64 * 1024 - 5 {
+        // The server random occupies bytes 11..43. Also leave room for
+        // the CCS/application record headers before subtracting len1 below.
+        if !(38..=64 * 1024 - 16).contains(&len1) {
             return Err(TgNetError::Protocol("FakeTLS len1 invalid".into()));
         }
         if self.handshake_buf.len() < 5 + len1 + 11 {
@@ -503,7 +515,8 @@ impl FakeTlsFramer {
     }
 
     pub fn wrap_outgoing_into(&mut self, mut payload: &[u8], out: &mut Vec<u8>) {
-        out.reserve(payload.len() + 32);
+        let record_headers = payload.len().div_ceil(2878) * 5;
+        out.reserve(payload.len() + record_headers + if self.first_send_ccs { 6 } else { 0 });
         while !payload.is_empty() {
             let chunk_len = payload.len().min(2878);
             if self.first_send_ccs {
@@ -524,7 +537,11 @@ impl FakeTlsFramer {
         Ok(app_data)
     }
 
-    pub fn unwrap_incoming_into(&mut self, data: &[u8], app_data: &mut Vec<u8>) -> Result<(), TgNetError> {
+    pub fn unwrap_incoming_into(
+        &mut self,
+        data: &[u8],
+        app_data: &mut Vec<u8>,
+    ) -> Result<(), TgNetError> {
         app_data.clear();
         if !data.is_empty() {
             self.rx_record_buf.extend_from_slice(data);
@@ -532,7 +549,9 @@ impl FakeTlsFramer {
         let mut pos = 0usize;
         while self.rx_record_buf.len().saturating_sub(pos) >= 5 {
             if &self.rx_record_buf[pos..pos + 3] != b"\x17\x03\x03" {
-                return Err(TgNetError::Protocol("FakeTLS record header mismatch".into()));
+                return Err(TgNetError::Protocol(
+                    "FakeTLS record header mismatch".into(),
+                ));
             }
             let len = ((self.rx_record_buf[pos + 3] as usize) << 8)
                 | (self.rx_record_buf[pos + 4] as usize);
@@ -606,5 +625,113 @@ pub fn parse_socket_addr(ip_or_host: &str, port: u16) -> Option<SocketAddr> {
 }
 
 pub fn is_media_connection_type(conn_type: ConnectionType) -> bool {
-    matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download)
+    matches!(
+        conn_type,
+        ConnectionType::GenericMedia | ConnectionType::Download
+    )
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+
+    fn tls_framer() -> FakeTlsFramer {
+        let mut secret = vec![0xee; 17];
+        secret.extend_from_slice(b"example.org");
+        FakeTlsFramer::from_secret(&secret).unwrap().0
+    }
+
+    #[test]
+    fn malformed_tls_hello_lengths_return_errors_without_panicking() {
+        for len in [0u16, 1, 26, 37, 65521, 65530, 65535] {
+            let mut hello = vec![0; 32];
+            hello[..3].copy_from_slice(b"\x16\x03\x03");
+            hello[3..5].copy_from_slice(&len.to_be_bytes());
+            assert!(
+                tls_framer().feed_server_hello(&hello).is_err(),
+                "length {len}"
+            );
+        }
+        // Previously accepted a zero-length hello and sliced 11..43 from 16 bytes.
+        let mut hello =
+            b"\x16\x03\x03\x00\x00\x14\x03\x03\x00\x01\x01\x17\x03\x03\x00\x00".to_vec();
+        assert!(tls_framer().feed_server_hello(&hello).is_err());
+        hello.truncate(4);
+        assert!(tls_framer().feed_server_hello(&hello).unwrap().is_none());
+    }
+
+    #[test]
+    fn tls_records_survive_every_fragment_boundary() {
+        let payload: Vec<u8> = (0..9000).map(|i| i as u8).collect();
+        let mut sender = tls_framer();
+        sender.first_send_ccs = false;
+        let encoded = sender.wrap_outgoing(&payload);
+        for chunk_size in [1, 2, 4, 5, 17, 2877, 2878, 4096, 16384] {
+            let mut receiver = tls_framer();
+            let mut result = Vec::new();
+            for chunk in encoded.chunks(chunk_size) {
+                result.extend_from_slice(&receiver.unwrap_incoming(chunk).unwrap());
+            }
+            assert_eq!(result, payload);
+        }
+    }
+
+    #[test]
+    fn fragmented_transport_packets_and_quick_acks_preserve_order() {
+        for protocol in [
+            ProtocolType::Ef,
+            ProtocolType::Ee,
+            ProtocolType::Dd,
+            ProtocolType::Tls,
+        ] {
+            for chunk_size in [1, 3, 4, 17, 4096] {
+                let mut receiver = ObfuscatedTransport::new(protocol, None, 2, false, false);
+                let mut server_cipher = receiver.decrypt.clone();
+                let mut wire = Vec::new();
+                for size in [4usize, 508, 65536] {
+                    if protocol == ProtocolType::Ef {
+                        if size / 4 < 127 {
+                            wire.push((size / 4) as u8);
+                        } else {
+                            wire.extend_from_slice(
+                                &(((size / 4) as u32 * 256) | 127).to_le_bytes(),
+                            );
+                        }
+                    } else {
+                        wire.extend_from_slice(&(size as u32).to_le_bytes());
+                    }
+                    wire.extend(std::iter::repeat_n(0x5a, size));
+                }
+                wire.extend_from_slice(&if protocol == ProtocolType::Ef {
+                    0x8000_002au32.to_be_bytes()
+                } else {
+                    0x8000_002au32.to_le_bytes()
+                });
+                server_cipher.apply_keystream(&mut wire);
+                let mut frames = Vec::new();
+                for chunk in wire.chunks(chunk_size) {
+                    frames.extend(receiver.feed_received(chunk).unwrap());
+                }
+                assert_eq!(frames.len(), 4);
+                for (frame, size) in frames[..3].iter().zip([4, 508, 65536]) {
+                    let DecodedFrame::Packet(buffer) = frame else {
+                        panic!("expected packet")
+                    };
+                    assert_eq!(buffer.as_bytes(), vec![0x5a; size]);
+                }
+                assert!(matches!(frames[3], DecodedFrame::QuickAck(42)));
+            }
+        }
+    }
+
+    #[test]
+    fn zero_and_oversized_transport_lengths_are_rejected() {
+        for length in [0u32, 2 * 1024 * 1024 + 4] {
+            let mut receiver = ObfuscatedTransport::new(ProtocolType::Ee, None, 2, false, false);
+            let mut cipher = receiver.decrypt.clone();
+            let mut wire = length.to_le_bytes();
+            cipher.apply_keystream(&mut wire);
+            assert!(receiver.feed_received(&wire).is_err());
+        }
+    }
 }
