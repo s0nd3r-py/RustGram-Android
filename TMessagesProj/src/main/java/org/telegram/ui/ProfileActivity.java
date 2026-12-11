@@ -10212,6 +10212,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (onlineTextView != null) {
             if (shouldUseWhiteBannerTitle()) {
                 onlineTextView.setTextColor(ColorUtils.blendARGB(0xE2FFFFFF, 0xB3FFFFFF, currentExpandAnimatorValue));
+            } else {
+                Object key = onlineTextView.getTag();
+                int statusColor = getThemedColor(key instanceof Integer ? (Integer) key : Theme.key_actionBarDefaultSubtitle);
+                onlineTextView.setTextColor(applyPeerColor(statusColor, true, isOnline[0]));
             }
         }
         if (actionBar != null && !isPulledDown) {
@@ -10255,7 +10259,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
         boolean keepSelfLocalCustom = isSelf
                 && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath());
+                && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())
+                && new java.io.File(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath()).isFile();
 
         if (!showBanners || (b != null && "off".equals(b.getBannerType()) && !keepSelfLocalCustom)) {
             rustBannerVisible = false;
@@ -10284,24 +10289,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 rustBannerGradColor2 = 0xFF163B66;
             }
             if ("custom".equals(b.getBannerType()) && !keepSelfLocalCustom) {
-                String verKey = b.getImageVersion() != null && !b.getImageVersion().isEmpty()
-                        ? b.getImageVersion()
-                        : String.valueOf(b.getTgDocId());
-                String bannerKey = b.getUserId() + ":" + verKey;
-                if (!bannerKey.equals(rustLoadedBannerKey) || (rustBannerBitmap == null && rustBannerVideoDrawable == null && rustBannerMovie == null)) {
-                    rustLoadedBannerKey = bannerKey;
-                    long expectedUid = userId;
-                    final long generation = ++rustBannerMediaGeneration;
-                    me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerMedia(currentAccount, b, media -> {
-                        if (getParentActivity() != null && generation == rustBannerMediaGeneration
-                                && expectedUid == userId && bannerKey.equals(rustLoadedBannerKey) && media != null) {
-                            setRustBannerMedia(media.getBitmap(), media.getGifFile(), media.getVideoFile());
-                            if (topView != null) topView.invalidate();
-                            refreshRustBannerForegroundColors();
-                        }
-                        return kotlin.Unit.INSTANCE;
-                    });
-                }
+                loadRustRemoteBanner(b, false);
             } else if (!keepSelfLocalCustom) {
                 rustLoadedBannerKey = "";
                 setRustBannerMedia(null, null, null);
@@ -10374,6 +10362,25 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private void loadRustRemoteBanner(me.s0nd3r.rustgram.presence.RemoteBannerInfo banner, boolean force) {
+        String version = !TextUtils.isEmpty(banner.getImageVersion()) ? banner.getImageVersion() : String.valueOf(banner.getTgDocId());
+        final String key = banner.getUserId() + ":" + version;
+        if (!force && key.equals(rustLoadedBannerKey)
+                && (rustBannerBitmap != null || rustBannerVideoDrawable != null || rustBannerMovie != null)) return;
+        rustLoadedBannerKey = key;
+        final long expectedUid = userId;
+        final long generation = ++rustBannerMediaGeneration;
+        me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerMedia(currentAccount, banner, media -> {
+            if (getParentActivity() != null && generation == rustBannerMediaGeneration
+                    && expectedUid == userId && key.equals(rustLoadedBannerKey) && media != null) {
+                setRustBannerMedia(media.getBitmap(), media.getGifFile(), media.getVideoFile());
+                if (topView != null) topView.invalidate();
+                refreshRustBannerForegroundColors();
+            }
+            return kotlin.Unit.INSTANCE;
+        });
     }
 
     private static android.graphics.Bitmap decodeRustProfileBanner(String path) {
@@ -10515,18 +10522,21 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     java.io.File gifFile = isGifBannerFile(localPath) ? srcF : null;
                     java.io.File videoFile = isVid ? srcF : null;
                     android.graphics.Bitmap localBmp = isVid ? null : decodeRustProfileBanner(localPath);
-                    if (localBmp != null || gifFile != null || videoFile != null) {
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (getParentActivity() != null && generation == rustBannerMediaGeneration
-                                    && localPath.equals(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())
-                                    && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-                                setRustBannerMedia(localBmp, gifFile, videoFile);
-                                rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
-                                if (topView != null) topView.invalidate();
-                                refreshRustBannerForegroundColors();
-                            }
-                        });
-                    }
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (getParentActivity() == null || generation != rustBannerMediaGeneration
+                                || !localPath.equals(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())
+                                || CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) return;
+                        if (localBmp != null || gifFile != null || videoFile != null) {
+                            setRustBannerMedia(localBmp, gifFile, videoFile);
+                            rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
+                            if (topView != null) topView.invalidate();
+                            refreshRustBannerForegroundColors();
+                        } else if (rustRemoteProfile != null && rustRemoteProfile.getBanner() != null
+                                && "custom".equals(rustRemoteProfile.getBanner().getBannerType())) {
+                            // A removed or corrupt local cache must not suppress the uploaded banner.
+                            loadRustRemoteBanner(rustRemoteProfile.getBanner(), true);
+                        }
+                    });
                 });
             }
         }
@@ -10656,9 +10666,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
-        if (event != null && giftsView instanceof CGProfileGiftsView && ((CGProfileGiftsView) giftsView).isInCarouselZoneOnScreen(event.getRawX(), event.getRawY())) {
-            return false;
-        }
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {
             avatarsViewPager.getHitRect(rect);
             if (event != null && rect.contains((int) event.getX(), (int) event.getY() - actionBar.getMeasuredHeight())) {
@@ -18207,7 +18214,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void themeDelegateThemeColors() {
                     if (!isPulledDown) {
                         if (onlineTextView != null) {
-                            if (shouldUseWhiteBannerForeground()) {
+                            if (shouldUseWhiteBannerTitle()) {
                                 onlineTextView.setTextColor(0xE2FFFFFF);
                             } else {
                                 final Object onlineTextViewTag = onlineTextView.getTag();
