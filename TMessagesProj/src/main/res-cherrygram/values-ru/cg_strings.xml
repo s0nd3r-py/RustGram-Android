@@ -872,6 +872,9 @@
     <string name="RG_Catalog_Header">Каталог модульных функций</string>
     <string name="RG_Diag_SessionHeader">Безопасность сессии (TL_initConnection)</string>
     <string name="RG_Diag_DeviceModel">Идентификация устройства</string>
+    <string name="RG_NotificationPreview">Предпросмотр уведомления</string>
+    <string name="RG_NotificationPreview_Title">RustGram</string>
+    <string name="RG_NotificationPreview_Body">Так выглядят уведомления. Смахните, чтобы закрыть.</string>
     <string name="RG_Diag_PermHeader">Разрешения и автоматизация</string>
     <string name="RG_Diag_AutomationState">Состояние правил автоматизации</string>
     <string name="RG_Diag_CacheHeader">Анализ кэша по категориям</string>

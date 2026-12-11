@@ -16,6 +16,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
+import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -39,6 +40,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     private static final int ROW_CLEAN_VIDEO = 6;
     private static final int ROW_CLEAN_AUDIO = 7;
     private static final int ROW_CLEAN_DOCS = 8;
+    private static final int ROW_NOTIFICATION_PREVIEW = 9;
 
     private String pingValue = "—";
     private long sizeRustCache = -1L;
@@ -118,6 +120,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_info, "Telegram APP_ID", String.valueOf(BuildVars.APP_ID)));
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_language, "TL_initConnection lang_pack", "android"));
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL + " (SDK " + Build.VERSION.SDK_INT + ")"));
+        items.add(UItem.asButton(ROW_NOTIFICATION_PREVIEW, R.drawable.msg_notifications, getString(R.string.RG_NotificationPreview)));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Worker_Header)));
@@ -161,7 +164,14 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         int id = item.id;
-        if (id == ROW_PING_WORKER) {
+        if (id == ROW_NOTIFICATION_PREVIEW) {
+            LaunchActivity.showInAppNotificationBanner(
+                    currentAccount, 0L, 0L, 0,
+                    getString(R.string.RG_NotificationPreview_Title),
+                    getString(R.string.RG_NotificationPreview_Body),
+                    getUserConfig().getCurrentUser(), null
+            );
+        } else if (id == ROW_PING_WORKER) {
             pingValue = "…";
             SettingsHelper.updateButtonValue(view, pingValue);
             RustPresenceSync.checkWorkerHealthAsync(rtt -> {

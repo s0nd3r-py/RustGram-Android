@@ -708,10 +708,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             listView.adapter.update(false);
         }
         if (rustBannerRenderer != null && contentView != null) {
+            rustBannerRenderer.setActive(true);
             rustBannerRenderer.bindSelf(currentAccount, contentView, false, this::updateColors);
             updateColors();
         }
         telegramSettingsHelper.updateOtherItem();
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (rustBannerRenderer != null) {
+            rustBannerRenderer.setActive(false);
+        }
     }
 
     private void setActionBarVisibilityFactor(float factor) {

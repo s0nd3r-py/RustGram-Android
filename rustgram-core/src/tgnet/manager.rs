@@ -770,7 +770,8 @@ impl ConnectionsManagerActor {
 
         loop {
             tokio::select! {
-                biased;
+                // Commands, socket replies and retry timers must all make progress
+                // while Java continuously queues upload/download work.
                 maybe_cmd = cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else { break; };
                     self.handle_cmd(cmd);
@@ -4446,6 +4447,8 @@ impl ConnectionsManagerActor {
         report_ack: bool,
         with_confirmation: bool,
     ) {
+        let mut pending_ack_ids = Vec::new();
+        let mut ack_message_id = None;
         if with_confirmation {
             let ack_ids = self
                 .datacenters
@@ -4460,6 +4463,7 @@ impl ConnectionsManagerActor {
                     if ack.serialize_to_stream(&mut b).is_ok() {
                         b.flip();
                         let mid = self.generate_message_id();
+                        ack_message_id = Some(mid);
                         let seq = self
                             .datacenters
                             .get_mut(&dc_id)
@@ -4468,11 +4472,8 @@ impl ConnectionsManagerActor {
                         messages.push((mid, seq, 0, false, false, false, b));
                     }
                 }
+                pending_ack_ids = ack.msg_ids;
             }
-        }
-
-        if messages.is_empty() {
-            return;
         }
         let cur_time_ms = self.now_millis() + i64::from(self.time_difference) * 1000;
         let ip_strategy = self.ip_strategy;
@@ -4499,21 +4500,18 @@ impl ConnectionsManagerActor {
                     None => break,
                 };
                 let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
+                let contains_ack = chunk.iter().any(|m| Some(m.0) == ack_message_id);
                 let (frame_mid, frame_seq, frame_body) = if chunk.len() == 1 {
                     let single = chunk.pop().unwrap();
                     let msg_time = ((single.0 as f64) / 4_294_967_296.0 * 1000.0) as i64;
                     if single.5 || msg_time < cur_time_ms - 30_000 || msg_time > cur_time_ms + 25_000 {
-                        let wrapped = wrap_single_in_container(&[(single.0, single.1, single.6)]);
+                        let wrapped = wrap_in_container(std::iter::once((single.0, single.1, &single.6)));
                         (container_mid, container_seq, wrapped)
                     } else {
                         (single.0, single.1, single.6)
                     }
                 } else {
-                    let entries: Vec<(i64, i32, PooledBuffer)> = chunk
-                        .iter()
-                        .map(|m| (m.0, m.1, NativeByteBuffer_clone(&m.6)))
-                        .collect();
-                    let wrapped = wrap_single_in_container(&entries);
+                    let wrapped = wrap_in_container(chunk.iter().map(|m| (m.0, m.1, &m.6)));
                     (container_mid, container_seq, wrapped)
                 };
 
@@ -4535,20 +4533,32 @@ impl ConnectionsManagerActor {
                     )
                 };
                 if let Ok((pkt, quick_ack_id)) = encrypted_res {
-                    if report_ack && quick_ack_id != 0 && !req_ids.is_empty() {
+                    let sent = self.datacenters.get_mut(&dc_id)
+                        .and_then(|dc| dc.connections.get_mut(conn_type, conn_num))
+                        .is_some_and(|conn| conn.send_packet(pkt, report_ack, true));
+                    if sent && contains_ack {
+                        pending_ack_ids.clear();
+                    }
+                    if sent && report_ack && quick_ack_id != 0 && !req_ids.is_empty() {
                         self.quick_ack_to_req_ids
                             .entry(quick_ack_id)
                             .or_default()
                             .extend(req_ids);
                     }
-                    if let Some(dc) = self.datacenters.get_mut(&dc_id) {
-                        if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
-                            conn.send_packet(pkt, report_ack, true);
-                        }
-                    }
                 }
                 chunk.clear();
                 chunk_size = 0;
+            }
+        }
+        // A saturated/closed socket queue, missing auth key or encoding failure
+        // must not discard confirmations before they have entered the writer.
+        if !pending_ack_ids.is_empty() {
+            if let Some(conn) = self.datacenters.get_mut(&dc_id)
+                .and_then(|dc| dc.connections.get_mut(conn_type, conn_num))
+            {
+                for id in pending_ack_ids {
+                    conn.session.add_message_to_confirm(id);
+                }
             }
         }
     }
@@ -5316,24 +5326,19 @@ impl ConnectionsManagerActor {
     }
 }
 
-#[allow(non_snake_case)]
-fn NativeByteBuffer_clone(src: &PooledBuffer) -> PooledBuffer {
-    let len = src.limit();
-    let mut dst = BuffersStorage::global().get_free_buffer(len);
-    dst.as_bytes_mut()[..len].copy_from_slice(src.as_bytes());
-    dst.set_position(0);
-    dst.set_limit(len);
-    dst
-}
-
-fn wrap_single_in_container(items: &[(i64, i32, PooledBuffer)]) -> PooledBuffer {
-    let total_inner: usize = items.iter().map(|(_, _, b)| 16 + b.limit()).sum();
+fn wrap_in_container<'a>(
+    items: impl ExactSizeIterator<Item = (i64, i32, &'a PooledBuffer)> + Clone,
+) -> PooledBuffer {
+    // Borrow each body directly: one final container allocation/copy, without
+    // acquiring and copying N temporary pooled buffers first.
+    let count = items.len();
+    let total_inner: usize = items.clone().map(|(_, _, b)| 16 + b.limit()).sum();
     let mut out = BuffersStorage::global().get_free_buffer(8 + total_inner);
     let _ = out.write_uint32(TlMessageHeader::MSG_CONTAINER_CONSTRUCTOR);
-    let _ = out.write_int32(items.len() as i32);
+    let _ = out.write_int32(count as i32);
     for (mid, seq, body) in items {
-        let _ = out.write_int64(*mid);
-        let _ = out.write_int32(*seq);
+        let _ = out.write_int64(mid);
+        let _ = out.write_int32(seq);
         let _ = out.write_int32(body.limit() as i32);
         let _ = out.write_bytes(body.as_bytes());
     }
@@ -5508,5 +5513,131 @@ mod init_connection_tests {
         assert_eq!(sanitize_time_diff_secs(now_2026, -1_796_000_000), 0);
         assert_eq!(sanitize_time_diff_secs(now_2026, 120), 120);
         assert_eq!(sanitize_time_diff_secs(now_2026, -3600), -3600);
+    }
+}
+
+#[cfg(test)]
+mod container_tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_container_bodies_roundtrip_without_mutation() {
+        let mut bodies = Vec::new();
+        for size in [4usize, 64, 65_536] {
+            let mut body = BuffersStorage::global().get_free_buffer(size);
+            body.write_uint32(0x11223344).unwrap();
+            body.write_bytes(&vec![0x5a; size - 4]).unwrap();
+            body.flip();
+            bodies.push(body);
+        }
+        for count in [1usize, 3] {
+            let mut container = wrap_in_container(bodies[..count].iter().enumerate()
+                .map(|(i, body)| (101 + i as i64 * 2, 1 + i as i32 * 2, body)));
+            let bytes = container.limit();
+            let ParsedMtprotoObject::MsgContainer(messages) =
+                deserialize_server_message(&mut container, bytes, 0).unwrap()
+            else { panic!("expected container") };
+            assert_eq!(messages.len(), count);
+            for (i, message) in messages.into_iter().enumerate() {
+                assert_eq!(message.msg_id, 101 + i as i64 * 2);
+                assert_eq!(message.seqno, 1 + i as i32 * 2);
+                let ParsedMtprotoObject::Unparsed(body) = message.body
+                else { panic!("expected raw API body") };
+                assert_eq!(body.as_bytes(), bodies[i].as_bytes());
+                assert_eq!(bodies[i].position(), 0);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod acknowledgement_tests {
+    use super::*;
+    use super::super::connection::{make_packet_buffer, OutboundPacket};
+    use super::super::datacenter::generate_message_key;
+
+    fn actor_with_acks() -> ConnectionsManagerActor {
+        let (socket_tx, _) = mpsc::channel(16);
+        let mut actor = ConnectionsManagerActor::new(0,
+            Arc::new(AtomicManagerSnapshot::default()), socket_tx);
+        let mut dc = Datacenter::new(0, 2, "");
+        dc.auth_key_temp = Some(vec![0x5a; 256]);
+        dc.auth_key_temp_id = 123;
+        let conn = dc.connections.get_or_create(2, ConnectionType::Generic, 0).unwrap();
+        conn.session.add_message_to_confirm(101);
+        conn.session.add_message_to_confirm(103);
+        actor.datacenters.insert(2, dc);
+        actor
+    }
+
+    fn has_acks(actor: &ConnectionsManagerActor) -> bool {
+        actor.datacenters[&2].connections.generic.as_ref().unwrap()
+            .session.has_messages_to_confirm()
+    }
+
+    fn assert_ack_packet(mut packet: OutboundPacket) {
+        let len = packet.data.limit();
+        let msg_key: [u8; 16] = packet.data.as_bytes()[8..24].try_into().unwrap();
+        let (key, mut iv) = generate_message_key(&[0x5a; 256], &msg_key, false, 2);
+        assert!(crate::jni_utilities::aes_ige_in_place(
+            &mut packet.data.as_full_bytes_mut()[24..len], &key, &mut iv, false));
+        packet.data.set_position(52);
+        let bytes = packet.data.read_uint32().unwrap() as usize;
+        let ParsedMtprotoObject::MsgsAck(ack) =
+            deserialize_server_message(&mut packet.data, bytes, 0).unwrap()
+        else { panic!("expected confirmation packet") };
+        assert_eq!(ack.msg_ids, [101, 103]);
+    }
+
+    #[test]
+    fn saturated_outbound_queue_preserves_acks_until_the_retry_is_accepted() {
+        let mut actor = actor_with_acks();
+        let conn = actor.datacenters.get_mut(&2).unwrap().connections.generic.as_mut().unwrap();
+        let mut rx = conn.test_outbound_queue(1);
+        assert!(conn.send_packet(make_packet_buffer(b"FULL"), false, false));
+
+        let body = make_packet_buffer(&[0x44; 32]);
+        let mid = actor.generate_message_id();
+        actor.send_batch_to_connection(2, ConnectionType::Generic, 0,
+            vec![(mid, 1, 77, false, true, false, body)], true, true);
+        assert!(has_acks(&actor));
+        assert!(actor.quick_ack_to_req_ids.is_empty(), "unsent packets cannot receive quick ACKs");
+
+        assert_eq!(rx.try_recv().unwrap().data.as_bytes(), b"FULL");
+        actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
+        assert!(!has_acks(&actor));
+        assert_ack_packet(rx.try_recv().unwrap());
+    }
+
+    #[test]
+    fn closed_outbound_queue_preserves_acks_for_a_new_writer() {
+        let mut actor = actor_with_acks();
+        let rx = actor.datacenters.get_mut(&2).unwrap().connections.generic.as_mut().unwrap()
+            .test_outbound_queue(1);
+        drop(rx);
+        actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
+        assert!(has_acks(&actor));
+
+        let mut rx = actor.datacenters.get_mut(&2).unwrap().connections.generic.as_mut().unwrap()
+            .test_outbound_queue(1);
+        actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
+        assert!(!has_acks(&actor));
+        assert_ack_packet(rx.try_recv().unwrap());
+    }
+
+    #[test]
+    fn a_missing_auth_key_does_not_drop_pending_acks() {
+        let mut actor = actor_with_acks();
+        let dc = actor.datacenters.get_mut(&2).unwrap();
+        dc.auth_key_temp = None;
+        let mut rx = dc.connections.generic.as_mut().unwrap().test_outbound_queue(1);
+        actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
+        assert!(has_acks(&actor));
+        assert!(rx.try_recv().is_err());
+
+        actor.datacenters.get_mut(&2).unwrap().auth_key_temp = Some(vec![0x5a; 256]);
+        actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);
+        assert!(!has_acks(&actor));
+        assert_ack_packet(rx.try_recv().unwrap());
     }
 }

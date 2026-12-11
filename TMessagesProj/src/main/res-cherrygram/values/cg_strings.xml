@@ -881,6 +881,9 @@
     <string name="RG_Catalog_Header">Modular Features Catalog</string>
     <string name="RG_Diag_SessionHeader">Session Safety (TL_initConnection)</string>
     <string name="RG_Diag_DeviceModel">Device Identity</string>
+    <string name="RG_NotificationPreview">Notification preview</string>
+    <string name="RG_NotificationPreview_Title">RustGram</string>
+    <string name="RG_NotificationPreview_Body">This is how notifications look. Swipe to dismiss.</string>
     <string name="RG_Diag_PermHeader">Permissions &amp; Automation</string>
     <string name="RG_Diag_AutomationState">Device Automation State</string>
     <string name="RG_Diag_CacheHeader">Cache Breakdown by Category</string>

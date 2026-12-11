@@ -636,4 +636,7 @@
     <string name="RG_GeckoModule_RemoveDesc">Mini Apps автоматично перейдуть на ізольований System WebView. Модуль можна завантажити знову будь-коли.</string>
     <string name="RG_GeckoModule_Removed">Модуль GeckoView видалено.</string>
     <string name="RG_GeckoModule_Ready">Модуль GeckoView перевірено та готово!</string>
+    <string name="RG_NotificationPreview">Попередній перегляд сповіщення</string>
+    <string name="RG_NotificationPreview_Title">RustGram</string>
+    <string name="RG_NotificationPreview_Body">Так виглядають сповіщення. Змахніть, щоб закрити.</string>
 </resources>

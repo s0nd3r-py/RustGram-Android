@@ -1488,11 +1488,7 @@ public class MessagesController extends BaseController implements NotificationCe
             if (!me.s0nd3r.rustgram.core.RustEventDispatcher.sortDialogsBuffer(buf, n, useFilterComparator ? 1 : 0)) {
                 return false;
             }
-            Object[] snap = dialogs.toArray();
-            for (int i = 0; i < n; i++) {
-                dialogs.set(i, (TLRPC.Dialog) snap[buf.getInt(i * 4)]);
-            }
-            return true;
+            return me.s0nd3r.rustgram.core.RustDialogOrder.apply(dialogs, buf);
         } catch (Throwable ignored) {
             return false;
         }
