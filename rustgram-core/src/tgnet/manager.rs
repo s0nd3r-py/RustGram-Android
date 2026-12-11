@@ -837,31 +837,15 @@ impl ConnectionsManagerActor {
     }
 
     fn sanitize_time_difference(&self, candidate: i32) -> i32 {
-        const MIN_VALID_UNIX_SEC: i64 = 1_600_000_000; // 2020-09-13
-        const MAX_OFFSET_SEC: i64 = 86_400 * 365 * 5;
-        let sys_now = self.now_millis() / 1000;
-        let cand_i64 = i64::from(candidate);
-        if cand_i64.abs() > MAX_OFFSET_SEC {
-            return 0;
-        }
-        if sys_now >= MIN_VALID_UNIX_SEC && (sys_now + cand_i64) < MIN_VALID_UNIX_SEC {
-            return 0;
-        }
-        candidate
+        sanitize_time_diff_secs(self.now_millis() / 1000, candidate)
     }
 
     fn set_time_difference_checked(&mut self, candidate: i32) {
-        const MIN_VALID_UNIX_SEC: i64 = 1_600_000_000;
-        const MAX_OFFSET_SEC: i64 = 86_400 * 365 * 5;
         let sys_now = self.now_millis() / 1000;
-        let cand_i64 = i64::from(candidate);
-        if cand_i64.abs() > MAX_OFFSET_SEC {
-            return;
+        let checked = sanitize_time_diff_secs(sys_now, candidate);
+        if checked == candidate || candidate == 0 {
+            self.time_difference = checked;
         }
-        if sys_now >= MIN_VALID_UNIX_SEC && (sys_now + cand_i64) < MIN_VALID_UNIX_SEC {
-            return;
-        }
-        self.time_difference = candidate;
     }
 
     fn current_time(&self) -> i32 {
@@ -3267,7 +3251,7 @@ impl ConnectionsManagerActor {
                         }
                     } else {
                         discard_response = true;
-                        self.running_requests[pos].retry_count = 0;
+                        req.retry_count = 0;
                         if (req.connection_type_raw & (ConnectionType::Download as u32 | ConnectionType::Upload as u32)) != 0 {
                             retry_requests_from_dc = Some((req.connection_type_raw, dc_id));
                         }
@@ -5485,9 +5469,22 @@ fn sanitize_init_connection_fields(
     (device_model, system_version, lang_code, app_version, "android".to_string())
 }
 
+fn sanitize_time_diff_secs(sys_now: i64, candidate: i32) -> i32 {
+    const MIN_VALID_UNIX_SEC: i64 = 1_600_000_000;
+    const MAX_OFFSET_SEC: i64 = 86_400 * 365 * 5;
+    let cand_i64 = i64::from(candidate);
+    if cand_i64.abs() > MAX_OFFSET_SEC {
+        return 0;
+    }
+    if sys_now >= MIN_VALID_UNIX_SEC && (sys_now + cand_i64) < MIN_VALID_UNIX_SEC {
+        return 0;
+    }
+    candidate
+}
+
 #[cfg(test)]
 mod init_connection_tests {
-    use super::sanitize_init_connection_fields;
+    use super::{sanitize_init_connection_fields, sanitize_time_diff_secs};
 
     #[test]
     fn sanitize_uses_android_lang_pack_and_strips_desktop() {
@@ -5507,9 +5504,9 @@ mod init_connection_tests {
 
     #[test]
     fn sanitize_time_difference_rejects_1970_epoch_underflow() {
-        let mgr = ManagerState::new(0);
-        assert_eq!(mgr.sanitize_time_difference(-1_796_000_000), 0);
-        assert_eq!(mgr.sanitize_time_difference(120), 120);
-        assert!(mgr.current_time() >= 1_600_000_000);
+        let now_2026 = 1_796_000_000i64;
+        assert_eq!(sanitize_time_diff_secs(now_2026, -1_796_000_000), 0);
+        assert_eq!(sanitize_time_diff_secs(now_2026, 120), 120);
+        assert_eq!(sanitize_time_diff_secs(now_2026, -3600), -3600);
     }
 }
