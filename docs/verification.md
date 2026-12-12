@@ -13,6 +13,10 @@ cause in a live MTProto session.
 `python3 Tools/tests/dialog_reset.py` executes production reset SQL in SQLite.
 It passed queued/failed sends, an edit colliding with a stale server row, pending
 media, random IDs, unaffected dialogs and restart-visible dialog anchors.
+`python3 Tools/tests/pending_messages.py` runs the production merge used before
+initial/reloaded chat history clears visible messages. It covers queued and failed
+sends racing a history response, date order, duplicates, copy-on-write and dialog
+isolation. Scheduled, saved and merged-dialog history do not use this merge.
 `python3 Tools/tests/bot_runtime_context.py` compiles the production facade on a
 host JVM and passed Chaquopy's Application cast, asset priority, module APK/native
 path/class-loader routing, unchanged host metadata and missing-asset rejection.

@@ -89,6 +89,7 @@ java -cp /tmp/rustgram-java-tests RustDialogOrderTest
 python3 Tools/tests/banner_header.py
 python3 Tools/tests/chat_effects.py
 python3 Tools/tests/dialog_reset.py
+python3 Tools/tests/pending_messages.py
 python3 Tools/tests/bot_runtime_context.py
 python3 Tools/tests/typing_effect.py
 python3 Tools/tests/chat_effects_localization.py

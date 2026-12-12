@@ -66,6 +66,8 @@ jobs:
         run: python3 Tools/tests/typing_effect.py
       - name: Verify dialog reset preserves local sends
         run: python3 Tools/tests/dialog_reset.py
+      - name: Verify sends racing a history reload
+        run: python3 Tools/tests/pending_messages.py
       - name: Verify Python module Application context
         run: python3 Tools/tests/bot_runtime_context.py
 

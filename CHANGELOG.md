@@ -11,6 +11,8 @@ is not a claim that a binary has already been published or tested on a device.
 - Preserve queued/failed sends, edits awaiting acknowledgement, media and random
   IDs when a full dialog snapshot replaces cached history. Keep local dialog
   previews and restore their database anchors so sending can recover after restart.
+- Merge locally pending sends back into initial/reloaded visible history when a
+  history response races message sending; deduplicate IDs and retain date order.
 - Release synchronization flags when either dialog-reset request or database
   processing fails; reject late callbacks from an abandoned reset. Keep local
   drafts during reset and ignore older server drafts.
