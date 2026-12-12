@@ -693,8 +693,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private android.graphics.Canvas rustBannerMovieCanvas;
     private long rustBannerMovieStartMs;
     private String rustBannerMoviePath = "";
+    private long rustBannerMovieGeneration;
     private org.telegram.ui.Components.AnimatedFileDrawable rustBannerVideoDrawable;
-    private ImageReceiver rustBannerVideoParent;
+    private me.s0nd3r.rustgram.presence.RustBannerPlayback rustBannerPlayback;
     private String rustBannerVideoPath = "";
     private float rustBannerScale = 1.0f;
     private float rustBannerOffsetX = 0.0f;
@@ -1367,6 +1368,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             emoji.attach();
+            updateRustBannerPlayback();
         }
 
         @Override
@@ -1438,6 +1440,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (!capturing) {
                 // the capture records this view's drawing, not its node
                 glassEngine.invalidate();
+                updateRustBannerPlayback();
             }
             final int height = ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
             final float v = height + extraHeight + searchTransitionOffset;
@@ -1496,11 +1499,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final float expanded = Utilities.clamp01((v - height) / Math.max(1f, dp(88)));
                         final float alpha = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * expanded;
                         if (!capturing && hasVideo) {
-                            if (rustBannerActive && alpha > 0.01f && !rustBannerVideoDrawable.isRunning()) {
-                                rustBannerVideoDrawable.start();
-                            } else if ((!rustBannerActive || alpha <= 0.01f) && rustBannerVideoDrawable.isRunning()) {
-                                rustBannerVideoDrawable.stop();
-                            }
+                            rustBannerPlayback.setVisible(rustBannerActive && alpha > 0.01f);
                         }
                         if (alpha > 0.01f) {
                             canvas.save();
@@ -10395,14 +10394,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void setRustBannerMedia(android.graphics.Bitmap bitmap, java.io.File gifFile, java.io.File videoFile) {
+        final long movieGeneration = ++rustBannerMovieGeneration;
         rustBannerBitmap = bitmap;
         java.io.File animFile = videoFile != null ? videoFile : gifFile;
         String nextAnimPath = animFile != null ? animFile.getAbsolutePath() : "";
         if (nextAnimPath.isEmpty()) {
+            if (rustBannerPlayback != null) {
+                rustBannerPlayback.release();
+                rustBannerPlayback = null;
+            }
             if (rustBannerVideoDrawable != null) {
-                if (rustBannerVideoParent != null) {
-                    rustBannerVideoDrawable.removeParent(rustBannerVideoParent);
-                }
                 rustBannerVideoDrawable.stop();
                 rustBannerVideoDrawable.recycle();
                 rustBannerVideoDrawable = null;
@@ -10419,13 +10420,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         if (nextAnimPath.equals(rustBannerVideoPath) && rustBannerVideoDrawable != null) {
-            if (rustBannerActive) rustBannerVideoDrawable.start();
+            updateRustBannerPlayback();
             return;
         }
+        if (rustBannerPlayback != null) {
+            rustBannerPlayback.release();
+            rustBannerPlayback = null;
+        }
         if (rustBannerVideoDrawable != null) {
-            if (rustBannerVideoParent != null) {
-                rustBannerVideoDrawable.removeParent(rustBannerVideoParent);
-            }
             rustBannerVideoDrawable.stop();
             rustBannerVideoDrawable.recycle();
             rustBannerVideoDrawable = null;
@@ -10445,15 +10447,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         animFile, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
                 );
                 if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
-                    if (rustBannerVideoParent == null) {
-                        rustBannerVideoParent = new ImageReceiver(topView);
-                    }
                     d.setParentView(topView);
-                    d.addParent(rustBannerVideoParent);
                     d.setAllowDecodeSingleFrame(true);
-                    if (rustBannerActive) d.start();
                     rustBannerVideoDrawable = d;
+                    rustBannerPlayback = new me.s0nd3r.rustgram.presence.RustBannerPlayback(topView, d);
                     rustBannerVideoPath = nextAnimPath;
+                    updateRustBannerPlayback();
                     return;
                 } else {
                     d.recycle();
@@ -10463,18 +10462,44 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (gifFile != null) {
             rustBannerMoviePath = nextAnimPath;
-            try {
-                android.graphics.Movie movie = android.graphics.Movie.decodeFile(nextAnimPath);
-                if (movie != null && movie.width() > 0 && movie.height() > 0) {
-                    int mw = Math.min(1080, movie.width());
-                    int mh = Math.max(1, Math.round(movie.height() * (mw / (float) movie.width())));
-                    rustBannerMovie = movie;
-                    rustBannerMovieBmp = android.graphics.Bitmap.createBitmap(mw, mh, android.graphics.Bitmap.Config.ARGB_8888);
-                    rustBannerMovieCanvas = new android.graphics.Canvas(rustBannerMovieBmp);
+            Utilities.globalQueue.postRunnable(() -> {
+                android.graphics.Movie movie = null;
+                android.graphics.Bitmap movieBitmap = null;
+                try {
+                    android.graphics.Movie decoded = android.graphics.Movie.decodeFile(nextAnimPath);
+                    if (decoded != null && decoded.width() > 0 && decoded.height() > 0) {
+                        float scale = Math.min(1f, 1080f / Math.max(decoded.width(), decoded.height()));
+                        int mw = Math.max(1, Math.round(decoded.width() * scale));
+                        int mh = Math.max(1, Math.round(decoded.height() * scale));
+                        movieBitmap = android.graphics.Bitmap.createBitmap(mw, mh, android.graphics.Bitmap.Config.ARGB_8888);
+                        movie = decoded;
+                    }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
-                rustBannerMovie = null;
-            }
+                final android.graphics.Movie decodedMovie = movie;
+                final android.graphics.Bitmap decodedBitmap = movieBitmap;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (movieGeneration != rustBannerMovieGeneration) {
+                        if (decodedBitmap != null) decodedBitmap.recycle();
+                        return;
+                    }
+                    if (decodedMovie != null && decodedBitmap != null) {
+                        rustBannerMovie = decodedMovie;
+                        rustBannerMovieBmp = decodedBitmap;
+                        rustBannerMovieCanvas = new android.graphics.Canvas(decodedBitmap);
+                        rustBannerMovieStartMs = 0L;
+                        if (topView != null) topView.invalidate();
+                        refreshRustBannerForegroundColors();
+                    }
+                });
+            });
+        }
+    }
+
+    private void updateRustBannerPlayback() {
+        if (rustBannerPlayback != null) {
+            rustBannerPlayback.setVisible(rustBannerActive && rustBannerVisible
+                    && extraHeight + searchTransitionOffset > dp(1) && mediaHeaderAnimationProgress < 1f);
         }
     }
 
@@ -10586,9 +10611,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         rustBannerActive = true;
         fetchRustProfileBannerAndPresence(false);
         if (topView != null) topView.invalidate();
-        if (rustBannerVideoDrawable != null) {
-            rustBannerVideoDrawable.start();
-        }
+        updateRustBannerPlayback();
         fixLayout();
         if (nameTextView != null && nameTextView != null) {
             setParentActivityTitle(nameTextView.getText());
@@ -10629,9 +10652,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void onPause() {
         super.onPause();
         rustBannerActive = false;
-        if (rustBannerVideoDrawable != null) {
-            rustBannerVideoDrawable.stop();
-        }
+        updateRustBannerPlayback();
         if (undoView != null) {
             undoView.hide(true, 0);
         }
@@ -12658,11 +12679,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable2(null);
                     nameTextViewRightDrawable2ContentDescription = null;
                 }
-                if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
+                TLRPC.EmojiStatus rustPresentationStatus = user.self
+                        ? me.s0nd3r.rustgram.features.RustChatEffectsConfig.presentationStatus(currentAccount, user.emoji_status) : user.emoji_status;
+                if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(rustPresentationStatus) != 0) {
                     rightIconIsStatus = true;
-                    nameTextView.setRightDrawable(getEmojiStatusDrawable(user.emoji_status, true, true));
+                    nameTextView.setRightDrawable(getEmojiStatusDrawable(rustPresentationStatus, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
-                } else if (getMessagesController().isPremiumUser(user)) {
+                } else if (getMessagesController().isPremiumUser(user) || user.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
                     rightIconIsPremium = true;
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(null, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
@@ -12692,9 +12715,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (rightIconIsStatus || rightIconIsPremium) {
                     nameTextView.setRightDrawableOutside(true);
                 }
-                if (user.self && getMessagesController().isPremiumUser(user)) {
+                if (user.self && (getMessagesController().isPremiumUser(user) || me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium())) {
                     nameTextView.setRightDrawableOnClick(v -> {
-                        showStatusSelect();
+                        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
+                            presentFragment(new uz.unnarsx.cherrygram.preferences.RustChatEffectsEntry());
+                        } else showStatusSelect();
                     });
                 }
                 if (!user.self && getMessagesController().isPremiumUser(user)) {
@@ -16920,6 +16945,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             color = getThemedColor(Theme.key_actionBarActionModeDefault);
         } else if (mediaHeaderVisible || headerBlurFactor > 0.5f) {
             color = getThemedColor(Theme.key_windowBackgroundWhite);
+        } else if (rustBannerVisible && extraHeight + searchTransitionOffset > dp(8)
+                && (rustBannerVideoDrawable != null || rustBannerMovie != null
+                    || rustBannerBitmap != null && !rustBannerBitmap.isRecycled())) {
+            return false;
         } else if (peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) {
             color = peerColor.getBgColor2(isPeerColorDark());
         } else {

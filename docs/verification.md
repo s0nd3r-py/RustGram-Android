@@ -1,5 +1,58 @@
 # Verification record
 
+## Local appearance and chat effects, 2026-12-12
+
+`python3 Tools/tests/chat_effects.py` passed against the production frame generator
+and outgoing edit controller with a deterministic transport and Android host fakes.
+It covers ten styles, exact final text, surrogate/combining/ZWJ/modifier/flag
+clusters, edit pacing, cooldown, journal failure, flood wait including pause,
+in-flight cancellation, restart recovery versus another client's edit, filtered
+messages and account isolation. No real messages were sent by these tests.
+
+Both localized resource files parse successfully. `git diff --check` passed.
+The GitHub Actions APK build and Rust suite provide the full compilation check;
+the feature PR records its exact source revision and run. No new Rust compute or
+JNI boundary is introduced by these bounded UI/text effects.
+
+Device inspection remains unperformed under the earlier no-phone instruction.
+Canvas clipping, bidirectional text, keyboard composing/cursor behavior, status
+picker sizing, live edit visibility/rate limits and light/dark scrolling need a
+device smoke pass. Host tests do not establish frame time, power or server behavior.
+
+The recovery journal is private app storage, keyed by the Telegram user ID, and
+retains one original text per pending account until restoration or cancellation.
+Server loss, process termination and permanent edit rejection prevent a guarantee
+of immediate restoration; the settings description states this limitation.
+
+## Profile banner correction, 2026-12-12
+
+The latest user-provided profile screenshot was read from Android shared storage.
+It shows a flat black band above the banner at the status bar. Source review
+found no doubled top inset; the shared media rectangle allowed a positive top
+coordinate from saved offsets. The corrected bounds prevent that gap without
+rewriting user preferences, while wide media retains the lower fade.
+
+AnimatedFileDrawable.checkRepeat() removes ImageReceiver parents that report no
+window attachment, then stops once no eligible parent remains. Both custom header
+paths constructed such unattached parents. RustBannerPlayback now owns attachment,
+unlimited repeats, visible playback, hidden-parent removal and listener cleanup.
+The profile's legacy GIF fallback now also prepares its decoder and bitmap on
+the background queue; a separate generation invalidates results after media
+replacement or destruction. Its longest bitmap edge is bounded to 1080 pixels.
+
+| Check | Observed result |
+| --- | --- |
+| `python3 Tools/tests/banner_header.py` | Passed: original detached-parent failure reproduced; 400 wraps across active/resumed/reattached states, hidden and released decoder checks, 80 layouts |
+| `git diff --check` | Passed before submission |
+| Rust and full Android APK | Passed at `2f14da9b`, [run 49017030330](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49017030330); APK artifact `RustGram-Release-APK` (16636050069), PR #2 remains unmerged |
+| Final device/native decoder/Canvas check | Not performed: no ADB device connected |
+
+The lifecycle harness compiles the production helpers and extracts the actual
+decoder repeat policy into a minimal host fake. It verifies ownership and repeat
+decisions, not FFmpeg decoding, hardware rendering, power, or frame times. Check
+the final APK on-device with the saved banner, at least three full loops, tab
+switching, collapsing/expanding, and light/dark status-bar appearance.
+
 ## Autonomous maintenance, 2026-12-12
 
 Recovery refs and the execution checklist are in [marathon-progress.md](marathon-progress.md).

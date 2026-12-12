@@ -6,6 +6,63 @@ is not a claim that a binary has already been published or tested on a device.
 
 ## [Unreleased]
 
+### Local appearance and chat effects — 2026-12-12
+
+- Added a dedicated RustGram settings screen with a local Premium star and custom
+  emoji status in the own profile/settings header and message author badge. This
+  is device-only appearance: the account subscription and Telegram server rights
+  are unchanged. The screen explains the limits in Russian and English.
+- Added ten insertion animations: rise, fade, pop, slide, bounce, spark, wave,
+  stretch, glitch and reveal. The editor keeps its actual text, spans and IME
+  state; animations stop on pause/detachment and respect disabled system motion.
+- Added ten opt-in recipient-visible message edit effects: typewriter, ellipsis,
+  reverse reveal, terminal, heartbeat, sparkle, orbit, focus, glitch and spotlight.
+  Full text is sent first; three intermediate edits run two seconds apart, then
+  the original returns. A local preview sends no messages.
+- Limit outgoing effects to plain text up to 512 UTF-16 units in private chats,
+  one active sequence per account and one start per 15 seconds. Skip formatted,
+  linked, scheduled, paid, bot and disappearing messages. Unicode combining marks,
+  surrogate pairs, emoji modifiers, flags and ZWJ families remain together.
+- Persist pending original text before edits, recover on foreground, respect
+  server FLOOD_WAIT across restarts, finish on pause, show the original in the
+  manual editor, and cancel when a manual edit is saved. Recovery checks the server message before overwriting it
+  and leaves unrelated edits from another client alone. Network/server failures
+  can delay restoration until the next foreground/reconnection.
+- Restored Telegram colored icon backgrounds throughout the RustGram category
+  screen, using the existing settings cell and its selected-theme/Monet behavior.
+- Added deterministic host tests for frames, pacing, recovery, journal failure,
+  cancellation, server waits and account isolation; run them before APK builds.
+- All new effects default to off and honor RustGram Vanilla Mode. App/core
+  versions and existing appearance preferences remain unchanged.
+
+### Profile banner correction — 2026-12-12
+
+- Prevented a positive saved vertical offset from exposing an empty band above
+  profile/settings banners. Wide media stays aligned to the top and retains its
+  bottom fade; tall media is constrained to cover the header. The same bounds
+  apply in the banner editor and preview. Saved scale/offset preferences are not
+  overwritten.
+- Fixed animated GIF/video banners stopping after their first loop: their decoder
+  parent now follows actual window attachment and explicitly allows unlimited
+  repeats. Both the profile and settings header use the same lifecycle owner.
+- Stop decoding and remove the decoder parent when the banner is hidden, paused
+  or detached, including when a pending decode completes. Restore playback when
+  the header returns, and unregister the attachment listener before recycling or
+  replacing media.
+- Use light status-bar glyphs while custom profile media and its readability
+  scrim are visible; collapsed/media-search/action-mode headers retain their
+  existing status-bar appearance.
+- Prepare the profile's legacy GIF fallback and frame bitmap on the background
+  queue, bound both dimensions to 1080 pixels, and discard stale results after a
+  banner change or profile destruction, matching the settings header behavior.
+- Added host regression coverage for 400 loop boundaries, pause/resume,
+  detach/reattach, hidden hosts, release and 80 layout combinations. The repeat
+  test executes the production decoder's repeat policy and reproduces the old
+  detached-parent failure. GitHub Actions runs these checks before building APKs.
+- Verification limits: the supplied profile screenshot was inspected from local
+  storage; no ADB device was connected for a final APK/Canvas/native-decoder check.
+  CI results and APK provenance are recorded separately in docs/verification.md.
+
 ### Added
 
 - Recovery branch/tag for pre-marathon main and a separate branch preserving the

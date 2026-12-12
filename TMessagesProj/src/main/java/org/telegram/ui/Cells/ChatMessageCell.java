@@ -17194,6 +17194,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (CherrygramAppearanceConfig.INSTANCE.getDisablePremiumStatuses()) return null;
 
         if (currentUser != null) {
+            if (currentUser.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
+                long localStatus = me.s0nd3r.rustgram.features.RustChatEffectsConfig.localStatus(currentAccount);
+                if (localStatus != 0) return localStatus;
+                return ContextCompat.getDrawable(ApplicationLoader.applicationContext, R.drawable.msg_premium_liststar).mutate();
+            }
             Long emojiStatusId = UserObject.getEmojiStatusDocumentId(currentUser);
             if (emojiStatusId != null) {
                 if (currentUser.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {

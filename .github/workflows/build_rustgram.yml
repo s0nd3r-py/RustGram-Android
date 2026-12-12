@@ -56,6 +56,10 @@ jobs:
           mkdir -p /tmp/rustgram-java-tests
           javac -d /tmp/rustgram-java-tests TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustDialogOrder.java Tools/tests/RustDialogOrderTest.java
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
+      - name: Verify banner layout and looping lifecycle
+        run: python3 Tools/tests/banner_header.py
+      - name: Verify text effects and edit recovery
+        run: python3 Tools/tests/chat_effects.py
 
   verify-worker:
     runs-on: ubuntu-latest

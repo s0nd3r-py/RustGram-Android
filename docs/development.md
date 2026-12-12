@@ -86,7 +86,20 @@ pwsh -File Tools/tests/buffer_jni.ps1
 mkdir -p /tmp/rustgram-java-tests
 javac -d /tmp/rustgram-java-tests TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustDialogOrder.java Tools/tests/RustDialogOrderTest.java
 java -cp /tmp/rustgram-java-tests RustDialogOrderTest
+python3 Tools/tests/banner_header.py
+python3 Tools/tests/chat_effects.py
 ```
+
+The banner harness compiles the production playback/layout helpers with Android
+lifecycle fakes and executes the production AnimatedFileDrawable repeat policy.
+It covers loop/visibility/attachment ownership and vertical layout bounds; it
+does not decode actual GIF/MP4 files or verify Canvas/system-bar rendering.
+
+The chat effects harness compiles the production frame generator and send/edit
+controller against deterministic host storage, scheduler and transport fakes.
+It checks final text, Unicode clusters, pacing, server waits, pause, cancellation,
+recovery conflicts and account separation without sending Telegram messages.
+It does not verify Android Canvas/IME behavior or real Telegram rate limits.
 
 The JNI harnesses compile the actual exported functions and their compute code
 into temporary host libraries and invoke the real Java declarations. They cover

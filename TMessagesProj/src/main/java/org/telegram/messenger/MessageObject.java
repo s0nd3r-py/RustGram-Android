@@ -371,6 +371,7 @@ public class MessageObject {
     private boolean generatedWithCompactMode;
     private float generatedWithFontSize;
     public boolean wasJustSent;
+    public int rustTextEffectStyle;
     public boolean isBotPendingDraft;
 
     public static Pattern urlPattern;

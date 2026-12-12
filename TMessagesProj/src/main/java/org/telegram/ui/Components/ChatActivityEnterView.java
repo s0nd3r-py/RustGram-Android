@@ -605,6 +605,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @Nullable
     public EditTextCaption messageEditText;
+    private me.s0nd3r.rustgram.features.RustTypingEffect rustTypingEffect;
     private SlowModeBtn slowModeButton;
     private int slowModeTimer;
     private Runnable updateSlowModeRunnable;
@@ -6136,7 +6137,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             private boolean firstDraw = true;
             @Override
             protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
+                if (rustTypingEffect != null) rustTypingEffect.draw(canvas, () -> super.onDraw(canvas));
+                else super.onDraw(canvas);
                 if (getLayout() != null && firstDraw) {
                     firstDraw = false;
                     checkSendButton(true);
@@ -6225,6 +6227,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             messageEditText.setFallbackLineSpacing(false);
         }
+        rustTypingEffect = new me.s0nd3r.rustgram.features.RustTypingEffect(messageEditText);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             messageEditText.setLocalePreferredLineHeightForMinimumUsed(false);
         }
@@ -6361,6 +6364,9 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public void onTextChanged(CharSequence charSequence, int start, int before, int count) {
+                if (rustTypingEffect != null && innerTextChange == 0 && !ignoreTextChange && !isPaused && !isPaste) {
+                    rustTypingEffect.inserted(start, count);
+                }
                 if (ignorePrevTextChange) {
                     return;
                 }
@@ -7043,6 +7049,8 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void onDestroy() {
+        if (rustTypingEffect != null) rustTypingEffect.stop();
+        me.s0nd3r.rustgram.features.RustSendTextEffect.finish(currentAccount);
         if (audioTimelineView != null) {
             audioTimelineView.destroy();
         }
@@ -7169,6 +7177,8 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     public void onPause() {
         isPaused = true;
+        if (rustTypingEffect != null) rustTypingEffect.stop();
+        me.s0nd3r.rustgram.features.RustSendTextEffect.finish(currentAccount);
         if (senderSelectPopupWindow != null) {
             senderSelectPopupWindow.setPauseNotifications(false);
             senderSelectPopupWindow.dismiss();
@@ -7216,6 +7226,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     @Override
     public void setVisibility(int visibility) {
         super.setVisibility(visibility);
+        if (visibility != VISIBLE && rustTypingEffect != null) rustTypingEffect.stop();
         messageEditTextEnabled = visibility == VISIBLE;
         if (messageEditText != null) {
             messageEditText.setEnabled(messageEditTextEnabled);
@@ -8473,6 +8484,13 @@ public class ChatActivityEnterView extends FrameLayout implements
                     replyToTopMsg = replyingTopMessage;
                 }
                 SendMessagesHelper.SendMessageParams params = SendMessagesHelper.SendMessageParams.of(message[0].toString(), dialog_id, replyingMessageObject, replyToTopMsg, messageWebPage, messageWebPageSearch, entities, null, null, notify, scheduleDate, scheduleRepeatPeriod, sendAnimationData, updateStickersOrder);
+                if (scheduleDate == 0 && scheduleRepeatPeriod == 0 && payStars == 0 && dialog_id > 0
+                        && !isInScheduleMode() && !isStories && (entities == null || entities.isEmpty()) && messageWebPage == null) {
+                    TLRPC.User recipient = accountInstance.getMessagesController().getUser(dialog_id);
+                    if (recipient != null && !recipient.bot && !recipient.deleted) {
+                        params.rustTextEffectStyle = me.s0nd3r.rustgram.features.RustChatEffectsConfig.sendStyle();
+                    }
+                }
                 params.sendMessageChatArguments = parentFragment != null ? parentFragment.getMessageChatSendParams() : null;
                 params.effect_id = effectId;
                 params.payStars = payStars;
@@ -10664,6 +10682,11 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (audioToSend != null || videoToSendMessageObject != null || editingMessageObject == messageObject) {
             return;
         }
+        final String rustEditingOriginal = messageObject == null ? null
+                : me.s0nd3r.rustgram.features.RustSendTextEffect.originalText(currentAccount, messageObject.getDialogId(), messageObject.getId());
+        if (rustEditingOriginal != null) {
+            me.s0nd3r.rustgram.features.RustSendTextEffect.finish(currentAccount);
+        }
         createMessageEditText();
         boolean hadEditingMessage = editingMessageObject != null;
         editingMessageObject = messageObject;
@@ -10759,7 +10782,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 editingText = editingMessageObject.caption;
             } else {
                 currentLimit = accountInstance.getMessagesController().getMaxMessageLength();
-                editingText = editingMessageObject.messageText;
+                editingText = rustEditingOriginal != null ? rustEditingOriginal : editingMessageObject.messageText;
             }
             if (editingText != null) {
                 final Paint.FontMetricsInt fontMetricsInt;

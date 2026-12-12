@@ -1089,7 +1089,10 @@ object RustPresenceSync {
         val panRangeX = maxOf(kotlin.math.abs(dw - containerW) * 0.5f, containerW * 0.35f)
         val panRangeY = maxOf(kotlin.math.abs(dh - containerH) * 0.5f, containerH * 0.35f)
         val left = defaultLeft + offsetX.coerceIn(-1f, 1f) * panRangeX
-        val top = defaultTop + offsetY.coerceIn(-1f, 1f) * panRangeY + parallaxPx
+        val top = RustBannerLayout.clampTop(
+            defaultTop + offsetY.coerceIn(-1f, 1f) * panRangeY + parallaxPx,
+            containerH, dh
+        )
         outRect.set(left, top, left + dw, top + dh)
     }
 
