@@ -357,12 +357,39 @@ public class FileLoader extends BaseController {
             }
             uploadSizes.remove(location);
             if (operation != null) {
-                uploadOperationPathsEnc.remove(location);
-                uploadOperationQueue.remove(operation);
-                uploadSmallOperationQueue.remove(operation);
+                boolean small = uploadSmallOperations.contains(operation);
+                // cancel() releases this operation's source lock synchronously.
+                // Start its successor only after that cleanup has completed.
                 operation.cancel();
+                finishFailedUpload(operation, location, enc, small);
             }
         });
+    }
+
+    private final java.util.HashSet<FileUploadOperation> uploadSmallOperations = new java.util.HashSet<>();
+
+    private void finishFailedUpload(FileUploadOperation operation, String location, boolean encrypted, boolean small) {
+        if (!(encrypted ? uploadOperationPathsEnc : uploadOperationPaths).remove(location, operation)) {
+            return;
+        }
+        uploadSmallOperations.remove(operation);
+        boolean wasQueued = small ? uploadSmallOperationQueue.remove(operation) : uploadOperationQueue.remove(operation);
+        if (!wasQueued) {
+            if (small) {
+                currentUploadSmallOperationsCount--;
+                if (currentUploadSmallOperationsCount < 1) {
+                    FileUploadOperation next = uploadSmallOperationQueue.poll();
+                    if (next != null) { currentUploadSmallOperationsCount++; next.start(); }
+                }
+            } else {
+                currentUploadOperationsCount--;
+                if (currentUploadOperationsCount < 1) {
+                    FileUploadOperation next = uploadOperationQueue.poll();
+                    if (next != null) { currentUploadOperationsCount++; next.start(); }
+                }
+            }
+        }
+        if (delegate != null) { delegate.fileDidFailedUpload(location, encrypted); }
     }
 
     public void checkUploadNewDataAvailable(final String location, final boolean encrypted, final long newAvailableSize, final long finalSize) {
@@ -436,6 +463,7 @@ public class FileLoader extends BaseController {
                 }
             }
             FileUploadOperation operation = new FileUploadOperation(currentAccount, location, encrypted, esimated, type);
+            if (small) { uploadSmallOperations.add(operation); }
             if (delegate != null && estimatedSize != 0) {
                 delegate.fileUploadProgressChanged(operation, location, 0, estimatedSize, encrypted);
             }
@@ -452,10 +480,11 @@ public class FileLoader extends BaseController {
                 public void didFinishUploadingFile(final FileUploadOperation operation, final TLRPC.InputFile inputFile, final TLRPC.InputEncryptedFile inputEncryptedFile, final byte[] key, final byte[] iv) {
                     fileLoaderQueue.postRunnable(() -> {
                         if (encrypted) {
-                            uploadOperationPathsEnc.remove(location);
+                            if (!uploadOperationPathsEnc.remove(location, operation)) { return; }
                         } else {
-                            uploadOperationPaths.remove(location);
+                            if (!uploadOperationPaths.remove(location, operation)) { return; }
                         }
+                        uploadSmallOperations.remove(operation);
                         if (small) {
                             currentUploadSmallOperationsCount--;
                             if (currentUploadSmallOperationsCount < 1) {
@@ -483,35 +512,7 @@ public class FileLoader extends BaseController {
 
                 @Override
                 public void didFailedUploadingFile(final FileUploadOperation operation) {
-                    fileLoaderQueue.postRunnable(() -> {
-                        if (encrypted) {
-                            uploadOperationPathsEnc.remove(location);
-                        } else {
-                            uploadOperationPaths.remove(location);
-                        }
-                        if (delegate != null) {
-                            delegate.fileDidFailedUpload(location, encrypted);
-                        }
-                        if (small) {
-                            currentUploadSmallOperationsCount--;
-                            if (currentUploadSmallOperationsCount < 1) {
-                                FileUploadOperation operation1 = uploadSmallOperationQueue.poll();
-                                if (operation1 != null) {
-                                    currentUploadSmallOperationsCount++;
-                                    operation1.start();
-                                }
-                            }
-                        } else {
-                            currentUploadOperationsCount--;
-                            if (currentUploadOperationsCount < 1) {
-                                FileUploadOperation operation1 = uploadOperationQueue.poll();
-                                if (operation1 != null) {
-                                    currentUploadOperationsCount++;
-                                    operation1.start();
-                                }
-                            }
-                        }
-                    });
+                    fileLoaderQueue.postRunnable(() -> finishFailedUpload(operation, location, encrypted, small));
                 }
 
                 @Override

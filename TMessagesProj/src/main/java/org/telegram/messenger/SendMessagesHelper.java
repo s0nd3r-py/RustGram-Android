@@ -145,6 +145,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     private final HashMap<String, ArrayList<DelayedMessage>> delayedMessages = new HashMap<>();
     private final SparseArray<MessageObject> unsentMessages = new SparseArray<>();
     private final SparseArray<TLRPC.Message> sendingMessages = new SparseArray<>();
+    // A retry holding a request must retain its token, even after a newer save supersedes it.
+    private final java.util.Map<TLObject, me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit> rustEffectEdits = Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private final SparseArray<TLRPC.Message> editingMessages = new SparseArray<>();
     private final SparseArray<TLRPC.Message> uploadMessages = new SparseArray<>();
     private final LongSparseArray<Integer> sendingMessagesIdDialogs = new LongSparseArray<>();
@@ -3076,6 +3078,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messageObject == null) {
             return;
         }
+        final me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit rustEffectEdit =
+                me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(currentAccount, messageObject.getDialogId(), messageObject.getId());
         if (params == null) {
             params = new HashMap<>();
         }
@@ -3565,6 +3569,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         delayedMessage.sendRequest = request;
                     }
                     reqSend = request;
+                    if (rustEffectEdit != null) rustEffectEdits.put(request, rustEffectEdit);
                 }
 
                 if (type == 1 || type == 11) {
@@ -3602,6 +3607,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         } catch (Exception e) {
             FileLog.e(e);
             revertEditingMessageObject(messageObject);
+            if (rustEffectEdit != null) rustEffectEdit.complete(false, null);
         }
     }
 
@@ -3609,7 +3615,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (fragment == null || fragment.getParentActivity() == null) {
             return 0;
         }
-        me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(currentAccount, messageObject.getDialogId(), messageObject.getId());
+        final me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit rustEffectEdit =
+                me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(currentAccount, messageObject.getDialogId(), messageObject.getId());
 
         final TLRPC.TL_messages_editMessage req;
         if (messageObject.isEphemeral()) {
@@ -3651,7 +3658,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             } else {
                 AndroidUtilities.runOnUIThread(() -> AlertsCreator.processError(currentAccount, error, fragment, req));
             }
-        });
+            if (rustEffectEdit != null) AndroidUtilities.runOnUIThread(() -> rustEffectEdit.complete(
+                    error == null || "MESSAGE_NOT_MODIFIED".equals(error.text), error == null ? null : error.text));
+        }, rustEffectEdit != null ? ConnectionsManager.RequestFlagFailOnServerErrors : 0);
     }
 
     public int editRichMessage(MessageObject messageObject, TL_iv.RichMessage rich, ArrayList<TLRPC.InputUser> users, final BaseFragment fragment, boolean onlyCheckbox) {
@@ -8112,6 +8121,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     protected void performSendMessageRequest(final TLObject req, final MessageObject msgObj, final String originalPath, DelayedMessage parentMessage, boolean check, DelayedMessage delayedMessage, Object parentObject, HashMap<String, String> params, boolean scheduled) {
+        // Keep the same ownership token when file references or other gates retry this request.
+        final me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit rustEffectEdit = rustEffectEdits.get(req);
+        if (rustEffectEdit != null && !rustEffectEdit.isPending()) return;
         if (req instanceof TLRPC.TL_messages_addPollAnswer) {
             TLRPC.TL_messages_addPollAnswer r = (TLRPC.TL_messages_addPollAnswer) req;
             if (r.answer.input_media instanceof TLRPC.TL_inputMediaUploadedDocument || r.answer.input_media instanceof TLRPC.TL_inputMediaUploadedPhoto) {
@@ -8302,6 +8314,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 });
             } else if (req instanceof TLRPC.TL_messages_editMessage) {
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (rustEffectEdit != null) {
+                        if (!rustEffectEdit.isPending()) return;
+                        rustEffectEdit.complete(error == null || "MESSAGE_NOT_MODIFIED".equals(error.text), error == null ? null : error.text);
+                    }
                     if (error == null) {
                         final String attachPath = newMsgObj.attachPath;
 
@@ -8626,7 +8642,8 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 newMsgObj.send_state = MessageObject.MESSAGE_SEND_STATE_SENT;
                 getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByAck, msg_id);
             });
-        }, ConnectionsManager.RequestFlagCanCompress | ConnectionsManager.RequestFlagInvokeAfter | (req instanceof TLRPC.TL_messages_sendMessage ? ConnectionsManager.RequestFlagNeedQuickAck : 0));
+        }, ConnectionsManager.RequestFlagCanCompress | ConnectionsManager.RequestFlagInvokeAfter | (req instanceof TLRPC.TL_messages_sendMessage ? ConnectionsManager.RequestFlagNeedQuickAck : 0)
+                | (rustEffectEdit != null ? ConnectionsManager.RequestFlagFailOnServerErrors : 0));
         if (parentMessage != null) {
             parentMessage.sendDelayedRequests();
         }

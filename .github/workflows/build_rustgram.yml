@@ -28,6 +28,8 @@ jobs:
       - name: Init TL schemas
         run: git submodule update --init --depth 1 TMessagesProj/jni/td
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -45,6 +47,36 @@ jobs:
         run: |
           cargo test --locked --lib
           cargo check --locked --all-targets
+          cargo check --locked --features bindgen-cli --bin uniffi-bindgen
+      - name: Run Clippy on the locked Rust core
+        working-directory: rustgram-core
+        run: cargo clippy --locked --all-targets
+      - name: Record Android runtime dependency scope
+        working-directory: rustgram-core
+        run: |
+          cargo tree --locked --target aarch64-linux-android --edges normal,build > ../rust-android-dependencies.txt
+          cargo tree --locked --target aarch64-linux-android --edges features > ../rust-android-features.txt
+          cargo tree --locked --features bindgen-cli --edges normal,build > ../rust-host-bindgen-dependencies.txt
+      - name: Upload Rust dependency evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustGram-Rust-Dependency-Evidence
+          path: |
+            rust-android-dependencies.txt
+            rust-android-features.txt
+            rust-host-bindgen-dependencies.txt
+      - name: Record existing Rust formatting differences
+        id: rust-format
+        continue-on-error: true
+        working-directory: rustgram-core
+        run: cargo fmt --all -- --check > ../rust-format-check.txt 2>&1
+      - name: Upload Rust formatting evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustGram-Rust-Formatting
+          path: rust-format-check.txt
+          if-no-files-found: warn
       - name: Compare bitmap blur pixels, allocations and CPU time
         run: pwsh -File Tools/benchmarks/bitmap_blur.ps1 -Iterations 100
       - name: Verify exact blur normalization against frozen production
@@ -66,6 +98,8 @@ jobs:
         run: pwsh -File Tools/tests/buffer_jni.ps1
       - name: Verify SQLite JNI blob bounds with bundled SQLite
         run: pwsh -File Tools/tests/sqlite_jni.ps1
+      - name: Verify upload cancellation, failure and replacement accounting
+        run: pwsh -File Tools/tests/file_loader_upload.ps1
       - name: Verify native dialog ordering bridge
         run: |
           mkdir -p /tmp/rustgram-java-tests
@@ -199,8 +233,8 @@ jobs:
         run: |
           mkdir -p TMessagesProj/src/main/jniLibs
           (cd rustgram-core && \
-            cargo ndk -t arm64-v8a -t armeabi-v7a -o ../TMessagesProj/src/main/jniLibs build --release --locked && \
-            cargo run --release --locked --bin uniffi-bindgen -- generate --library --config uniffi.toml --language kotlin --out-dir ../TMessagesProj/src/main/java --no-format ../TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so)
+            cargo ndk -t arm64-v8a -t armeabi-v7a -o ../TMessagesProj/src/main/jniLibs build --release --locked --lib && \
+            cargo run --release --locked --features bindgen-cli --bin uniffi-bindgen -- generate --library --config uniffi.toml --language kotlin --out-dir ../TMessagesProj/src/main/java --no-format ../TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so)
           LLVM_STRIP="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           if [ -x "${LLVM_STRIP}" ]; then
             "${LLVM_STRIP}" --strip-unneeded TMessagesProj/src/main/jniLibs/arm64-v8a/librustgram_core.so TMessagesProj/src/main/jniLibs/armeabi-v7a/librustgram_core.so
@@ -574,6 +608,16 @@ jobs:
 
       - name: Verify chat effect labels inside release APKs
         run: python3 Tools/tests/chat_effects_localization.py --apk-dir TMessagesProj_App/build/outputs/apk
+
+      - name: Verify Python shared dependencies inside release APKs
+        run: python3 Tools/tests/bot_runtime_linkage.py --apk-dir TMessagesProj_App/build/outputs/apk --build140-baseline --size-report bot-runtime-apk-sizes.json
+
+      - name: Upload APK dependency and size evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustGram-APK-Dependency-Evidence
+          path: bot-runtime-apk-sizes.json
+          if-no-files-found: error
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4

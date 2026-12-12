@@ -46,10 +46,12 @@ public final class RustSendTextEffect {
         session.requesting = true;
         org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
             boolean saved = prefs().edit().putString(Long.toString(session.userId), entry.toString()).commit();
+            session.journalDurable = saved;
             AndroidUtilities.runOnUIThread(() -> {
                 if (session.cancelled) return;
                 session.requesting = false;
-                if (!saved) { active[account] = null; return; }
+                // commit() updates SharedPreferences memory even if the disk write fails.
+                if (!saved) { session.clear(); return; }
                 session.journalReady = true;
                 hasStarted[account] = true;
                 lastStart[account] = SystemClock.elapsedRealtime();
@@ -65,6 +67,7 @@ public final class RustSendTextEffect {
         try {
             JSONObject entry = new JSONObject(saved);
             Session session = new Session(account, entry.getLong("peer"), entry.getInt("id"), entry.getString("text"), 0);
+            session.journalDurable = true;
             active[account] = session;
             session.finish = true;
             session.checkBeforeRestore();
@@ -73,7 +76,7 @@ public final class RustSendTextEffect {
 
     public static void finish(int account) {
         Session session = active[account];
-        if (session == null) return;
+        if (session == null || session.pendingEdit != null) return;
         session.finish = true;
         AndroidUtilities.cancelRunOnUIThread(session.next);
         // Respect a pending server FLOOD_WAIT, including when the app is paused.
@@ -105,26 +108,67 @@ public final class RustSendTextEffect {
         return null;
     }
 
-    /** Explicit saved edits take ownership; never overwrite them with the original. */
-    public static void userEditing(int account, long peer, int id) {
+    /** Stop animation, but retain recovery until the server accepts the explicit edit. */
+    public static UserEdit userEditing(int account, long peer, int id) {
         Session session = active[account];
         if (session == null) {
             String saved = prefs().getString(key(account), null);
             if (saved != null) try {
                 JSONObject entry = new JSONObject(saved);
                 if (entry.getLong("peer") == peer && entry.getInt("id") == id) {
-                    prefs().edit().remove(key(account)).remove("wait_" + key(account)).apply();
+                    active[account] = session = new Session(account, peer, id, entry.getString("text"), 0);
+                    session.journalDurable = true;
                 }
             } catch (Exception ignored) {}
-            return;
         }
-        if (session.peer != peer || session.id != id) return;
+        if (session == null || session.peer != peer || session.id != id
+                || session.userId != UserConfig.getInstance(account).getClientUserId()) return null;
         session.cancelled = true;
+        UserEdit edit = new UserEdit(session);
+        session.pendingEdit = edit;
         AndroidUtilities.cancelRunOnUIThread(session.next);
         if (session.requestId != 0) ConnectionsManager.getInstance(account).cancelRequest(session.requestId, true);
-        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> prefs().edit()
-                .remove(Long.toString(session.userId)).remove("wait_" + session.userId).commit());
-        active[account] = null;
+        return edit;
+    }
+
+    public static final class UserEdit {
+        private final Session session;
+        private volatile boolean completed;
+
+        private UserEdit(Session session) { this.session = session; }
+
+        public boolean isPending() {
+            return !completed && session.pendingEdit == this && active[session.account] == session
+                    && UserConfig.getInstance(session.account).getClientUserId() == session.userId;
+        }
+
+        /** Called on UI after the explicit edit response; never touches the editor. */
+        public void complete(boolean accepted, String error) {
+            if (completed) return;
+            completed = true;
+            // Serialize behind a possibly outstanding journal commit from start().
+            org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
+                if (active[session.account] != session || session.pendingEdit != this
+                        || UserConfig.getInstance(session.account).getClientUserId() != session.userId) return;
+                session.pendingEdit = null;
+                if (accepted) {
+                    session.clear();
+                } else {
+                    if (!session.journalDurable) {
+                        session.clear();
+                        return;
+                    }
+                    // Keep the old session cancelled: its in-flight edit callback may
+                    // still arrive after cancellation and must not mutate recovery.
+                    Session recovery = new Session(session.account, session.peer, session.id, session.text, 0);
+                    recovery.journalDurable = true;
+                    recovery.finish = true;
+                    active[session.account] = recovery;
+                    if (error != null && error.startsWith("FLOOD_WAIT_")) recovery.waitForFlood(error);
+                    else recovery.checkBeforeRestore();
+                }
+            }));
+        }
     }
 
     private static final class Session {
@@ -133,8 +177,10 @@ public final class RustSendTextEffect {
         final String text;
         long notBefore;
         boolean journalReady;
+        volatile boolean journalDurable;
         int frame, requestId;
         boolean finish, requesting, cancelled;
+        volatile UserEdit pendingEdit;
         final Runnable next = this::send;
 
         Session(int account, long peer, int id, String text, int style) {
@@ -182,7 +228,7 @@ public final class RustSendTextEffect {
                 }
                 if (owned && (current.entities == null || current.entities.isEmpty())) { journalReady = true; send(); }
                 else clear();
-            }));
+            }), ConnectionsManager.RequestFlagFailOnServerErrors);
         }
 
         void send() {
@@ -226,7 +272,7 @@ public final class RustSendTextEffect {
                         active[account] = null;
                     }
                 }
-            }));
+            }), ConnectionsManager.RequestFlagFailOnServerErrors);
         }
 
         void waitForFlood(String error) {

@@ -57,18 +57,28 @@ public class Settings { public static class Global {
  public static float scale=1f; public static float getFloat(Object resolver,String key,float fallback){return scale;}
 } }
 """,
+    "android/animation/Animator.java": "package android.animation; public class Animator {}",
+    "android/animation/AnimatorListenerAdapter.java": """
+package android.animation;
+public class AnimatorListenerAdapter {public void onAnimationEnd(Animator animation){} public void onAnimationCancel(Animator animation){}}
+""",
     "android/animation/ValueAnimator.java": """
 package android.animation;
-public class ValueAnimator {
+public class ValueAnimator extends Animator {
  public static boolean enabled=true; public static ValueAnimator last;
+ public static float scale=1;long duration,started;public boolean running;
+ final java.util.List<AnimatorListenerAdapter> ends=new java.util.ArrayList<>();
  public interface Listener { void tick(ValueAnimator value); }
  Listener listener;
  public static boolean areAnimatorsEnabled(){return enabled;}
  public static ValueAnimator ofFloat(float... values){return last=new ValueAnimator();}
- public void setDuration(long duration){}
+ public void setDuration(long duration){this.duration=duration;}
  public void addUpdateListener(Listener value){listener=value;}
- public void start(){listener.tick(this);} public void cancel(){}
- public void step(){listener.tick(this);}
+ public void addListener(AnimatorListenerAdapter value){ends.add(value);}
+ public void start(){started=android.os.SystemClock.now;running=true;listener.tick(this);}
+ public void cancel(){if(!running)return;running=false;for(AnimatorListenerAdapter e:ends)e.onAnimationCancel(this);endCallback();}
+ public void endCallback(){for(AnimatorListenerAdapter e:ends)e.onAnimationEnd(this);}
+ public void step(){if(!running)return;listener.tick(this);if(running&&android.os.SystemClock.now-started>=duration*scale){running=false;endCallback();}}
 }
 """,
     "android/graphics/Canvas.java": "package android.graphics; public class Canvas {}",
@@ -175,7 +185,22 @@ public class TypingEffectTest {
    ime.flush();check(ime.text.spans.size()==3,"IME-installed composing span prevented appended glyph reveal");effect.stop();
    check(ime.text.spans.size()==2&&ime.text.getSpanStart(composing)==0&&ime.text.getSpanEnd(composing)==4
        &&ime.text.getSpanStart(formatting)==1&&ime.text.getSpanEnd(formatting)==3&&ime.text.text.equals("word")&&ime.text.composing,
-       "Effect changed composing/formatting spans or exact text");
+        "Effect changed composing/formatting spans or exact text");
+   for(int style=1;style<=3;style++){
+    RustChatEffectsConfig.setTypingStyle(style);ValueAnimator.scale=.5f;SystemClock.now=0;
+    EditText scaled=new EditText();RustTypingEffect scaledEffect=new RustTypingEffect(scaled);
+    scaled.text.text="a";scaledEffect.inserted(0,0,1);scaled.flush();ValueAnimator old=ValueAnimator.last;
+    CharacterStyle fading=(CharacterStyle)scaled.text.spans.keySet().iterator().next();SystemClock.now=150;
+    check(alpha(fading)<255,"Regression did not exercise unfinished wall-clock fade");old.step();
+    check(scaled.text.spans.isEmpty()&&!old.running,"Natural scaled end left partial opacity span");
+    scaled.text.text="ab";scaledEffect.inserted(1,0,1);scaled.flush();ValueAnimator current=ValueAnimator.last;
+    old.endCallback();check(scaled.text.spans.size()==1&&current.running,"Old animation end cleared new reveal");
+    scaled.text.text="abc";scaledEffect.inserted(2,0,1);scaled.flush();ValueAnimator replacement=ValueAnimator.last;
+    check(scaled.text.spans.size()==2&&!current.running&&replacement.running,"Restart cancellation cleared rapid input");
+    current.endCallback();check(scaled.text.spans.size()==2,"Cancelled callback cleared replacement animator");
+    scaledEffect.stop();replacement.endCallback();check(scaled.text.spans.isEmpty()&&!replacement.running,"Stop/end reentrancy leaked spans or animator");
+   }
+   ValueAnimator.scale=1;
    System.out.println("Typing spans passed: defaults, Vanilla mode, monotonic fades, rapid input, deferred cleanup, composition appends, autocorrect, clusters, selection, single draw and disabled motion");
  }
 }

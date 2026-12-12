@@ -403,7 +403,7 @@ task buildRustCore {
             ndkArgs.add("-t")
             ndkArgs.add(abi)
         }
-        ndkArgs.addAll(["-o", jniLibsOut, "build", "--release", "--locked"])
+        ndkArgs.addAll(["-o", jniLibsOut, "build", "--release", "--locked", "--lib"])
 
         exec {
             workingDir rustDir
@@ -423,6 +423,7 @@ task buildRustCore {
             commandLine "cargo", "run",
                     "--release",
                     "--locked",
+                    "--features", "bindgen-cli",
                     "--bin", "uniffi-bindgen",
                     "--", "generate",
                     "--library",

@@ -1,5 +1,22 @@
 # Media, transfers and native stabilization — 2026-12-13
 
+## Follow-up build scope (pending CI)
+
+The core now gates its host-only UniFFI generator behind `bindgen-cli` and
+builds only the library for Android. Runtime UniFFI disables default metadata
+and the unused Tokio bridge; direct Tokio enables only runtime, networking,
+I/O, synchronization, time and macros. SQLite keeps its bundled engine but
+omits unused high-level incremental-blob/backup APIs. Public bindings, JNI
+signatures and core version remain unchanged by this manifest patch.
+
+`cargo update --offline --workspace` performed dependency resolution only:
+zero package upgrades, four removed lock entries (`async-compat`, `errno`,
+`futures-io`, `signal-hook-registry`). Locked metadata parsing succeeded.
+No local compilation, tests or benchmarks were run. CI checks the host
+generator separately and records the Android runtime/feature graphs. Build
+time, APK-size savings and Android compatibility remain pending; lock-entry
+counts do not measure packaged code or runtime memory.
+
 This work continues from Build 140 (`47c58ba2`) on
 `fix/media-avatar-effects`. App/core versions, account data, user themes,
 customizations and intentional liquid glass are preserved.
@@ -46,9 +63,25 @@ retaining the framework components they depend on.
   exposes a direct-buffer pointer to SQLite's copying bind operation. Preserve
   previous bindings on rejected input and the existing string encoding contract.
 
-Network, SQLite and effect changes and their exact test outcomes are recorded
-after integration below. No latency, battery or smoothness claim follows merely
-from a build, source inspection or host timing.
+The Rust `ParallelFileLoader` and its separate `MtprotoEngine` socket helper are
+exported APIs. Normal Android media downloads still use `FileLoadOperation` and
+`ConnectionsManager.sendRequest`; their Rust hook supplies chunk policy. No
+production caller of `startParallelDcDownload` or separate engine auth-key setup
+was found. Changes to the exported scheduler therefore do not establish recovery
+of normal app downloads. That socket helper also lacks full MTProto
+container/service-frame dispatch and is not an end-to-end download replacement.
+
+Typing now recognizes unchanged-prefix IME composing-word appends and defers
+appearance spans until the input callback completes. Replacements remain
+immediate. Effect previews use Telegram's editor/message components; the emoji
+status picker uses its own window lifecycle. Outgoing effects respect disabled
+motion and retain flood waits through recovery. Host regressions cover these
+contracts; execution results and Android keyboard/rendering validation remain
+pending.
+
+Final network changes and exact test outcomes are recorded after integration
+below. No latency, battery or smoothness claim follows merely from a build,
+source inspection or host timing.
 
 ## Validation
 
@@ -71,7 +104,37 @@ and ARMv7 Rust libraries and both Python runtime payloads. Relevant checks:
   slice capacities, rejected binding preservation, read-only inputs and transient
   copies.
 
-CI and final artifact results: pending.
+Initial CI run for `d9a026ef`:
+[49037193625](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49037193625),
+PR [#5](https://github.com/s0nd3r-py/RustGram-Android/pull/5).
+This initial revision excludes the network and effect review follow-ups. All
+seven required checks passed, including both native ABIs and the Android release
+build. It ran 103 Rust library tests, eight standalone blur tests, 293 independent
+avatar cases, and the JPEG, JVM/JNI, R8 and existing message/effect regressions.
+These results apply to `d9a026ef`, not to subsequent uncommitted changes.
+
+The frozen-kernel host comparison at production `opt-level=z` measured
+1.544–2.457× throughput improvement over Build 140 across the 15 tested
+size/radius cases. At 384×216, padded stride 1552 and radius 12, time fell from
+1002.13 to 428.88 microseconds. At 1280×720 and radius 12 it fell from 11634.20
+to 5216.35 microseconds. `opt-level=3` measured 2.183–4.016× across the same
+cases. Each kernel used identical compiler flags and 20 alternating batches,
+200 calls per kernel/case. These are x86_64 GitHub-runner CPU measurements,
+not Android UI latency, GPU work, power or end-to-end speedups.
+
+Downloaded PR APK ZIP metadata for `d9a026ef` measures 53,258,147 bytes (ARM64),
+51,575,430 bytes (ARMv7) and 66,362,732 bytes (universal). Seven DEX files total
+49,664,856 uncompressed bytes: +3,920,844 versus Build 140. APK increases are
+1,157,984, 1,154,673 and 1,158,299 bytes respectively. Packaged Rust core sizes
+are 5,139,040 bytes (ARM64) and 3,643,324 bytes (ARMv7). PR artifacts use
+disposable signing; these measurements do not establish production signing or
+isolate the cost of individual keep rules.
+
+For the eventual size comparison, the downloaded production Build 140 APKs have
+52,100,163 bytes (ARM64), 50,420,757 bytes (ARMv7) and 65,204,433 bytes
+(universal). Each contains seven DEX files totaling 45,744,012 uncompressed
+bytes. A final revision delta includes all changes, not just the shared-runtime
+keep rules.
 
 The new notification instrumentation test requires an Android emulator/device;
 the release compilation does not execute it. Live reconnects, authenticated

@@ -1,6 +1,8 @@
 package me.s0nd3r.rustgram.features;
 
 import android.animation.ValueAnimator;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.graphics.Canvas;
 import android.os.Build;
 import android.os.SystemClock;
@@ -93,17 +95,26 @@ public final class RustTypingEffect {
     }
 
     private void reveal(Editable text, int start, int end, int style) {
+        cancelAnimator();
         if (reveals.size() >= 8) remove(reveals.remove(0));
         Reveal reveal = new Reveal(style);
         reveals.add(reveal);
         text.setSpan(reveal, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        if (animator == null) {
-            animator = ValueAnimator.ofFloat(0f, 1f);
-            animator.setDuration(300);
-            animator.addUpdateListener(value -> tick());
-        }
+        ValueAnimator nextAnimator = ValueAnimator.ofFloat(0f, 1f);
+        animator = nextAnimator;
+        nextAnimator.setDuration(300);
+        nextAnimator.addUpdateListener(value -> { if (animator == value) tick(); });
+        nextAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                // System duration scale can end the animator before wall-clock fades
+                // expire. An old/cancelled animator must never clear a newer reveal.
+                if (animator != animation) return;
+                animator = null;
+                clearReveals();
+            }
+        });
         // Existing spans retain their own timestamps when another character arrives.
-        animator.start();
+        nextAnimator.start();
     }
 
     private void tick() {
@@ -125,7 +136,7 @@ public final class RustTypingEffect {
                 text.setSpan(reveal, text.getSpanStart(reveal), text.getSpanEnd(reveal), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        if (reveals.isEmpty() && animator != null) { animator.cancel(); animator = null; }
+        if (reveals.isEmpty()) cancelAnimator();
         host.invalidate();
     }
 
@@ -138,13 +149,24 @@ public final class RustTypingEffect {
 
     private void remove(Reveal reveal) { host.getText().removeSpan(reveal); }
 
+    private void cancelAnimator() {
+        ValueAnimator previous = animator;
+        animator = null;
+        if (previous != null) previous.cancel();
+    }
+
+    private void clearReveals() {
+        ArrayList<Reveal> previous = new ArrayList<>(reveals);
+        reveals.clear();
+        for (Reveal reveal : previous) remove(reveal);
+        if (!previous.isEmpty()) host.invalidate();
+    }
+
     public void stop() {
         if (pending != null) { host.removeCallbacks(pending); pending = null; }
         replaced = null;
-        if (animator != null) { animator.cancel(); animator = null; }
-        for (Reveal reveal : reveals) remove(reveal);
-        if (!reveals.isEmpty()) host.invalidate();
-        reveals.clear();
+        cancelAnimator();
+        clearReveals();
     }
 
     private static final class Reveal extends CharacterStyle implements android.text.NoCopySpan, android.text.style.UpdateAppearance {

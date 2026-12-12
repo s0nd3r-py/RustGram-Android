@@ -112,6 +112,11 @@ object RustEventDispatcher : RustCoreEventCallback {
                         event.arg0.toString(),
                         event.arg1
                     )
+                    1007 -> center.postNotificationName(
+                        NotificationCenter.fileLoadFailed,
+                        event.arg0.toString(),
+                        0
+                    )
                     else -> if (event.notificationId > 0) {
                         center.postNotificationName(event.notificationId, event.arg0, event.arg1, event.payload)
                     }
