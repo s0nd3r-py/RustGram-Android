@@ -263,9 +263,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final boolean contentChanged = listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating());
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
-                if (rustBannerRenderer != null && rustBannerRenderer.getBannerVisible() && listView != null && (searchItem == null || !searchItem.isSearchFieldVisible2())) {
-                    int bannerH = Math.round(listView.getY() + top());
-                    if (bannerH > 0) {
+                if (rustBannerRenderer != null) {
+                    final float headerHeight = listView != null ? top() : 0;
+                    final int bannerH = listView != null ? Math.round(listView.getY() + headerHeight) : 0;
+                    final boolean bannerDrawn = rustBannerRenderer.getBannerVisible() && bannerH > 0
+                            && (searchItem == null || !searchItem.isSearchFieldVisible2());
+                    rustBannerRenderer.setDrawingVisible(bannerDrawn && headerHeight > 0);
+                    if (bannerDrawn) {
                         rustBannerRenderer.draw(canvas, getMeasuredWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1.0f);
                     }
                 }

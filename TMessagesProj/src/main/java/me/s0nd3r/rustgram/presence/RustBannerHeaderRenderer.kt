@@ -75,7 +75,9 @@ class RustBannerHeaderRenderer {
     private var boundAccount = -1
     private var bindingGeneration = 0L
     private var remoteMediaGeneration = 0L
+    private var mediaGeneration = 0L
     private var active = true
+    private var drawingVisible = false
     private var boundMode = -1
     private var lastFetchMs: Long = 0L
     private var hostView: View? = null
@@ -83,7 +85,7 @@ class RustBannerHeaderRenderer {
     private var onUpdated: Runnable? = null
 
     val needsAnimationFrame: Boolean
-        get() = active && bannerVisible && hostView?.isShown == true &&
+        get() = active && drawingVisible && bannerVisible && hostView?.isShown == true &&
             (bannerVideoDrawable != null || bannerMovie != null)
 
     fun bindSelf(account: Int, host: View, force: Boolean = false, onUpdated: Runnable? = null) {
@@ -223,6 +225,7 @@ class RustBannerHeaderRenderer {
 
     @Suppress("DEPRECATION")
     private fun setMedia(bmp: Bitmap?, gifFile: File?, videoFile: File?, account: Int) {
+        val generation = ++mediaGeneration
         bannerBitmap = bmp
         val animFile = videoFile ?: gifFile
         val nextPath = animFile?.absolutePath ?: ""
@@ -233,7 +236,7 @@ class RustBannerHeaderRenderer {
             return
         }
         if (nextPath == bannerVideoPath && bannerVideoDrawable != null) {
-            if (active) bannerVideoDrawable?.start()
+            updateVideoPlayback()
             hasCustomMedia = true
             return
         }
@@ -248,9 +251,9 @@ class RustBannerHeaderRenderer {
                     d.setParentView(host)
                     d.addParent(parent)
                     d.setAllowDecodeSingleFrame(true)
-                    if (active) d.start()
                     bannerVideoDrawable = d
                     bannerVideoPath = nextPath
+                    updateVideoPlayback()
                     hasCustomMedia = true
                     return
                 } else {
@@ -260,20 +263,39 @@ class RustBannerHeaderRenderer {
             }
         }
         if (gifFile != null) {
-            try {
-                val movie = Movie.decodeFile(nextPath)
-                if (movie != null && movie.width() > 0 && movie.height() > 0) {
-                    val mw = minOf(1080, movie.width())
-                    val mh = maxOf(1, Math.round(movie.height() * (mw / movie.width().toFloat())))
-                    bannerMovie = movie
-                    val movieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
-                    bannerMovieBmp = movieBmp
-                    bannerMovieCanvas = Canvas(movieBmp)
-                    bannerMovieStartMs = 0L
-                    hasCustomMedia = true
-                    return
+            // Movie's legacy decoder and frame allocation can block on large
+            // GIFs. Keep the static preview while preparing the fallback off UI.
+            Utilities.globalQueue.postRunnable {
+                var movie: Movie? = null
+                var movieBmp: Bitmap? = null
+                try {
+                    val decoded = Movie.decodeFile(nextPath)
+                    if (decoded != null && decoded.width() > 0 && decoded.height() > 0) {
+                        val scale = minOf(1f, 1080f / maxOf(decoded.width(), decoded.height()))
+                        val mw = maxOf(1, Math.round(decoded.width() * scale))
+                        val mh = maxOf(1, Math.round(decoded.height() * scale))
+                        movieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
+                        movie = decoded
+                    }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
+                val decodedMovie = movie
+                val decodedBitmap = movieBmp
+                AndroidUtilities.runOnUIThread {
+                    if (generation != mediaGeneration || hostView !== host) {
+                        decodedBitmap?.recycle()
+                        return@runOnUIThread
+                    }
+                    if (decodedMovie != null && decodedBitmap != null) {
+                        bannerMovie = decodedMovie
+                        bannerMovieBmp = decodedBitmap
+                        bannerMovieCanvas = Canvas(decodedBitmap)
+                        bannerMovieStartMs = 0L
+                        hasCustomMedia = true
+                        hostView?.invalidate()
+                        onUpdated?.run()
+                    }
+                }
             }
         }
         hasCustomMedia = bmp != null && !bmp.isRecycled
@@ -378,7 +400,7 @@ class RustBannerHeaderRenderer {
                         movie.draw(movieCanvas, 0f, 0f)
                         movieCanvas.restore()
                         drawBmp = movieBmp
-                        if (active && hostView?.isShown == true) hostView?.postInvalidateDelayed(33L)
+                        if (needsAnimationFrame) hostView?.postInvalidateDelayed(33L)
                     }
                 }
                 bw = maxOf(1, drawBmp?.width ?: 1)
@@ -464,9 +486,22 @@ class RustBannerHeaderRenderer {
     fun setActive(value: Boolean) {
         if (active == value) return
         active = value
-        if (value) {
+        updateVideoPlayback()
+        if (value) hostView?.invalidate()
+    }
+
+    // The host can remain visible while search covers the header or the list
+    // scrolls it out. Those states must stop decoding as well as fragment pause.
+    fun setDrawingVisible(value: Boolean) {
+        if (drawingVisible == value) return
+        drawingVisible = value
+        updateVideoPlayback()
+        if (value) hostView?.invalidate()
+    }
+
+    private fun updateVideoPlayback() {
+        if (active && drawingVisible && bannerVisible && hostView?.isShown == true) {
             bannerVideoDrawable?.start()
-            hostView?.invalidate()
         } else {
             bannerVideoDrawable?.stop()
         }
@@ -474,6 +509,7 @@ class RustBannerHeaderRenderer {
 
     fun release() {
         bindingGeneration++
+        mediaGeneration++
         boundUid = 0L
         boundAccount = -1
         boundMode = -1
@@ -481,6 +517,7 @@ class RustBannerHeaderRenderer {
         lastFetchMs = 0L
         bannerVisible = false
         hasCustomMedia = false
+        drawingVisible = false
         onUpdated = null
         releaseVideo()
         releaseMovie()

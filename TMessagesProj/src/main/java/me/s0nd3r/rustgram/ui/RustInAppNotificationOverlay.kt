@@ -85,6 +85,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     private var activeMessageId = 0
     private var isShowing = false
     private var isTouching = false
+    private var bannerGeneration = 0L
+    private var touchGeneration = -1L
 
     private val springY: SpringAnimation
     private val springX: SpringAnimation
@@ -438,23 +440,14 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         chat: TLRPC.Chat?
     ) {
         updateColors()
+        bannerGeneration++
 
         activeAccount = account
         activeDialogId = dialogId
         activeTopicId = topicId
         activeMessageId = messageId
 
-        val desiredTop = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(6f)
-        val lp = bannerContainer.layoutParams as? LayoutParams
-        if (lp != null) {
-            val maxW = AndroidUtilities.dp(460f)
-            val targetW = if (width > maxW + AndroidUtilities.dp(24f)) maxW else LayoutParams.MATCH_PARENT
-            if (lp.topMargin != desiredTop || lp.width != targetW) {
-                lp.topMargin = desiredTop
-                lp.width = targetW
-                bannerContainer.layoutParams = lp
-            }
-        }
+        updateBannerLayout()
 
         avatarView.imageReceiver.currentAccount = account
         if (chat != null) {
@@ -486,12 +479,29 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
         if (!wasVisible) {
             bannerContainer.translationY = -AndroidUtilities.dp(110f).toFloat()
-            springY.animateToFinalPosition(0f)
-        } else {
-            springY.animateToFinalPosition(0f)
         }
+        springY.animateToFinalPosition(0f)
 
-        AndroidUtilities.runOnUIThread(dismissRunnable, 3600L)
+        if (!isTouching) AndroidUtilities.runOnUIThread(dismissRunnable, 3600L)
+    }
+
+    private fun updateBannerLayout() {
+        val desiredTop = AndroidUtilities.statusBarHeight + AndroidUtilities.dp(6f)
+        val lp = bannerContainer.layoutParams as? LayoutParams
+        if (lp != null) {
+            val maxW = AndroidUtilities.dp(460f)
+            val targetW = if (width > maxW + AndroidUtilities.dp(24f)) maxW else LayoutParams.MATCH_PARENT
+            if (lp.topMargin != desiredTop || lp.width != targetW) {
+                lp.topMargin = desiredTop
+                lp.width = targetW
+                bannerContainer.layoutParams = lp
+            }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (isShowing) updateBannerLayout()
     }
 
     fun hideImmediate() {
@@ -499,6 +509,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         springX.cancel()
         springY.cancel()
         isShowing = false
+        bannerGeneration++
         isTouching = false
         recycleVelocityTracker()
         finishDismiss()
@@ -517,7 +528,12 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     private fun handleBannerTouch(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (!isShowing) {
+                    hideImmediate()
+                    return true
+                }
                 isTouching = true
+                touchGeneration = bannerGeneration
                 AndroidUtilities.cancelRunOnUIThread(dismissRunnable)
                 springX.cancel()
                 springY.cancel()
@@ -530,6 +546,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (touchGeneration != bannerGeneration) return true
                 velocityTracker?.addMovement(ev)
                 val dx = ev.rawX - downX
                 val dy = ev.rawY - downY
@@ -548,7 +565,9 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isTouching = false
-                if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                // A new notification can replace this banner between DOWN and
+                // UP. That gesture must not open or dismiss the replacement.
+                if (ev.actionMasked == MotionEvent.ACTION_CANCEL || touchGeneration != bannerGeneration) {
                     recycleVelocityTracker()
                     draggingAxis = 0
                     springX.animateToFinalPosition(0f)
@@ -597,12 +616,10 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
-        stopGlassTracking()
-        springX.cancel()
-        springY.cancel()
+        // A canceled dismissal spring cannot finish once detached. Reset the
+        // visibility as well, so reattaching cannot resurrect a permanent banner.
+        hideImmediate()
         super.onDetachedFromWindow()
-        AndroidUtilities.cancelRunOnUIThread(dismissRunnable)
-        recycleVelocityTracker()
     }
 
     override fun onAttachedToWindow() {

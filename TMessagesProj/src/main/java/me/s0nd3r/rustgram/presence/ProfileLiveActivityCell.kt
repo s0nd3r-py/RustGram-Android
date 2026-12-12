@@ -53,6 +53,7 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
     private val dividerPaint = Paint()
     private var needDivider = false
     private var boundInfo: RemotePresenceInfo? = null
+    private var boundAccount = -1
     private var tickerScheduled = false
     private var mediaGeneration = 0
     private var mediaLoaded = false
@@ -178,16 +179,18 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         if (tickerScheduled || isAttachedToWindow) scheduleTicker()
     }
 
-    fun bind(info: RemotePresenceInfo?, divider: Boolean) {
+    @JvmOverloads
+    fun bind(info: RemotePresenceInfo?, divider: Boolean, account: Int = UserConfig.selectedAccount) {
         val previous = boundInfo
         // Heartbeats may omit artwork; keep it only for the same track, never the next one.
-        val next = if (info != null && previous != null && info.artB64.isEmpty() &&
+        val next = if (boundAccount == account && info != null && previous != null && info.artB64.isEmpty() &&
             info.kind == "music" && previous.kind == info.kind && previous.title == info.title &&
             previous.subtitle == info.subtitle && previous.extraId == info.extraId) {
             info.copy(artB64 = previous.artB64)
         } else info
-        val mediaChanged = previous?.kind != next?.kind || previous?.extraId != next?.extraId ||
+        val mediaChanged = boundAccount != account || previous?.kind != next?.kind || previous?.extraId != next?.extraId ||
             previous?.artB64 != next?.artB64 || previous?.iconKey != next?.iconKey
+        boundAccount = account
         boundInfo = next
         if (needDivider != divider) {
             needDivider = divider
@@ -238,10 +241,11 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
         showPlaceholder(info)
         if (info.kind == "voice") {
             val chatId = info.extraId.toLongOrNull() ?: 0L
-            val chat = if (chatId != 0L) MessagesController.getInstance(UserConfig.selectedAccount).getChat(chatId) else null
+            val chat = if (chatId != 0L) MessagesController.getInstance(boundAccount).getChat(chatId) else null
             if (chat != null) {
                 imageView.visibility = GONE
                 avatarView.visibility = VISIBLE
+                avatarView.imageReceiver.currentAccount = boundAccount
                 avatarView.setImage(ImageLocation.getForChat(chat, ImageLocation.TYPE_SMALL), "50_50", AvatarDrawable(chat), chat)
             }
             mediaLoaded = true

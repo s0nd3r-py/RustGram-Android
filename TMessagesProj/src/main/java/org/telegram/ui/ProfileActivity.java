@@ -10326,7 +10326,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             ? listView.findViewHolderForAdapterPosition(liveActivityRow)
                             : null;
                     if (holder != null && holder.itemView instanceof me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) {
-                        ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true);
+                        ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true, currentAccount);
                     } else {
                         listAdapter.notifyItemChanged(liveActivityRow);
                     }
@@ -10339,7 +10339,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     ? listView.findViewHolderForAdapterPosition(liveActivityRow)
                     : null;
             if (holder != null && holder.itemView instanceof me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) {
-                ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true);
+                ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(newPresence, true, currentAccount);
             } else if (listAdapter != null) {
                 listAdapter.notifyItemChanged(liveActivityRow);
             }
@@ -15364,7 +15364,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 case VIEW_TYPE_LIVE_ACTIVITY:
                     ((me.s0nd3r.rustgram.presence.ProfileLiveActivityCell) holder.itemView).bind(
                             rustRemoteProfile != null ? rustRemoteProfile.getPresence() : null,
-                            true
+                            true, currentAccount
                     );
                     break;
             }
