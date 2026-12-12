@@ -694,7 +694,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private long rustBannerMovieStartMs;
     private String rustBannerMoviePath = "";
     private org.telegram.ui.Components.AnimatedFileDrawable rustBannerVideoDrawable;
-    private ImageReceiver rustBannerVideoParent;
+    private me.s0nd3r.rustgram.presence.RustBannerPlayback rustBannerPlayback;
     private String rustBannerVideoPath = "";
     private float rustBannerScale = 1.0f;
     private float rustBannerOffsetX = 0.0f;
@@ -1367,6 +1367,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             emoji.attach();
+            updateRustBannerPlayback();
         }
 
         @Override
@@ -1438,6 +1439,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (!capturing) {
                 // the capture records this view's drawing, not its node
                 glassEngine.invalidate();
+                updateRustBannerPlayback();
             }
             final int height = ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
             final float v = height + extraHeight + searchTransitionOffset;
@@ -1496,11 +1498,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final float expanded = Utilities.clamp01((v - height) / Math.max(1f, dp(88)));
                         final float alpha = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * expanded;
                         if (!capturing && hasVideo) {
-                            if (rustBannerActive && alpha > 0.01f && !rustBannerVideoDrawable.isRunning()) {
-                                rustBannerVideoDrawable.start();
-                            } else if ((!rustBannerActive || alpha <= 0.01f) && rustBannerVideoDrawable.isRunning()) {
-                                rustBannerVideoDrawable.stop();
-                            }
+                            rustBannerPlayback.setVisible(rustBannerActive && alpha > 0.01f);
                         }
                         if (alpha > 0.01f) {
                             canvas.save();
@@ -10399,10 +10397,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         java.io.File animFile = videoFile != null ? videoFile : gifFile;
         String nextAnimPath = animFile != null ? animFile.getAbsolutePath() : "";
         if (nextAnimPath.isEmpty()) {
+            if (rustBannerPlayback != null) {
+                rustBannerPlayback.release();
+                rustBannerPlayback = null;
+            }
             if (rustBannerVideoDrawable != null) {
-                if (rustBannerVideoParent != null) {
-                    rustBannerVideoDrawable.removeParent(rustBannerVideoParent);
-                }
                 rustBannerVideoDrawable.stop();
                 rustBannerVideoDrawable.recycle();
                 rustBannerVideoDrawable = null;
@@ -10419,13 +10418,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         if (nextAnimPath.equals(rustBannerVideoPath) && rustBannerVideoDrawable != null) {
-            if (rustBannerActive) rustBannerVideoDrawable.start();
+            updateRustBannerPlayback();
             return;
         }
+        if (rustBannerPlayback != null) {
+            rustBannerPlayback.release();
+            rustBannerPlayback = null;
+        }
         if (rustBannerVideoDrawable != null) {
-            if (rustBannerVideoParent != null) {
-                rustBannerVideoDrawable.removeParent(rustBannerVideoParent);
-            }
             rustBannerVideoDrawable.stop();
             rustBannerVideoDrawable.recycle();
             rustBannerVideoDrawable = null;
@@ -10445,15 +10445,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         animFile, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
                 );
                 if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
-                    if (rustBannerVideoParent == null) {
-                        rustBannerVideoParent = new ImageReceiver(topView);
-                    }
                     d.setParentView(topView);
-                    d.addParent(rustBannerVideoParent);
                     d.setAllowDecodeSingleFrame(true);
-                    if (rustBannerActive) d.start();
                     rustBannerVideoDrawable = d;
+                    rustBannerPlayback = new me.s0nd3r.rustgram.presence.RustBannerPlayback(topView, d);
                     rustBannerVideoPath = nextAnimPath;
+                    updateRustBannerPlayback();
                     return;
                 } else {
                     d.recycle();
@@ -10475,6 +10472,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } catch (Throwable ignored) {
                 rustBannerMovie = null;
             }
+        }
+    }
+
+    private void updateRustBannerPlayback() {
+        if (rustBannerPlayback != null) {
+            rustBannerPlayback.setVisible(rustBannerActive && rustBannerVisible
+                    && extraHeight + searchTransitionOffset > dp(1) && mediaHeaderAnimationProgress < 1f);
         }
     }
 
@@ -10586,9 +10590,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         rustBannerActive = true;
         fetchRustProfileBannerAndPresence(false);
         if (topView != null) topView.invalidate();
-        if (rustBannerVideoDrawable != null) {
-            rustBannerVideoDrawable.start();
-        }
+        updateRustBannerPlayback();
         fixLayout();
         if (nameTextView != null && nameTextView != null) {
             setParentActivityTitle(nameTextView.getText());
@@ -10629,9 +10631,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void onPause() {
         super.onPause();
         rustBannerActive = false;
-        if (rustBannerVideoDrawable != null) {
-            rustBannerVideoDrawable.stop();
-        }
+        updateRustBannerPlayback();
         if (undoView != null) {
             undoView.hide(true, 0);
         }
@@ -16920,6 +16920,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             color = getThemedColor(Theme.key_actionBarActionModeDefault);
         } else if (mediaHeaderVisible || headerBlurFactor > 0.5f) {
             color = getThemedColor(Theme.key_windowBackgroundWhite);
+        } else if (rustBannerVisible && extraHeight + searchTransitionOffset > dp(8)
+                && (rustBannerVideoDrawable != null || rustBannerMovie != null
+                    || rustBannerBitmap != null && !rustBannerBitmap.isRecycled())) {
+            return false;
         } else if (peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) {
             color = peerColor.getBgColor2(isPeerColorDark());
         } else {

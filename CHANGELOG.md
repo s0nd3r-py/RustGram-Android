@@ -6,6 +6,31 @@ is not a claim that a binary has already been published or tested on a device.
 
 ## [Unreleased]
 
+### Profile banner correction — 2026-12-12
+
+- Prevented a positive saved vertical offset from exposing an empty band above
+  profile/settings banners. Wide media stays aligned to the top and retains its
+  bottom fade; tall media is constrained to cover the header. The same bounds
+  apply in the banner editor and preview. Saved scale/offset preferences are not
+  overwritten.
+- Fixed animated GIF/video banners stopping after their first loop: their decoder
+  parent now follows actual window attachment and explicitly allows unlimited
+  repeats. Both the profile and settings header use the same lifecycle owner.
+- Stop decoding and remove the decoder parent when the banner is hidden, paused
+  or detached, including when a pending decode completes. Restore playback when
+  the header returns, and unregister the attachment listener before recycling or
+  replacing media.
+- Use light status-bar glyphs while custom profile media and its readability
+  scrim are visible; collapsed/media-search/action-mode headers retain their
+  existing status-bar appearance.
+- Added host regression coverage for 400 loop boundaries, pause/resume,
+  detach/reattach, hidden hosts, release and 80 layout combinations. The repeat
+  test executes the production decoder's repeat policy and reproduces the old
+  detached-parent failure. GitHub Actions runs these checks before building APKs.
+- Verification limits: the supplied profile screenshot was inspected from local
+  storage; no ADB device was connected for a final APK/Canvas/native-decoder check.
+  CI results and APK provenance are recorded separately in docs/verification.md.
+
 ### Added
 
 - Recovery branch/tag for pre-marathon main and a separate branch preserving the

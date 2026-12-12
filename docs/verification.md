@@ -1,5 +1,31 @@
 # Verification record
 
+## Profile banner correction, 2026-12-12
+
+The latest user-provided profile screenshot was read from Android shared storage.
+It shows a flat black band above the banner at the status bar. Source review
+found no doubled top inset; the shared media rectangle allowed a positive top
+coordinate from saved offsets. The corrected bounds prevent that gap without
+rewriting user preferences, while wide media retains the lower fade.
+
+AnimatedFileDrawable.checkRepeat() removes ImageReceiver parents that report no
+window attachment, then stops once no eligible parent remains. Both custom header
+paths constructed such unattached parents. RustBannerPlayback now owns attachment,
+unlimited repeats, visible playback, hidden-parent removal and listener cleanup.
+
+| Check | Observed result |
+| --- | --- |
+| `python3 Tools/tests/banner_header.py` | Passed: original detached-parent failure reproduced; 400 wraps across active/resumed/reattached states, hidden and released decoder checks, 80 layouts |
+| `git diff --check` | Passed before submission |
+| Rust and full Android APK | GitHub Actions checks required for this PR; see the linked run on the PR |
+| Final device/native decoder/Canvas check | Not performed: no ADB device connected |
+
+The lifecycle harness compiles the production helpers and extracts the actual
+decoder repeat policy into a minimal host fake. It verifies ownership and repeat
+decisions, not FFmpeg decoding, hardware rendering, power, or frame times. Check
+the final APK on-device with the saved banner, at least three full loops, tab
+switching, collapsing/expanding, and light/dark status-bar appearance.
+
 ## Autonomous maintenance, 2026-12-12
 
 Recovery refs and the execution checklist are in [marathon-progress.md](marathon-progress.md).

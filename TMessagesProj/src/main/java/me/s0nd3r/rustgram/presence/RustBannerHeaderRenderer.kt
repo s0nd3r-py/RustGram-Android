@@ -15,7 +15,6 @@ import android.view.View
 import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.ImageReceiver
 import org.telegram.messenger.UserConfig
 import org.telegram.messenger.Utilities
 import org.telegram.ui.ActionBar.Theme
@@ -68,7 +67,7 @@ class RustBannerHeaderRenderer {
     private var bannerMovieCanvas: Canvas? = null
     private var bannerMovieStartMs: Long = 0L
     private var bannerVideoDrawable: AnimatedFileDrawable? = null
-    private var bannerVideoParent: ImageReceiver? = null
+    private var bannerPlayback: RustBannerPlayback? = null
     private var bannerVideoPath: String = ""
     private var loadedLocalPath: String = ""
     private var boundUid: Long = 0L
@@ -94,7 +93,6 @@ class RustBannerHeaderRenderer {
             lastFetchMs = 0L
             loadedLocalPath = ""
             setMedia(null, null, null, account)
-            bannerVideoParent = null
         }
         this.hostView = host
         this.onUpdated = onUpdated
@@ -247,11 +245,10 @@ class RustBannerHeaderRenderer {
             try {
                 val d = AnimatedFileDrawable(animFile, true, 0, 0, null, null, null, 0, account, true, 0, 0, null, 0, true)
                 if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
-                    val parent = bannerVideoParent ?: ImageReceiver(host).also { bannerVideoParent = it }
                     d.setParentView(host)
-                    d.addParent(parent)
                     d.setAllowDecodeSingleFrame(true)
                     bannerVideoDrawable = d
+                    bannerPlayback = RustBannerPlayback(host, d)
                     bannerVideoPath = nextPath
                     updateVideoPlayback()
                     hasCustomMedia = true
@@ -500,11 +497,7 @@ class RustBannerHeaderRenderer {
     }
 
     private fun updateVideoPlayback() {
-        if (active && drawingVisible && bannerVisible && hostView?.isShown == true) {
-            bannerVideoDrawable?.start()
-        } else {
-            bannerVideoDrawable?.stop()
-        }
+        bannerPlayback?.setVisible(active && drawingVisible && bannerVisible)
     }
 
     fun release() {
@@ -523,12 +516,12 @@ class RustBannerHeaderRenderer {
         releaseMovie()
         bannerBitmap = null
         hostView = null
-        bannerVideoParent = null
     }
 
     private fun releaseVideo() {
+        bannerPlayback?.release()
+        bannerPlayback = null
         bannerVideoDrawable?.let { d ->
-            bannerVideoParent?.let { d.removeParent(it) }
             d.stop()
             d.recycle()
         }
