@@ -383,6 +383,7 @@ public class MessagesController extends BaseController implements NotificationCe
     public boolean registeringForPush;
     private long lastPushRegisterSendTime;
     private boolean resetingDialogs;
+    private int dialogsResetGeneration;
     private TLRPC.TL_messages_peerDialogs resetDialogsPinned;
     private TLRPC.messages_Dialogs resetDialogsAll;
     private SparseIntArray loadingPinnedDialogs = new SparseIntArray();
@@ -6687,6 +6688,7 @@ public class MessagesController extends BaseController implements NotificationCe
         firstGettingTask = false;
         updatingState = false;
         resetingDialogs = false;
+        dialogsResetGeneration++;
         lastStatusUpdateTime = 0;
         offlineSent = false;
         registeringForPush = false;
@@ -13034,8 +13036,12 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             getUserConfig().setPinnedDialogsLoaded(1, false);
             resetingDialogs = true;
+            final int generation = ++dialogsResetGeneration;
+            resetDialogsPinned = null;
+            resetDialogsAll = null;
             TLRPC.TL_messages_getPinnedDialogs req = new TLRPC.TL_messages_getPinnedDialogs();
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!resetingDialogs || generation != dialogsResetGeneration) return;
                 if (response != null) {
                     resetDialogsPinned = (TLRPC.TL_messages_peerDialogs) response;
                     for (int a = 0; a < resetDialogsPinned.dialogs.size(); a++) {
@@ -13043,18 +13049,23 @@ public class MessagesController extends BaseController implements NotificationCe
                         d.pinned = true;
                     }
                     resetDialogs(false, seq, newPts, date, qts);
+                } else {
+                    failDialogsReset();
                 }
-            });
+            }));
             TLRPC.TL_messages_getDialogs req2 = new TLRPC.TL_messages_getDialogs();
             req2.limit = 100;
             req2.exclude_pinned = true;
             req2.offset_peer = new TLRPC.TL_inputPeerEmpty();
-            getConnectionsManager().sendRequest(req2, (response, error) -> {
+            getConnectionsManager().sendRequest(req2, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (!resetingDialogs || generation != dialogsResetGeneration) return;
                 if (error == null) {
                     resetDialogsAll = (TLRPC.messages_Dialogs) response;
                     resetDialogs(false, seq, newPts, date, qts);
+                } else {
+                    failDialogsReset();
                 }
-            });
+            }));
         } else if (resetDialogsPinned != null && resetDialogsAll != null) {
             int messagesCount = resetDialogsAll.messages.size();
             int dialogsCount = resetDialogsAll.dialogs.size();
@@ -13186,6 +13197,16 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
+    protected void failDialogsReset() {
+        resetingDialogs = false;
+        resetDialogsPinned = null;
+        resetDialogsAll = null;
+        Utilities.stageQueue.postRunnable(() -> {
+            gettingDifference = false;
+            getConnectionsManager().setIsUpdating(false);
+        });
+    }
+
     protected void completeDialogsReset(final TLRPC.messages_Dialogs dialogsRes, int messagesCount, int seq, int newPts, int date, int qts, LongSparseArray<TLRPC.Dialog> new_dialogs_dict, LongSparseArray<ArrayList<MessageObject>> new_dialogMessage, TLRPC.Message lastMessage) {
         Utilities.stageQueue.postRunnable(() -> {
             gettingDifference = false;
@@ -13199,7 +13220,6 @@ public class MessagesController extends BaseController implements NotificationCe
                 applyDialogsNotificationsSettings(dialogsRes.dialogs);
 
                 MediaDataController mediaDataController = getMediaDataController();
-                mediaDataController.clearAllDrafts(false);
                 mediaDataController.loadDraftsIfNeed();
 
                 putUsers(dialogsRes.users, false);
@@ -13208,6 +13228,28 @@ public class MessagesController extends BaseController implements NotificationCe
                 for (int a = 0; a < allDialogs.size(); a++) {
                     TLRPC.Dialog oldDialog = allDialogs.get(a);
                     if (!DialogObject.isEncryptedDialog(oldDialog.id)) {
+                        ArrayList<MessageObject> localMessages = dialogMessage.get(oldDialog.id);
+                        ArrayList<MessageObject> pendingMessages = null;
+                        if (localMessages != null) {
+                            for (MessageObject message : localMessages) {
+                                if (message != null && (message.getId() < 0 || message.messageOwner.send_state != 0)) {
+                                    if (pendingMessages == null) pendingMessages = new ArrayList<>();
+                                    pendingMessages.add(message);
+                                }
+                            }
+                        }
+                        if (pendingMessages != null) {
+                            TLRPC.Dialog serverDialog = new_dialogs_dict.get(oldDialog.id);
+                            if (serverDialog == null) {
+                                serverDialog = oldDialog;
+                                new_dialogs_dict.put(oldDialog.id, serverDialog);
+                            }
+                            // The local top message remains visible until its normal
+                            // send acknowledgement replaces the negative message ID.
+                            new_dialogMessage.put(oldDialog.id, pendingMessages);
+                            serverDialog.top_message = pendingMessages.get(0).getId();
+                            serverDialog.last_message_date = Math.max(serverDialog.last_message_date, oldDialog.last_message_date);
+                        }
                         dialogs_dict.remove(oldDialog.id);
                         ArrayList<MessageObject> messages = dialogMessage.get(oldDialog.id);
                         dialogMessage.remove(oldDialog.id);
@@ -13230,7 +13272,8 @@ public class MessagesController extends BaseController implements NotificationCe
                 for (int a = 0; a < new_dialogs_dict.size(); a++) {
                     long key = new_dialogs_dict.keyAt(a);
                     TLRPC.Dialog value = new_dialogs_dict.valueAt(a);
-                    if (value.draft instanceof TLRPC.TL_draftMessage) {
+                    TLRPC.DraftMessage localDraft = mediaDataController.getDraft(value.id, 0);
+                    if (value.draft instanceof TLRPC.TL_draftMessage && (localDraft == null || localDraft.date < value.draft.date)) {
                         mediaDataController.saveDraft(value.id, 0, value.draft, null, false);
                     }
                     dialogs_dict.put(key, value);

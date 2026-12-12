@@ -6,9 +6,23 @@ import java.util.ArrayList;
 public final class RustTextFrames {
     public static final int STYLES = 10;
     public static final int TRANSIENT_FRAMES = 3;
+    private static final String[][] ACCENTS = {
+            {" ·", " •", " ·"}, {" .", " ·", " ."}, {" ◦", " ○", " ◦"},
+            {" ▏", " ▎", " ▏"}, {" ♡", " ♥", " ♡"}, {" ✧", " ✦", " ✧"},
+            {" ◜", " ◝", " ◞"}, {" ∘", " °", " ∘"}, {" ⋅", " ∙", " ⋅"},
+            {" ‹", " «", " ‹"}
+    };
     private RustTextFrames() {}
 
     public static String frame(String text, int style, int index) {
+        if (style < 1 || style > STYLES || index >= TRANSIENT_FRAMES || index < 0 || text.isEmpty()) return text;
+        // Keep the complete message readable. Only a small suffix changes; never scramble,
+        // truncate or reverse the recipient's text to imitate a frame animation.
+        return text + ACCENTS[style - 1][index];
+    }
+
+    /** Recognize pending edits from Build 132 when recovering after an app update. */
+    public static String legacyFrame(String text, int style, int index) {
         if (style < 1 || style > STYLES || index >= TRANSIENT_FRAMES || index < 0 || text.isEmpty()) return text;
         ArrayList<String> glyphs = glyphs(text);
         int count = glyphs.size();

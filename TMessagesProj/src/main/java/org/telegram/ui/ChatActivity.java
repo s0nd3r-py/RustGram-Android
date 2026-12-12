@@ -22217,6 +22217,9 @@ public class ChatActivity extends BaseFragment implements
         HashMap<Integer, MessageObject> oldMessages = null;
         // a saved chat switched to from the sidebar replaces the messages too (openSavedDialogFromSidebar)
         if (clearOnLoad && (mode == MODE_DEFAULT || mode == MODE_SUGGESTIONS || mode == MODE_SAVED)) {
+            if (index >= 0 && chatMode == MODE_DEFAULT && mode == MODE_DEFAULT) {
+                messArr = me.s0nd3r.rustgram.core.RustPendingMessages.retain(messArr, messages, dialog_id);
+            }
             final boolean isBotForum = isInBotForumMode();
             clearOnLoad = false;
             oldMessages = new HashMap();
@@ -22518,6 +22521,9 @@ public class ChatActivity extends BaseFragment implements
         boolean isFirstLoading = firstLoading;
         if (firstLoading) {
             if (!forwardEndReached[loadIndex]) {
+                if (chatMode == MODE_DEFAULT && loadIndex == 0) {
+                    messArr = me.s0nd3r.rustgram.core.RustPendingMessages.retain(messArr, messages, dialog_id);
+                }
                 messages.clear();
                 messagesByDays.clear();
                 messagesByDaysSorted.clear();

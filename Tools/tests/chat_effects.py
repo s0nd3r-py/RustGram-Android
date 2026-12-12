@@ -141,7 +141,7 @@ public class ChatEffectsTest {
  static void frames(){
   String[] samples={"", "a", "Привет 👨‍👩‍👧‍👦!", "áb", "👍🏽🇷🇺", "العربية", "one\\r\\ntwo", "x".repeat(512)};
   for(String text:samples)for(int s=1;s<=10;s++){
-   for(int f=0;f<3;f++){String out=RustTextFrames.frame(text,s,f);check(text.isEmpty()||!out.isEmpty(),"Empty intermediate");check(out.length()<=text.length()+10,"Unbounded frame");for(int i=0;i<out.length();i++){char c=out.charAt(i);if(Character.isHighSurrogate(c))check(++i<out.length()&&Character.isLowSurrogate(out.charAt(i)),"Broken surrogate");else check(!Character.isLowSurrogate(c),"Orphan surrogate");}}
+    for(int f=0;f<3;f++){String out=RustTextFrames.frame(text,s,f);check(out.startsWith(text),"Effect hides or scrambles message");check(out.length()<=text.length()+2,"Unbounded frame");for(int i=0;i<out.length();i++){char c=out.charAt(i);if(Character.isHighSurrogate(c))check(++i<out.length()&&Character.isLowSurrogate(out.charAt(i)),"Broken surrogate");else check(!Character.isLowSurrogate(c),"Orphan surrogate");}}
    check(RustTextFrames.frame(text,s,3).equals(text),"Final text changed");
   }
   check(RustTextFrames.glyphs("👨‍👩‍👧‍👦👍🏽🇷🇺á").size()==4,"Split emoji/combining cluster");
@@ -161,10 +161,11 @@ public class ChatEffectsTest {
   reset();prefs().fail=true;RustSendTextEffect.start(0,message(text),1);check(AndroidUtilities.queue.isEmpty()&&ConnectionsManager.requests.isEmpty(),"Edited without journal");
   reset();TLRPC.Message formatted=message(text);formatted.entities.add(new Object());RustSendTextEffect.start(0,formatted,1);check(AndroidUtilities.queue.isEmpty(),"Formatted message animated");
   formatted=message(text);formatted.ttl_period=60;RustSendTextEffect.start(0,formatted,1);check(AndroidUtilities.queue.isEmpty(),"Disappearing message animated");
-  for(boolean foreign:new boolean[]{false,true}){
+   for(int recovery=0;recovery<3;recovery++){
+    boolean foreign=recovery==0;
    reset();String saved=new org.json.JSONObject().put("peer",7L).put("id",42).put("text",text).toString();prefs().data.put("1",saved);
    RustSendTextEffect.recover(0);check(ConnectionsManager.requests.get(0) instanceof TLRPC.TL_messages_getMessages,"Recovery omitted conflict check");
-   ConnectionsManager.current(message(foreign?"user edited elsewhere":RustTextFrames.frame(text,9,1)));
+    ConnectionsManager.current(message(foreign?"user edited elsewhere":recovery==1?RustTextFrames.frame(text,9,1):RustTextFrames.legacyFrame(text,9,1)));
    if(foreign)check(ConnectionsManager.requests.size()==1&&!prefs().contains("1"),"Recovery overwrote foreign edit");
    else {check(last().equals(text),"Recovery failed final text");ConnectionsManager.respond(null);check(!prefs().contains("1"),"Recovery journal retained");}
   }

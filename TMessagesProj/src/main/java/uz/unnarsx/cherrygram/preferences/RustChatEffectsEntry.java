@@ -122,7 +122,7 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
             editor.addTextChangedListener(new android.text.TextWatcher() {
                 public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    if (previewTyping != null) previewTyping.inserted(start, count);
+                    if (previewTyping != null) previewTyping.inserted(start, before, count);
                 }
                 public void afterTextChanged(android.text.Editable s) {}
             });
@@ -156,15 +156,13 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
     @Override public void onFragmentDestroy() { stopPreview(); super.onFragmentDestroy(); }
 
     private String[] typingNames() {
-        return new String[]{getString(R.string.RG_EffectOff), getString(R.string.RG_TypeRise), getString(R.string.RG_TypeFade),
-                getString(R.string.RG_TypePop), getString(R.string.RG_TypeSlide), getString(R.string.RG_TypeBounce),
-                getString(R.string.RG_TypeSpark), getString(R.string.RG_TypeWave), getString(R.string.RG_TypeStretch),
-                getString(R.string.RG_TypeGlitch), getString(R.string.RG_TypeReveal)};
+        return new String[]{getString(R.string.RG_EffectOff), getString(R.string.RG_TypeSoftFade),
+                getString(R.string.RG_TypeGentle), getString(R.string.RG_TypeSubtle)};
     }
     private String[] sendNames() {
         return new String[]{getString(R.string.RG_EffectOff), getString(R.string.RG_SendTypewriter), getString(R.string.RG_SendReveal),
                 getString(R.string.RG_SendReverse), getString(R.string.RG_SendTerminal), getString(R.string.RG_SendHeartbeat),
                 getString(R.string.RG_SendSparkle), getString(R.string.RG_SendOrbit), getString(R.string.RG_SendFocus),
-                getString(R.string.RG_TypeGlitch), getString(R.string.RG_SendSpotlight)};
+                getString(R.string.RG_SendSoftPulse), getString(R.string.RG_SendSpotlight)};
     }
 }

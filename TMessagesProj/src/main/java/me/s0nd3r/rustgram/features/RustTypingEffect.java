@@ -2,22 +2,24 @@ package me.s0nd3r.rustgram.features;
 
 import android.animation.ValueAnimator;
 import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
-import android.text.Layout;
+import android.text.Editable;
+import android.text.Spanned;
+import android.text.TextPaint;
+import android.text.style.CharacterStyle;
+import android.view.inputmethod.BaseInputConnection;
 import android.widget.EditText;
 
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.ui.Components.CubicBezierInterpolator;
+import java.util.ArrayList;
 
-/** Short insertion animation drawn over the editor, without editing its spans/IME state. */
+/** Draw-only opacity spans: native layout, cursor, emoji and IME remain in charge. */
 public final class RustTypingEffect {
     private final EditText host;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final ArrayList<Reveal> reveals = new ArrayList<>();
     private ValueAnimator animator;
-    private int start, end, style;
-    private float progress = 1f;
+    private int activeStyle;
 
     public RustTypingEffect(EditText host) {
         this.host = host;
@@ -32,81 +34,98 @@ public final class RustTypingEffect {
         return Settings.Global.getFloat(context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f;
     }
 
-    public void inserted(int start, int count) {
-        style = RustChatEffectsConfig.typingStyle();
-        if (style == 0 && animator == null) return;
-        stop();
-        if (style == 0 || count <= 0 || count > 32 || !host.isShown() || !host.isAttachedToWindow()
-                || !host.hasFocus() || !motionAllowed(host.getContext())) return;
-        this.start = start;
-        this.end = start + count;
-        animator = ValueAnimator.ofFloat(0f, 1f);
-        animator.setDuration(260);
-        animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-        animator.addUpdateListener(value -> {
-            progress = (float) value.getAnimatedValue();
-            host.invalidate();
-        });
+    public void inserted(int start, int before, int count) {
+        int style = RustChatEffectsConfig.typingStyle();
+        if (style != activeStyle) stop();
+        activeStyle = style;
+        Editable text = host.getText();
+        // Replacements/autocorrection/composition must appear immediately. Never replay a word.
+        if (style == 0 || before != 0 || count <= 0 || count > 8 || start < 0
+                || start + count != text.length() || !host.isShown() || !host.isAttachedToWindow()
+                || !host.hasFocus() || host.getSelectionStart() != host.getSelectionEnd()
+                || BaseInputConnection.getComposingSpanStart(text) >= 0 || !motionAllowed(host.getContext())) {
+            stop();
+            return;
+        }
+        // Use one span for an insertion, preserving shaping and complete emoji clusters.
+        // Extending an existing cluster (ZWJ, combining mark or surrogate) reveals it natively.
+        if (start > 0) {
+            int cp = Character.codePointAt(text, start);
+            int type = Character.getType(cp);
+            int previous = Character.codePointBefore(text, start);
+            if (Character.isLowSurrogate(text.charAt(start)) || cp == 0x200D || previous == 0x200D
+                    || type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK || cp >= 0x1F3FB && cp <= 0x1F3FF
+                    || cp >= 0x1F1E6 && cp <= 0x1F1FF || cp >= 0xE0020 && cp <= 0xE007F) {
+                stop();
+                return;
+            }
+        }
+        if (reveals.size() >= 8) remove(reveals.remove(0));
+        Reveal reveal = new Reveal(style);
+        reveals.add(reveal);
+        text.setSpan(reveal, start, start + count, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (animator == null) {
+            animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(300);
+            animator.addUpdateListener(value -> tick());
+        }
+        // Existing spans retain their own timestamps when another character arrives.
         animator.start();
     }
 
-    public void draw(Canvas canvas, Runnable drawEditor) {
-        Layout layout = host.getLayout();
-        if (progress >= 1f || layout == null || style != RustChatEffectsConfig.typingStyle()
-                || !host.isShown() || !motionAllowed(host.getContext()) || end > host.length()) {
-            drawEditor.run();
+    private void tick() {
+        long now = SystemClock.uptimeMillis();
+        Editable text = host.getText();
+        if (!host.isShown() || !host.hasFocus() || activeStyle != RustChatEffectsConfig.typingStyle()
+                || BaseInputConnection.getComposingSpanStart(text) >= 0 || !motionAllowed(host.getContext())) {
+            stop();
             return;
         }
-        int line = layout.getLineForOffset(start);
-        if (layout.getLineForOffset(end) != line) {
-            drawEditor.run();
-            return;
+        for (int i = reveals.size() - 1; i >= 0; i--) {
+            Reveal reveal = reveals.get(i);
+            if (now - reveal.started >= reveal.duration || text.getSpanStart(reveal) < 0) {
+                reveals.remove(i);
+                remove(reveal);
+            } else {
+                // Notify TextView's hardware text cache as well as invalidating the view.
+                // Updating this draw-only span does not change text, metrics or selection.
+                text.setSpan(reveal, text.getSpanStart(reveal), text.getSpanEnd(reveal), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
-        float left = Math.min(layout.getPrimaryHorizontal(start), layout.getPrimaryHorizontal(end))
-                + host.getCompoundPaddingLeft() - host.getScrollX();
-        float right = Math.max(layout.getPrimaryHorizontal(start), layout.getPrimaryHorizontal(end))
-                + host.getCompoundPaddingLeft() - host.getScrollX();
-        float top = layout.getLineTop(line) + host.getExtendedPaddingTop() - host.getScrollY();
-        float bottom = layout.getLineBottom(line) + host.getExtendedPaddingTop() - host.getScrollY();
-        left -= AndroidUtilities.dp(2);
-        right += AndroidUtilities.dp(2);
-        // Draw the rest of the editor normally, then animate only the inserted region.
-        canvas.save();
-        if (Build.VERSION.SDK_INT >= 26) canvas.clipOutRect(left, top, right, bottom);
-        else canvas.clipRect(left, top, right, bottom, android.graphics.Region.Op.DIFFERENCE);
-        drawEditor.run();
-        canvas.restore();
-        canvas.save();
-        canvas.clipRect(left, top, right, bottom);
-        float remaining = 1f - progress;
-        float cx = (left + right) * .5f, cy = (top + bottom) * .5f;
-        int alpha = style == 2 || style == 4 ? (int) (255 * progress) : 255;
-        canvas.saveLayerAlpha(left, top, right, bottom, alpha);
-        switch (style) {
-            case 1: canvas.translate(0, AndroidUtilities.dp(9) * remaining); break;
-            case 2: break;
-            case 3: canvas.scale(1f + .22f * remaining, 1f + .22f * remaining, cx, cy); break;
-            case 4: canvas.translate(AndroidUtilities.dp(10) * remaining, 0); break;
-            case 5: canvas.translate(0, (float) -Math.sin(progress * Math.PI) * AndroidUtilities.dp(6)); break;
-            case 6: canvas.rotate(-12f * remaining, cx, cy); break;
-            case 7: canvas.translate((float) Math.sin(progress * Math.PI * 3) * AndroidUtilities.dp(3) * remaining, 0); break;
-            case 8: canvas.scale(1f, .5f + .5f * progress, cx, bottom); break;
-            case 9: canvas.translate((progress < .35f ? -1 : 1) * AndroidUtilities.dp(3) * remaining, 0); break;
-            case 10: canvas.clipRect(left, top, left + (right - left) * progress, bottom); break;
-        }
-        drawEditor.run();
-        canvas.restore();
-        canvas.restore();
-        if (style == 6) {
-            paint.setColor(host.getCurrentTextColor());
-            paint.setAlpha((int) (160 * remaining));
-            canvas.drawCircle(right, top + AndroidUtilities.dp(3), AndroidUtilities.dp(2) * remaining, paint);
-        }
+        host.invalidate();
     }
+
+    public void draw(Canvas canvas, Runnable drawEditor) {
+        // Exactly one native editor draw. Selection, cursor and hint never fade or move.
+        if (!reveals.isEmpty() && (activeStyle != RustChatEffectsConfig.typingStyle()
+                || !host.hasFocus() || !motionAllowed(host.getContext()))) stop();
+        drawEditor.run();
+    }
+
+    private void remove(Reveal reveal) { host.getText().removeSpan(reveal); }
 
     public void stop() {
         if (animator != null) { animator.cancel(); animator = null; }
-        progress = 1f;
-        host.invalidate();
+        for (Reveal reveal : reveals) remove(reveal);
+        if (!reveals.isEmpty()) host.invalidate();
+        reveals.clear();
+    }
+
+    private static final class Reveal extends CharacterStyle implements android.text.NoCopySpan, android.text.style.UpdateAppearance {
+        final long started = SystemClock.uptimeMillis();
+        final int duration;
+        final float initialAlpha;
+
+        Reveal(int style) {
+            duration = style == 2 ? 240 : style == 3 ? 280 : 180;
+            initialAlpha = style == 2 ? .55f : style == 3 ? .72f : .35f;
+        }
+
+        @Override public void updateDrawState(TextPaint paint) {
+            float t = Math.min(1f, (SystemClock.uptimeMillis() - started) / (float) duration);
+            float eased = 1f - (1f - t) * (1f - t) * (1f - t);
+            paint.setAlpha(Math.round(paint.getAlpha() * (initialAlpha + (1f - initialAlpha) * eased)));
+        }
     }
 }

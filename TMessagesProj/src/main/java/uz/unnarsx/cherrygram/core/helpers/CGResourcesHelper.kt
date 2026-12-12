@@ -21,6 +21,24 @@ import java.util.Locale
 
 object CGResourcesHelper {
 
+    private var notificationLauncherKey: String? = null
+    private var notificationLauncherBitmap: android.graphics.Bitmap? = null
+
+    @JvmStatic
+    @Synchronized
+    fun getNotificationLauncherBitmap(): android.graphics.Bitmap {
+        val icon = LauncherIconController.getCurrentIcon()
+        notificationLauncherBitmap?.let { if (notificationLauncherKey == icon.key) return it }
+        val size = org.telegram.messenger.AndroidUtilities.dp(48f)
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val drawable = uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
+            org.telegram.messenger.ApplicationLoader.applicationContext, icon, size)
+        drawable.draw(android.graphics.Canvas(bitmap))
+        notificationLauncherKey = icon.key
+        notificationLauncherBitmap = bitmap
+        return bitmap
+    }
+
     @JvmStatic
     fun getAppName(): String {
         if (CherrygramCoreConfig.isStandaloneStableBuild() || CherrygramCoreConfig.isPlayStoreBuild()) {
