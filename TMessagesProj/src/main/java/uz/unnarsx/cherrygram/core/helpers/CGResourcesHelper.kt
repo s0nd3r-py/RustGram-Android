@@ -29,7 +29,7 @@ object CGResourcesHelper {
     fun getNotificationLauncherBitmap(): android.graphics.Bitmap {
         val icon = LauncherIconController.getCurrentIcon()
         notificationLauncherBitmap?.let { if (notificationLauncherKey == icon.key) return it }
-        val size = org.telegram.messenger.AndroidUtilities.dp(48)
+        val size = org.telegram.messenger.AndroidUtilities.dp(48f)
         val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
         val drawable = uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
             org.telegram.messenger.ApplicationLoader.applicationContext, icon, size)
