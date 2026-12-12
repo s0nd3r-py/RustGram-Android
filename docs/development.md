@@ -52,6 +52,22 @@ RELEASE_KEY_PASSWORD; the keystore is provisioned by workflow secrets. Local
 signing follows the application Gradle configuration. Never replace the
 production signing key with a temporary key for an in-place update.
 
+## Wallet source rebuild
+
+GitHub Actions rebuilds the app-owned wallet adapter and its pinned engine on
+Linux for ARM64 and ARMv7, regenerates the six matching C++ bindings, and runs
+the adapter unit tests. The compatible upstream dependency patch is versioned
+in TMessagesProj/jni/prebuild/patches; the builder checks the exact upstream
+revision and original/patched manifest and lockfile hashes. Unexpected source
+changes fail the build. It uses Rust 1.96.1 and NDK 27.2.12479018.
+
+The wallet artifact includes archive/binding hashes and per-ABI provenance with
+source revision, security patch, manifests/locks, compiler and API level. NDK
+jobs consume this artifact before CMake. Updating a nearby lockfile alone does
+not update the checked-in prebuilt archive. Other vendor prebuilts remain
+separate audit targets. Use the CI artifact from the desired workflow SHA; the
+maintenance session runs all further builds and tests in GitHub Actions.
+
 ## Host checks
 
 ```bash

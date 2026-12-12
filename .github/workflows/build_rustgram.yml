@@ -171,7 +171,84 @@ jobs:
           path: TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/rustgram_core.kt
           retention-days: 1
 
+  warm-wallet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read wallet source revision
+        id: wallet-source
+        run: echo "revision=$(git rev-parse HEAD:TMessagesProj/jni/wallet-engine)" >> "$GITHUB_OUTPUT"
+      - name: Cache rebuilt wallet and matching C++ bindings
+        id: wallet-bin-cache
+        uses: actions/cache@v4
+        with:
+          path: wallet-prebuilt
+          key: ${{ runner.os }}-wallet-v1-ndk27.2.12479018-rust1.96.1-${{ steps.wallet-source.outputs.revision }}-${{ hashFiles('TMessagesProj/jni/gram-wallet/**', 'TMessagesProj/jni/prebuild/build_wallet_engine.sh', 'TMessagesProj/jni/prebuild/common.sh', 'TMessagesProj/jni/prebuild/patches/**') }}
+      - name: Init wallet source
+        if: steps.wallet-bin-cache.outputs.cache-hit != 'true'
+        run: git submodule update --init --recursive --depth 1 TMessagesProj/jni/wallet-engine
+      - name: Free disk for wallet builds
+        if: steps.wallet-bin-cache.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/share/swift /usr/local/lib/android/sdk/ndk /usr/local/julia*
+      - name: Install wallet Rust toolchain
+        if: steps.wallet-bin-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.96.1'
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: Install wallet NDK
+        if: steps.wallet-bin-cache.outputs.cache-hit != 'true'
+        run: |
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDK_MANAGER}" --licenses > /dev/null || true
+          "${SDK_MANAGER}" "ndk;27.2.12479018"
+      - name: Cache wallet Cargo build
+        if: steps.wallet-bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/
+            ~/.cargo/git/
+            TMessagesProj/jni/prebuild/build/wallet-engine
+          key: ${{ runner.os }}-wallet-cargo-v1-${{ hashFiles('TMessagesProj/jni/gram-wallet/Cargo.lock', 'TMessagesProj/jni/prebuild/patches/**') }}
+          restore-keys: ${{ runner.os }}-wallet-cargo-v1-
+      - name: Rebuild wallet and bindings from patched sources
+        if: steps.wallet-bin-cache.outputs.cache-hit != 'true'
+        env:
+          ABIS: 'arm64-v8a armeabi-v7a'
+          JOBS: '4'
+          RUSTUP_TOOLCHAIN: '1.96.1'
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          bash TMessagesProj/jni/prebuild/build_wallet_engine.sh
+          cargo test --manifest-path TMessagesProj/jni/gram-wallet/Cargo.toml --target-dir TMessagesProj/jni/prebuild/build/wallet-engine/host --locked --lib
+          mkdir -p wallet-prebuilt/lib/arm64-v8a wallet-prebuilt/lib/armeabi-v7a wallet-prebuilt/include
+          for abi in arm64-v8a armeabi-v7a; do
+            cp "TMessagesProj/jni/prebuild/lib/$abi/libwallet_engine.a" "wallet-prebuilt/lib/$abi/"
+            cp "TMessagesProj/jni/prebuild/lib/$abi/libwallet_engine.a.provenance.txt" "wallet-prebuilt/lib/$abi/"
+          done
+          cp -r TMessagesProj/jni/prebuild/include/wallet-engine wallet-prebuilt/include/
+          git rev-parse HEAD:TMessagesProj/jni/wallet-engine > wallet-prebuilt/SOURCE_REVISION
+          sha256sum TMessagesProj/jni/gram-wallet/Cargo.lock TMessagesProj/jni/prebuild/patches/* > wallet-prebuilt/SOURCE_SHA256SUMS
+          (cd wallet-prebuilt && find lib include -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Verify rebuilt wallet outputs
+        run: |
+          (cd wallet-prebuilt && sha256sum --check SHA256SUMS)
+          test -s wallet-prebuilt/lib/arm64-v8a/libwallet_engine.a
+          test -s wallet-prebuilt/lib/armeabi-v7a/libwallet_engine.a
+          sha256sum --check wallet-prebuilt/SOURCE_SHA256SUMS
+          test "$(cat wallet-prebuilt/SOURCE_REVISION)" = "$(git rev-parse HEAD:TMessagesProj/jni/wallet-engine)"
+          for abi in arm64-v8a armeabi-v7a; do
+            test -s "wallet-prebuilt/lib/$abi/libwallet_engine.a.provenance.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wallet-prebuilt
+          path: wallet-prebuilt
+          retention-days: 1
+
   warm-ndk:
+    needs: warm-wallet
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -197,6 +274,20 @@ jobs:
       - name: Init submodules on NDK cache miss
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         run: git submodule update --init --recursive --depth 1
+
+      - name: Download rebuilt wallet archive and matching bindings
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: wallet-prebuilt
+          path: wallet-prebuilt
+
+      - name: Install rebuilt wallet in native source tree
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        run: |
+          (cd wallet-prebuilt && sha256sum --check SHA256SUMS)
+          cp "wallet-prebuilt/lib/${{ matrix.abi }}/libwallet_engine.a" "TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libwallet_engine.a"
+          cp -r wallet-prebuilt/include/wallet-engine/. TMessagesProj/jni/prebuild/include/wallet-engine/
 
       - name: Free disk space and add swap
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'

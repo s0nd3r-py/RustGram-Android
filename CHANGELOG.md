@@ -40,6 +40,9 @@ is not a claim that a binary has already been published or tested on a device.
 
 ### Security
 
+- Versioned, hash-verified compatible wallet dependency patch and adapter lock
+  updates; CI rebuilds both ARM archives and matching bindings from reviewed
+  sources rather than silently retaining an old prebuilt binary.
 - Updated rusqlite to 0.44 / bundled SQLite through libsqlite3-sys 0.41 and locked
   serde packages to resolve the audited core dependency findings.
 - Updated Wrangler to 4.173.1; Worker tooling audit reports no known vulnerabilities

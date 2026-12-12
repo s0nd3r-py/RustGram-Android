@@ -37,7 +37,7 @@ silently work around a downgrade restriction.
    advisories. Preserve JNI contracts and existing configuration.
 8. [ ] Run Rust tests/checks, host JNI and Java integration checks, worker checks,
    and full Android APK CI for the final code.
-9. [ ] Review diffs and publish the verified fast-forward to `main`; confirm its
+9. [ ] Review diffs and merge the verified PR into protected `main`; confirm its
    workflow outcome and document artifacts and verification limits.
 
 ## Baseline
@@ -93,3 +93,19 @@ device logs, screenshots, account identifiers, or local configuration.
 - Worker typecheck, audit (0 vulnerabilities), and dry-run packaging passed.
 - Native source/toolchain revisions and selected Rust ABIs now invalidate stale
   binary caches. Final full APK CI and main publication follow.
+
+### Additional wallet dependency repair
+
+Source investigation identified the existing wallet archive builder and exact
+upstream dependency pins. A lockfile-only change would leave the bundled binary
+unchanged. A conservative versioned upstream patch plus adapter lock update and
+CI rebuild of both ARM archives/matching C++ bindings is in progress. This work
+must pass before final publication; earlier vendor limitations above are the
+baseline inventory, not the final outcome.
+
+### GitHub validation and branch protection
+
+- GitHub run [48967726243](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48967726243) passed all jobs for `dfa9435`, including release APK and optional runtimes.
+- At the owner's request, further compilation, tests and APK builds run only in GitHub Actions. No local task build processes remained when checked.
+- Enabled and read back protection on `main`: no force-push/deletion, applies to administrators, PR required, branch must be current, and GitHub Actions checks `verify`, `verify-worker`, `build-android` must pass. No external approval is required for this single-owner workflow.
+- The wallet security source rebuild below is additional work and is not part of the already-passed APK.

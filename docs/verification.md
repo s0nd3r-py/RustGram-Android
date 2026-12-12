@@ -19,7 +19,7 @@ core version 0.3.0 alone do not identify the tested code.
 | Worker package audit | 0 known vulnerabilities at the recorded check |
 | Worker Wrangler dry-run | Passed; no deployment from the local check |
 | Android ARM64/ARMv7 Rust targets | Both passed with NDK 27.2.12479018, cargo ndk check --locked --lib |
-| Full Android APK and optional runtimes | Final CI pending |
+| Full Android APK and optional runtimes | Passed for dfa9435, [GitHub run 48967726243](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48967726243); subsequent wallet-source update requires a fresh run |
 | Phone/ART/visual checks in this maintenance run | Not performed; owner requested no phone access |
 
 ## Dependency audit boundaries
