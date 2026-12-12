@@ -1113,7 +1113,10 @@ mod regression_tests {
             packets_rx,
             cancel_rx,
         ));
-        tokio::time::timeout(Duration::from_secs(10), async {
+        // This is a byte-integrity test, including 4 MiB of debug-build AES and
+        // per-byte assertions on a single-threaded runtime. Allow slower Android
+        // hosts to finish; the separate backpressure test checks reply latency.
+        tokio::time::timeout(Duration::from_secs(30), async {
             let mut replies = 0;
             while let Some(event) = events_rx.recv().await {
                 if let ConnectionEvent::Packet { buffer, .. } = event {

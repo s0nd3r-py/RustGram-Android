@@ -29,6 +29,11 @@ Full-color LauncherIconDrawable ignores settings tint filters, including later
 theme rebinds. Message notifications use it as a fallback when there is no avatar.
 
 The user's two latest screenshots were inspected locally and remain private.
+Local Android debug Rust execution reproduced a 10-second timeout in the 4 MiB
+queued-upload integrity test, including when run alone. With a 30-second test
+deadline the unchanged transport passed every byte/order assertion in 14.25
+seconds. This deadline is not a production timeout or latency target; the separate
+backpressure/reply-latency regression retains its existing limit.
 No ADB device is connected: native linking/CPython execution, real sends during
 reconnect, Canvas rendering and light/dark notification appearance remain
 unverified. Host checks do not measure latency, smoothness or power.
