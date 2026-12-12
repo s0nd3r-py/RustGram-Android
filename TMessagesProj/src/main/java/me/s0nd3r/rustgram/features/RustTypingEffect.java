@@ -87,6 +87,10 @@ public final class RustTypingEffect {
             if (now - reveal.started >= reveal.duration || text.getSpanStart(reveal) < 0) {
                 reveals.remove(i);
                 remove(reveal);
+            } else {
+                // Notify TextView's hardware text cache as well as invalidating the view.
+                // Updating this draw-only span does not change text, metrics or selection.
+                text.setSpan(reveal, text.getSpanStart(reveal), text.getSpanEnd(reveal), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
         host.invalidate();
@@ -108,7 +112,7 @@ public final class RustTypingEffect {
         reveals.clear();
     }
 
-    private static final class Reveal extends CharacterStyle implements android.text.NoCopySpan {
+    private static final class Reveal extends CharacterStyle implements android.text.NoCopySpan, android.text.style.UpdateAppearance {
         final long started = SystemClock.uptimeMillis();
         final int duration;
         final float initialAlpha;

@@ -41,17 +41,19 @@ public class ValueAnimator {
 """,
     "android/graphics/Canvas.java": "package android.graphics; public class Canvas {}",
     "android/text/NoCopySpan.java": "package android.text; public interface NoCopySpan {}",
+    "android/text/style/UpdateAppearance.java": "package android.text.style; public interface UpdateAppearance {}",
     "android/text/Spanned.java": "package android.text; public interface Spanned { int SPAN_EXCLUSIVE_EXCLUSIVE=33; }",
     "android/text/Editable.java": """
 package android.text;
 import java.util.*;
 public class Editable implements CharSequence {
- public String text=""; public boolean composing; public final Map<Object,Integer> spans=new LinkedHashMap<>();
+ public String text=""; public boolean composing; public final Map<Object,Integer> spans=new LinkedHashMap<>(),ends=new LinkedHashMap<>(); public int updates;
  public int length(){return text.length();} public char charAt(int i){return text.charAt(i);}
  public CharSequence subSequence(int a,int b){return text.substring(a,b);}
- public void setSpan(Object span,int a,int b,int flags){spans.put(span,a);}
- public void removeSpan(Object span){spans.remove(span);}
+ public void setSpan(Object span,int a,int b,int flags){spans.put(span,a);ends.put(span,b);updates++;}
+ public void removeSpan(Object span){spans.remove(span);ends.remove(span);}
  public int getSpanStart(Object span){return spans.getOrDefault(span,-1);}
+ public int getSpanEnd(Object span){return ends.getOrDefault(span,-1);}
 }
 """,
     "android/text/TextPaint.java": """
@@ -105,6 +107,7 @@ public class TypingEffectTest {
    host.text.text="a";effect.inserted(0,0,1);
    check(host.text.spans.size()==1,"Missing insertion span");
    CharacterStyle first=(CharacterStyle)host.text.spans.keySet().iterator().next();
+   check(first instanceof android.text.style.UpdateAppearance,"Span cannot invalidate native text cache");
    int initial=alpha(first);check(initial>0&&initial<255,"Invisible or unanimated insertion");
    SystemClock.now=60;host.text.text="ab";effect.inserted(1,0,1);
    check(host.text.spans.size()==2,"Rapid input cancelled previous character");
@@ -112,7 +115,7 @@ public class TypingEffectTest {
    int previous=alpha(first);
    int duration=style==2?240:style==3?280:180;
    for(int t=61;t<=duration;t++){SystemClock.now=t;int next=alpha(first);check(next>=previous,"Non-monotonic fade");previous=next;}
-   ValueAnimator.last.step();check(host.text.spans.size()==1,"Premature cleanup of later character");
+   int updates=host.text.updates;ValueAnimator.last.step();check(host.text.updates>updates,"Hardware text cache not refreshed");check(host.text.spans.size()==1,"Premature cleanup of later character");
    SystemClock.now=400;ValueAnimator.last.step();check(host.text.spans.isEmpty(),"Spans leaked after completion");
    int[] draws={0};effect.draw(new android.graphics.Canvas(),()->draws[0]++);check(draws[0]==1,"Editor drawn repeatedly");
    host.text.text="abc";host.text.composing=true;effect.inserted(2,0,1);check(host.text.spans.isEmpty(),"Composition animated");host.text.composing=false;
