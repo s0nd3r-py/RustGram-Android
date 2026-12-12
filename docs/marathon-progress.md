@@ -25,15 +25,15 @@ silently work around a downgrade restriction.
 
 1. [x] Read the full task, inspect the working tree, preserve remote recovery refs.
 2. [x] Record baseline Rust tests and Android CI status.
-3. [ ] Audit repository structure and build paths. Organize documentation and
+3. [x] Audit repository structure and build paths. Organize documentation and
    helper scripts without relocating Telegram/vendor trees unnecessarily.
-4. [ ] Replace unsupported README claims with buildable architecture and developer
+4. [x] Replace unsupported README claims with buildable architecture and developer
    instructions; retain `.github/assets/banner.jpg`; add a versioned changelog.
-5. [ ] Audit added UI lifecycle, themes, insets, async media, gestures, and glass
+5. [x] Audit added UI lifecycle, themes, insets, async media, gestures, and glass
    capture. Fix reproducible source defects without redesigning screens.
-6. [ ] Audit Rust network reconnects, queues, parsing, cancellation, bounds, and
+6. [x] Audit Rust network reconnects, queues, parsing, cancellation, bounds, and
    allocations; add regression coverage for concrete defects.
-7. [ ] Audit native boundaries, compute hot paths, dependency compatibility and
+7. [x] Audit native boundaries, compute hot paths, dependency compatibility and
    advisories. Preserve JNI contracts and existing configuration.
 8. [ ] Run Rust tests/checks, host JNI and Java integration checks, worker checks,
    and full Android APK CI for the final code.
@@ -60,3 +60,36 @@ silently work around a downgrade restriction.
 Update this file after each completed block with actual commands, results,
 commit references, and remaining limits. Do not record credentials, private
 device logs, screenshots, account identifiers, or local configuration.
+
+### UI, native and network audit
+
+- UI: synchronized banner download waiters, account-specific activity lookup,
+  notification replacement/detach guards, resize handling, and bounded background
+  GIF fallback decoding. Kept existing screens and styling. APK check pending.
+- Network: fixed unsent RPC retry eligibility, terminal disconnect delivery under
+  actor backpressure, and invalid persisted MTProto auth-key bounds. New network
+  regressions: 36 passed (baseline 29). Full suite: 89 passed (baseline 82).
+- Native: validated writable direct buffers and disjoint regions for the active
+  spoiler/pet JNI exports. The actual-export host JVM harness passed.
+- Dependency audit of `rustgram-core/Cargo.lock`: four RustSec findings resolved
+  by compatible SQLite/serde updates. Three informational unmaintained UniFFI
+  transitive packages remain. Vendor/prebuilt dependency contents are not covered
+  by this result; see the verification document for the separate inventory.
+- Worker tools: upgraded Wrangler 3 to 4, retained Workers types 4 and TypeScript 5,
+  added a lockfile. TypeScript and `wrangler deploy --dry-run` passed; npm install
+  reported 0 vulnerabilities. No Worker source/protocol or migration changed.
+- Build: host tests now run independently of the native binary cache. Added all
+  Rust code-generation inputs to Gradle and CI cache keys, and locked Cargo builds.
+- Environment: moved generated Cargo output and old downloaded APKs to the larger
+  local drive after disk exhaustion. Restored the interrupted source write from
+  the original commit and the already-tested JNI export; revalidation follows.
+
+### Host validation completed
+
+- All 89 core tests passed, including 36 network tests.
+- cargo check --locked --all-targets passed (existing host dead-code warnings).
+- Both Android Rust target checks passed with NDK 27.2.12479018.
+- Actual-export PCM and rendering JNI harnesses and Java dialog tests passed.
+- Worker typecheck, audit (0 vulnerabilities), and dry-run packaging passed.
+- Native source/toolchain revisions and selected Rust ABIs now invalidate stale
+  binary caches. Final full APK CI and main publication follow.
