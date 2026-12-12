@@ -17,7 +17,7 @@ uniffi = { version = "0.28", features = ["cli", "tokio"] }
 jni = { version = "0.21", default-features = false }
 tokio = { version = "1", features = ["full"] }
 rayon = "1.10"
-rusqlite = { version = "0.32", features = ["bundled", "blob", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled", "blob", "backup"] }
 dashmap = "6.0"
 moka = { version = "0.12", features = ["sync"] }
 bytes = "1.7"

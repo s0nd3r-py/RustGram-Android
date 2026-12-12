@@ -4,6 +4,7 @@ mod dsp;
 mod error;
 mod file_loader;
 mod image_fx;
+mod jni_buffers;
 mod jni_image;
 mod jni_intro;
 mod jni_ocr;
