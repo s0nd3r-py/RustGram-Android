@@ -135,3 +135,5 @@ baseline inventory, not the final outcome.
 - Checks use a read-only token and disposable CI signing key with public API configuration. Only trusted main/master pushes use release credentials.
 - Release publication is a separate write-token job consuming APK/runtime artifacts from its successful build. Required check names are preserved.
 - Added checksum-pinned actionlint validation inside GitHub CI.
+
+- New PR-triggered run 48976002988 proved the event wiring. Its actionlint step found two existing repeated GITHUB_ENV redirect style errors; grouped those writes without changing values. Native cache jobs continue while the corrected verification runs next.
