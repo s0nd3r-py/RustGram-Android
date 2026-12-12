@@ -127,6 +127,10 @@ public class ConnectionsManager {
 package me.s0nd3r.rustgram.features;
 public class RustChatEffectsConfig {public static int style=1; public static int sendStyle(){return style;}}
 """,
+    "me/s0nd3r/rustgram/features/RustTypingEffect.java": """
+package me.s0nd3r.rustgram.features;
+public class RustTypingEffect {public static boolean motion=true;public static boolean motionAllowed(android.content.Context context){return motion;}}
+""",
     "me/s0nd3r/rustgram/features/ChatEffectsTest.java": """
 package me.s0nd3r.rustgram.features;
 import java.util.*;
@@ -135,8 +139,9 @@ import org.telegram.tgnet.*;
 public class ChatEffectsTest {
  static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
  static TLRPC.Message message(String text){TLRPC.Message m=new TLRPC.Message();m.id=42;m.dialog_id=7;m.message=text;return m;}
- static android.content.SharedPreferences prefs(){return ApplicationLoader.applicationContext.preferences;}
- static void reset(){RustSendTextEffect.cleanup(0);RustSendTextEffect.cleanup(1);prefs().data.clear();prefs().fail=false;ConnectionsManager.requests.clear();ConnectionsManager.callbacks.clear();AndroidUtilities.queue.clear();AndroidUtilities.delays.clear();RustChatEffectsConfig.style=1;ApplicationLoader.mainInterfacePaused=false;UserConfig.getInstance(0).userId=1;}
+  static android.content.SharedPreferences prefs(){return ApplicationLoader.applicationContext.preferences;}
+  static void restart(){Map<String,Object> disk=new HashMap<>(prefs().data);RustSendTextEffect.cleanup(0);prefs().data.clear();prefs().data.putAll(disk);ConnectionsManager.callbacks.clear();AndroidUtilities.queue.clear();AndroidUtilities.delays.clear();}
+  static void reset(){RustSendTextEffect.cleanup(0);RustSendTextEffect.cleanup(1);prefs().data.clear();prefs().fail=false;ConnectionsManager.requests.clear();ConnectionsManager.callbacks.clear();AndroidUtilities.queue.clear();AndroidUtilities.delays.clear();RustChatEffectsConfig.style=1;RustTypingEffect.motion=true;ApplicationLoader.mainInterfacePaused=false;UserConfig.getInstance(0).userId=1;}
  static String last(){return ((TLRPC.TL_messages_editMessage)ConnectionsManager.requests.get(ConnectionsManager.requests.size()-1)).message;}
  static void frames(){
   String[] samples={"", "a", "Привет 👨‍👩‍👧‍👦!", "áb", "👍🏽🇷🇺", "العربية", "one\\r\\ntwo", "x".repeat(512)};
@@ -148,14 +153,23 @@ public class ChatEffectsTest {
   check(RustTextFrames.glyphs("\\r\\n").size()==1,"Split CRLF");
  }
  public static void main(String[] args){
-  frames();reset();String text="hello 👨‍👩‍👧‍👦";
+   frames();reset();String text="hello 👨‍👩‍👧‍👦";
+   RustChatEffectsConfig.style=0;RustSendTextEffect.start(0,message(text),1);check(AndroidUtilities.queue.isEmpty()&&!prefs().contains("1"),"Disabled outgoing effect created a journal");RustChatEffectsConfig.style=1;
   RustSendTextEffect.start(0,message(text),1);check(prefs().contains("1"),"Missing durable recovery");
   for(int f=0;f<4;f++){check(AndroidUtilities.delays.get(0)==2000,"Edit pacing");AndroidUtilities.step();check(last().equals(RustTextFrames.frame(text,1,f)),"Wrong frame");ConnectionsManager.respond(null);}
   check(!prefs().contains("1")&&AndroidUtilities.queue.isEmpty(),"Sequence did not end");
   RustSendTextEffect.start(0,message(text),1);check(AndroidUtilities.queue.isEmpty(),"Cooldown ignored");
   reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();ConnectionsManager.respond("FLOOD_WAIT_3600");
   check(AndroidUtilities.delays.get(0)>3599000,"Flood wait ignored");RustSendTextEffect.finish(0);check(AndroidUtilities.delays.get(0)>3599000,"Pause bypassed flood wait");
-  prefs().data.put("wait_1",0L); // Simulate elapsed server wait after a process restart below.
+   reset();RustTypingEffect.motion=false;RustSendTextEffect.start(0,message(text),1);check(AndroidUtilities.queue.isEmpty()&&!prefs().contains("1"),"Started outgoing effect with system motion disabled");
+   reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();ConnectionsManager.respond(null);RustTypingEffect.motion=false;AndroidUtilities.step();check(last().equals(text),"Motion disabled mid-sequence did not restore original");ConnectionsManager.respond(null);
+   reset();String waiting=new org.json.JSONObject().put("peer",7L).put("id",42).put("text",text).toString();prefs().data.put("1",waiting);prefs().data.put("wait_1",System.currentTimeMillis()+3600000L);
+   RustSendTextEffect.recover(0);check(ConnectionsManager.requests.isEmpty()&&AndroidUtilities.delays.get(0)>3599000L,"Restart bypassed durable flood wait");
+   RustSendTextEffect.finish(0);check(AndroidUtilities.queue.size()==1&&AndroidUtilities.delays.get(0)>3599000L,"Finish bypassed durable recovery wait");
+    restart();RustSendTextEffect.recover(0);check(ConnectionsManager.requests.isEmpty()&&AndroidUtilities.delays.get(0)>3599000L,"Second process restart bypassed wait");
+    prefs().data.put("wait_1",0L);restart();RustTypingEffect.motion=false;RustChatEffectsConfig.style=0;
+    RustSendTextEffect.recover(0);ConnectionsManager.current(message(RustTextFrames.frame(text,1,0)));check(last().equals(text),"Waited recovery did not restore with effects disabled");ConnectionsManager.respond(null);
+   reset();prefs().data.put("1",waiting);RustSendTextEffect.recover(0);ConnectionsManager.respond("FLOOD_WAIT_3600");check(prefs().contains("wait_1")&&AndroidUtilities.delays.get(0)>3599000L,"Recovery read lost FLOOD_WAIT");
   reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();RustSendTextEffect.finish(0);check(ConnectionsManager.requests.size()==1,"Overlapping edits");ConnectionsManager.respond(null);AndroidUtilities.step();check(last().equals(text),"Pause failed to restore");ConnectionsManager.respond(null);
   reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();check(text.equals(RustSendTextEffect.originalText(0,7,42)),"Editor lost original text");RustSendTextEffect.userEditing(0,7,42);ConnectionsManager.respond(null);check(AndroidUtilities.queue.isEmpty()&&!prefs().contains("1"),"Animation overwrote manual edit");
   reset();prefs().fail=true;RustSendTextEffect.start(0,message(text),1);check(AndroidUtilities.queue.isEmpty()&&ConnectionsManager.requests.isEmpty(),"Edited without journal");
@@ -171,7 +185,7 @@ public class ChatEffectsTest {
   }
   reset();RustSendTextEffect.start(0,message(text),1);UserConfig.getInstance(0).userId=99;AndroidUtilities.step();check(ConnectionsManager.requests.isEmpty(),"Edited as another user");
   reset();RustSendTextEffect.start(0,message(text),1);RustSendTextEffect.start(1,message("second"),2);check(prefs().contains("1")&&prefs().contains("2"),"Accounts shared recovery");
-  reset();System.out.println("Chat effects passed: 10 styles, Unicode clusters, pacing, journal failure, flood wait, pause, cancellation, recovery conflicts and account isolation");
+   reset();System.out.println("Chat effects passed: 10 styles, Unicode clusters, pacing, journal failure, durable flood wait across restarts, system motion, pause, cancellation, recovery conflicts and account isolation");
  }
 }
 """,

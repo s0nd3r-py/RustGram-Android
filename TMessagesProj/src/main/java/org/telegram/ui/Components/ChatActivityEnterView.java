@@ -6354,6 +6354,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             public void beforeTextChanged(CharSequence charSequence, int i, int i2, int i3) {
+                if (rustTypingEffect != null) rustTypingEffect.beforeChanged(charSequence, i, i2, i3);
                 if (ignorePrevTextChange) {
                     return;
                 }
@@ -6366,6 +6367,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             public void onTextChanged(CharSequence charSequence, int start, int before, int count) {
                 if (rustTypingEffect != null && innerTextChange == 0 && !ignoreTextChange && !isPaused && !isPaste) {
                     rustTypingEffect.inserted(start, before, count);
+                } else if (rustTypingEffect != null) {
+                    rustTypingEffect.stop();
                 }
                 if (ignorePrevTextChange) {
                     return;

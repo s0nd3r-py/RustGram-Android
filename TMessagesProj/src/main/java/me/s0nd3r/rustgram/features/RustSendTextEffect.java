@@ -33,6 +33,7 @@ public final class RustSendTextEffect {
                 || message.media != null && !(message.media instanceof TLRPC.TL_messageMediaEmpty)
                 || message.quick_reply_shortcut_id != 0 || message.ttl_period != 0
                 || ApplicationLoader.mainInterfacePaused
+                || !RustTypingEffect.motionAllowed(ApplicationLoader.applicationContext)
                 || hasStarted[account] && SystemClock.elapsedRealtime() - lastStart[account] < 15000L
                 || prefs().contains(key(account))) return;
         Session session = new Session(account, message.dialog_id, message.id, message.message, style);
@@ -162,6 +163,10 @@ public final class RustSendTextEffect {
                 requesting = false;
                 requestId = 0;
                 if (cancelled || UserConfig.getInstance(account).getClientUserId() != userId) return;
+                if (error != null && error.text != null && error.text.startsWith("FLOOD_WAIT_")) {
+                    waitForFlood(error.text);
+                    return;
+                }
                 if (error != null || !(response instanceof TLRPC.messages_Messages)) { active[account] = null; return; }
                 TLRPC.Message current = null;
                 for (TLRPC.Message message : ((TLRPC.messages_Messages) response).messages) {
@@ -185,7 +190,7 @@ public final class RustSendTextEffect {
             if (!journalReady) { checkBeforeRestore(); return; }
             if (delay() > 0) { AndroidUtilities.runOnUIThread(next, delay()); return; }
             finish |= frame >= RustTextFrames.TRANSIENT_FRAMES || RustChatEffectsConfig.sendStyle() == 0
-                    || ApplicationLoader.mainInterfacePaused;
+                    || ApplicationLoader.mainInterfacePaused || !RustTypingEffect.motionAllowed(ApplicationLoader.applicationContext);
             final boolean finalFrame = finish;
             TLRPC.TL_messages_editMessage req = new TLRPC.TL_messages_editMessage();
             req.peer = MessagesController.getInstance(account).getInputPeer(peer);
@@ -213,10 +218,7 @@ public final class RustSendTextEffect {
                             || "CHAT_WRITE_FORBIDDEN".equals(error.text)) {
                         clear();
                     } else if (error.text != null && error.text.startsWith("FLOOD_WAIT_")) {
-                        long seconds = org.telegram.messenger.Utilities.parseInt(error.text);
-                        notBefore = System.currentTimeMillis() + Math.max(EDIT_DELAY, seconds * 1000L + 1000L);
-                        prefs().edit().putLong("wait_" + userId, notBefore).apply();
-                        AndroidUtilities.runOnUIThread(next, delay());
+                        waitForFlood(error.text);
                     } else if (!finalFrame) {
                         AndroidUtilities.runOnUIThread(next, EDIT_DELAY);
                     } else {
@@ -225,6 +227,13 @@ public final class RustSendTextEffect {
                     }
                 }
             }));
+        }
+
+        void waitForFlood(String error) {
+            long seconds = org.telegram.messenger.Utilities.parseInt(error);
+            notBefore = System.currentTimeMillis() + Math.max(EDIT_DELAY, seconds * 1000L + 1000L);
+            prefs().edit().putLong("wait_" + userId, notBefore).apply();
+            AndroidUtilities.runOnUIThread(next, delay());
         }
     }
 }

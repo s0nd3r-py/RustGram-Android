@@ -93,6 +93,9 @@ chaquopy {
     }
 }
 
+// Shared with the host parent ClassLoader. TMessagesProj/proguard-rules.pro must
+// retain every excluded package's classes AND members: the downloaded APK is
+// invisible to host R8. bot_contract remains the sole shared module API (v2).
 configurations.matching { it.name.endsWith("RuntimeClasspath") }.configureEach {
     exclude group: 'org.jetbrains.kotlin'
     exclude group: 'androidx.core'

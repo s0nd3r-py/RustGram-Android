@@ -47,10 +47,25 @@ jobs:
           cargo check --locked --all-targets
       - name: Compare bitmap blur pixels, allocations and CPU time
         run: pwsh -File Tools/benchmarks/bitmap_blur.ps1 -Iterations 100
+      - name: Verify exact blur normalization against frozen production
+        run: |
+          rustc --edition 2021 --test Tools/benchmarks/bitmap_blur_division.rs -o "$RUNNER_TEMP/blur-division-tests"
+          "$RUNNER_TEMP/blur-division-tests"
+      - name: Measure blur normalization on the host
+        run: |
+          rustc -Vv
+          lscpu
+          for opt in z 3; do
+            rustc --edition 2021 -C "opt-level=$opt" -C lto=thin -C codegen-units=4 -C panic=abort Tools/benchmarks/bitmap_blur_division.rs -o "$RUNNER_TEMP/blur-division-$opt"
+            echo "opt-level=$opt"
+            "$RUNNER_TEMP/blur-division-$opt" 200
+          done
       - name: Verify direct PCM JNI boundary on the host JVM
         run: pwsh -File Tools/tests/pcm_direct_jni.ps1
       - name: Verify direct rendering JNI buffers on the host JVM
         run: pwsh -File Tools/tests/buffer_jni.ps1
+      - name: Verify SQLite JNI blob bounds with bundled SQLite
+        run: pwsh -File Tools/tests/sqlite_jni.ps1
       - name: Verify native dialog ordering bridge
         run: |
           mkdir -p /tmp/rustgram-java-tests
@@ -70,6 +85,14 @@ jobs:
         run: python3 Tools/tests/pending_messages.py
       - name: Verify Python module Application context
         run: python3 Tools/tests/bot_runtime_context.py
+      - name: Verify downloaded Python dependencies survive host R8
+        run: python3 Tools/tests/bot_runtime_linkage.py
+      - name: Verify stripped JPEG reconstruction with real decoding
+        run: |
+          python3 -m pip install Pillow==11.3.0
+          python3 Tools/tests/stripped_jpeg.py
+      - name: Verify avatar masks exclude unrelated media
+        run: python3 Tools/tests/avatar_shape.py
 
   verify-worker:
     runs-on: ubuntu-latest

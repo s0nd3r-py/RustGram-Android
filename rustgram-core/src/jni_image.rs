@@ -187,6 +187,13 @@ fn get_colors_565(p: &[u8]) -> u64 {
 }
 
 /// Fast 4-channel box/triangular blur for small thumbnails (`w * h <= 150 * 150`).
+fn valid_thumbnail_layout(w: usize, h: usize, stride: usize, len: usize, bpp: usize) -> bool {
+    let Some(pixels) = w.checked_mul(h) else { return false };
+    let Some(row_bytes) = w.checked_mul(bpp) else { return false };
+    let Some(bytes) = h.checked_mul(stride) else { return false };
+    w != 0 && h != 0 && pixels <= 150 * 150 && stride >= row_bytes && len >= bytes
+}
+
 pub(crate) fn fast_blur_rgba_impl(w: usize, h: usize, stride: usize, pix: &mut [u8], radius: i32, more: bool) {
     let shift: u32 = if more {
         6
@@ -205,7 +212,7 @@ pub(crate) fn fast_blur_rgba_impl(w: usize, h: usize, stride: usize, pix: &mut [
     let r_usize = radius as usize;
     let r1 = r_usize + 1;
     let div = r_usize * 2 + 1;
-    if div >= w || div >= h || w.saturating_mul(h) > 150 * 150 || stride > w * 4 || pix.len() < h * stride {
+    if div >= w || div >= h || !valid_thumbnail_layout(w, h, stride, pix.len(), 4) {
         return;
     }
 
@@ -327,7 +334,7 @@ pub(crate) fn fast_blur_565_impl(w: usize, h: usize, stride: usize, pix: &mut [u
     let r_usize = radius as usize;
     let r1 = r_usize + 1;
     let div = r_usize * 2 + 1;
-    if div >= w || div >= h || w.saturating_mul(h) > 150 * 150 || stride > w * 2 || pix.len() < h * stride {
+    if div >= w || div >= h || !valid_thumbnail_layout(w, h, stride, pix.len(), 2) {
         return;
     }
 
@@ -430,7 +437,7 @@ pub(crate) fn fast_blur_565_impl(w: usize, h: usize, stride: usize, pix: &mut [u
 
 /// Checks whether a dark translucent icon should be inverted on dark themes.
 pub(crate) fn need_invert_pixels(width: usize, height: usize, stride: usize, pix: &[u8]) -> bool {
-    if width == 0 || height == 0 || stride != width * 4 || width * height > 150 * 150 || pix.len() < height * stride {
+    if !valid_thumbnail_layout(width, height, stride, pix.len(), 4) {
         return false;
     }
 
@@ -1530,6 +1537,9 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_needInvert(
         let Some(guard) = LockedBitmap::lock_any(&env, &bitmap) else {
             return 0;
         };
+        if guard.info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 {
+            return 0;
+        }
         let Some(slice) = guard.as_slice() else {
             return 0;
         };
@@ -1561,14 +1571,15 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_blurBitmap(
         let w = guard.info.width as usize;
         let h = guard.info.height as usize;
         let stride = guard.info.stride as usize;
+        let format = guard.info.format;
         let Some(slice) = guard.as_slice_mut() else {
             return;
         };
         let more = radius > 3;
-        if stride == w * 2 {
-            fast_blur_565_impl(w, h, stride, slice, radius, more);
-        } else {
-            fast_blur_rgba_impl(w, h, stride, slice, radius, more);
+        match format {
+            ANDROID_BITMAP_FORMAT_RGB_565 => fast_blur_565_impl(w, h, stride, slice, radius, more),
+            ANDROID_BITMAP_FORMAT_RGBA_8888 => fast_blur_rgba_impl(w, h, stride, slice, radius, more),
+            _ => {}
         }
     }
 }
@@ -2274,6 +2285,60 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_drawReplyLinePatter
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbnail_blur_preserves_padding_and_matches_packed_pixels() {
+        let (w, h) = (23, 19);
+        for bpp in [2, 4] {
+            let row = w * bpp;
+            let stride = row + 10;
+            let source: Vec<u8> = (0..row * h).map(|i| ((i * 31 + i / row * 17) % 256) as u8).collect();
+            for (radius, more) in [(1, false), (3, false), (7, false), (7, true)] {
+                let mut packed = source.clone();
+                let mut padded = vec![0xA5; stride * h];
+                for y in 0..h {
+                    padded[y * stride..y * stride + row].copy_from_slice(&source[y * row..(y + 1) * row]);
+                }
+                if bpp == 2 {
+                    fast_blur_565_impl(w, h, row, &mut packed, radius, more);
+                    fast_blur_565_impl(w, h, stride, &mut padded, radius, more);
+                } else {
+                    fast_blur_rgba_impl(w, h, row, &mut packed, radius, more);
+                    fast_blur_rgba_impl(w, h, stride, &mut padded, radius, more);
+                }
+                assert_ne!(packed, source, "blur must actually process the image");
+                for y in 0..h {
+                    assert_eq!(&padded[y * stride..y * stride + row], &packed[y * row..(y + 1) * row]);
+                    assert!(padded[y * stride + row..(y + 1) * stride].iter().all(|&v| v == 0xA5));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn thumbnail_blur_rejects_short_rows_and_overflow_without_mutation() {
+        let mut pixels = vec![0xA5; 32 * 32 * 4];
+        let original = pixels.clone();
+        fast_blur_rgba_impl(32, 32, 127, &mut pixels, 3, false);
+        fast_blur_565_impl(32, 32, 63, &mut pixels, 3, false);
+        fast_blur_rgba_impl(usize::MAX, 32, usize::MAX, &mut pixels, 3, false);
+        fast_blur_565_impl(32, 32, usize::MAX, &mut pixels, 3, false);
+        fast_blur_rgba_impl(32, 32, 129, &mut pixels, 3, false);
+        assert_eq!(pixels, original);
+        assert!(!need_invert_pixels(usize::MAX, 32, usize::MAX, &pixels));
+    }
+
+    #[test]
+    fn thumbnail_invert_ignores_row_padding() {
+        let (w, h, stride) = (9, 10, 40);
+        let mut pixels = vec![255; stride * h];
+        for y in 0..h {
+            for p in pixels[y * stride..y * stride + w * 4].chunks_exact_mut(4) {
+                p.copy_from_slice(&[10, 10, 10, 180]);
+            }
+        }
+        assert!(need_invert_pixels(w, h, stride, &pixels));
+    }
 
     #[test]
     fn fast_blur_rgba_and_565_preserve_solid_color() {

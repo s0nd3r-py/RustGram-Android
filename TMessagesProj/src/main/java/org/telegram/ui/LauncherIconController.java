@@ -71,7 +71,8 @@ public class LauncherIconController {
         }
     }
 
-    public static void tryFixLauncherIconIfNeeded() {
+    public static synchronized void tryFixLauncherIconIfNeeded() {
+        cachedCurrentIcon = null;
         Context ctx = ApplicationLoader.applicationContext;
         PackageManager pm = ctx.getPackageManager();
         String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
@@ -133,8 +134,10 @@ public class LauncherIconController {
         return isComponentEnabled(ctx.getPackageManager(), icon.getComponentName(ctx), icon == LauncherIcon.CHERRY);
     }
 
-    public static void setIcon(LauncherIcon icon) {
+    public static synchronized void setIcon(LauncherIcon icon) {
         if (icon == null) return;
+        // Resolve the actual enabled component again after the switch, including partial PM failures.
+        cachedCurrentIcon = null;
         CherrygramAppearanceConfig.INSTANCE.setSelectedLauncherIconKey(icon.key);
         Context ctx = ApplicationLoader.applicationContext;
         PackageManager pm = ctx.getPackageManager();
@@ -219,11 +222,22 @@ public class LauncherIconController {
     private static int appliedSplashTheme;
     private static String lastTaskIconKey;
     private static int lastTaskColor;
+    private static LauncherIcon cachedCurrentIcon;
+    private static String cachedCurrentIconKey;
 
-    public static LauncherIcon getCurrentIcon() {
+    public static synchronized LauncherIcon getCurrentIcon() {
+        String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
+        if (cachedCurrentIcon != null && TextUtils.equals(savedKey, cachedCurrentIconKey)) {
+            return cachedCurrentIcon;
+        }
+        cachedCurrentIcon = resolveCurrentIcon(savedKey);
+        cachedCurrentIconKey = savedKey;
+        return cachedCurrentIcon;
+    }
+
+    private static LauncherIcon resolveCurrentIcon(String savedKey) {
         Context ctx = ApplicationLoader.applicationContext;
         PackageManager pm = ctx.getPackageManager();
-        String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
         LauncherIcon savedIcon = findIconByKey(savedKey);
 
         LauncherIcon firstEnabled = null;

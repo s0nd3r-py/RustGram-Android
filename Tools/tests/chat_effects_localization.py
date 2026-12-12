@@ -10,6 +10,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 RES = ROOT / "TMessagesProj/src/main/res-cherrygram"
 SCREEN = ROOT / "TMessagesProj/src/main/java/uz/unnarsx/cherrygram/preferences/RustChatEffectsEntry.java"
+EFFECT_NAMES = {
+    "RG_EffectOff", "RG_TypeSoftFade", "RG_TypeGentle", "RG_TypeSubtle",
+    "RG_SendTypewriter", "RG_SendReveal", "RG_SendReverse", "RG_SendTerminal",
+    "RG_SendHeartbeat", "RG_SendSparkle", "RG_SendOrbit", "RG_SendFocus",
+    "RG_SendSoftPulse", "RG_SendSpotlight",
+}
 
 
 def java_hash(name):
@@ -22,6 +28,7 @@ def java_hash(name):
 def source_labels():
     keys = set(re.findall(r"R\.string\.(RG_\w+)", SCREEN.read_text()))
     assert keys, "No effect label references found"
+    assert EFFECT_NAMES <= keys, "Effect selector lost a supported style label"
     labels = {}
     for language, directory in (("en", "values"), ("ru", "values-ru")):
         # These are the existing custom-string inputs of TelegramBuildAppPlugin.
@@ -33,6 +40,8 @@ def source_labels():
         assert keys <= strings.keys(), f"{language}: absent from generator input: {sorted(keys - strings.keys())}"
         labels[language] = {key: strings[key].replace("\\n", "\n").replace("\\", "").replace("&lt;", "<") for key in keys}
         assert all(labels[language].values()), f"{language}: empty effect label"
+        for key, value in labels[language].items():
+            assert value.strip() and not value.startswith(("RG_", "LOC_ERR")), f"{language}: unresolved effect label {key}"
     return labels
 
 

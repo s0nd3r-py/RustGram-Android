@@ -189,6 +189,16 @@
 -keep class me.s0nd3r.rustgram.core.** { *; }
 -keep class me.s0nd3r.rustgram.web.** { *; }
 -keep class me.s0nd3r.rustgram.botstudio.contract.** { *; }
+# BEGIN Python runtime shared dependencies
+# feature_bot_python excludes these dependencies and resolves them through the
+# host parent ClassLoader. R8 cannot see the downloaded module's references:
+# retain both classes and members, including otherwise unused Kotlin helpers.
+# Keep this in sync with feature_bot_python/build.gradle's runtime exclusions.
+-keep class kotlin.** { *; }
+-keep class androidx.core.** { *; }
+-keep class androidx.annotation.** { *; }
+-keep class androidx.collection.** { *; }
+# END Python runtime shared dependencies
 -keep class org.mozilla.javascript.** { *; }
 -dontwarn org.mozilla.javascript.**
 -dontwarn java.lang.management.**

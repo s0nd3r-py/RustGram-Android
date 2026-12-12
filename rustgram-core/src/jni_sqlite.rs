@@ -144,6 +144,27 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLitePreparedStatement_bindByte
         return;
     }
     let jbb = JByteBuffer::from(value);
+    if length < 0 {
+        let _ = env.throw_new("org/telegram/SQLite/SQLiteException", "Negative blob length");
+        return;
+    }
+    let capacity = match env.get_direct_buffer_capacity(&jbb) {
+        Ok(capacity) => capacity,
+        Err(_) => {
+            let db = unsafe { ffi::sqlite3_db_handle(handle) };
+            throw_sqlite3_exception(&mut env, db);
+            return;
+        }
+    };
+    // JNI exposes the buffer's base and capacity, independently of position/limit.
+    // Validate before SQLITE_TRANSIENT copies length bytes from that base.
+    if length as usize > capacity {
+        let _ = env.throw_new(
+            "org/telegram/SQLite/SQLiteException",
+            "Blob length exceeds direct buffer capacity",
+        );
+        return;
+    }
     let buf_ptr = match env.get_direct_buffer_address(&jbb) {
         Ok(p) => p,
         Err(_) => {

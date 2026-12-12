@@ -110,6 +110,12 @@ pub(crate) fn blur_rgba_in_place(
 fn filter(rgba: &mut [u8], w: usize, h: usize, stride: usize, r: usize, scratch: &mut Scratch) {
     let tight_stride = w * 4;
     let divisor = (r * 2 + 1) as u32;
+    // Sums are bounded by 255 * divisor and divisor <= 129. For Q = 2^24,
+    // s * ceil(Q / divisor) / Q has the same integer part as s / divisor:
+    // the rounding error is < s / Q < 1 / divisor. The product also fits
+    // u32 (<= 255 * Q + 255 * 129 < 2^32). Compute this once per image,
+    // replacing eight variable integer divisions per pixel with multiply/shift.
+    let reciprocal = (1u32 << 24).div_ceil(divisor);
     let temp = &mut scratch.horizontal[..h * tight_stride];
 
     for y in 0..h {
@@ -125,7 +131,7 @@ fn filter(rgba: &mut [u8], w: usize, h: usize, stride: usize, r: usize, scratch:
         for (x, output) in destination.chunks_exact_mut(4).enumerate() {
             let remove = x.saturating_sub(r) * 4;
             let add = (x + r + 1).min(w - 1) * 4;
-            write_and_advance(output, &mut sum, &row[remove..remove + 4], &row[add..add + 4], divisor);
+            write_and_advance(output, &mut sum, &row[remove..remove + 4], &row[add..add + 4], reciprocal);
         }
     }
 
@@ -151,7 +157,7 @@ fn filter(rgba: &mut [u8], w: usize, h: usize, stride: usize, r: usize, scratch:
             .zip(remove_row.chunks_exact(4))
             .zip(add_row.chunks_exact(4))
         {
-            write_and_advance(output, sum, remove, add, divisor);
+            write_and_advance(output, sum, remove, add, reciprocal);
         }
     }
 }
@@ -159,11 +165,11 @@ fn filter(rgba: &mut [u8], w: usize, h: usize, stride: usize, r: usize, scratch:
 // Keep the four channels explicit: the release profile uses opt-level=z, which
 // can retain a tiny per-pixel channel loop instead of unrolling it for speed.
 #[inline(always)]
-fn write_and_advance(output: &mut [u8], sum: &mut [u32; 4], remove: &[u8], add: &[u8], divisor: u32) {
-    output[0] = (sum[0] / divisor) as u8;
-    output[1] = (sum[1] / divisor) as u8;
-    output[2] = (sum[2] / divisor) as u8;
-    output[3] = (sum[3] / divisor) as u8;
+fn write_and_advance(output: &mut [u8], sum: &mut [u32; 4], remove: &[u8], add: &[u8], reciprocal: u32) {
+    output[0] = ((sum[0] * reciprocal) >> 24) as u8;
+    output[1] = ((sum[1] * reciprocal) >> 24) as u8;
+    output[2] = ((sum[2] * reciprocal) >> 24) as u8;
+    output[3] = ((sum[3] * reciprocal) >> 24) as u8;
     sum[0] = sum[0] + u32::from(add[0]) - u32::from(remove[0]);
     sum[1] = sum[1] + u32::from(add[1]) - u32::from(remove[1]);
     sum[2] = sum[2] + u32::from(add[2]) - u32::from(remove[2]);
@@ -173,6 +179,38 @@ fn write_and_advance(output: &mut [u8], sum: &mut [u32; 4], remove: &[u8], add: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reciprocal_matches_division_for_every_reachable_channel_sum() {
+        for radius in 1..=64 {
+            let divisor = radius * 2 + 1;
+            let reciprocal = (1u32 << 24).div_ceil(divisor);
+            for value in 0..=255 * divisor {
+                let mut output = [0; 4];
+                let mut sums = [value; 4];
+                write_and_advance(&mut output, &mut sums, &[0; 4], &[0; 4], reciprocal);
+                assert_eq!(output, [(value / divisor) as u8; 4],
+                    "radius={radius}, sum={value}");
+                assert_eq!(sums, [value; 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn every_radius_preserves_uniform_extremes_and_rounding() {
+        for radius in 0..=65 {
+            for value in [0, 1, 127, 254, 255] {
+                let original = vec![value; 7 * 5 * 4];
+                let mut actual = original.clone();
+                blur_rgba_in_place(&mut actual, 7, 5, 28, radius).unwrap();
+                assert_eq!(actual, original, "radius={radius}, value={value}");
+            }
+            let original = image(13 * 9 * 4, radius);
+            let mut actual = original.clone();
+            blur_rgba_in_place(&mut actual, 13, 9, 52, radius).unwrap();
+            assert_eq!(actual, reference(&original, 13, 9, 52, radius));
+        }
+    }
 
     // Deliberately simple convolution, independent of sliding-window state and
     // cache layout, to catch off-by-one errors and changes in rounding/alpha.
