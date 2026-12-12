@@ -6,6 +6,15 @@ is not a claim that a binary has already been published or tested on a device.
 
 ## [Unreleased]
 
+### Chat effects localization correction — 2026-12-12
+
+- Fixed `LOC_ERR:null` throughout the local Premium and chat effects screen.
+  Moved its 35 English/Russian labels into `cg_strings.xml`, which the Telegram
+  localization generator includes in its binary assets and stable ID namespace.
+- Added CI checks for all effect labels and their resource bindings inside each
+  finished APK before upload/publication; XML parsing and compilation alone did
+  not catch the missing localization assets in Build 132.
+
 ### Local appearance and chat effects — 2026-12-12
 
 - Added a dedicated RustGram settings screen with a local Premium star and custom

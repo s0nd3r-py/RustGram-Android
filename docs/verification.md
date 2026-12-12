@@ -1,5 +1,27 @@
 # Verification record
 
+## Chat effect localization correction, 2026-12-12
+
+The user's latest gallery screenshot shows `LOC_ERR:null` in every label on the
+effects screen in Build 132. The custom localization generator explicitly reads
+`strings.xml` and `cg_strings.xml`; the separate `rust_chat_effects.xml` files
+were valid Android resources but absent from its stable ID/localization namespace.
+Moved the 35 English/Russian labels into the existing custom translation inputs.
+
+`python3 Tools/tests/chat_effects_localization.py` checks every effect label
+referenced by the screen in those inputs. The APK build additionally runs it with
+`--apk-dir TMessagesProj_App/build/outputs/apk`, decoding the actual English/Russian
+binary assets and resource ID bindings in every APK before upload/publication.
+This checks the failure path that compilation/XML validation previously missed.
+The new APK check was run against the published Build 132 ARM64 APK and failed
+on a missing English effect label, reproducing the screenshot's defect. The
+corrected source input check and `git diff --check` pass locally; finished APK
+verification runs in Actions.
+
+The screenshot was read locally and is not committed. No ADB device is connected;
+live UI/keyboard/theme checks remain unavailable. Existing effects preferences
+and user-selected themes are preserved.
+
 ## Local appearance and chat effects, 2026-12-12
 
 `python3 Tools/tests/chat_effects.py` passed against the production frame generator
