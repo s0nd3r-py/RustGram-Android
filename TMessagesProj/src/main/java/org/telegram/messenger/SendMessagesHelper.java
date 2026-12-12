@@ -999,6 +999,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        me.s0nd3r.rustgram.features.RustSendTextEffect.cleanup(currentAccount);
         delayedMessages.clear();
         unsentMessages.clear();
         sendingMessages.clear();
@@ -3608,6 +3609,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (fragment == null || fragment.getParentActivity() == null) {
             return 0;
         }
+        me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(currentAccount, messageObject.getDialogId(), messageObject.getId());
 
         final TLRPC.TL_messages_editMessage req;
         if (messageObject.isEphemeral()) {
@@ -5362,6 +5364,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             newMsgObj = new MessageObject(currentAccount, newMsg, reply, true, true);
             newMsgObj.sendAnimationData = sendAnimationData;
             newMsgObj.wasJustSent = true;
+            newMsgObj.rustTextEffectStyle = sendMessageParams.rustTextEffectStyle;
             newMsgObj.sentHighQuality = sendMessageParams.sendingHighQuality;
             newMsgObj.scheduled = scheduleDate != 0;
             if (!newMsgObj.isForwarded() && (newMsgObj.type == MessageObject.TYPE_VIDEO || videoEditedInfo != null || newMsgObj.type == MessageObject.TYPE_VOICE) && !TextUtils.isEmpty(newMsg.attachPath)) {
@@ -8588,6 +8591,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                         getMediaDataController().increasePeerRaiting(newMsgObj.dialog_id);
                                         getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, 0L, existFlags, scheduled);
                                         getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer2, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, 0L, existFlags, scheduled);
+                                        if (!scheduled && msgObj.rustTextEffectStyle != 0) {
+                                            me.s0nd3r.rustgram.features.RustSendTextEffect.start(currentAccount, newMsgObj, msgObj.rustTextEffectStyle);
+                                            msgObj.rustTextEffectStyle = 0;
+                                        }
                                         processSentMessage(oldId);
                                         removeFromSendingMessages(oldId, scheduled);
                                     });
@@ -12403,6 +12410,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public static class SendMessageParams {
+        public int rustTextEffectStyle;
         public String message;
         public String caption;
         public TLRPC.MessageMedia location;

@@ -7190,6 +7190,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onPause() {
         super.onPause();
+        for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
+            me.s0nd3r.rustgram.features.RustSendTextEffect.finish(i);
+        }
         me.s0nd3r.rustgram.presence.RustPresenceManager.onForegroundPause();
         if (inAppNotificationOverlay != null) {
             inAppNotificationOverlay.hideImmediate();
@@ -7575,6 +7578,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }
         }
         ConnectionsManager.getInstance(currentAccount).setAppPaused(false, false);
+        for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
+            me.s0nd3r.rustgram.features.RustSendTextEffect.recover(i);
+        }
         updateCurrentConnectionState(currentAccount);
         if (PhotoViewer.hasInstance() && PhotoViewer.getInstance().isVisible()) {
             PhotoViewer.getInstance().onResume();

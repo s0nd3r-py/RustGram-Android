@@ -87,6 +87,7 @@ mkdir -p /tmp/rustgram-java-tests
 javac -d /tmp/rustgram-java-tests TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustDialogOrder.java Tools/tests/RustDialogOrderTest.java
 java -cp /tmp/rustgram-java-tests RustDialogOrderTest
 python3 Tools/tests/banner_header.py
+python3 Tools/tests/chat_effects.py
 ```
 
 The banner harness compiles the production playback/layout helpers with Android

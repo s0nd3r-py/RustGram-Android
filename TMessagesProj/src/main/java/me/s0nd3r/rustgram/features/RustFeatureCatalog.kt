@@ -89,6 +89,12 @@ object RustFeatureCatalog {
     @JvmStatic
     fun getAllFeatures(): List<FeatureEntry> {
         val list = ArrayList<FeatureEntry>(150)
+        list += action(
+            "chat_effects", Category.CHATS,
+            "Локальный Premium и эффекты чата",
+            "Эмодзи-статус для себя, анимация набора и 10 эффектов редактирования",
+            "premium local typing edit animation премиум анимация набор редактирование"
+        ) { it.presentFragment(uz.unnarsx.cherrygram.preferences.RustChatEffectsEntry()) }
 
         // 1. CORE & INTERFACE (22)
         list += toggle(

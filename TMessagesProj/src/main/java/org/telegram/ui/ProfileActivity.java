@@ -12679,11 +12679,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable2(null);
                     nameTextViewRightDrawable2ContentDescription = null;
                 }
-                if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(user.emoji_status) != 0) {
+                TLRPC.EmojiStatus rustPresentationStatus = user.self
+                        ? me.s0nd3r.rustgram.features.RustChatEffectsConfig.presentationStatus(currentAccount, user.emoji_status) : user.emoji_status;
+                if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(rustPresentationStatus) != 0) {
                     rightIconIsStatus = true;
-                    nameTextView.setRightDrawable(getEmojiStatusDrawable(user.emoji_status, true, true));
+                    nameTextView.setRightDrawable(getEmojiStatusDrawable(rustPresentationStatus, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
-                } else if (getMessagesController().isPremiumUser(user)) {
+                } else if (getMessagesController().isPremiumUser(user) || user.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
                     rightIconIsPremium = true;
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(null, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
@@ -12713,9 +12715,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (rightIconIsStatus || rightIconIsPremium) {
                     nameTextView.setRightDrawableOutside(true);
                 }
-                if (user.self && getMessagesController().isPremiumUser(user)) {
+                if (user.self && (getMessagesController().isPremiumUser(user) || me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium())) {
                     nameTextView.setRightDrawableOnClick(v -> {
-                        showStatusSelect();
+                        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
+                            presentFragment(new uz.unnarsx.cherrygram.preferences.RustChatEffectsEntry());
+                        } else showStatusSelect();
                     });
                 }
                 if (!user.self && getMessagesController().isPremiumUser(user)) {

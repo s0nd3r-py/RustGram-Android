@@ -1359,11 +1359,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 botDrawable.set((Drawable) null, false);
             }
-            final Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+            long rustStatusId = user != null && user.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()
+                    ? me.s0nd3r.rustgram.features.RustChatEffectsConfig.localStatus(account) : 0;
+            final Long emojiStatusId = rustStatusId != 0 ? Long.valueOf(rustStatusId) : UserObject.getEmojiStatusDocumentId(user);
             emojiStatusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
             if (emojiStatusId != null) {
                 emojiStatusDrawable.set(emojiStatusId, false);
-            } else if (user != null && user.premium) {
+            } else if (user != null && (user.premium || user.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium())) {
                 emojiStatusDrawable.set(getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);
             } else {
                 emojiStatusDrawable.set((Drawable) null, false);
