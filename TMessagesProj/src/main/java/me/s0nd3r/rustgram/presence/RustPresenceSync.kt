@@ -1669,10 +1669,17 @@ object RustPresenceSync {
             return
         }
 
-        val waiters = inFlightBannerMediaDownloads.getOrPut(cacheKey) { mutableListOf() }
-        val alreadyDownloading = waiters.isNotEmpty()
-        waiters.add(callback)
-        if (alreadyDownloading) return
+        val shouldStartDownload = synchronized(lock) {
+            val waiters = inFlightBannerMediaDownloads[cacheKey]
+            if (waiters != null) {
+                waiters.add(callback)
+                false
+            } else {
+                inFlightBannerMediaDownloads[cacheKey] = mutableListOf(callback)
+                true
+            }
+        }
+        if (!shouldStartDownload) return
 
         val workerUrl = getWorkerUrl()
         Utilities.globalQueue.postRunnable {
@@ -1714,7 +1721,11 @@ object RustPresenceSync {
                     videoFile = if (isVid) targetFile else null
                 )
             }
-            val list = inFlightBannerMediaDownloads.remove(cacheKey) ?: emptyList()
+            // Callers append on the UI thread while this request completes on
+            // globalQueue. Transfer ownership of the complete waiter list atomically.
+            val list = synchronized(lock) {
+                inFlightBannerMediaDownloads.remove(cacheKey) ?: emptyList()
+            }
             AndroidUtilities.runOnUIThread {
                 for (cb in list) {
                     cb(result)

@@ -1,9 +1,11 @@
+mod bitmap_blur;
 mod cold_start;
 pub mod controller;
 mod dsp;
 mod error;
 mod file_loader;
 mod image_fx;
+mod jni_buffers;
 mod jni_image;
 mod jni_intro;
 mod jni_ocr;

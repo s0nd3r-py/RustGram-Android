@@ -287,6 +287,8 @@ object AudioEnhance {
         private var gainB = 0.5f
         private var energyA = 0f
         private var energyB = 0f
+        private val nativeMixState = FloatArray(4)
+        private var nativeMixerAvailable = true
 
         @JvmOverloads
         fun read(recorder: AudioRecord, out: ByteBuffer, maxBytes: Int, keepStereo: Boolean = false): Int {
@@ -312,6 +314,28 @@ object AudioEnhance {
             if (frames == 0) return 0
 
             val profile = uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.voiceEnhanceProfile
+            if (nativeMixerAvailable && profile in 0..255 && out.isDirect && !out.isReadOnly && out.capacity() >= frames * 2
+                && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+                nativeMixState[0] = gainA
+                nativeMixState[1] = gainB
+                nativeMixState[2] = energyA
+                nativeMixState[3] = energyB
+                try {
+                    val written = me.s0nd3r.rustgram.core.RustNativeBridge.nativeMixStereoPcm16Direct(
+                        t, out, frames, recorder.sampleRate.toFloat(), profile, nativeMixState
+                    )
+                    if (written == frames * 2) {
+                        gainA = nativeMixState[0]
+                        gainB = nativeMixState[1]
+                        energyA = nativeMixState[2]
+                        energyB = nativeMixState[3]
+                        return written
+                    }
+                } catch (_: UnsatisfiedLinkError) {
+                    // Older native libraries retain the established Kotlin/UniFFI path.
+                    nativeMixerAvailable = false
+                }
+            }
             if (profile > 0 && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
                 val byteLen = frames * 4
                 if (scratchStereo.size != byteLen) {

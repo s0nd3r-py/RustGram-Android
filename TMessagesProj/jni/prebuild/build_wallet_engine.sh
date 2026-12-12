@@ -20,6 +20,7 @@ if [[ ! -f "$ENGINE_DIR/Cargo.toml" ]]; then
     exit 1
 fi
 ENGINE_DIR="$(cd "$ENGINE_DIR" && pwd)"
+source "$SCRIPT_DIR/patches/apply_wallet_security_patch.sh" "$ENGINE_DIR"
 ADAPTER_DIR="$JNI_DIR/gram-wallet"
 BUILD_DIR="${WALLET_ENGINE_BUILD_DIR:-$SCRIPT_DIR/build/wallet-engine}"
 mkdir -p "$BUILD_DIR" "$INCLUDE_DIR/wallet-engine"
@@ -31,6 +32,13 @@ LIB_DIR="$(cd "$LIB_DIR" && pwd)"
 # The app adapter links the engine and reexports its UniFFI scaffolding. Build
 # one archive to avoid linking two copies of Rust and wallet-engine into JNI.
 cd "$ADAPTER_DIR"
+# The adapter is outside the upstream directory, so rustup would otherwise use
+# the host default instead of the engine's reviewed toolchain.
+export RUSTUP_TOOLCHAIN="$(sed -nE 's/^channel = "([^"]+)"$/\1/p' "$ENGINE_DIR/rust-toolchain.toml")"
+if [[ "$RUSTUP_TOOLCHAIN" != "1.96.1" ]]; then
+    echo "ERROR: Unexpected Wallet Engine Rust toolchain: $RUSTUP_TOOLCHAIN" >&2
+    exit 1
+fi
 export RUSTC="$(rustup which rustc)"
 export CARGO_BUILD_JOBS="$JOBS"
 export CARGO_INCREMENTAL=0
@@ -130,6 +138,28 @@ for abi in $ABIS; do
         --redefine-sym DW.ref.rust_eh_personality=DW.ref.wallet_engine_rust_eh_personality \
         "$destination"
     finalize_archive "$destination"
+    {
+        echo "engine_revision=5c65e47cb8d68727c20d89382d0bc51292486b9a"
+        echo "security_patch_sha256=$(wallet_file_sha256 "$SCRIPT_DIR/patches/wallet-engine-5c65e47-compatible-security.patch")"
+        echo "engine_manifest_sha256=$(wallet_file_sha256 "$ENGINE_DIR/Cargo.toml")"
+        echo "engine_lock_sha256=$(wallet_file_sha256 "$ENGINE_DIR/Cargo.lock")"
+        echo "bindgen_lock_sha256=$(wallet_file_sha256 "$ENGINE_DIR/bindgen/cpp/Cargo.lock")"
+        echo "adapter_manifest_sha256=$(wallet_file_sha256 "$ADAPTER_DIR/Cargo.toml")"
+        echo "adapter_lock_sha256=$(wallet_file_sha256 "$ADAPTER_DIR/Cargo.lock")"
+        echo "rustc=$(rustc --version)"
+        echo "abi=$abi"
+        echo "api=$API"
+        # Archives are binary: do not normalize their bytes as source text.
+        if command -v sha256sum >/dev/null 2>&1; then
+            echo "archive_sha256=$(sha256sum "$destination" | cut -d ' ' -f1)"
+        else
+            echo "archive_sha256=$(shasum -a 256 "$destination" | cut -d ' ' -f1)"
+        fi
+        for generated in wallet_engine.hpp wallet_engine.cpp wallet_engine_scaffolding.hpp \
+                         gram_wallet.hpp gram_wallet.cpp gram_wallet_scaffolding.hpp; do
+            echo "${generated}_sha256=$(wallet_file_sha256 "$INCLUDE_DIR/wallet-engine/$generated")"
+        done
+    } > "${destination}.provenance.txt"
     echo "Wrote $destination"
 done
 

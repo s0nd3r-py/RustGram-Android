@@ -1,0 +1,87 @@
+# Changelog
+
+All notable project maintenance is recorded here. App version 0.1.0, Rust core
+version 0.3.0 and CI build numbers are separate identifiers; an Unreleased entry
+is not a claim that a binary has already been published or tested on a device.
+
+## [Unreleased]
+
+### Added
+
+- Recovery branch/tag for pre-marathon main and a separate branch preserving the
+  previous work, plus a checked-in execution/verification journal.
+- Host JVM regression coverage for active pet/spoiler JNI direct-buffer exports;
+  independent CI checks for Rust, JNI, Java ordering and Worker packaging.
+- Worker package lockfile and developer documentation.
+
+### Fixed
+
+- RPCs rejected by a full outbound queue remain retryable on the same connection;
+  accepted chunks are not requeued. Never-sent RPCs no longer wait for the first
+  eight seconds of process uptime before becoming eligible.
+- Terminal disconnect events are retained under actor queue congestion and remain
+  cancelable on socket teardown.
+- Unencrypted handshakes cannot consume fields from transport padding.
+- Invalid persisted MTProto authentication keys are rejected before encryption
+  or decryption can slice a truncated key.
+- Banner download waiter ownership is synchronized across UI/background threads.
+- Voice activity/avatar lookup uses the profile's account.
+- A gesture on a replaced notification cannot open the replacement; detach resets
+  its visibility and animations, and dimensions update after resize.
+- Native output buffers reject read-only, overlapping, unaligned or undersized
+  memory before mutable Rust slices are created.
+- Rust Gradle/CI inputs include lockfile, TL schemas and their submodule revision.
+
+### Performance
+
+- Shared software bitmap blur processes contiguous rows and reuses at most 1 MiB
+  of scratch per calling thread; oversized scratch is released after use.
+  Pixel-equivalence, buffer/overflow, cache and concurrent-thread regressions
+  plus a comparative allocation/timing benchmark run in GitHub Actions.
+- Legacy GIF fallback decoding/allocation runs off the main thread with bounded
+  frame dimensions and rejection of stale results.
+- Settings banner animation stops when search covers it or its header is hidden.
+
+### Security
+
+- Versioned, hash-verified compatible wallet dependency patch and adapter lock
+  updates; CI rebuilds both ARM archives and matching bindings from reviewed
+  sources rather than silently retaining an old prebuilt binary.
+- Updated rusqlite to 0.44 / bundled SQLite through libsqlite3-sys 0.41 and locked
+  serde packages to resolve the audited core dependency findings.
+- Updated Wrangler to 4.173.1; Worker tooling audit reports no known vulnerabilities
+  at the recorded check. The Worker protocol and migrations did not change.
+
+### Architecture
+
+- Preserved Android module/vendor layout and existing features. UI stays in
+  Java/Kotlin; bounded compute and network work stays in Rust.
+- Host verification runs independently of native build cache hits.
+
+## [0.1.0 — maintenance iterations before 2026-12-12]
+
+These iterations retain the app version; commit IDs identify their source.
+
+### Changed
+
+- Native Telegram-style profile/activity integration, Cherrygram ProfileGiftsView
+  restored from the cited upstream revision, readable light-theme header glyphs,
+  missing-cache banner recovery and profile Back gestures.
+- Liquid glass notifications and localized, native settings/diagnostics rows.
+
+### Fixed
+
+- MTProto parsing respects declared body bounds and rejects trailing typed data;
+  ACK state is retained until outbound enqueue succeeds and session resets clear
+  stale receive state. IO remains eligible alongside queued commands.
+- Selected-tab pill follows the selected tab.
+
+### Performance
+
+- Reused Rust dialog-sort scratch storage and applied returned permutations in
+  Java without copying the full object array.
+- Added a direct PCM stereo mix/enhance JNI path with reusable state and buffers,
+  preserving Kotlin fallback behavior and profile-zero integer rounding.
+- Bounded profile media decode and paused inactive banner work; avoided redundant
+  settings backdrop capture. Host microbenchmark details and device-test limits
+  are recorded in docs/verification.md.

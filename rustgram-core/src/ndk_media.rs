@@ -1,5 +1,6 @@
-use crate::dsp::encode_telegram_waveform;
+use crate::dsp::{encode_telegram_waveform, mix_and_enhance_stereo_pcm16_into};
 use crate::image_fx::{average_color_rgba_strided, stack_blur_rgba_strided_in_place};
+use crate::jni_buffers::{disjoint_regions, writable_direct_buffer};
 use crate::mtproto::MtprotoCrypto;
 use crate::ui_math::{solve_bubble_metrics, step_spoiler_particles, SPOILER_BUCKETS};
 use jni::objects::{JByteArray, JByteBuffer, JClass, JFloatArray, JIntArray, JObject};
@@ -328,8 +329,64 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeEncod
 }
 
 #[no_mangle]
+pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeMixStereoPcm16Direct(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JByteBuffer,
+    output: JByteBuffer,
+    frames: jint,
+    sample_rate: jfloat,
+    profile: jint,
+    state_array: JFloatArray,
+) -> jint {
+    if input.is_null() || output.is_null() || state_array.is_null()
+        || frames <= 0 || frames > jint::MAX / 2 || !(0..=255).contains(&profile)
+    {
+        return -1;
+    }
+    let Some(input_len) = (frames as usize).checked_mul(4) else { return -1; };
+    let Some(output_len) = (frames as usize).checked_mul(2) else { return -1; };
+    // Reject read-only views and insufficient state before any output mutation.
+    if env.get_array_length(&state_array).map_or(true, |n| n < 4)
+        || env.call_method(&output, "isReadOnly", "()Z", &[])
+            .and_then(|v| v.z()).unwrap_or(true)
+    {
+        return -1;
+    }
+    let mut state = [0f32; 4];
+    if env.get_float_array_region(&state_array, 0, &mut state).is_err() {
+        return -1;
+    }
+    let Ok(input_ptr) = env.get_direct_buffer_address(&input) else { return -1; };
+    let Ok(output_ptr) = env.get_direct_buffer_address(&output) else { return -1; };
+    let Ok(input_cap) = env.get_direct_buffer_capacity(&input) else { return -1; };
+    let Ok(output_cap) = env.get_direct_buffer_capacity(&output) else { return -1; };
+    if input_ptr.is_null() || output_ptr.is_null() || input_len > input_cap || output_len > output_cap {
+        return -1;
+    }
+    let input_start = input_ptr as usize;
+    let output_start = output_ptr as usize;
+    let Some(input_end) = input_start.checked_add(input_len) else { return -1; };
+    let Some(output_end) = output_start.checked_add(output_len) else { return -1; };
+    if input_start < output_end && output_start < input_end {
+        return -1;
+    }
+    // Disjoint regions were checked above; PCM is decoded bytewise so sliced
+    // direct buffers do not require alignment to i16.
+    let stereo_pcm = unsafe { std::slice::from_raw_parts(input_ptr, input_len) };
+    let mono_pcm = unsafe { std::slice::from_raw_parts_mut(output_ptr, output_len) };
+    let Some(written) = mix_and_enhance_stereo_pcm16_into(
+        stereo_pcm, mono_pcm, sample_rate, profile as u8, &mut state,
+    ) else { return -1; };
+    if env.set_float_array_region(&state_array, 0, &state).is_err() {
+        return -1;
+    }
+    written as jint
+}
+
+#[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeStepSpoilerParticles(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     particles_buf: JByteBuffer,
     state_arr: JIntArray,
@@ -349,7 +406,12 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeStepS
         || out_points_buf.is_null()
         || out_counts.is_null()
         || max_particles <= 0
-        || bucket_cap_floats <= 0
+        || bucket_cap_floats < 2
+        || env.get_array_length(&state_arr).map_or(true, |n| n < 2)
+        || env.get_array_length(&out_counts).map_or(true, |n| n < SPOILER_BUCKETS as jint)
+        || env.get_array_length(&rect_params).map_or(true, |n| n < 12)
+        || env.get_array_length(&half_strokes).map_or(true, |n| n < SPOILER_BUCKETS as jint)
+        || env.is_same_object(&state_arr, &out_counts).unwrap_or(true)
     {
         return JNI_FALSE;
     }
@@ -367,29 +429,27 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeStepS
         return JNI_FALSE;
     }
 
-    let Ok(p_ptr) = env.get_direct_buffer_address(&particles_buf) else {
+    let Some((p_ptr, p_cap)) = writable_direct_buffer(&mut env, &particles_buf, std::mem::align_of::<f32>()) else {
         return JNI_FALSE;
     };
-    let Ok(p_cap) = env.get_direct_buffer_capacity(&particles_buf) else {
-        return JNI_FALSE;
-    };
-    let Ok(o_ptr) = env.get_direct_buffer_address(&out_points_buf) else {
-        return JNI_FALSE;
-    };
-    let Ok(o_cap) = env.get_direct_buffer_capacity(&out_points_buf) else {
+    let Some((o_ptr, o_cap)) = writable_direct_buffer(&mut env, &out_points_buf, std::mem::align_of::<f32>()) else {
         return JNI_FALSE;
     };
 
     let p_floats = p_cap / std::mem::size_of::<f32>();
     let o_floats = o_cap / std::mem::size_of::<f32>();
-    if p_ptr.is_null()
-        || o_ptr.is_null()
-        || (p_ptr as usize) % std::mem::align_of::<f32>() != 0
-        || (o_ptr as usize) % std::mem::align_of::<f32>() != 0
+    let Some(output_needed) = (bucket_cap_floats as usize).checked_mul(SPOILER_BUCKETS) else {
+        return JNI_FALSE;
+    };
+    if p_floats < crate::ui_math::PARTICLE_STRIDE
+        || o_floats < output_needed
+        || !disjoint_regions((p_ptr, p_cap), (o_ptr, o_cap))
     {
         return JNI_FALSE;
     }
 
+    // Java owners remain alive during the call; both writable, aligned regions
+    // are bounded by capacity and do not overlap, including sliced views.
     let particles = unsafe { std::slice::from_raw_parts_mut(p_ptr.cast::<f32>(), p_floats) };
     let out_points = unsafe { std::slice::from_raw_parts_mut(o_ptr.cast::<f32>(), o_floats) };
     let mut active = state[0].max(0) as usize;

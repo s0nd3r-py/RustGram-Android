@@ -1,4 +1,5 @@
 use crate::pet_engine::{PetPaletteMode, PetWorldState, PlatformBubble};
+use crate::jni_buffers::{disjoint_regions, writable_direct_buffer};
 use crate::presence_sync;
 use crate::profile_presence;
 use dashmap::DashMap;
@@ -226,7 +227,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSe
 /// - out_meta_buf: floats [hitLeft, hitTop, hitRight, hitBottom, shadowCx, shadowCy, shadowRx, shadowRy, shadowAlpha, animState]
 #[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetStep(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     handle: jlong,
     dt_sec: jfloat,
@@ -249,37 +250,25 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
         return 0;
     }
 
-    let Ok(r_ptr) = env.get_direct_buffer_address(&out_rects_buf) else {
+    let Some((r_ptr, r_cap)) = writable_direct_buffer(&mut env, &out_rects_buf, std::mem::align_of::<f32>()) else {
         return 0;
     };
-    let Ok(r_cap) = env.get_direct_buffer_capacity(&out_rects_buf) else {
+    let Some((c_ptr, c_cap)) = writable_direct_buffer(&mut env, &out_colors_buf, std::mem::align_of::<i32>()) else {
         return 0;
     };
-    let Ok(c_ptr) = env.get_direct_buffer_address(&out_colors_buf) else {
-        return 0;
-    };
-    let Ok(c_cap) = env.get_direct_buffer_capacity(&out_colors_buf) else {
-        return 0;
-    };
-    let Ok(m_ptr) = env.get_direct_buffer_address(&out_meta_buf) else {
-        return 0;
-    };
-    let Ok(m_cap) = env.get_direct_buffer_capacity(&out_meta_buf) else {
+    let Some((m_ptr, m_cap)) = writable_direct_buffer(&mut env, &out_meta_buf, std::mem::align_of::<f32>()) else {
         return 0;
     };
 
     let r_floats = r_cap / std::mem::size_of::<f32>();
     let c_ints = c_cap / std::mem::size_of::<i32>();
     let m_floats = m_cap / std::mem::size_of::<f32>();
-    if r_ptr.is_null()
-        || c_ptr.is_null()
-        || m_ptr.is_null()
-        || r_floats < 4
+    if r_floats < 4
         || c_ints < 1
         || m_floats < 10
-        || (r_ptr as usize) % std::mem::align_of::<f32>() != 0
-        || (c_ptr as usize) % std::mem::align_of::<i32>() != 0
-        || (m_ptr as usize) % std::mem::align_of::<f32>() != 0
+        || !disjoint_regions((r_ptr, r_cap), (c_ptr, c_cap))
+        || !disjoint_regions((r_ptr, r_cap), (m_ptr, m_cap))
+        || !disjoint_regions((c_ptr, c_cap), (m_ptr, m_cap))
     {
         return 0;
     }
@@ -332,6 +321,8 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetSt
         }
     }
 
+    // Input values have been copied onto the stack and their shared borrows
+    // ended. Output owners are alive, writable, aligned and pairwise disjoint.
     let out_rects = unsafe { std::slice::from_raw_parts_mut(r_ptr.cast::<f32>(), r_floats) };
     let out_colors = unsafe { std::slice::from_raw_parts_mut(c_ptr.cast::<i32>(), c_ints) };
     let out_meta = unsafe { std::slice::from_raw_parts_mut(m_ptr.cast::<f32>(), m_floats) };

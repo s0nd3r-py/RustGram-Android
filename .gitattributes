@@ -1,1 +1,4 @@
 TMessagesProj/src/main/assets/WidgetSandbox/** -text
+
+# Unified patches contain a single-space context marker on empty lines.
+TMessagesProj/jni/prebuild/patches/*.patch text eol=lf whitespace=-blank-at-eol

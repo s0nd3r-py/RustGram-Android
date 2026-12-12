@@ -1,6 +1,7 @@
 package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.LocaleController.getString;
+import static org.telegram.messenger.LocaleController.formatString;
 
 import android.content.Intent;
 import android.os.Build;
@@ -16,6 +17,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
+import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -39,6 +41,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     private static final int ROW_CLEAN_VIDEO = 6;
     private static final int ROW_CLEAN_AUDIO = 7;
     private static final int ROW_CLEAN_DOCS = 8;
+    private static final int ROW_NOTIFICATION_PREVIEW = 9;
 
     private String pingValue = "—";
     private long sizeRustCache = -1L;
@@ -62,6 +65,13 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     public boolean onFragmentCreate() {
         scanCacheAsync();
         return super.onFragmentCreate();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // Android permission screens can change these values while paused.
+        if (listView != null) updateRows(false);
     }
 
     private void scanCacheAsync() {
@@ -118,12 +128,13 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_info, "Telegram APP_ID", String.valueOf(BuildVars.APP_ID)));
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_language, "TL_initConnection lang_pack", "android"));
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL + " (SDK " + Build.VERSION.SDK_INT + ")"));
+        items.add(UItem.asButton(ROW_NOTIFICATION_PREVIEW, R.drawable.msg_notifications, getString(R.string.RG_NotificationPreview)));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Worker_Header)));
         String wsState = RustPresenceSync.isRoomConnected()
-                ? ("Connected · RTT " + RustPresenceSync.INSTANCE.getLastRoomRttMs() + " ms")
-                : "Standby / Hibernated";
+                ? formatString("RG_Diag_Connected", R.string.RG_Diag_Connected, RustPresenceSync.INSTANCE.getLastRoomRttMs())
+                : getString(R.string.RG_Diag_Standby);
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_link, "Cloudflare Worker", RustPresenceSync.getWorkerUrl()));
         items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, "WebSocket PetRoomDO", wsState));
         items.add(UItem.asButton(ROW_PING_WORKER, R.drawable.msg_retry_solar, getString(R.string.RG_Worker_CheckPing), pingValue));
@@ -132,20 +143,20 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_Diag_PermHeader)));
         boolean hasUsage = RustPresenceManager.hasUsageStatsPermission(getContext());
         boolean hasNotif = RustPresenceManager.hasMediaListenerPermission(getContext());
-        items.add(UItem.asButton(ROW_PERM_USAGE, R.drawable.msg_bots, "Usage Stats (Games)", hasUsage ? "OK" : "Need Access"));
-        items.add(UItem.asButton(ROW_PERM_NOTIF, R.drawable.files_music, "Notification Listener (Music)", hasNotif ? "OK" : "Need Access"));
+        items.add(UItem.asButton(ROW_PERM_USAGE, R.drawable.msg_bots, getString(R.string.RG_Diag_GameActivity), getString(hasUsage ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded)));
+        items.add(UItem.asButton(ROW_PERM_NOTIF, R.drawable.files_music, getString(R.string.RG_Diag_MusicActivity), getString(hasNotif ? R.string.RG_Diag_AccessAllowed : R.string.RG_Diag_AccessNeeded)));
         items.add(SettingsHelper.asTextDetail(
                 0,
                 R.drawable.msg_speed,
                 getString(R.string.RG_Diag_AutomationState),
-                "Battery " + RustAutomationManager.INSTANCE.getLastBatteryPct() + "%" +
-                        (RustAutomationManager.INSTANCE.isCharging() ? " (AC)" : "") +
-                        (RustAutomationManager.INSTANCE.isCellularMetered() ? " · Cellular" : " · Wi-Fi/Unmetered")
+                formatString("RG_Diag_Battery", R.string.RG_Diag_Battery, RustAutomationManager.INSTANCE.getLastBatteryPct()) +
+                        (RustAutomationManager.INSTANCE.isCharging() ? " · " + getString(R.string.RG_Diag_Charging) : "") +
+                        " · " + getString(RustAutomationManager.INSTANCE.isCellularMetered() ? R.string.RG_Diag_Metered : R.string.RG_Diag_Unmetered)
         ));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Diag_CacheHeader)));
-        items.add(UItem.asButton(ROW_CLEAN_RUST_CACHE, R.drawable.msg_delete, "RustGram Banners & Temp", fmtSize(sizeRustCache)));
+        items.add(UItem.asButton(ROW_CLEAN_RUST_CACHE, R.drawable.msg_delete, getString(R.string.RG_Diag_RustCache), fmtSize(sizeRustCache)));
         items.add(UItem.asButton(ROW_CLEAN_IMAGES, R.drawable.msg_photos, getString(R.string.LocalPhotoCache), fmtSize(sizeImages)));
         items.add(UItem.asButton(ROW_CLEAN_VIDEO, R.drawable.msg_video, getString(R.string.LocalVideoCache), fmtSize(sizeVideo)));
         items.add(UItem.asButton(ROW_CLEAN_AUDIO, R.drawable.msg_voice_unmuted, getString(R.string.LocalAudioCache), fmtSize(sizeAudio)));
@@ -161,7 +172,14 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         int id = item.id;
-        if (id == ROW_PING_WORKER) {
+        if (id == ROW_NOTIFICATION_PREVIEW) {
+            LaunchActivity.showInAppNotificationBanner(
+                    currentAccount, 0L, 0L, 0,
+                    getString(R.string.RG_NotificationPreview_Title),
+                    getString(R.string.RG_NotificationPreview_Body),
+                    getUserConfig().getCurrentUser(), null
+            );
+        } else if (id == ROW_PING_WORKER) {
             pingValue = "…";
             SettingsHelper.updateButtonValue(view, pingValue);
             RustPresenceSync.checkWorkerHealthAsync(rtt -> {

@@ -31,6 +31,7 @@ impl ConnectionSession {
 
     pub fn recreate_session(&mut self) {
         self.processed_message_ids.clear();
+        self.min_processed_message_id = 0;
         self.messages_ids_for_confirmation.clear();
         self.processed_session_changes.clear();
         self.next_seq_no = 0;
@@ -115,5 +116,30 @@ impl ConnectionSession {
 impl Default for ConnectionSession {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+
+    #[test]
+    fn new_session_clears_the_previous_duplicate_window() {
+        let mut session = ConnectionSession::new();
+        for i in 0..303 {
+            session.add_processed_message_id(10_001 + i * 2);
+        }
+        assert_eq!(session.is_message_id_processed(101), 2);
+        session.add_message_to_confirm(10_001);
+        session.add_processed_session(42);
+        session.generate_message_seq_no(true);
+
+        // A clock correction/new server session may produce IDs below the
+        // previous session's cutoff. They must be processed in the new session.
+        session.recreate_session();
+        assert_eq!(session.is_message_id_processed(101), 0);
+        assert!(!session.has_messages_to_confirm());
+        assert!(!session.is_session_processed(42));
+        assert_eq!(session.generate_message_seq_no(true), 1);
     }
 }
