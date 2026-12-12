@@ -37,7 +37,8 @@ $native
 & cargo build --offline --manifest-path (Join-Path $workPath 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw "JNI test cdylib compilation failed: $workPath" }
 $libraryName = if ($IsWindows) { 'rustgram_pcm_jni_test.dll' } elseif ($IsMacOS) { 'librustgram_pcm_jni_test.dylib' } else { 'librustgram_pcm_jni_test.so' }
-$libraryPath = Join-Path $workPath "target/debug/$libraryName"
+$targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $workPath 'target' }
+$libraryPath = Join-Path $targetRoot "debug/$libraryName"
 $classes = Join-Path $workPath 'classes'
 & javac -d $classes (Join-Path $workPath 'android/graphics/Bitmap.java') (Join-Path $repoRoot 'TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustNativeBridge.java') (Join-Path $PSScriptRoot 'RustPcmDirectTest.java')
 if ($LASTEXITCODE -ne 0) { throw 'JNI Java harness compilation failed' }

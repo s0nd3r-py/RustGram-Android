@@ -17,11 +17,11 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: Install Worker Dependencies & Typecheck
         run: |
-          npm install --prefix cloudflare-worker --no-audit --no-fund
+          npm ci --prefix cloudflare-worker --no-audit --no-fund
           npm run --prefix cloudflare-worker typecheck
 
       - name: Deploy Cloudflare Worker & Sync JWT Secret
@@ -30,6 +30,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: 'cloudflare-worker'
+          wranglerVersion: '4.173.1'
           secrets: |
             JWT_SECRET
         env:

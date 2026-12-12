@@ -27,3 +27,5 @@ secrets_for_ci.env
 
 rustgram-core/target/
 cloudflare-worker/node_modules/
+cloudflare-worker/.wrangler/
+cloudflare-worker/dist/

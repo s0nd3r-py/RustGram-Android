@@ -372,8 +372,18 @@ task checkVisibility {
 }
 
 task buildRustCore {
+    def rustAbis = (project.findProperty("RUST_ABIS")?.toString() ?: "arm64-v8a,armeabi-v7a,x86_64")
+            .split(',').collect { it.trim() }.findAll { !it.isEmpty() }.unique()
+    if (rustAbis.isEmpty() || rustAbis.any { !(it in ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]) }) {
+        throw new GradleException("RUST_ABIS must contain supported Android ABIs")
+    }
+    inputs.property("rustAbis", rustAbis.join(','))
     inputs.files(fileTree(dir: "../rustgram-core/src", include: "**/*.rs"))
     inputs.file("../rustgram-core/Cargo.toml")
+    inputs.file("../rustgram-core/Cargo.lock")
+    inputs.files(fileTree(dir: "jni/tgnet", includes: ["*.tl", "MTProtoScheme.h", "ApiScheme.h"]))
+    inputs.files(fileTree(dir: "jni/td/td/generate/scheme", include: "*.tl"))
+    inputs.file("src/main/java/org/telegram/tgnet/TLRPC.java")
     inputs.file("../rustgram-core/build.rs")
     inputs.file("../rustgram-core/uniffi.toml")
     outputs.dir("src/main/jniLibs")
@@ -387,14 +397,13 @@ task buildRustCore {
         def cmakeBin = new File(android.sdkDirectory, "cmake/3.22.1/bin")
         def currentPath = System.getenv("PATH") ?: ""
         def updatedPath = cmakeBin.exists() ? (cmakeBin.absolutePath + File.pathSeparator + currentPath) : currentPath
-        def abisRaw = project.findProperty("RUST_ABIS")?.toString() ?: "arm64-v8a,armeabi-v7a,x86_64"
-        def abis = abisRaw.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+        def abis = rustAbis
         def ndkArgs = ["cargo", "ndk"]
         abis.each { abi ->
             ndkArgs.add("-t")
             ndkArgs.add(abi)
         }
-        ndkArgs.addAll(["-o", jniLibsOut, "build", "--release"])
+        ndkArgs.addAll(["-o", jniLibsOut, "build", "--release", "--locked"])
 
         exec {
             workingDir rustDir
@@ -413,6 +422,7 @@ task buildRustCore {
             workingDir rustDir
             commandLine "cargo", "run",
                     "--release",
+                    "--locked",
                     "--bin", "uniffi-bindgen",
                     "--", "generate",
                     "--library",
