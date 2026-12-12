@@ -736,8 +736,12 @@ pub fn dsp_encode_waveform(pcm_i16_bytes: Vec<u8>) -> Vec<u8> {
     encode_telegram_waveform(&pcm_i16_bytes)
 }
 
+/// Initializes the native library when loaded by the VM.
+///
+/// # Safety
+/// `vm` must be the valid JavaVM pointer supplied by the JVM's JNI loader.
 #[no_mangle]
-pub extern "system" fn JNI_OnLoad(
+pub unsafe extern "system" fn JNI_OnLoad(
     vm: *mut jni::sys::JavaVM,
     _reserved: *mut std::ffi::c_void,
 ) -> jni::sys::jint {
