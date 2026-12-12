@@ -120,3 +120,18 @@ baseline inventory, not the final outcome.
 - Replaced the active shared Rust software blur kernel with contiguous vertical row processing and reusable thread-local scratch, capped at 1 MiB combined per thread; larger buffers are released after the call. Preserves old edge, alpha, rounding and stride behavior.
 - Added 5 regressions and a CI comparative benchmark against the frozen previous kernel, checking pixels and native allocations before reporting time. Results are pending GitHub; current GPU notification glass is not accelerated by this CPU change.
 - Added real saved appearance/plugins/power screenshots to README; moved client provenance to docs/credits.md while preserving source attribution and licenses. No new device access.
+
+### Software blur measurement in GitHub
+
+- At `e44b194`, all 94 Rust tests, host JNI checks and Java ordering passed.
+- Benchmark pixel/padding equality passed. Median native loop times on the same runner: 96x48 90.58→63.20 µs; 384x216 1529.29→1071.97 µs; 1280x720 16819.41→12603.94 µs.
+- Warm small-frame allocations fell from 1 to 0. The large-frame case releases scratch and uses 2 temporary allocations vs 1 previously, +20,480 B. No notification GPU/device/battery claim.
+
+- Corrected run 48974891018 passed the entire wallet job: ARM64/ARMv7 rebuilds, six adapter tests, source identity and output/provenance checks. Both NDK jobs now consume the verified new wallet and bindings before linking the APK.
+
+### Protected-branch workflow support
+
+- PR checks now trigger for main/master independently of source branch naming; removed duplicate codex push builds. No pull_request_target execution.
+- Checks use a read-only token and disposable CI signing key with public API configuration. Only trusted main/master pushes use release credentials.
+- Release publication is a separate write-token job consuming APK/runtime artifacts from its successful build. Required check names are preserved.
+- Added checksum-pinned actionlint validation inside GitHub CI.

@@ -1,21 +1,30 @@
 name: Build RustGram APK
 
 on:
+  pull_request:
+    branches:
+      - main
+      - master
   push:
     branches:
       - main
       - master
-      - 'codex/**'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate GitHub Actions workflows
+        run: |
+          curl --fail --location --silent --show-error https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
       - name: Init TL schemas
         run: git submodule update --init --depth 1 TMessagesProj/jni/td
       - uses: dtolnay/rust-toolchain@stable
@@ -349,8 +358,6 @@ jobs:
       - name: Compile native C/C++ for ABI
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         env:
-          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
-          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
           USE_CCACHE: "1"
           CCACHE_DIR: /tmp/ccache
           CCACHE_BASEDIR: ${{ github.workspace }}
@@ -454,9 +461,39 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Prepare release keystore
+      # PRs and manual branch checks use a disposable key and the public API
+      # configuration in gradle.properties. Only main/master pushes sign
+      # distributable APKs with the release identity.
+      - name: Prepare disposable CI signing key
+        if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master')
+        run: |
+          mkdir -p TMessagesProj/config
+          rm -f TMessagesProj/config/release.keystore
+          keytool -genkeypair -v \
+            -storetype JKS \
+            -keystore TMessagesProj/config/release.keystore \
+            -alias rustgram_ci \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 2 \
+            -storepass rustgram_ci_store \
+            -keypass rustgram_ci_key \
+            -dname "CN=RustGram CI, OU=CI, O=RustGram, L=Global, ST=Global, C=US"
+          {
+            echo 'RELEASE_STORE_PASSWORD=rustgram_ci_store'
+            echo 'RELEASE_KEY_ALIAS=rustgram_ci'
+            echo 'RELEASE_KEY_PASSWORD=rustgram_ci_key'
+          } >> "$GITHUB_ENV"
+
+      - name: Prepare trusted release signing and API configuration
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID || '4' }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH || '014b35b6184100b085b0d0572f9b5103' }}
         run: |
           mkdir -p TMessagesProj/config
           rm -f TMessagesProj/config/release.keystore
@@ -466,28 +503,33 @@ jobs:
             keytool -genkeypair -v \
               -storetype JKS \
               -keystore TMessagesProj/config/release.keystore \
-              -alias "${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
+              -alias "$RELEASE_KEY_ALIAS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -storepass "${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
-              -keypass "${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}" \
+              -storepass "$RELEASE_STORE_PASSWORD" \
+              -keypass "$RELEASE_KEY_PASSWORD" \
               -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
           fi
+          {
+            printf 'RELEASE_STORE_PASSWORD=%s\n' "$RELEASE_STORE_PASSWORD"
+            printf 'RELEASE_KEY_ALIAS=%s\n' "$RELEASE_KEY_ALIAS"
+            printf 'RELEASE_KEY_PASSWORD=%s\n' "$RELEASE_KEY_PASSWORD"
+            printf 'TELEGRAM_APP_ID=%s\n' "$TELEGRAM_APP_ID"
+            printf 'TELEGRAM_APP_HASH=%s\n' "$TELEGRAM_APP_HASH"
+          } >> "$GITHUB_ENV"
 
       - name: Build RustGram Release APKs
         env:
-          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
-          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
           GRADLE_OPTS: "-Xmx4g -XX:+UseParallelGC"
         run: |
           chmod +x gradlew
           ./gradlew :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease :feature_bot_python:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
             -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
             -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
-            -PRELEASE_STORE_PASSWORD="${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}" \
-            -PRELEASE_KEY_ALIAS="${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}" \
-            -PRELEASE_KEY_PASSWORD="${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}"
+            -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
+            -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
+            -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
@@ -503,14 +545,14 @@ jobs:
           cp feature_geckoview/build/outputs/apk/release/RustGram-GeckoView-armeabi-v7a.apk geckoview-payloads/rustgram-geckoview-armeabi-v7a.rgm
           ls -lh geckoview-payloads/
 
-      - name: Publish GeckoView On-Demand Runtime
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
-        uses: softprops/action-gh-release@v2
+      - name: Upload GeckoView runtime for publication
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: geckoview-runtime
-          name: GeckoView On-Demand Runtime
-          prerelease: true
-          files: geckoview-payloads/*.rgm
+          name: rustgram-geckoview-runtime
+          path: geckoview-payloads/*.rgm
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Stage Bot Studio Python runtime payloads
         run: |
@@ -519,20 +561,62 @@ jobs:
           cp feature_bot_python/build/outputs/apk/armv7/release/RustGram-BotPython-armeabi-v7a.apk bot-python-payloads/rustgram-python-armeabi-v7a.rgm
           ls -lh bot-python-payloads/
 
+      - name: Upload Bot Studio Python runtime for publication
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustgram-bot-python-runtime
+          path: bot-python-payloads/*.rgm
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-release:
+    needs: build-android
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APKs from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Release-APK
+          path: release-apks
+      - name: Download GeckoView runtime from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: rustgram-geckoview-runtime
+          path: geckoview-payloads
+      - name: Download Bot Studio Python runtime from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: rustgram-bot-python-runtime
+          path: bot-python-payloads
+
+      - name: Publish GeckoView On-Demand Runtime
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: geckoview-runtime
+          name: GeckoView On-Demand Runtime
+          prerelease: true
+          files: geckoview-payloads/*.rgm
+          fail_on_unmatched_files: true
+
       - name: Publish Bot Studio Python On-Demand Runtime
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: bot-runtime
           name: Bot Studio Python 3.11 On-Demand Runtime
           prerelease: true
           files: bot-python-payloads/*.rgm
+          fail_on_unmatched_files: true
 
       - name: Create GitHub Release
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: RustGram 0.1.0 (Build ${{ github.run_number }})
-          files: TMessagesProj_App/**/*.apk
+          files: release-apks/**/*.apk
+          fail_on_unmatched_files: true
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true

@@ -43,8 +43,17 @@ gram-wallet and 19 in wallet-engine. tlottie had 0 vulnerability entries and a
 yanked package notice. Some vendor yanked checks lacked index entries, so this
 inventory is incomplete. CMake imports prebuilt libwallet_engine.a and
 libtlottie.a: a nearby lockfile does not prove what those binaries contain.
-Those prebuilts were not silently rebuilt or declared safe. Reproducing them from
-provenance-matched sources and auditing their active dependencies remains work.
+That inventory was the baseline before the additional wallet repair. The wallet
+update now rebuilds both ARM archives and matching C++ bindings with the pinned
+engine revision and a hash-verified compatible dependency patch. Run 48974076194
+compiled both archives and passed all six adapter tests, then failed artifact
+manifest generation. Corrected run 48974891018 passed the complete wallet job,
+including both archives, all six adapter tests and source/output provenance
+verification; the final APK is pending. The runtime lock
+updates include serde_json, URL, anyhow, rustix and pin-project-lite. This does
+not establish a vulnerability-free vendor ecosystem: non-runtime/dev lockfile
+entries and architecture-specific crypto advisories require separate analysis,
+and the tlottie prebuilt remains outside the wallet provenance result.
 
 Worker tooling was audited before/after the update: 8 affected dependency entries
 (1 moderate, 7 high) became 0. Worker source, sync protocol and Durable Object
@@ -110,6 +119,16 @@ overflow layouts, scratch reuse/bounds and independent render threads. The CI
 benchmark compares the prior kernel and production source under the same
 opt-level=z, alternating 20 batches on identical nonuniform input. It checks
 pixel equality and allocation counts before timing 96x48, padded 384x216 and
-1280x720 frames. Numerical results remain pending the workflow. This is the
-software profile/gallery/background path, not the RenderEffect notification
-GPU path or Android end-to-end frame latency.
+1280x720 frames. Run [48974891018](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48974891018) passed all 94 core tests and the benchmark at `e44b194`.
+
+| Software blur frame | Before median | After median | Warm native allocations |
+| --- | --- | --- | --- |
+| 96x48, radius 7 | 90.58 µs | 63.20 µs | 1 / 18,432 B → 0 |
+| 384x216 with padded stride, radius 12 | 1529.29 µs | 1071.97 µs | 1 / 331,776 B → 0 |
+| 1280x720, radius 24 | 16819.41 µs | 12603.94 µs | 1 / 3,686,400 B → 2 / 3,706,880 B |
+
+The large case intentionally releases scratch instead of retaining it on a
+long-lived thread: two temporary allocations and 20,480 extra bytes buy the
+contiguous column sums. Cached scratch is bounded to 1 MiB per calling thread.
+This is the software profile/gallery/background path, not the RenderEffect
+notification GPU path or Android end-to-end frame latency.

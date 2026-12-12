@@ -52,6 +52,14 @@ RELEASE_KEY_PASSWORD; the keystore is provisioned by workflow secrets. Local
 signing follows the application Gradle configuration. Never replace the
 production signing key with a temporary key for an in-place update.
 
+Pull requests to main/master and manual workflow checks build with a disposable
+CI key and public API defaults, without release or server secrets. Such APKs do
+not replace the installed production APK. Only push builds on main/master use
+the release key and API credentials; a separate contents-write job publishes
+APKs and optional runtimes downloaded from that same successful run. Normal PR
+checks use a read-only token. Workflow syntax/shell checks also run in CI with
+a checksum-pinned actionlint binary.
+
 ## Wallet source rebuild
 
 GitHub Actions rebuilds the app-owned wallet adapter and its pinned engine on
