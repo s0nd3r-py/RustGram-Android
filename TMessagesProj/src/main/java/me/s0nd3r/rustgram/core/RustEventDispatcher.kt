@@ -281,11 +281,23 @@ object RustEventDispatcher : RustCoreEventCallback {
 
     @JvmStatic
     fun indexMessageFts(account: Int, dialogId: Long, messageId: Int, date: Int, text: String) {
-        if (!initialized.get() || text.isEmpty()) {
+        if (!initialized.get()) {
             return
         }
         try {
             me.s0nd3r.rustgram.core.indexMessageFts(account, dialogId, messageId, date, text)
+        } catch (t: Throwable) {
+            FileLog.e(t)
+        }
+    }
+
+    @JvmStatic
+    fun indexMessageFtsBatch(account: Int, messages: List<FtsMessageText>) {
+        if (!initialized.get() || messages.isEmpty()) {
+            return
+        }
+        try {
+            me.s0nd3r.rustgram.core.indexMessagesFts(account, messages)
         } catch (t: Throwable) {
             FileLog.e(t)
         }

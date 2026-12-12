@@ -150,8 +150,14 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             if (!choreographerRunning || !isAttachedToWindow) {
                 return
             }
+            // A foreground transition can happen between callbacks. Avoid simulation work while
+            // this view or one of its parents is hidden; visibility changes restart the ticker.
+            if (windowVisibility != VISIBLE || !isShown) {
+                stopTicker()
+                return
+            }
             if (!shouldRender()) {
-                choreographerRunning = false
+                stopTicker()
                 if (lastRectCount != 0) {
                     lastRectCount = 0
                     invalidate()
@@ -919,13 +925,24 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     private fun startTicker() {
-        if (!isAttachedToWindow || !shouldRender()) return
+        if (!isTickerEligible()) return
         ensureHandle()
         if (!choreographerRunning) {
             choreographerRunning = true
             lastFrameNs = 0L
             lastStepNs = 0L
             Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun isTickerEligible(): Boolean =
+        isAttachedToWindow && windowVisibility == VISIBLE && isShown && shouldRender()
+
+    private fun updateTickerVisibility() {
+        if (isTickerEligible()) {
+            startTicker()
+        } else {
+            stopTicker()
         }
     }
 
@@ -948,10 +965,17 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        ensureHandle()
-        if (shouldRender()) {
-            startTicker()
-        }
+        updateTickerVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateTickerVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateTickerVisibility()
     }
 
     override fun onDetachedFromWindow() {

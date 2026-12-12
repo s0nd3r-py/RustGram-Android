@@ -62,7 +62,7 @@ use crate::runtime::{
     clear_event_callback, register_event_callback, set_ui_scrolling_state, RustCoreEventCallback,
     TaskPriority,
 };
-use crate::storage::{AccountStorage, CachedDialog, CachedEntity, CachedMessage, FtsSearchHit, StorageStats};
+use crate::storage::{AccountStorage, CachedDialog, CachedEntity, CachedMessage, FtsMessageText, FtsSearchHit, StorageStats};
 use crate::text_engine::{crc32_bytes, normalize_search_query, scan_text_entities, RustTextEntity};
 use crate::theme_engine::{
     all_theme_presets, compile_style_sheet, find_theme_preset, RustThemePreset, RustThemeStyleSheet,
@@ -251,6 +251,11 @@ pub fn delete_dialog_cache(account: i32, dialog_id: i64) -> RustResult<()> {
 #[uniffi::export]
 pub fn index_message_fts(account: i32, dialog_id: i64, message_id: i32, date: i32, text: String) -> RustResult<()> {
     get_storage(account)?.index_message_text(dialog_id, message_id, date, text)
+}
+
+#[uniffi::export]
+pub fn index_messages_fts(account: i32, messages: Vec<FtsMessageText>) -> RustResult<()> {
+    get_storage(account)?.index_message_texts(messages)
 }
 
 #[uniffi::export]
@@ -828,6 +833,119 @@ mod tests {
         let _ = std::fs::remove_dir_all(temp_dir);
     }
 
+    #[test]
+    fn indexing_text_only_preserves_cached_message_bytes_and_removes_empty_body() {
+        let temp_dir = std::env::temp_dir().join(format!("rg_test_fts_{}", std::process::id()));
+        let db_path = temp_dir.join("cache.db");
+        let storage = AccountStorage::open(0, &db_path.to_string_lossy()).unwrap();
+        let original = CachedMessage {
+            dialog_id: 42,
+            message_id: 10,
+            date: 1_700_000_000,
+            flags: 0x24,
+            text: "Original searchable content".to_string(),
+            raw_tl: vec![4, 5, 6],
+        };
+        storage.put_messages(vec![original]).unwrap();
+        storage.flush().unwrap();
+
+        storage
+            .index_message_text(
+                42,
+                10,
+                1_700_000_000,
+                "Replacement searchable content".to_string(),
+            )
+            .unwrap();
+        storage.flush().unwrap();
+        // A max_id forces the SQLite path instead of satisfying the read from L1.
+        let cached = storage.get_messages(42, 1, 100).unwrap();
+        assert_eq!(cached.len(), 1);
+        assert_eq!(cached[0].raw_tl, vec![4, 5, 6]);
+        assert_eq!(cached[0].flags, 0x24);
+        assert_eq!(cached[0].text, "Replacement searchable content");
+        assert_eq!(storage.search_messages_fts(Some(42), "Replacement", 10).unwrap().len(), 1);
+
+        storage.index_message_text(42, 10, 1_700_000_000, String::new()).unwrap();
+        storage.flush().unwrap();
+        assert!(storage.search_messages_fts(Some(42), "Replacement", 10).unwrap().is_empty());
+        let cached = storage.get_messages(42, 1, 0).unwrap();
+        assert_eq!(cached[0].raw_tl, vec![4, 5, 6]);
+        assert_eq!(cached[0].flags, 0x24);
+        assert!(cached[0].text.is_empty());
+
+        drop(storage);
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    fn fts_text_batches_replace_and_clear_index_without_touching_payloads() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!("rg_test_fts_batch_{unique}"));
+        let db_path = temp_dir.join("cache.db");
+        let storage = AccountStorage::open(0, &db_path.to_string_lossy()).unwrap();
+        storage.put_messages(vec![
+            CachedMessage {
+                dialog_id: 7,
+                message_id: 10,
+                date: 100,
+                flags: 0x31,
+                text: "old body one".to_string(),
+                raw_tl: vec![1, 2, 3],
+            },
+            CachedMessage {
+                dialog_id: 7,
+                message_id: 11,
+                date: 101,
+                flags: 0x52,
+                text: "old body two".to_string(),
+                raw_tl: vec![4, 5, 6],
+            },
+        ]).unwrap();
+        storage.flush().unwrap();
+
+        storage.index_message_texts(vec![
+            FtsMessageText {
+                dialog_id: 7,
+                message_id: 10,
+                date: 100,
+                text: "batchmarker replacement".to_string(),
+            },
+            FtsMessageText {
+                dialog_id: 7,
+                message_id: 11,
+                date: 101,
+                text: String::new(),
+            },
+            FtsMessageText {
+                dialog_id: 7,
+                message_id: 12,
+                date: 102,
+                text: "batchmarker new message".to_string(),
+            },
+        ]).unwrap();
+        storage.flush().unwrap();
+
+        let hits = storage.search_messages_fts(Some(7), "batchmarker", 10).unwrap();
+        assert_eq!(hits.iter().map(|hit| hit.message_id).collect::<Vec<_>>(), vec![12, 10]);
+        assert_eq!(hits[0].date, 102);
+        assert_eq!(hits[1].date, 100);
+
+        let payloads = storage.get_messages(7, 10, 0).unwrap();
+        let first = payloads.iter().find(|message| message.message_id == 10).unwrap();
+        let second = payloads.iter().find(|message| message.message_id == 11).unwrap();
+        assert_eq!(first.raw_tl, vec![1, 2, 3]);
+        assert_eq!(first.flags, 0x31);
+        assert_eq!(second.raw_tl, vec![4, 5, 6]);
+        assert_eq!(second.flags, 0x52);
+        assert!(second.text.is_empty());
+
+        drop(storage);
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
     #[test]
     fn update_gap_resolver_buffers_and_orders() {
         let resolver = UpdateGapResolver::new(0, 10, 0, 0, 100);

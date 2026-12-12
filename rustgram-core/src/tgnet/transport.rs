@@ -80,16 +80,28 @@ impl Aes256CtrStream {
             idx = take;
         }
 
-        // Fast path: full 16-byte AES-CTR blocks directly into output without per-byte branching.
-        while idx + 16 <= data.len() {
-            let mut block = Block::clone_from_slice(&self.iv);
-            self.cipher.encrypt_block(&mut block);
-            Self::increment_be_128(&mut self.iv);
-            let dst = &mut data[idx..idx + 16];
-            for i in 0..16 {
-                dst[i] ^= block[i];
+        // CTR counter blocks are independent, so encrypt them in batches. The AES
+        // crate dispatches these batches to its parallel hardware/software backend.
+        // Eight blocks keep a 128-byte working set on the stack and amortize the
+        // per-call block-encryption overhead without allocating.
+        while data.len() - idx >= 16 {
+            let block_count = ((data.len() - idx) / 16).min(8);
+            let mut counter = self.iv;
+            let mut blocks: [Block; 8] = core::array::from_fn(|_| Block::default());
+            for block in blocks.iter_mut().take(block_count) {
+                block.copy_from_slice(&counter);
+                Self::increment_be_128(&mut counter);
             }
-            idx += 16;
+            self.cipher.encrypt_blocks(&mut blocks[..block_count]);
+            for (block_idx, keystream) in blocks.iter().take(block_count).enumerate() {
+                let start = idx + block_idx * 16;
+                let dst = &mut data[start..start + 16];
+                for (byte, key_byte) in dst.iter_mut().zip(keystream) {
+                    *byte ^= *key_byte;
+                }
+            }
+            self.iv = counter;
+            idx += block_count * 16;
         }
 
         // Trailing partial block (< 16 bytes).
@@ -732,6 +744,167 @@ mod regression_tests {
             let mut wire = length.to_le_bytes();
             cipher.apply_keystream(&mut wire);
             assert!(receiver.feed_received(&wire).is_err());
+        }
+    }
+
+    fn decode_hex<const N: usize>(value: &str) -> [u8; N] {
+        assert_eq!(value.len(), N * 2);
+        let mut output = [0; N];
+        for (index, byte) in output.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16).unwrap();
+        }
+        output
+    }
+
+    #[test]
+    fn aes256_ctr_matches_nist_sp800_38a_f55_vector() {
+        let key = decode_hex::<32>(concat!(
+            "603deb1015ca71be2b73aef0857d7781",
+            "1f352c073b6108d72d9810a30914dff4"
+        ));
+        let iv = decode_hex::<16>("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");
+        let mut data = decode_hex::<64>(concat!(
+            "6bc1bee22e409f96e93d7e117393172a",
+            "ae2d8a571e03ac9c9eb76fac45af8e51",
+            "30c81c46a35ce411e5fbc1191a0a52ef",
+            "f69f2445df4f9b17ad2b417be66c3710"
+        ));
+        Aes256CtrStream::new(&key, &iv).apply_keystream(&mut data);
+        assert_eq!(
+            data,
+            decode_hex::<64>(concat!(
+                "601ec313775789a5b7a7f504bbf3d228",
+                "f443e3ca4d62b59aca84e990cacaf5c5",
+                "2b0930daa23de94ce87017ba2d84988d",
+                "dfc9c58db67aada613c2dd08457941a6"
+            ))
+        );
+    }
+
+    #[test]
+    fn aes256_ctr_preserves_stream_state_for_fragmented_and_empty_calls() {
+        let key = [0x37; 32];
+        let iv = [0xa5; 16];
+        let input: Vec<u8> = (0..4099).map(|i| (i * 31) as u8).collect();
+        let mut expected = input.clone();
+        let mut whole = Aes256CtrStream::new(&key, &iv);
+        whole.apply_keystream(&mut expected);
+
+        for chunk_size in [1, 7, 15, 16, 17, 127, 128, 129, 1024] {
+            let mut actual = input.clone();
+            let mut fragmented = Aes256CtrStream::new(&key, &iv);
+            let original_iv = fragmented.iv;
+            let original_ecount = fragmented.ecount;
+            fragmented.apply_keystream(&mut []);
+            assert_eq!(fragmented.iv, original_iv);
+            assert_eq!(fragmented.ecount, original_ecount);
+            assert_eq!(fragmented.num, 0);
+            for chunk in actual.chunks_mut(chunk_size) {
+                fragmented.apply_keystream(chunk);
+                fragmented.apply_keystream(&mut []);
+            }
+            assert_eq!(actual, expected, "chunk size {chunk_size}");
+        }
+    }
+
+    #[test]
+    fn aes256_ctr_counter_wraps_big_endian_without_reusing_stream_bytes() {
+        let key = [0x00; 32];
+        let iv = [0xff; 16];
+        let mut actual = [0u8; 32];
+        Aes256CtrStream::new(&key, &iv).apply_keystream(&mut actual);
+
+        let cipher = Aes256::new((&key).into());
+        let mut first = Block::clone_from_slice(&iv);
+        let mut second = Block::default();
+        second.copy_from_slice(&[0; 16]);
+        cipher.encrypt_block(&mut first);
+        cipher.encrypt_block(&mut second);
+        let mut expected = [0u8; 32];
+        expected[..16].copy_from_slice(&first);
+        expected[16..].copy_from_slice(&second);
+        assert_eq!(actual, expected);
+    }
+
+    // This is the exact pre-batching implementation, retained only as an A/B
+    // reference so CI can benchmark the real replaced hot path.
+    fn apply_keystream_single_block_reference(stream: &mut Aes256CtrStream, data: &mut [u8]) {
+        if data.is_empty() {
+            return;
+        }
+        let mut idx = 0usize;
+        let mut n = stream.num;
+        if n != 0 {
+            let take = (16 - n).min(data.len());
+            for i in 0..take {
+                data[i] ^= stream.ecount[n + i];
+            }
+            n = (n + take) & 15;
+            idx = take;
+        }
+        while idx + 16 <= data.len() {
+            let mut block = Block::clone_from_slice(&stream.iv);
+            stream.cipher.encrypt_block(&mut block);
+            Aes256CtrStream::increment_be_128(&mut stream.iv);
+            for (byte, key_byte) in data[idx..idx + 16].iter_mut().zip(block.iter()) {
+                *byte ^= *key_byte;
+            }
+            idx += 16;
+        }
+        if idx < data.len() {
+            let mut block = Block::clone_from_slice(&stream.iv);
+            stream.cipher.encrypt_block(&mut block);
+            stream.ecount.copy_from_slice(&block);
+            Aes256CtrStream::increment_be_128(&mut stream.iv);
+            let rem = data.len() - idx;
+            for i in 0..rem {
+                data[idx + i] ^= stream.ecount[i];
+            }
+            n = rem;
+        }
+        stream.num = n;
+    }
+
+    #[test]
+    #[ignore = "manual A/B microbenchmark; run in release mode via GitHub Actions"]
+    fn benchmark_aes256_ctr_batching_against_previous_hot_path() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let key = [0x37; 32];
+        let iv = [0xa5; 16];
+        for size in [4096usize, 65_536, 1_048_576] {
+            let input: Vec<u8> = (0..size).map(|i| (i * 31) as u8).collect();
+            let iterations = 128usize;
+            let mut reference_bytes = input.clone();
+            let mut reference_stream = Aes256CtrStream::new(&key, &iv);
+            let mut reference_checksum = 0u8;
+            let start = Instant::now();
+            for _ in 0..iterations {
+                apply_keystream_single_block_reference(&mut reference_stream, &mut reference_bytes);
+                reference_checksum =
+                    reference_checksum.wrapping_add(black_box(reference_bytes[size / 2]));
+                black_box(&reference_bytes);
+            }
+            let reference_elapsed = start.elapsed();
+
+            let mut batched_bytes = input.clone();
+            let mut batched_stream = Aes256CtrStream::new(&key, &iv);
+            let mut batched_checksum = 0u8;
+            let start = Instant::now();
+            for _ in 0..iterations {
+                batched_stream.apply_keystream(&mut batched_bytes);
+                batched_checksum =
+                    batched_checksum.wrapping_add(black_box(batched_bytes[size / 2]));
+                black_box(&batched_bytes);
+            }
+            let batched_elapsed = start.elapsed();
+            assert_eq!(reference_bytes, batched_bytes, "output for size {size}");
+            assert_eq!(reference_checksum, batched_checksum);
+            println!(
+                "AES-256-CTR size={size} bytes, iterations={iterations}: old-single={reference_elapsed:?}, batched={batched_elapsed:?}, speedup={:.3}x",
+                reference_elapsed.as_secs_f64() / batched_elapsed.as_secs_f64()
+            );
         }
     }
 }

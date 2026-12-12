@@ -10,7 +10,10 @@ public class BackupAgent extends BackupAgentHelper {
 
     @Override
     public void onCreate() {
-        SharedPreferencesBackupHelper helper = new SharedPreferencesBackupHelper(this, "saved_tokens", "saved_tokens_login");
+        // Login authorizations are reusable credentials and must remain device-local.
+        // Keep the legacy logout-token preference backup for compatibility, but never
+        // copy saved_tokens_login to cloud/device restore storage.
+        SharedPreferencesBackupHelper helper = new SharedPreferencesBackupHelper(this, "saved_tokens");
         addHelper("prefs", helper);
     }
 

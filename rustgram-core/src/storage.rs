@@ -69,6 +69,14 @@ pub struct FtsSearchHit {
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
+pub struct FtsMessageText {
+    pub dialog_id: i64,
+    pub message_id: i32,
+    pub date: i32,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
 pub struct StorageStats {
     pub cached_dialogs: u64,
     pub cached_users: u64,
@@ -82,6 +90,7 @@ enum WriteOp {
     UpsertDialog(CachedDialog),
     UpsertDialogs(Vec<CachedDialog>),
     UpsertMessages(Vec<CachedMessage>),
+    IndexMessageTexts(Arc<Vec<FtsMessageText>>),
     UpsertUser(CachedEntity),
     UpsertChat(CachedEntity),
     DeleteMessage { dialog_id: i64, message_id: i32 },
@@ -200,6 +209,32 @@ fn apply_write_op(conn: &mut Connection, op: WriteOp) -> bool {
                         let _ = tx.execute(
                             "INSERT INTO messages_fts (text, dialog_id, message_id) VALUES (?1, ?2, ?3)",
                             params![m.text, m.dialog_id, m.message_id],
+                        );
+                    }
+                }
+                let _ = tx.commit();
+            }
+            true
+        }
+        WriteOp::IndexMessageTexts(batch) => {
+            if let Ok(tx) = conn.transaction() {
+                for message in batch.iter() {
+                    // Keep cached TL bytes and flags intact: this path updates only
+                    // the searchable text and date metadata.
+                    let _ = tx.execute(
+                        "INSERT INTO messages_cache (dialog_id, message_id, date, flags, raw)
+                         VALUES (?1, ?2, ?3, 0, X'')
+                         ON CONFLICT(dialog_id, message_id) DO UPDATE SET date=excluded.date",
+                        params![message.dialog_id, message.message_id, message.date],
+                    );
+                    let _ = tx.execute(
+                        "DELETE FROM messages_fts WHERE dialog_id = ?1 AND message_id = ?2",
+                        params![message.dialog_id, message.message_id],
+                    );
+                    if !message.text.is_empty() {
+                        let _ = tx.execute(
+                            "INSERT INTO messages_fts (text, dialog_id, message_id) VALUES (?1, ?2, ?3)",
+                            params![message.text, message.dialog_id, message.message_id],
                         );
                     }
                 }
@@ -617,17 +652,38 @@ impl AccountStorage {
         date: i32,
         text: String,
     ) -> RustResult<()> {
-        if text.is_empty() {
-            return Ok(());
-        }
-        self.put_messages(vec![CachedMessage {
+        self.index_message_texts(vec![FtsMessageText {
             dialog_id,
             message_id,
             date,
-            flags: 0,
             text,
-            raw_tl: Vec::new(),
         }])
+    }
+
+    pub fn index_message_texts(&self, messages: Vec<FtsMessageText>) -> RustResult<()> {
+        if messages.is_empty() {
+            return Ok(());
+        }
+        let messages = Arc::new(messages);
+        self.writer_tx
+            .send(WriteOp::IndexMessageTexts(Arc::clone(&messages)))
+            .map_err(|e| RustGramError::Storage {
+                reason: e.to_string(),
+            })?;
+
+        // Update only the text field for payloads already in L1. Never create a
+        // fake serialized message for a text-only index update.
+        for message in messages.iter() {
+            if let Some(ring) = self.messages_l1.get(&message.dialog_id) {
+                if let Ok(mut guard) = ring.write() {
+                    if let Some(cached) = guard.iter_mut().find(|cached| cached.message_id == message.message_id) {
+                        cached.date = message.date;
+                        cached.text.clone_from(&message.text);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn search_messages_fts(

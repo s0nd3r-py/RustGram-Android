@@ -137,3 +137,12 @@ baseline inventory, not the final outcome.
 - Added checksum-pinned actionlint validation inside GitHub CI.
 
 - New PR-triggered run 48976002988 proved the event wiring. Its actionlint step found two existing repeated GITHUB_ENV redirect style errors; grouped those writes without changing values. Native cache jobs continue while the corrected verification runs next.
+
+- Branch protection additionally requires warm-rust, warm-wallet and both warm-ndk ABI results. This prevents skipped downstream APK jobs from masking a failed prerequisite. The server returned all seven GitHub Actions contexts with strict/up-to-date enforcement.
+
+### Protected merge and release validation
+
+- PR run [48976137900](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48976137900) passed all seven required checks at `2170ba5`: 94 core tests, real-export JNI and Java harnesses, Worker verification, patched wallet and both ARM native builds, and full APK assembly. Its APK uses the temporary PR signing key.
+- Independent read-only review found no concrete merge/release blocker. PR #1 merged through normal branch protection into `main` as `8fe5704515e57268d8ccc2c7d3ea6b0637ecee89`; no administrator bypass or direct main push.
+- Release-signed APK/publication run [48980468484](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48980468484) and Worker deployment [48980468436](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48980468436) started on that merge. Publication and deployment success are not established yet.
+- Next migration candidates were checked against active call sites: Java download range/resume state, upload chunk preparation, and batched local dialog search/transliteration. Existing MTProto/AES/image/SQLite Rust replacements are already active; their source size is not a new migration opportunity. No additional migration or device speedup is claimed by this source review.

@@ -12536,17 +12536,24 @@ public class MessagesStorage extends BaseController {
                 state_polls = null;
                 state_tasks = null;
                 int minDeleteTime = Integer.MAX_VALUE;
+                boolean indexFtsMessages = uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getFtsSearchIndexing()
+                        && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady();
+                ArrayList<me.s0nd3r.rustgram.core.FtsMessageText> ftsMessagesBatch = indexFtsMessages
+                        ? new ArrayList<>(128) : null;
 
                 for (int a = 0; a < messages.size(); a++) {
                     TLRPC.Message message = messages.get(a);
 
                     int messageId = message.id;
                     MessageObject.getDialogId(message);
-                    if (uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig.INSTANCE.getFtsSearchIndexing()
-                            && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()
-                            && message.message != null
-                            && !message.message.isEmpty()) {
-                        me.s0nd3r.rustgram.core.RustEventDispatcher.indexMessageFts(currentAccount, message.dialog_id, messageId, message.date, message.message);
+                    if (indexFtsMessages) {
+                        ftsMessagesBatch.add(new me.s0nd3r.rustgram.core.FtsMessageText(
+                                message.dialog_id, messageId, message.date,
+                                message.message == null ? "" : message.message));
+                        if (ftsMessagesBatch.size() == 128 || a == messages.size() - 1) {
+                            me.s0nd3r.rustgram.core.RustEventDispatcher.indexMessageFtsBatch(currentAccount, ftsMessagesBatch);
+                            ftsMessagesBatch.clear();
+                        }
                     }
                     long topicId = MessageObject.getTopicId(currentAccount, message, getForumTypeFlags(message.dialog_id));
 

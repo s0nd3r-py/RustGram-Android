@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

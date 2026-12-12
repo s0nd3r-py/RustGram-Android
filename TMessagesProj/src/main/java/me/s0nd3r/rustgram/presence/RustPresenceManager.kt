@@ -109,8 +109,9 @@ object RustPresenceManager {
     private var lastMusicActiveMs = 0L
     private var lastMusicArtKey = ""
     private var lastMusicArtB64 = ""
-    private var lastSubmittedDedup = ""
-    private var lastSubmittedAtMs = 0L
+    private data class PresenceSubmission(val dedup: String, val submittedAtMs: Long)
+    private val submittedPresenceByAccount = HashMap<Int, PresenceSubmission>()
+    private val submittedPresenceLock = Any()
     private var registeredObserverAccount = -1
 
     private val pendingPauseClearRunnable = Runnable {
@@ -372,8 +373,7 @@ object RustPresenceManager {
         }
 
         if (!CherrygramAppearanceConfig.sharePresenceEnabled || RustControlCenterConfig.isPresenceSuppressedByAutomation()) {
-            if (lastSubmittedDedup != "none") {
-                lastSubmittedDedup = "none"
+            if (shouldSubmitPresence(account, "none", System.currentTimeMillis(), heartbeat = false)) {
                 RustPresenceSync.syncPresenceAsync(account, kind = "none")
             }
             return
@@ -400,11 +400,7 @@ object RustPresenceManager {
                     }
                     val dedup = "voice|${chat.id}|${chat.title}|$statusSub"
                     val nowMs = System.currentTimeMillis()
-                    if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
-                        return
-                    }
-                    lastSubmittedDedup = dedup
-                    lastSubmittedAtMs = nowMs
+                    if (!shouldSubmitPresence(account, dedup, nowMs)) return
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
                         kind = "voice",
@@ -444,11 +440,7 @@ object RustPresenceManager {
                     val (pkg, appName, startedSec) = detectedGame
                     val dedup = "game|$pkg|$appName"
                     val nowMs = System.currentTimeMillis()
-                    if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
-                        return
-                    }
-                    lastSubmittedDedup = dedup
-                    lastSubmittedAtMs = nowMs
+                    if (!shouldSubmitPresence(account, dedup, nowMs)) return@synchronized
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
                         kind = "game",
@@ -476,11 +468,7 @@ object RustPresenceManager {
                     val nowMs = System.currentTimeMillis()
                     lastMusicActiveMs = nowMs
                     AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
-                    if (lastSubmittedDedup == dedup && nowMs - lastSubmittedAtMs < DEDUP_HEARTBEAT_MS) {
-                        return@synchronized
-                    }
-                    lastSubmittedDedup = dedup
-                    lastSubmittedAtMs = nowMs
+                    if (!shouldSubmitPresence(account, dedup, nowMs)) return@synchronized
                     RustPresenceSync.syncPresenceAsync(
                         account = account,
                         kind = "music",
@@ -504,9 +492,7 @@ object RustPresenceManager {
             lastMusicKey = ""
             musicStartedAtSec = 0L
 
-            if (lastSubmittedDedup != "none") {
-                lastSubmittedDedup = "none"
-                lastSubmittedAtMs = nowMs
+            if (shouldSubmitPresence(account, "none", nowMs, heartbeat = false)) {
                 RustPresenceSync.syncPresenceAsync(account = account, kind = "none")
             }
         }
@@ -560,6 +546,27 @@ object RustPresenceManager {
             Triple(latestForegroundPkg, label, gameStartedAtSec)
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /**
+     * Presence submissions are account scoped: identical activity in two accounts must still
+     * be sent to both. Synchronization protects state shared by the UI and worker queues.
+     */
+    private fun shouldSubmitPresence(
+        account: Int,
+        dedup: String,
+        nowMs: Long,
+        heartbeat: Boolean = true
+    ): Boolean = synchronized(submittedPresenceLock) {
+        val previous = submittedPresenceByAccount[account]
+        if (previous?.dedup == dedup &&
+            (!heartbeat || nowMs - previous.submittedAtMs < DEDUP_HEARTBEAT_MS)
+        ) {
+            false
+        } else {
+            submittedPresenceByAccount[account] = PresenceSubmission(dedup, nowMs)
+            true
         }
     }
 
