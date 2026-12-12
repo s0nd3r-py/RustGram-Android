@@ -4818,14 +4818,21 @@ public class MessagesStorage extends BaseController {
                 database.beginTransaction();
                 database.executeFast("DELETE FROM chat_pinned_count WHERE uid IN " + ids).stepThis().dispose();
                 database.executeFast("DELETE FROM chat_pinned_v2 WHERE uid IN " + ids).stepThis().dispose();
-                database.executeFast("DELETE FROM dialogs WHERE did IN " + ids).stepThis().dispose();
-                database.executeFast("DELETE FROM messages_v2 WHERE uid IN " + ids).stepThis().dispose();
+                database.executeFast("DROP TABLE IF EXISTS temp.rustgram_reset_edits").stepThis().dispose();
+                database.executeFast("DROP TABLE IF EXISTS temp.rustgram_reset_media").stepThis().dispose();
+                database.executeFast("CREATE TEMP TABLE rustgram_reset_edits AS SELECT * FROM messages_v2 WHERE uid IN " + ids + " AND mid > 0 AND send_state != 0").stepThis().dispose();
+                database.executeFast("CREATE TEMP TABLE rustgram_reset_media AS SELECT * FROM media_v4 WHERE uid IN " + ids + " AND EXISTS (SELECT 1 FROM messages_v2 AS pending WHERE pending.uid = media_v4.uid AND pending.mid = media_v4.mid AND pending.send_state != 0)").stepThis().dispose();
+                // A server snapshot cannot contain local sends/failed sends or edits
+                // still awaiting acknowledgement. Keep their rows and dialog anchor
+                // so a restart can recover the queue with its original random IDs.
+                database.executeFast("DELETE FROM dialogs WHERE did IN " + ids + " AND did NOT IN (SELECT uid FROM messages_v2 WHERE mid < 0 OR send_state != 0)").stepThis().dispose();
+                database.executeFast("DELETE FROM messages_v2 WHERE uid IN " + ids + " AND mid > 0 AND send_state = 0").stepThis().dispose();
                 database.executeFast("DELETE FROM polls_v2 WHERE 1").stepThis().dispose();
                 database.executeFast("DELETE FROM widget_state WHERE uid IN " + ids).stepThis().dispose();
                 database.executeFast("DELETE FROM widget_heights WHERE uid IN " + ids).stepThis().dispose();
                 database.executeFast("DELETE FROM bot_keyboard WHERE uid IN " + ids).stepThis().dispose();
                 database.executeFast("DELETE FROM bot_keyboard_topics WHERE uid IN " + ids).stepThis().dispose();
-                database.executeFast("DELETE FROM media_v4 WHERE uid IN " + ids).stepThis().dispose();
+                database.executeFast("DELETE FROM media_v4 WHERE uid IN " + ids + " AND NOT EXISTS (SELECT 1 FROM messages_v2 AS pending WHERE pending.uid = media_v4.uid AND pending.mid = media_v4.mid AND (pending.mid < 0 OR pending.send_state != 0))").stepThis().dispose();
                 database.executeFast("DELETE FROM messages_holes WHERE uid IN " + ids).stepThis().dispose();
                 database.executeFast("DELETE FROM media_holes_v2 WHERE uid IN " + ids).stepThis().dispose();
                 database.commitTransaction();
@@ -4857,6 +4864,12 @@ public class MessagesStorage extends BaseController {
                 }
 
                 putDialogsInternal(dialogsRes, 0);
+                // The snapshot may contain the same positive ID as a pending edit.
+                database.executeFast("REPLACE INTO messages_v2 SELECT * FROM temp.rustgram_reset_edits").stepThis().dispose();
+                database.executeFast("DROP TABLE temp.rustgram_reset_edits").stepThis().dispose();
+                database.executeFast("REPLACE INTO media_v4 SELECT * FROM temp.rustgram_reset_media").stepThis().dispose();
+                database.executeFast("DROP TABLE temp.rustgram_reset_media").stepThis().dispose();
+                database.executeFast("UPDATE dialogs SET last_mid = (SELECT mid FROM messages_v2 AS pending WHERE pending.uid = dialogs.did AND (pending.mid < 0 OR pending.send_state != 0) ORDER BY pending.date DESC, pending.mid ASC LIMIT 1), date = MAX(date, (SELECT MAX(pending.date) FROM messages_v2 AS pending WHERE pending.uid = dialogs.did AND (pending.mid < 0 OR pending.send_state != 0))) WHERE did IN " + ids + " AND EXISTS (SELECT 1 FROM messages_v2 AS pending WHERE pending.uid = dialogs.did AND (pending.mid < 0 OR pending.send_state != 0))").stepThis().dispose();
                 saveDiffParamsInternal(seq, newPts, date, qts);
 
                 int totalDialogsLoadCount = getUserConfig().getTotalDialogsCount(0);
@@ -4919,6 +4932,7 @@ public class MessagesStorage extends BaseController {
                 getMessagesController().completeDialogsReset(dialogsRes, messagesCount, seq, newPts, date, qts, new_dialogs_dict, new_dialogMessage, lastMessage);
             } catch (Exception e) {
                 checkSQLException(e);
+                AndroidUtilities.runOnUIThread(() -> getMessagesController().failDialogsReset());
             } finally {
                 if (database != null) {
                     database.commitTransaction();

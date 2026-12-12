@@ -48,6 +48,8 @@ public class LauncherIconDrawable extends Drawable {
 
         Drawable bg = ContextCompat.getDrawable(context, icon.background);
         Drawable fg = icon.foreground != 0 ? ContextCompat.getDrawable(context, icon.foreground) : null;
+        if (bg != null) bg = bg.mutate();
+        if (fg != null) fg = fg.mutate();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bg instanceof AdaptiveIconDrawable) {
             adaptive = bg;
             background = null;
@@ -188,9 +190,8 @@ public class LauncherIconDrawable extends Drawable {
 
     @Override
     public void setColorFilter(@Nullable ColorFilter colorFilter) {
-        if (adaptive != null) adaptive.setColorFilter(colorFilter);
-        if (background != null) background.setColorFilter(colorFilter);
-        if (foreground != null) foreground.setColorFilter(colorFilter);
+        // This is a full-color app identity, including its opaque background.
+        // Settings cells and theme rebinding otherwise flatten it to a gray tile.
     }
 
     @Override

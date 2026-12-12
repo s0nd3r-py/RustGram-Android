@@ -1,9 +1,6 @@
 package me.s0nd3r.rustgram.botpython
 
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ApplicationInfo
-import android.content.res.AssetManager
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -31,6 +28,11 @@ class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
 
     override fun getRuntimeVersion(): String = "Python 3.11 (CPython)"
 
+    @Volatile
+    private var lastInitializationError: String? = null
+
+    override fun getInitializationError(): String? = lastInitializationError
+
     override fun initialize(hostContext: Any, featureApkPath: String, nativeLibDir: File): Boolean {
         val ctx = hostContext as? Context ?: return false
         if (initialized || Python.isStarted()) {
@@ -43,48 +45,16 @@ class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
                 return true
             }
             return try {
-                val wrapped = buildModuleContext(ctx, featureApkPath, nativeLibDir)
+                val wrapped = ModuleApplication(ctx, featureApkPath, nativeLibDir)
                 Python.start(AndroidPlatform(wrapped))
+                lastInitializationError = null
                 initialized = true
                 true
             } catch (t: Throwable) {
+                lastInitializationError = "${t.javaClass.simpleName}: ${t.message.orEmpty()}"
                 android.util.Log.e("RustBotPython", "Failed to start Chaquopy Python 3.11 runtime", t)
                 false
             }
-        }
-    }
-
-    private fun buildModuleContext(hostContext: Context, featureApkPath: String, nativeLibDir: File): Context {
-        val appCtx = hostContext.applicationContext ?: hostContext
-        var modAssets: AssetManager? = null
-        try {
-            val am = AssetManager::class.java.getDeclaredConstructor().newInstance()
-            val addAssetPath = AssetManager::class.java.getMethod("addAssetPath", String::class.java)
-            val appApk = appCtx.applicationInfo?.sourceDir
-            if (!appApk.isNullOrEmpty()) {
-                addAssetPath.invoke(am, appApk)
-            }
-            if (featureApkPath.isNotEmpty()) {
-                addAssetPath.invoke(am, featureApkPath)
-            }
-            modAssets = am
-        } catch (_: Throwable) {
-        }
-        val wrappedInfo = ApplicationInfo(appCtx.applicationInfo).apply {
-            if (nativeLibDir.exists()) {
-                nativeLibraryDir = nativeLibDir.absolutePath
-            }
-            if (featureApkPath.isNotEmpty()) {
-                sourceDir = featureApkPath
-                publicSourceDir = featureApkPath
-            }
-        }
-        return object : ContextWrapper(appCtx) {
-            override fun getAssets(): AssetManager = modAssets ?: super.getAssets()
-            override fun getApplicationInfo(): ApplicationInfo = wrappedInfo
-            override fun getClassLoader(): ClassLoader =
-                PythonBotRuntimeProviderImpl::class.java.classLoader ?: super.getClassLoader()
-            override fun getApplicationContext(): Context = this
         }
     }
 

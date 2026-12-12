@@ -13,6 +13,8 @@ public interface BotRuntimeProvider {
      */
     boolean initialize(Object hostContext, String featureApkPath, File nativeLibDir);
 
+    default String getInitializationError() { return null; }
+
     BotExitResult runScript(
             String botId,
             File botSrcDir,

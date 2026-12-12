@@ -4768,6 +4768,7 @@ public class NotificationsController extends BaseController implements Notificat
 
             mBuilder.setContentTitle(name)
                     .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+                    .setLargeIcon(CGResourcesHelper.getNotificationLauncherBitmap())
                     .setAutoCancel(true)
                     .setNumber(total_unread_count)
                     .setContentIntent(contentIntent)
@@ -5895,6 +5896,8 @@ public class NotificationsController extends BaseController implements Notificat
             }
             if (avatarBitmap != null) {
                 builder.setLargeIcon(avatarBitmap);
+            } else {
+                builder.setLargeIcon(CGResourcesHelper.getNotificationLauncherBitmap());
             }
 
             if (!AndroidUtilities.needShowPasscode(false) && !SharedConfig.isWaitingForPasscodeEnter) {

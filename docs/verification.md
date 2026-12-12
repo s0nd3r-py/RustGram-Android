@@ -1,5 +1,34 @@
 # Verification record
 
+## Synchronization, Python and selected icons, 2026-12-12
+
+Source inspection found unconditional deletion of local sends in resetDialogs,
+no failure cleanup for either reset RPC, and deletion of all local drafts during
+reset. The reset now preserves pending/failed messages and edit data, restores
+dialog anchors and clears updating flags on failure. Late RPC callbacks use a
+generation check on the UI thread. Local draft dates protect against stale server
+snapshots. This identifies concrete failure paths, not every possible reconnect
+cause in a live MTProto session.
+
+`python3 Tools/tests/dialog_reset.py` executes production reset SQL in SQLite.
+It passed queued/failed sends, an edit colliding with a stale server row, pending
+media, random IDs, unaffected dialogs and restart-visible dialog anchors.
+`python3 Tools/tests/bot_runtime_context.py` compiles the production facade on a
+host JVM and passed Chaquopy's Application cast, asset priority, module APK/native
+path/class-loader routing, unchanged host metadata and missing-asset rejection.
+Chaquopy 17's AndroidPlatform constructor explicitly casts applicationContext to
+Application; the previous ContextWrapper deterministically fails that cast.
+
+The old runtime marker is invalidated; payload metadata must declare runtime API
+2 before installation. A repaired runtime is published with the main APK build.
+Full-color LauncherIconDrawable ignores settings tint filters, including later
+theme rebinds. Message notifications use it as a fallback when there is no avatar.
+
+The user's two latest screenshots were inspected locally and remain private.
+No ADB device is connected: native linking/CPython execution, real sends during
+reconnect, Canvas rendering and light/dark notification appearance remain
+unverified. Host checks do not measure latency, smoothness or power.
+
 ## Calmer typing and outgoing effects, 2026-12-12
 
 The user reported rough typing and outgoing effects in Build 132. Source review

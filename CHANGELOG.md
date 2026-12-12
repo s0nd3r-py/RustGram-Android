@@ -6,6 +6,26 @@ is not a claim that a binary has already been published or tested on a device.
 
 ## [Unreleased]
 
+### Synchronization, Python startup and selected icons — 2026-12-12
+
+- Preserve queued/failed sends, edits awaiting acknowledgement, media and random
+  IDs when a full dialog snapshot replaces cached history. Keep local dialog
+  previews and restore their database anchors so sending can recover after restart.
+- Release synchronization flags when either dialog-reset request or database
+  processing fails; reject late callbacks from an abandoned reset. Keep local
+  drafts during reset and ignore older server drafts.
+- Fix Python startup: Chaquopy requires an Application context, but the downloaded
+  runtime supplied a ContextWrapper. Supply module assets, APK information and
+  class loader through a host-attached Application facade. Version the runtime
+  contract so an old installed module is offered a download of the repaired one;
+  reject obsolete payloads and include startup errors in the bot log.
+- Keep the selected full-color app icon intact when About/settings theme binding
+  reapplies icon colors. Use it in message notifications without a chat avatar;
+  retain Android's monochrome small icon and the selected notification accent.
+- Add executable SQLite and JVM regressions for pending-message preservation and
+  the Python Application contract. Live reconnect/send and native Python startup
+  still require device verification; no connected ADB device was available.
+
 ### Calmer chat effects — 2026-12-12
 
 - Replaced clipped, translated copies of the input field with three gentle

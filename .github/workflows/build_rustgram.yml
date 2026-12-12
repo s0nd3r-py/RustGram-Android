@@ -64,6 +64,10 @@ jobs:
         run: python3 Tools/tests/chat_effects_localization.py
       - name: Verify gentle typing animation lifecycle
         run: python3 Tools/tests/typing_effect.py
+      - name: Verify dialog reset preserves local sends
+        run: python3 Tools/tests/dialog_reset.py
+      - name: Verify Python module Application context
+        run: python3 Tools/tests/bot_runtime_context.py
 
   verify-worker:
     runs-on: ubuntu-latest
