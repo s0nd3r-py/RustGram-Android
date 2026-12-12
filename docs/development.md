@@ -95,6 +95,12 @@ lifecycle fakes and executes the production AnimatedFileDrawable repeat policy.
 It covers loop/visibility/attachment ownership and vertical layout bounds; it
 does not decode actual GIF/MP4 files or verify Canvas/system-bar rendering.
 
+The chat effects harness compiles the production frame generator and send/edit
+controller against deterministic host storage, scheduler and transport fakes.
+It checks final text, Unicode clusters, pacing, server waits, pause, cancellation,
+recovery conflicts and account separation without sending Telegram messages.
+It does not verify Android Canvas/IME behavior or real Telegram rate limits.
+
 The JNI harnesses compile the actual exported functions and their compute code
 into temporary host libraries and invoke the real Java declarations. They cover
 buffer contracts on the host JVM, not Android ART or rendering. They need cached

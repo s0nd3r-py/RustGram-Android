@@ -24,8 +24,8 @@ is not a claim that a binary has already been published or tested on a device.
   linked, scheduled, paid, bot and disappearing messages. Unicode combining marks,
   surrogate pairs, emoji modifiers, flags and ZWJ families remain together.
 - Persist pending original text before edits, recover on foreground, respect
-  server FLOOD_WAIT across restarts, finish on pause, and cancel when the user
-  starts a manual edit. Recovery checks the server message before overwriting it
+  server FLOOD_WAIT across restarts, finish on pause, show the original in the
+  manual editor, and cancel when a manual edit is saved. Recovery checks the server message before overwriting it
   and leaves unrelated edits from another client alone. Network/server failures
   can delay restoration until the next foreground/reconnection.
 - Restored Telegram colored icon backgrounds throughout the RustGram category

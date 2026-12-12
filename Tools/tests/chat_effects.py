@@ -157,7 +157,7 @@ public class ChatEffectsTest {
   check(AndroidUtilities.delays.get(0)>3599000,"Flood wait ignored");RustSendTextEffect.finish(0);check(AndroidUtilities.delays.get(0)>3599000,"Pause bypassed flood wait");
   prefs().data.put("wait_1",0L); // Simulate elapsed server wait after a process restart below.
   reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();RustSendTextEffect.finish(0);check(ConnectionsManager.requests.size()==1,"Overlapping edits");ConnectionsManager.respond(null);AndroidUtilities.step();check(last().equals(text),"Pause failed to restore");ConnectionsManager.respond(null);
-  reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();RustSendTextEffect.userEditing(0,7,42);ConnectionsManager.respond(null);check(AndroidUtilities.queue.isEmpty()&&!prefs().contains("1"),"Animation overwrote manual edit");
+  reset();RustSendTextEffect.start(0,message(text),1);AndroidUtilities.step();check(text.equals(RustSendTextEffect.originalText(0,7,42)),"Editor lost original text");RustSendTextEffect.userEditing(0,7,42);ConnectionsManager.respond(null);check(AndroidUtilities.queue.isEmpty()&&!prefs().contains("1"),"Animation overwrote manual edit");
   reset();prefs().fail=true;RustSendTextEffect.start(0,message(text),1);check(AndroidUtilities.queue.isEmpty()&&ConnectionsManager.requests.isEmpty(),"Edited without journal");
   reset();TLRPC.Message formatted=message(text);formatted.entities.add(new Object());RustSendTextEffect.start(0,formatted,1);check(AndroidUtilities.queue.isEmpty(),"Formatted message animated");
   formatted=message(text);formatted.ttl_period=60;RustSendTextEffect.start(0,formatted,1);check(AndroidUtilities.queue.isEmpty(),"Disappearing message animated");

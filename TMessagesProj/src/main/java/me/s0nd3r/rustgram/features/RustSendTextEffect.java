@@ -93,6 +93,18 @@ public final class RustSendTextEffect {
     }
 
     /** Explicit user edits take ownership; never overwrite them with the original. */
+    public static String originalText(int account, long peer, int id) {
+        Session session = active[account];
+        if (session != null && session.peer == peer && session.id == id) return session.text;
+        String saved = prefs().getString(key(account), null);
+        if (saved != null) try {
+            JSONObject entry = new JSONObject(saved);
+            if (entry.getLong("peer") == peer && entry.getInt("id") == id) return entry.getString("text");
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** Explicit saved edits take ownership; never overwrite them with the original. */
     public static void userEditing(int account, long peer, int id) {
         Session session = active[account];
         if (session == null) {

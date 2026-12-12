@@ -7226,6 +7226,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     @Override
     public void setVisibility(int visibility) {
         super.setVisibility(visibility);
+        if (visibility != VISIBLE && rustTypingEffect != null) rustTypingEffect.stop();
         messageEditTextEnabled = visibility == VISIBLE;
         if (messageEditText != null) {
             messageEditText.setEnabled(messageEditTextEnabled);
@@ -10678,10 +10679,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setEditingMessageObject(MessageObject messageObject, MessageObject.GroupedMessages groupedMessages, boolean caption) {
-        if (messageObject != null) me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(
-                currentAccount, messageObject.getDialogId(), messageObject.getId());
         if (audioToSend != null || videoToSendMessageObject != null || editingMessageObject == messageObject) {
             return;
+        }
+        final String rustEditingOriginal = messageObject == null ? null
+                : me.s0nd3r.rustgram.features.RustSendTextEffect.originalText(currentAccount, messageObject.getDialogId(), messageObject.getId());
+        if (rustEditingOriginal != null) {
+            me.s0nd3r.rustgram.features.RustSendTextEffect.finish(currentAccount);
         }
         createMessageEditText();
         boolean hadEditingMessage = editingMessageObject != null;
@@ -10778,7 +10782,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 editingText = editingMessageObject.caption;
             } else {
                 currentLimit = accountInstance.getMessagesController().getMaxMessageLength();
-                editingText = editingMessageObject.messageText;
+                editingText = rustEditingOriginal != null ? rustEditingOriginal : editingMessageObject.messageText;
             }
             if (editingText != null) {
                 final Paint.FontMetricsInt fontMetricsInt;
