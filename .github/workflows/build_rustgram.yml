@@ -36,6 +36,8 @@ jobs:
         run: |
           cargo test --locked --lib
           cargo check --locked --all-targets
+      - name: Compare bitmap blur pixels, allocations and CPU time
+        run: pwsh -File Tools/benchmarks/bitmap_blur.ps1 -Iterations 100
       - name: Verify direct PCM JNI boundary on the host JVM
         run: pwsh -File Tools/tests/pcm_direct_jni.ps1
       - name: Verify direct rendering JNI buffers on the host JVM
@@ -229,7 +231,7 @@ jobs:
           done
           cp -r TMessagesProj/jni/prebuild/include/wallet-engine wallet-prebuilt/include/
           git rev-parse HEAD:TMessagesProj/jni/wallet-engine > wallet-prebuilt/SOURCE_REVISION
-          sha256sum TMessagesProj/jni/gram-wallet/Cargo.lock TMessagesProj/jni/prebuild/patches/* > wallet-prebuilt/SOURCE_SHA256SUMS
+          sha256sum TMessagesProj/jni/gram-wallet/Cargo.toml TMessagesProj/jni/gram-wallet/Cargo.lock TMessagesProj/jni/prebuild/build_wallet_engine.sh TMessagesProj/jni/prebuild/common.sh TMessagesProj/jni/prebuild/patches/apply_wallet_security_patch.sh TMessagesProj/jni/prebuild/patches/wallet-engine-5c65e47-compatible-security.patch > wallet-prebuilt/SOURCE_SHA256SUMS
           (cd wallet-prebuilt && find lib include -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - name: Verify rebuilt wallet outputs
         run: |

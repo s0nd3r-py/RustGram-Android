@@ -34,6 +34,10 @@ is not a claim that a binary has already been published or tested on a device.
 
 ### Performance
 
+- Shared software bitmap blur processes contiguous rows and reuses at most 1 MiB
+  of scratch per calling thread; oversized scratch is released after use.
+  Pixel-equivalence, buffer/overflow, cache and concurrent-thread regressions
+  plus a comparative allocation/timing benchmark run in GitHub Actions.
 - Legacy GIF fallback decoding/allocation runs off the main thread with bounded
   frame dimensions and rejection of stale results.
 - Settings banner animation stops when search covers it or its header is hidden.

@@ -1,3 +1,4 @@
+mod bitmap_blur;
 mod cold_start;
 pub mod controller;
 mod dsp;

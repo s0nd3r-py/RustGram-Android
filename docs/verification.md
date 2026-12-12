@@ -93,3 +93,23 @@ speculative layout change was applied. Multi-account activity, rotation,
 notification replacement during touch, GIF fallback and the new JNI guards also
 need Android device verification on the final APK. No claim is made that every
 Telegram screen or every possible error state has been tested.
+
+## README screenshots
+
+The gallery contains unchanged real screenshots saved during earlier device
+sessions: appearance from build 120 and plugins/power saving from build 113.
+They show user-selected appearance and features; they are not a new device
+validation of the current commit. Images were reviewed before publication and
+contain no chats, account names or diagnostic identifiers.
+
+## Additional software blur checks
+
+Five new regressions compare the shared kernel against independent convolution,
+including alpha, radius clamp, padding, one-dimensional images, truncated and
+overflow layouts, scratch reuse/bounds and independent render threads. The CI
+benchmark compares the prior kernel and production source under the same
+opt-level=z, alternating 20 batches on identical nonuniform input. It checks
+pixel equality and allocation counts before timing 96x48, padded 384x216 and
+1280x720 frames. Numerical results remain pending the workflow. This is the
+software profile/gallery/background path, not the RenderEffect notification
+GPU path or Android end-to-end frame latency.

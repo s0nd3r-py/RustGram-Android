@@ -1,23 +1,38 @@
 <p align="center">
-  <img src=".github/assets/banner.jpg" alt="RustGram — клиент на базе Telegram" width="100%">
+  <img src=".github/assets/banner.jpg" alt="RustGram for Android" width="100%">
 </p>
 
 # RustGram for Android
 
 [![Build RustGram APK](https://github.com/s0nd3r-py/RustGram-Android/actions/workflows/build_rustgram.yml/badge.svg)](https://github.com/s0nd3r-py/RustGram-Android/actions/workflows/build_rustgram.yml)
 
-RustGram — Android-клиент на базе Telegram и Cherrygram с Rust-ядром,
-настраиваемым оформлением и дополнительными модулями. Пакет
-`me.s0nd3r.rustgram` устанавливается отдельно от официального Telegram.
+RustGram — Android-клиент с Rust-ядром, оформлением в стиле iOS,
+настраиваемыми темами и дополнительными модулями. Идентификатор приложения —
+`me.s0nd3r.rustgram`.
 Проект распространяется на условиях [GPL-2.0](LICENSE).
 
 [Скачать](https://github.com/s0nd3r-py/RustGram-Android/releases) ·
 [Сборка и проверки](docs/development.md) · [Изменения](CHANGELOG.md) ·
 [Результаты проверок](docs/verification.md) · [Журнал работ](docs/marathon-progress.md)
 
+## Скриншоты
+
+<table>
+  <tr>
+    <th>Оформление</th>
+    <th>Плагины</th>
+    <th>Энергосбережение</th>
+  </tr>
+  <tr>
+    <td><img src=".github/assets/screenshots/appearance.png" width="260" alt="Оформление RustGram в тёмной теме" /></td>
+    <td><img src=".github/assets/screenshots/plugins.png" width="260" alt="Управление плагинами RustGram" /></td>
+    <td><img src=".github/assets/screenshots/power-saving.png" width="260" alt="Энергосбережение и анимации RustGram" /></td>
+  </tr>
+</table>
+
 ## Возможности
 
-- Темы, палитры, формы аватаров, настройки навигации и оформление Telegram/iOS.
+- Темы, палитры, формы аватаров, настройки навигации и оформление в стиле iOS.
 - Уведомления с жидким стеклом и системным fallback при недоступном размытии.
 - Фото, GIF и видео в баннере профиля; музыка, игры и голосовые чаты в активности.
 - Настройки RustGram, диагностика, экспорт и импорт пользовательской конфигурации.
@@ -31,7 +46,7 @@ Worker-функциям нужен настроенный сервер. Наст
 
 ## Архитектура
 
-Android UI остаётся на Java/Kotlin и использует компоненты Telegram. Rust
+Android UI остаётся на Java/Kotlin и использует привычную структуру экранов. Rust
 выполняет MTProto-сеть, криптографию, обработку данных и вычислительные циклы.
 Связь идёт через JNI и сгенерированные UniFFI bindings. Сетевой менеджер
 `rustgram-core/src/tgnet` обслуживает Android ConnectionsManager; наличие
@@ -46,7 +61,7 @@ Cloudflare Worker обслуживает присутствие, метадан�
 
 | Каталог | Назначение |
 | --- | --- |
-| `TMessagesProj/` | Telegram/Cherrygram UI, RustGram additions, JNI, native/vendor code |
+| `TMessagesProj/` | Android UI, модули RustGram, JNI и нативные библиотеки |
 | `TMessagesProj_App/`, `variants/` | Android application и варианты сборки |
 | `rustgram-core/` | Rust cdylib, MTProto, JNI, UniFFI и вычисления |
 | `feature_geckoview/`, `miniapp_contract/` | Подключаемый браузер и его контракт |
@@ -102,9 +117,8 @@ CI выполняет Rust unit tests/check, JNI на host JVM, проверку
 установленного приложения и его настройки не удаляйте ради отката APK.
 См. [журнал и точные commit IDs](docs/marathon-progress.md).
 
-## Происхождение кода
+## Лицензия
 
-Основа интерфейса — [Telegram for Android](https://github.com/DrKLO/Telegram) и
-[Cherrygram](https://github.com/arsLan4k1390/Cherrygram). Для ProfileGiftsView
-сохранена ссылка на конкретную upstream-ревизию в заголовке исходного файла.
-Лицензии сторонних компонентов находятся в соответствующих каталогах.
+Исходники распространяются на условиях [GPL-2.0](LICENSE). Сведения об
+авторстве и лицензиях компонентов сохранены [в отдельном документе](docs/credits.md)
+и в соответствующих исходниках.

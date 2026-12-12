@@ -109,3 +109,14 @@ baseline inventory, not the final outcome.
 - At the owner's request, further compilation, tests and APK builds run only in GitHub Actions. No local task build processes remained when checked.
 - Enabled and read back protection on `main`: no force-push/deletion, applies to administrators, PR required, branch must be current, and GitHub Actions checks `verify`, `verify-worker`, `build-android` must pass. No external approval is required for this single-owner workflow.
 - The wallet security source rebuild below is additional work and is not part of the already-passed APK.
+
+### Wallet CI result and artifact fix
+
+- Run [48974076194](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/48974076194) compiled both patched ARM wallet archives and generated their six matching C++ bindings. All 6 wallet adapter tests passed.
+- The job then failed while generating artifact source hashes: a wildcard included the existing ffmpeg patch directory. Replaced it with explicit wallet source/patch files. Full APK with this wallet remains pending the corrected run.
+
+### Software bitmap blur and README gallery
+
+- Replaced the active shared Rust software blur kernel with contiguous vertical row processing and reusable thread-local scratch, capped at 1 MiB combined per thread; larger buffers are released after the call. Preserves old edge, alpha, rounding and stride behavior.
+- Added 5 regressions and a CI comparative benchmark against the frozen previous kernel, checking pixels and native allocations before reporting time. Results are pending GitHub; current GPU notification glass is not accelerated by this CPU change.
+- Added real saved appearance/plugins/power screenshots to README; moved client provenance to docs/credits.md while preserving source attribution and licenses. No new device access.
