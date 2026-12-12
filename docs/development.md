@@ -88,6 +88,8 @@ javac -d /tmp/rustgram-java-tests TMessagesProj/src/main/java/me/s0nd3r/rustgram
 java -cp /tmp/rustgram-java-tests RustDialogOrderTest
 python3 Tools/tests/banner_header.py
 python3 Tools/tests/chat_effects.py
+python3 Tools/tests/typing_effect.py
+python3 Tools/tests/chat_effects_localization.py
 ```
 
 The banner harness compiles the production playback/layout helpers with Android
@@ -100,6 +102,12 @@ controller against deterministic host storage, scheduler and transport fakes.
 It checks final text, Unicode clusters, pacing, server waits, pause, cancellation,
 recovery conflicts and account separation without sending Telegram messages.
 It does not verify Android Canvas/IME behavior or real Telegram rate limits.
+
+The typing harness checks production draw-span timing/lifecycle with host fakes,
+including rapid input, composition and single editor drawing. It does not render
+glyphs. After an APK build, run the localization check with
+`--apk-dir TMessagesProj_App/build/outputs/apk` to verify actual translation assets
+and resource bindings; CI runs this before uploading or publishing APKs.
 
 The JNI harnesses compile the actual exported functions and their compute code
 into temporary host libraries and invoke the real Java declarations. They cover

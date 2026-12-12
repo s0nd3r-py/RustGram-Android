@@ -6,6 +6,24 @@ is not a claim that a binary has already been published or tested on a device.
 
 ## [Unreleased]
 
+### Calmer chat effects — 2026-12-12
+
+- Replaced clipped, translated copies of the input field with three gentle
+  opacity-only insertion effects. The native editor draws once; letters keep
+  their position and the cursor, selection and hint stay unchanged. Rapid input
+  preserves each earlier character's fade progress. Temporary draw spans are
+  excluded from text copies and removed after completion, pause or detachment.
+- Skip replacements, composing text, cluster extensions, middle-of-text edits
+  and large insertions. Disabled system animations and Vanilla Mode are respected.
+  Existing enabled typing selections map to the new three-style range.
+- Reworked all ten outgoing edit effects to retain the full original text at
+  every step, changing only a small suffix. Removed truncation, scrambling and
+  reversing. Settings now explain that edits are discrete changes and cannot
+  provide smooth animation on the recipient's screen.
+- Kept edit pacing, server-wait handling and durable restoration. Recovery also
+  recognizes pending frames from Build 132 when updating the app. Added host
+  checks for monotonic fades, rapid input, native single drawing and cleanup.
+
 ### Chat effects localization correction — 2026-12-12
 
 - Fixed `LOC_ERR:null` throughout the local Premium and chat effects screen.

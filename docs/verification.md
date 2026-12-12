@@ -1,5 +1,26 @@
 # Verification record
 
+## Calmer typing and outgoing effects, 2026-12-12
+
+The user reported rough typing and outgoing effects in Build 132. Source review
+confirmed repeated editor drawing with clipped transforms and cancellation of
+each previous insertion, plus outgoing frames that replaced complete text with
+partial/scrambled text. Replaced typing rendering with bounded opacity-only
+CharacterStyle/NoCopySpan instances and three restrained variants. The native
+editor draws once. Outgoing frames now retain the entire text and add at most
+two UTF-16 units, preserving the existing two-second pacing.
+
+`python3 Tools/tests/typing_effect.py` passed against production code with host
+fakes: monotonic opacity, overlapping insertion progress, expiry, single drawing,
+composition/replacement/cluster-extension exclusions, detach cleanup and disabled
+motion. Updated `chat_effects.py` passed full-text invariants and restoration of
+both current and Build 132 frames. Localization source checks passed for every
+currently referenced screen label. The APK asset check still gates publication.
+
+These checks do not establish visual smoothness, keyboard behavior or shaping
+on Android; no ADB device is connected. No live messages were sent. A real-device
+smoke pass remains necessary before claiming the visual issue fully resolved.
+
 ## Chat effect localization correction, 2026-12-12
 
 The user's latest gallery screenshot shows `LOC_ERR:null` in every label on the

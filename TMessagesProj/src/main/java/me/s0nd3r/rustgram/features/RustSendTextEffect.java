@@ -172,6 +172,7 @@ public final class RustSendTextEffect {
                 for (int s = 1; s <= RustTextFrames.STYLES; s++) {
                     for (int f = 0; f < RustTextFrames.TRANSIENT_FRAMES; f++) {
                         owned |= RustTextFrames.frame(text, s, f).equals(current.message);
+                        owned |= RustTextFrames.legacyFrame(text, s, f).equals(current.message);
                     }
                 }
                 if (owned && (current.entities == null || current.entities.isEmpty())) { journalReady = true; send(); }
