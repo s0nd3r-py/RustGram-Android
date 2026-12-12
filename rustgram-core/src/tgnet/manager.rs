@@ -2208,10 +2208,17 @@ impl ConnectionsManagerActor {
                 .get(&dc_id)
                 .and_then(|dc| dc.connections.get(conn_type, conn_num))
                 .map_or(false, |c| c.allows_custom_padding());
-            if !allows_pad && msg_len as usize != buffer.remaining() {
+            let msg_len = msg_len as usize;
+            if msg_len < 4 || msg_len % 4 != 0 || msg_len > buffer.remaining()
+                || (!allows_pad && msg_len != buffer.remaining())
+            {
                 self.reconnect_slot(dc_id, conn_type, conn_num);
                 return;
             }
+            // DD/FakeTLS padding belongs to the transport, not to the TL
+            // handshake. A truncated object must never borrow bytes from it.
+            let message_end = buffer.position() + msg_len;
+            buffer.set_limit(message_end);
             self.process_unencrypted_handshake_response(dc_id, conn_type, conn_num, message_id, &mut buffer, now_mono);
             return;
         }
@@ -3912,7 +3919,10 @@ impl ConnectionsManagerActor {
             let timed_out = {
                 let req = &self.running_requests[idx];
                 let max_timeout = if base_ct == ConnectionType::Generic { 8 } else { 30 };
-                (current_time - req.start_time).abs() > max_timeout
+                // Queue rejection is not a dispatched RPC timeout. Retry on
+                // the next drain, including the first seconds after startup.
+                (req.connection_token == 0 && req.start_time == 0
+                    || (current_time - req.start_time).abs() > max_timeout)
                     && (current_time >= req.min_start_time
                         || (req.failed_by_flood_wait != 0
                             && (req.min_start_time - current_time) > req.failed_by_flood_wait)
@@ -4483,44 +4493,42 @@ impl ConnectionsManagerActor {
         let mut chunk = Vec::new();
         let mut chunk_size = 0usize;
         let total = messages.len();
-        for (idx, item) in messages.into_iter().enumerate() {
+        let mut message_iter = messages.into_iter().enumerate();
+        let mut unsent_request_ids = Vec::new();
+        while let Some((idx, item)) = message_iter.next() {
             chunk_size += item.6.limit();
             chunk.push(item);
             if chunk_size >= 3 * 1024 || idx == total - 1 {
-                let container_mid = self.generate_message_id();
-                let (container_seq, sid, is_media) = match self.datacenters.get_mut(&dc_id) {
-                    Some(d) => match d.connections.get_mut(conn_type, conn_num) {
-                        Some(c) => (
+                let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
+                let contains_ack = chunk.iter().any(|m| Some(m.0) == ack_message_id);
+                let encrypted_res = (|| {
+                    let container_mid = self.generate_message_id();
+                    let (container_seq, sid, is_media) = {
+                        let dc = self.datacenters.get_mut(&dc_id)?;
+                        let c = dc.connections.get_mut(conn_type, conn_num)?;
+                        (
                             c.session.generate_message_seq_no(false) as i32,
                             c.session.get_session_id(),
                             c.is_media_connection,
-                        ),
-                        None => break,
-                    },
-                    None => break,
-                };
-                let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
-                let contains_ack = chunk.iter().any(|m| Some(m.0) == ack_message_id);
-                let (frame_mid, frame_seq, frame_body) = if chunk.len() == 1 {
-                    let single = chunk.pop().unwrap();
-                    let msg_time = ((single.0 as f64) / 4_294_967_296.0 * 1000.0) as i64;
-                    if single.5 || msg_time < cur_time_ms - 30_000 || msg_time > cur_time_ms + 25_000 {
-                        let wrapped = wrap_in_container(std::iter::once((single.0, single.1, &single.6)));
-                        (container_mid, container_seq, wrapped)
-                    } else {
-                        (single.0, single.1, single.6)
-                    }
-                } else {
-                    let wrapped = wrap_in_container(chunk.iter().map(|m| (m.0, m.1, &m.6)));
-                    (container_mid, container_seq, wrapped)
-                };
-
-                let encrypted_res = {
-                    let Some(dc) = self.datacenters.get_mut(&dc_id) else { break; };
-                    let salt = dc.get_server_salt(is_media, now_sec);
-                    let Some((auth_key, auth_key_id)) = dc.get_auth_key(conn_type, false, 1, ip_strategy) else {
-                        break;
+                        )
                     };
+                    let (frame_mid, frame_seq, frame_body) = if chunk.len() == 1 {
+                        let single = chunk.pop().unwrap();
+                        let msg_time = ((single.0 as f64) / 4_294_967_296.0 * 1000.0) as i64;
+                        if single.5 || msg_time < cur_time_ms - 30_000 || msg_time > cur_time_ms + 25_000 {
+                            let wrapped = wrap_in_container(std::iter::once((single.0, single.1, &single.6)));
+                            (container_mid, container_seq, wrapped)
+                        } else {
+                            (single.0, single.1, single.6)
+                        }
+                    } else {
+                        let wrapped = wrap_in_container(chunk.iter().map(|m| (m.0, m.1, &m.6)));
+                        (container_mid, container_seq, wrapped)
+                    };
+
+                    let dc = self.datacenters.get_mut(&dc_id)?;
+                    let salt = dc.get_server_salt(is_media, now_sec);
+                    let (auth_key, auth_key_id) = dc.get_auth_key(conn_type, false, 1, ip_strategy)?;
                     dc.encrypt_packet(
                         auth_key,
                         auth_key_id,
@@ -4530,10 +4538,11 @@ impl ConnectionsManagerActor {
                         frame_seq,
                         frame_body.as_bytes(),
                         false,
-                    )
-                };
-                if let Ok((pkt, quick_ack_id)) = encrypted_res {
-                    let sent = self.datacenters.get_mut(&dc_id)
+                    ).ok()
+                })();
+                let mut sent = false;
+                if let Some((pkt, quick_ack_id)) = encrypted_res {
+                    sent = self.datacenters.get_mut(&dc_id)
                         .and_then(|dc| dc.connections.get_mut(conn_type, conn_num))
                         .is_some_and(|conn| conn.send_packet(pkt, report_ack, true));
                     if sent && contains_ack {
@@ -4543,11 +4552,29 @@ impl ConnectionsManagerActor {
                         self.quick_ack_to_req_ids
                             .entry(quick_ack_id)
                             .or_default()
-                            .extend(req_ids);
+                            .extend(req_ids.iter().copied());
                     }
+                }
+                if !sent {
+                    // Requests are staged as running before this batch is sent.
+                    // Leave only accepted packets bound to the connection token;
+                    // otherwise the retry loop waits forever for a reconnect.
+                    unsent_request_ids.extend(req_ids);
+                    unsent_request_ids.extend(message_iter.filter_map(|(_, m)| (m.2 != 0).then_some(m.2)));
+                    break;
                 }
                 chunk.clear();
                 chunk_size = 0;
+            }
+        }
+        if !unsent_request_ids.is_empty() {
+            unsent_request_ids.sort_unstable();
+            for request in &mut self.running_requests {
+                if unsent_request_ids.binary_search(&request.request_token).is_ok() {
+                    request.connection_token = 0;
+                    request.start_time = 0;
+                    request.start_time_millis = 0;
+                }
             }
         }
         // A saturated/closed socket queue, missing auth key or encoding failure
@@ -5587,6 +5614,115 @@ mod acknowledgement_tests {
             deserialize_server_message(&mut packet.data, bytes, 0).unwrap()
         else { panic!("expected confirmation packet") };
         assert_eq!(ack.msg_ids, [101, 103]);
+    }
+
+    fn actor_with_requests() -> (ConnectionsManagerActor, mpsc::Receiver<OutboundPacket>) {
+        let mut actor = actor_with_acks();
+        actor.current_datacenter_id = 2;
+        let dc = actor.datacenters.get_mut(&2).unwrap();
+        dc.last_init_version = actor.current_version;
+        let conn = dc.connections.generic.as_mut().unwrap();
+        conn.state = TcpConnectionState::Connected;
+        conn.connection_token = 42;
+        conn.session.take_messages_to_confirm();
+        let rx = conn.test_outbound_queue(1);
+        for token in [77, 78] {
+            actor.requests_queue.push(Request::new(0, token,
+                ConnectionType::Generic as u32, request_flag::NEED_QUICK_ACK,
+                2, 0, RpcPayload::ApiRaw(vec![0x44; 4096]), RequestCallback::None));
+        }
+        (actor, rx)
+    }
+
+    fn packet_message_id(mut packet: OutboundPacket) -> i64 {
+        let len = packet.data.limit();
+        let msg_key: [u8; 16] = packet.data.as_bytes()[8..24].try_into().unwrap();
+        let (key, mut iv) = generate_message_key(&[0x5a; 256], &msg_key, false, 2);
+        assert!(crate::jni_utilities::aes_ige_in_place(
+            &mut packet.data.as_full_bytes_mut()[24..len], &key, &mut iv, false));
+        packet.data.set_position(40);
+        packet.data.read_int64().unwrap()
+    }
+
+    #[test]
+    fn saturated_rpc_batches_retry_without_reconnecting_or_repeating_accepted_packets() {
+        let (mut actor, mut rx) = actor_with_requests();
+        let conn = actor.datacenters.get_mut(&2).unwrap().connections.generic.as_mut().unwrap();
+        assert!(conn.send_packet(make_packet_buffer(b"FULL"), false, false));
+
+        actor.process_request_queue(0, 0, None);
+        assert_eq!(actor.running_requests.len(), 2);
+        assert!(actor.running_requests.iter().all(|r| r.connection_token == 0));
+        assert!(actor.quick_ack_to_req_ids.is_empty());
+        let message_ids: Vec<_> = actor.running_requests.iter().map(|r| r.message_id).collect();
+        assert_eq!(rx.try_recv().unwrap().data.as_bytes(), b"FULL");
+
+        // The same live connection now has room for one frame. The second
+        // frame and any frames after it must remain eligible for a retry.
+        actor.process_request_queue(0, 0, None);
+        assert_eq!(actor.running_requests[0].connection_token, 42);
+        assert_eq!(actor.running_requests[1].connection_token, 0);
+        assert_eq!(packet_message_id(rx.try_recv().unwrap()), message_ids[0]);
+
+        actor.process_request_queue(0, 0, None);
+        assert!(actor.running_requests.iter().all(|r| r.connection_token == 42));
+        assert_eq!(packet_message_id(rx.try_recv().unwrap()), message_ids[1]);
+        actor.process_request_queue(0, 0, None);
+        assert!(rx.try_recv().is_err(), "accepted RPCs must not be sent twice");
+        assert!(actor.running_requests.iter().all(|r| r.retry_count == 0));
+        assert_eq!(actor.datacenters[&2].connections.generic.as_ref().unwrap().generation, 0);
+    }
+
+    #[test]
+    fn missing_auth_key_unbinds_every_unsent_request_in_a_batch() {
+        let (mut actor, mut rx) = actor_with_requests();
+        // Model the key disappearing after requests have been staged, before
+        // encryption. This must restore both the current and remaining chunks.
+        actor.running_requests = std::mem::take(&mut actor.requests_queue);
+        actor.datacenters.get_mut(&2).unwrap().auth_key_temp = None;
+        let mut messages = Vec::new();
+        for request in &mut actor.running_requests {
+            request.connection_token = 42;
+            messages.push((request.message_id, request.message_seq_no, request.request_token,
+                false, false, false, request.payload.serialize_with_invoke_after(None).unwrap()));
+        }
+        actor.send_batch_to_connection(2, ConnectionType::Generic, 0, messages, false, true);
+        assert!(actor.running_requests.iter().all(|r| r.connection_token == 0));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn unencrypted_handshake_cannot_consume_transport_padding() {
+        use super::super::handshake::HandshakeStateMachine;
+        use super::super::transport::ProtocolType;
+
+        let mut actor = actor_with_acks();
+        let dc = actor.datacenters.get_mut(&2).unwrap();
+        let mut handshake = HandshakeStateMachine::new(2, HandshakeType::Temp, false, false);
+        handshake.begin(100).unwrap();
+        let nonce = handshake.auth_nonce;
+        dc.handshakes.push(handshake);
+        dc.connections.generic.as_mut().unwrap().protocol_type = ProtocolType::Dd;
+
+        let mut response = NativeByteBuffer::new(56);
+        response.write_uint32(TlResPq::CONSTRUCTOR).unwrap();
+        response.write_bytes(&nonce).unwrap();
+        response.write_bytes(&[0x33; 16]).unwrap();
+        response.write_byte_array(&[1; 8]).unwrap();
+        super::super::api_scheme::write_vector_header(&mut response, 0).unwrap();
+        response.flip();
+        let len = response.limit();
+        for declared_len in [4, 36] {
+            let mut packet = BuffersStorage::global().get_free_buffer(20 + len);
+            packet.write_int64(0).unwrap();
+            packet.write_int64(101).unwrap();
+            packet.write_int32(declared_len).unwrap();
+            packet.write_bytes(response.as_bytes()).unwrap();
+            packet.flip();
+            actor.on_connection_data_received(2, ConnectionType::Generic, 0, packet);
+            assert_eq!(actor.datacenters[&2].handshakes[0].stage, HandshakeStage::SentReqPq,
+                "TL_resPQ must remain incomplete when its fields exist only in transport padding");
+        }
     }
 
     #[test]

@@ -227,15 +227,15 @@ async fn emit_disconnect(
         error,
         tls_hash_mismatch,
     };
-    let _ = tokio::time::timeout(
-        Duration::from_millis(200),
-        sink.emit_cancelable(
-            params.dc_id,
-            params.connection_type,
-            params.connection_num,
-            ev,
-            cancel_rx,
-        ),
+    // This is a lifecycle transition, not best-effort traffic accounting.
+    // Dropping it on a congested actor queue leaves the slot marked connected
+    // forever. Cancellation or actor shutdown still terminates this await.
+    let _ = sink.emit_cancelable(
+        params.dc_id,
+        params.connection_type,
+        params.connection_num,
+        ev,
+        cancel_rx,
     )
     .await;
 }
@@ -989,6 +989,46 @@ mod regression_tests {
                 .await
         );
         assert!(events_rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn disconnected_event_survives_actor_queue_congestion_and_remains_cancelable() {
+        let params = ConnectParams {
+            dc_id: 2,
+            connection_type: ConnectionType::Generic,
+            connection_num: 0,
+            generation: 7,
+            target_ip: "127.0.0.1".into(),
+            target_port: 443,
+            dc_secret: Vec::new(),
+            test_backend: false,
+            network_type: 1,
+            current_time_sec: 1700000000,
+            timeout_secs: 4,
+            proxy: None,
+        };
+        let (events_tx, mut events_rx) = mpsc::channel(1);
+        let sink = ConnectionEventSink::Direct(events_tx);
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        for cancel in [false, true] {
+            sink.try_emit(2, ConnectionType::Generic, 0,
+                ConnectionEvent::BytesReceived { amount: 1, network_type: 1 });
+            let pending = emit_disconnect(&sink, &params, 1, -1, false, &mut cancel_rx);
+            tokio::pin!(pending);
+            // Lifecycle events must wait beyond the previous 200 ms cutoff.
+            assert!(tokio::time::timeout(Duration::from_millis(250), &mut pending).await.is_err());
+            if cancel {
+                cancel_tx.send(true).unwrap();
+                tokio::time::timeout(Duration::from_secs(1), &mut pending).await.unwrap();
+                assert!(matches!(events_rx.recv().await, Some(ConnectionEvent::BytesReceived { .. })));
+                assert!(events_rx.try_recv().is_err(), "canceled socket must not deliver stale lifecycle events");
+            } else {
+                assert!(matches!(events_rx.recv().await, Some(ConnectionEvent::BytesReceived { .. })));
+                tokio::time::timeout(Duration::from_secs(1), &mut pending).await.unwrap();
+                assert!(matches!(events_rx.recv().await,
+                    Some(ConnectionEvent::Disconnected { generation: 7, reason: 1, error: -1, .. })));
+            }
+        }
     }
 
     #[tokio::test]

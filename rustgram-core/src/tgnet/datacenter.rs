@@ -244,6 +244,9 @@ impl Datacenter {
             }
             let perm_len = data.read_uint32()? as usize;
             if perm_len != 0 {
+                if perm_len != 256 {
+                    return Err(TgNetError::Protocol("invalid permanent auth key length".into()));
+                }
                 dc.auth_key_perm = Some(data.read_bytes_vec(perm_len)?);
             }
             if current_version >= 4 {
@@ -256,17 +259,19 @@ impl Datacenter {
             }
             if current_version >= 8 {
                 let tlen = data.read_uint32()? as usize;
-                if tlen != 0 {
-                    dc.auth_key_temp = Some(data.read_bytes_vec(tlen)?);
-                }
+                dc.auth_key_temp = read_temporary_auth_key(data, tlen)?;
                 dc.auth_key_temp_id = data.read_int64()?;
+                if dc.auth_key_temp.is_none() {
+                    dc.auth_key_temp_id = 0;
+                }
             }
             if current_version >= 12 {
                 let mtlen = data.read_uint32()? as usize;
-                if mtlen != 0 {
-                    dc.auth_key_media_temp = Some(data.read_bytes_vec(mtlen)?);
-                }
+                dc.auth_key_media_temp = read_temporary_auth_key(data, mtlen)?;
                 dc.auth_key_media_temp_id = data.read_int64()?;
+                if dc.auth_key_media_temp.is_none() {
+                    dc.auth_key_media_temp_id = 0;
+                }
             }
             dc.authorized = data.read_int32()? != 0;
             let salt_len = data.read_uint32()? as usize;
@@ -676,6 +681,9 @@ impl Datacenter {
         body: &[u8],
         pfs_init: bool,
     ) -> Result<(PooledBuffer, i32), TgNetError> {
+        if auth_key.len() != 256 {
+            return Err(TgNetError::Protocol("invalid encryption auth key length".into()));
+        }
         let mtproto_version = if pfs_init { 1 } else { 2 };
         let message_size = body.len();
         let rem = (32 + message_size) % 16;
@@ -739,7 +747,7 @@ impl Datacenter {
         msg_key: &[u8; 16],
         encrypted_data: &mut [u8],
     ) -> bool {
-        if auth_key_id != packet_key_id || encrypted_data.len() < 32 {
+        if auth_key.len() != 256 || auth_key_id != packet_key_id || encrypted_data.len() < 32 {
             return false;
         }
         let (aes_key, mut aes_iv) = generate_message_key(auth_key, msg_key, true, 2);
@@ -966,6 +974,22 @@ fn write_opt_key(
     stream.write_int64(key_id)
 }
 
+fn read_temporary_auth_key(data: &mut NativeByteBuffer, length: usize) -> Result<Option<Vec<u8>>, TgNetError> {
+    if length == 0 {
+        return Ok(None);
+    }
+    if length == 256 {
+        return data.read_bytes_vec(length).map(Some);
+    }
+    // Temporary keys can be regenerated from the permanent key. Preserve the
+    // account when a malformed key has a bounded, safely skippable payload.
+    if length > data.remaining() {
+        return Err(TgNetError::BufferUnderflow("temporary auth key length"));
+    }
+    data.skip(length);
+    Ok(None)
+}
+
 fn decode_hex_secret(hex: &str) -> String {
     let b = hex.as_bytes();
     let mut out = Vec::with_capacity(b.len() / 2);
@@ -974,4 +998,68 @@ fn decode_hex_secret(hex: &str) -> String {
         out.push(v);
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod auth_key_boundary_tests {
+    use super::*;
+
+    #[test]
+    fn malformed_persisted_keys_cannot_become_active_or_discard_valid_permanent_keys() {
+        for slot in 0..3 {
+            for length in [1, 32, 120, 255, 257] {
+                let mut dc = Datacenter::new(0, 2, "");
+                dc.auth_key_perm = Some(vec![0x33; 256]);
+                dc.auth_key_perm_id = 123;
+                dc.auth_key_temp_id = 456;
+                dc.auth_key_media_temp_id = 789;
+                dc.authorized = true;
+                dc.server_salts.push(TlFutureSalt { valid_since: 1, valid_until: 2, salt: 9 });
+                let key = Some(vec![0x5a; length]);
+                match slot {
+                    0 => dc.auth_key_perm = key,
+                    1 => dc.auth_key_temp = key,
+                    _ => dc.auth_key_media_temp = key,
+                }
+                let mut buffer = NativeByteBuffer::new(2048);
+                dc.serialize_to_stream(&mut buffer).unwrap();
+                buffer.flip();
+                let decoded = Datacenter::from_stream(0, "", &mut buffer);
+                if slot == 0 {
+                    assert!(decoded.is_err(), "permanent key length={length}");
+                } else {
+                    let decoded = decoded.unwrap();
+                    assert_eq!(decoded.auth_key_perm, Some(vec![0x33; 256]));
+                    assert_eq!(decoded.auth_key_perm_id, 123);
+                    assert!(decoded.authorized);
+                    assert!(decoded.auth_key_temp.is_none());
+                    assert_eq!(decoded.auth_key_temp_id, 0);
+                    assert!(decoded.auth_key_media_temp.is_none());
+                    assert_eq!(decoded.auth_key_media_temp_id, 0);
+                    assert_eq!(decoded.server_salts, dc.server_salts, "following fields must remain aligned");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn truncated_temporary_key_is_rejected_without_skipping_following_fields() {
+        let mut data = NativeByteBuffer::from_slice(&[0x55; 32]);
+        assert!(read_temporary_auth_key(&mut data, 255).is_err());
+        assert_eq!(data.position(), 0);
+    }
+
+    #[test]
+    fn invalid_keys_cannot_panic_or_mutate_incoming_packets() {
+        let dc = Datacenter::new(0, 2, "");
+        for length in [0, 1, 32, 120, 255, 257] {
+            let key = vec![0x5a; length];
+            for pfs_init in [false, true] {
+                assert!(dc.encrypt_packet(&key, 123, 0, 0, 101, 1, &[0; 16], pfs_init).is_err());
+            }
+            let mut encrypted = [0x77; 64];
+            assert!(!dc.decrypt_server_response(&key, 123, 123, &[0; 16], &mut encrypted));
+            assert_eq!(encrypted, [0x77; 64]);
+        }
+    }
 }
