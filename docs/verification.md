@@ -12,6 +12,9 @@ AnimatedFileDrawable.checkRepeat() removes ImageReceiver parents that report no
 window attachment, then stops once no eligible parent remains. Both custom header
 paths constructed such unattached parents. RustBannerPlayback now owns attachment,
 unlimited repeats, visible playback, hidden-parent removal and listener cleanup.
+The profile's legacy GIF fallback now also prepares its decoder and bitmap on
+the background queue; a separate generation invalidates results after media
+replacement or destruction. Its longest bitmap edge is bounded to 1080 pixels.
 
 | Check | Observed result |
 | --- | --- |

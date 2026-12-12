@@ -693,6 +693,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private android.graphics.Canvas rustBannerMovieCanvas;
     private long rustBannerMovieStartMs;
     private String rustBannerMoviePath = "";
+    private long rustBannerMovieGeneration;
     private org.telegram.ui.Components.AnimatedFileDrawable rustBannerVideoDrawable;
     private me.s0nd3r.rustgram.presence.RustBannerPlayback rustBannerPlayback;
     private String rustBannerVideoPath = "";
@@ -10393,6 +10394,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void setRustBannerMedia(android.graphics.Bitmap bitmap, java.io.File gifFile, java.io.File videoFile) {
+        final long movieGeneration = ++rustBannerMovieGeneration;
         rustBannerBitmap = bitmap;
         java.io.File animFile = videoFile != null ? videoFile : gifFile;
         String nextAnimPath = animFile != null ? animFile.getAbsolutePath() : "";
@@ -10460,18 +10462,37 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (gifFile != null) {
             rustBannerMoviePath = nextAnimPath;
-            try {
-                android.graphics.Movie movie = android.graphics.Movie.decodeFile(nextAnimPath);
-                if (movie != null && movie.width() > 0 && movie.height() > 0) {
-                    int mw = Math.min(1080, movie.width());
-                    int mh = Math.max(1, Math.round(movie.height() * (mw / (float) movie.width())));
-                    rustBannerMovie = movie;
-                    rustBannerMovieBmp = android.graphics.Bitmap.createBitmap(mw, mh, android.graphics.Bitmap.Config.ARGB_8888);
-                    rustBannerMovieCanvas = new android.graphics.Canvas(rustBannerMovieBmp);
+            Utilities.globalQueue.postRunnable(() -> {
+                android.graphics.Movie movie = null;
+                android.graphics.Bitmap movieBitmap = null;
+                try {
+                    android.graphics.Movie decoded = android.graphics.Movie.decodeFile(nextAnimPath);
+                    if (decoded != null && decoded.width() > 0 && decoded.height() > 0) {
+                        float scale = Math.min(1f, 1080f / Math.max(decoded.width(), decoded.height()));
+                        int mw = Math.max(1, Math.round(decoded.width() * scale));
+                        int mh = Math.max(1, Math.round(decoded.height() * scale));
+                        movieBitmap = android.graphics.Bitmap.createBitmap(mw, mh, android.graphics.Bitmap.Config.ARGB_8888);
+                        movie = decoded;
+                    }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
-                rustBannerMovie = null;
-            }
+                final android.graphics.Movie decodedMovie = movie;
+                final android.graphics.Bitmap decodedBitmap = movieBitmap;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (movieGeneration != rustBannerMovieGeneration) {
+                        if (decodedBitmap != null) decodedBitmap.recycle();
+                        return;
+                    }
+                    if (decodedMovie != null && decodedBitmap != null) {
+                        rustBannerMovie = decodedMovie;
+                        rustBannerMovieBmp = decodedBitmap;
+                        rustBannerMovieCanvas = new android.graphics.Canvas(decodedBitmap);
+                        rustBannerMovieStartMs = 0L;
+                        if (topView != null) topView.invalidate();
+                        refreshRustBannerForegroundColors();
+                    }
+                });
+            });
         }
     }
 

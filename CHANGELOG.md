@@ -23,6 +23,9 @@ is not a claim that a binary has already been published or tested on a device.
 - Use light status-bar glyphs while custom profile media and its readability
   scrim are visible; collapsed/media-search/action-mode headers retain their
   existing status-bar appearance.
+- Prepare the profile's legacy GIF fallback and frame bitmap on the background
+  queue, bound both dimensions to 1080 pixels, and discard stale results after a
+  banner change or profile destruction, matching the settings header behavior.
 - Added host regression coverage for 400 loop boundaries, pause/resume,
   detach/reattach, hidden hosts, release and 80 layout combinations. The repeat
   test executes the production decoder's repeat policy and reproduces the old
