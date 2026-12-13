@@ -1,0 +1,52 @@
+{
+  "superpowers_commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+  "chrisbanes_commit": "f58bba67182c4a777a946e8c2989ba395025b3e9",
+  "plugin_installation": "Native OpenCode skill discovery; no automatic bootstrap, source scripts or model routing executed",
+  "skills": [
+    {
+      "skill": "systematic-debugging",
+      "source": "superpowers",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "brainstorming",
+      "source": "superpowers",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "writing-plans",
+      "source": "superpowers",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "executing-plans",
+      "source": "superpowers",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "writing-skills",
+      "source": "superpowers",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "kotlin-concurrency-and-flow",
+      "source": "chrisbanes-skills",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "kotlin-api-design",
+      "source": "chrisbanes-skills",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "kotlin-control-flow",
+      "source": "chrisbanes-skills",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    },
+    {
+      "skill": "android-benchmark-comparison",
+      "source": "chrisbanes-skills",
+      "adaptation": "RustGram host policy inserted after frontmatter; supporting source files retained"
+    }
+  ]
+}
