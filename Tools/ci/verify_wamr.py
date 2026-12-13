@@ -37,14 +37,17 @@ def main():
         "wamr_target": {"arm64-v8a": "AARCH64", "armeabi-v7a": "ARM",
                         "x86_64": "X86_64", "x86": "X86_32"}[abi],
         "cmake_generator": "Ninja", "build_type": "Release", "android_stl": "c++_static",
-        "ndk_version": "27.2.12479018", "cmake_version": "cmake version 3.22.1",
+        # Android SDK cmake;3.22.1 includes this revision in its full banner.
+        # Compare recorded data even when a cache-hit runner has no CMake.
+        "ndk_version": "27.2.12479018",
+        "cmake_version": "cmake version 3.22.1-g37088a8-dirty",
         "build_script_sha256": sha256("TMessagesProj/jni/prebuild/build_wamr.sh"),
         "common_script_sha256": sha256("TMessagesProj/jni/prebuild/common.sh"),
         "archive_sha256": sha256(evidence / "libiwasm.a"),
     }
     for key, value in expected.items():
         if values.get(key) != value:
-            raise SystemExit("WAMR provenance mismatch: " + key)
+            raise SystemExit(f"WAMR provenance mismatch: {key}: expected {value!r}, got {values.get(key)!r}")
     for key in ("build_recipe_sha256", "ndk_source_properties_sha256",
                 "strip_tool_sha256", "objcopy_tool_sha256"):
         if re.fullmatch(r"[0-9a-f]{64}", values.get(key, "")) is None:
@@ -60,7 +63,7 @@ def main():
     }
     if set(options) != required or len(options) != len(required):
         raise SystemExit("WAMR feature configuration drift")
-    print("Verified WAMR archive/source/recipe for " + abi)
+    print("Verified WAMR archive/source/recipe for " + abi + "; " + values["cmake_version"])
 
 
 if __name__ == "__main__":

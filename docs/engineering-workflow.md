@@ -262,7 +262,9 @@ tracks owned follow-ups separately from installed profiles:
 | RV-NATIVE-05 / RV-CI-07 / RV-RECOVERY-09 | `ses_d938c2746ffe9fAyDfw5v14v29` | Read-only native/SQLite/JNI, workflow and recovery integration review | Consuming-callsite fixture corrected; workflow and final narrow recovery review returned zero new confirmed findings; runtime checks pending |
 | RV-RECOVERY-04 / RV-IDENTITY-08 / RV-IDENTITY-11 / RV-IDENTITY-12 | `ses_d9389540effeFHwmAjFhFwx2W8` | Read-only recovery and asynchronous identity review | Prior blockers corrected; RV-IDENTITY-12 returned zero unresolved blockers in the bounded static review; CI pending |
 | RV-NET-06 / RV-NET-10 | `ses_d93818889ffeCiO6K4BJiwgHDU` | Read-only native request lifecycle review | Initial two findings corrected; follow-up returned zero blockers in inspected source/regressions; execution pending |
-| CI-FINAL | Parent | Workflow, exact-revision gates, APK/native/signature artifacts, merge/publication | Pending complete integration; device remains deferred, coverage not measured |
+| CI-WAMR-14 | `ses_d930d2b4fffeq5fQm2JYncUtxE` | Read-only handoff for `Tools/ci/verify_wamr.py` and builder, baseline `983c4ced`; parent owns patch/fixture/workflow | Returned tool-banner diagnosis; parent pins SDK banner candidate and adds diagnostics plus cache-independent regression; four ABI CI confirmation pending |
+| CI-RUST-15 | `ses_d930d2b4bffemH8rSZxD4SRJ06` | Test sections in `rustgram-core/src/lib.rs` and `src/tgnet/manager.rs`; baseline `983c4ced` | Returned test-only repair: authenticated vault fixtures and decoded export packet assertions; GREEN pending |
+| CI-FINAL | Parent | Workflow, exact-revision gates, APK/native/signature artifacts, merge/publication | `983c4ced` pushed; run 49049271134 has Rust/provenance failures, APK blocked; device deferred, coverage not measured |
 
 ## Static acceptance for these assets
 

@@ -270,14 +270,14 @@ mod storage_lifecycle_tests {
 
     static NEXT_ACCOUNT: AtomicI32 = AtomicI32::new(33000);
 
-    struct Fixture {
-        account: i32,
-        dir: std::path::PathBuf,
+    pub(super) struct Fixture {
+        pub(super) account: i32,
+        pub(super) dir: std::path::PathBuf,
         path: String,
     }
 
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let account = NEXT_ACCOUNT.fetch_add(1, Ordering::Relaxed);
             let dir = std::env::temp_dir().join(format!(
                 "rustgram-storage-exports-{}-{}-{}",
@@ -293,7 +293,7 @@ mod storage_lifecycle_tests {
             }
         }
 
-        fn open(&self, identity: i64) -> u64 {
+        pub(super) fn open(&self, identity: i64) -> u64 {
             open_account_storage_for_identity(self.account, self.path.clone(), identity).unwrap()
         }
     }
@@ -1172,13 +1172,31 @@ mod tests {
         let voice = dsp_enhance_voice(vec![0x00, 0x20, 0x00, 0x40], 1);
         assert_eq!(voice.len(), 4);
 
-        let temp_dir = std::env::temp_dir().join(format!("rg_v3_{}", std::process::id()));
-        let vault_db = temp_dir.join("vault.db");
-        let plugin_db = temp_dir.join("plugins.db");
-        assert!(vault_open(0, vault_db.to_string_lossy().to_string()).is_ok());
-        assert!(vault_record_deleted(0, 100, 55, 77, 1700000000, "secret msg".to_string(), "text".to_string()).is_ok());
-        assert!(vault_record_edit(0, 100, 55, "old".to_string(), "new".to_string()).is_ok());
-        assert_eq!(vault_stats(0).map(|s| s.deleted_count).unwrap_or(0), 1);
+        let fixture = storage_lifecycle_tests::Fixture::new();
+        let account = fixture.account;
+        let vault_db = fixture.dir.join("rust_cache_vault.db");
+        let plugin_db = fixture.dir.join("plugins.db");
+        let legacy = b"synthetic unbound vault sentinel";
+        std::fs::write(&vault_db, legacy).unwrap();
+        assert!(vault_open(account, vault_db.to_string_lossy().to_string()).is_err());
+        let generation = fixture.open(101);
+        vault_record_deleted_for_generation(account, generation, 100, 55, 77, 1700000000,
+            "synthetic msg".into(), "text".into()).unwrap();
+        vault_record_edit_for_generation(account, generation, 100, 55, "old".into(), "new".into()).unwrap();
+        assert!(vault_record_deleted(account, 100, 55, 77, 1700000000,
+            "legacy overwrite".into(), "text".into()).is_err());
+        assert!(vault_record_edit(account, 100, 55, "legacy".into(), "edit".into()).is_err());
+        assert!(vault_stats(account).is_err());
+        let stats = vault_stats_for_generation(account, generation).unwrap();
+        assert_eq!((stats.deleted_count, stats.edits_count), (1, 1));
+        let deleted = vault_get_deleted_for_generation(account, generation, 100, 10).unwrap();
+        assert_eq!(deleted.iter().map(|m| (m.dialog_id, m.msg_id, m.sender_id, m.msg_date,
+            m.text.as_str(), m.media_kind.as_str())).collect::<Vec<_>>(),
+            [(100, 55, 77, 1700000000, "synthetic msg", "text")]);
+        let edits = vault_get_edits_for_generation(account, generation, 100, 55).unwrap();
+        assert_eq!(edits.iter().map(|e| (e.dialog_id, e.msg_id, e.old_text.as_str(), e.new_text.as_str()))
+            .collect::<Vec<_>>(), [(100, 55, "old", "new")]);
+        assert_eq!(std::fs::read(&vault_db).unwrap(), legacy);
 
         assert!(plugin_engine_init(plugin_db.to_string_lossy().to_string()).is_ok());
         let src = r#"
@@ -1208,7 +1226,6 @@ class ShrugPlugin(BasePlugin):
             assert!(res.modified);
             assert_eq!(res.text, "hello ¯\\_(ツ)_/¯");
         }
-        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]
@@ -1275,13 +1292,30 @@ class ShrugPlugin(BasePlugin):
         assert_eq!(policy.chunk_size, 512 * 1024);
         assert_eq!(policy.download_connections, 4);
 
-        let vdir = std::env::temp_dir().join(format!("rg_vault_idx_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&vdir);
-        let vdb = vdir.join("vault.db");
-        assert!(vault_open(99, vdb.to_string_lossy().to_string()).is_ok());
-        assert!(!vault_is_message_deleted(99, 1001, 55));
-        assert!(vault_record_deleted(99, 1001, 55, 7, 1700000000, "hi".to_string(), "text".to_string()).is_ok());
-        assert!(vault_is_message_deleted(99, 1001, 55));
-        let _ = std::fs::remove_dir_all(vdir);
+        let fixture = storage_lifecycle_tests::Fixture::new();
+        let generation = fixture.open(101);
+        let account = fixture.account;
+        assert!(!vault_is_message_deleted_for_generation(account, generation, 1001, 55));
+        vault_record_deleted_for_generation(account, generation, 1001, 55, 7, 1700000000,
+            "hi".into(), "text".into()).unwrap();
+        assert!(vault_is_message_deleted_for_generation(account, generation, 1001, 55));
+        assert!(!vault_is_message_deleted(account, 1001, 55));
+
+        let other = storage_lifecycle_tests::Fixture::new();
+        let other_generation = other.open(101);
+        assert!(!vault_is_message_deleted_for_generation(other.account, other_generation, 1001, 55));
+        assert!(vault_record_deleted_for_generation(other.account, generation, 1001, 55, 7, 1700000000,
+            "wrong account".into(), "text".into()).is_err());
+        assert_eq!(vault_stats_for_generation(other.account, other_generation).unwrap().deleted_count, 0);
+
+        let reopened = fixture.open(101);
+        assert_ne!(reopened, generation);
+        assert!(!vault_is_message_deleted_for_generation(account, generation, 1001, 55));
+        assert!(vault_record_deleted_for_generation(account, generation, 1001, 55, 7, 1700000000,
+            "stale overwrite".into(), "text".into()).is_err());
+        assert!(vault_is_message_deleted_for_generation(account, reopened, 1001, 55));
+        let deleted = vault_get_deleted_for_generation(account, reopened, 1001, 10).unwrap();
+        assert_eq!(deleted.iter().map(|m| (m.msg_id, m.text.as_str())).collect::<Vec<_>>(), [(55, "hi")]);
+        assert_eq!(vault_stats_for_generation(other.account, other_generation).unwrap().deleted_count, 0);
     }
 }

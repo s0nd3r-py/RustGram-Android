@@ -2,7 +2,45 @@
 
 ## Follow-up build scope (pending CI)
 
-The latest completed run for `f4b09aab` is
+Full integration `983c4ced8b8a4d3a14d011289a5c97964ded9d80` was pushed and
+tested in [49049271134](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49049271134).
+Actions checked out PR merge commit `bacff13db9f5ff204543e45bb50b803a9f991fb6`
+(head `983c4ced` into base `47c58ba2`), as recorded in the checkout log.
+Its `verify` job passed 155 of 158 Rust tests, then stopped: two older vault
+fixtures failed their `vault_open` success assertions, and the secondary-DC 401
+fixture did not observe the expected queued authorization export. Root-cause
+investigation is assigned to CI-RUST-15; no passing follow-up is claimed.
+Both x86 WAMR archives built, then failed provenance validation on
+`cmake_version`; ARM64 and ARMv7 native linking also completed before the same
+validation failure. CI-WAMR-14 owns the tool-resolution diagnosis. Worker,
+wallet and Android Rust output jobs passed. The run concluded **failure**;
+APK assembly and publication were skipped. Later host/JNI/recovery checks were
+not reached after the Rust failure.
+
+CI-RUST-15 repairs the test setup without changing production code: vault cases
+now use authenticated generation-scoped exports and check legacy rejection,
+exact content, stale generations and account separation. The 401 test checks
+the immediate export across queued/running requests and decodes the primary
+writer's packet against fixed TL bytes, preserving no-duplicate callback checks.
+The original three failures are observed CI RED; the corrected and extended
+fixtures require a new CI run for GREEN.
+
+CI-WAMR-14 returned a read-only handoff because Python/shell edits exceed that
+profile's eligible build-input scope. The parent pins the expected Android SDK
+banner candidate `cmake version 3.22.1-g37088a8-dirty`, adds expected/actual
+diagnostics, and adds a synthetic provenance fixture covering cache-independent
+validation, altered archives/scripts, source/ABI/feature drift and other banners.
+The failed run did not print the recorded banner; this candidate still needs
+confirmation from all four actual archive builds. The new fixture's baseline
+reproduction is unrun; it is integrated with the fix and will execute only in CI.
+No local application compilation, tests or benchmarks were run.
+
+The same run's downloaded `rust-jnilibs` contains stripped Rust libraries of
+5,226,592 bytes (ARM64) and 3,698,748 bytes (ARMv7), with generated Kotlin
+bindings from `warm-rust` in that run. These are intermediate artifacts, not
+final APK measurements or evidence of Android performance improvement.
+
+The earlier completed run for `f4b09aab` is
 [49043762187](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49043762187).
 It failed `verify`: 121 Rust tests passed and two failed. One exposed concurrent
 first initialization building and dropping an unused Tokio runtime from an
@@ -11,13 +49,13 @@ concurrent regression. The other failed the manager lifecycle snapshot assertion
 and now has an isolated actor-lifecycle regression awaiting execution. Wallet,
 Worker, Rust Android output and both NDK
 prerequisites passed; APK assembly was skipped. This run supplies no passing
-evidence for the uncommitted follow-ups.
+evidence for the subsequent integration.
 
 The current CI definition adds actual Java/native-buffer/SQLite lifecycle,
 file-backed transaction faults, recovery interruption, request callback,
 game-replay, dispatcher identity and JNI writability harnesses. WAMR provenance
 and archives are checked on both ARM release ABIs and separately on x86/x86_64.
-The configured checks remain **NOT RUN** until a complete revision is pushed.
+Checks after the failed Rust step remain **NOT RUN** for `983c4ced`.
 Coverage is **not measured**; device acceptance remains deferred by the user.
 
 Independent integration review also found that OkHttp 5.5.1's Android AAR
@@ -39,24 +77,25 @@ the workflow is integrated in `2c2edf49`. These are static findings, not build
 or archive/signature verification. Network review found cleanup/admission and
 overflow/cancel ordering races. Identity review found lost generations across
 update continuations and valid pre-open work retaining zero tokens. Assigned
-owners are correcting these paths with focused regressions before the complete
-revision is pushed.
+owners integrated these paths with focused regressions before `983c4ced` was
+pushed. Their runtime acceptance depends on the complete CI sequence.
 
 Network integration is now committed in `e789e470`. Follow-up `RV-NET-10`
 returned zero blockers in the inspected patch: cleanup/send epochs share the
 admission boundary, one FIFO drain preserves overflow order, and pending-send
 cancellation survives connected state. Inspected regressions include a saturated
 channel, a fresh send before cleanup executes, cancel before admission, terminal
-callback ownership, late chunks and expiry without a server answer. All remain
-unexecuted until the new CI run.
+callback ownership, late chunks and expiry without a server answer. The Rust
+suite executed in `49049271134`; the secondary-DC fixture failed as recorded
+above, and later Java host checks were not reached.
 
 Storage/identity integration is committed in `2ab099c0`, including authenticated
 pending epochs, bound update callbacks and replay, namespaced vault/cache files,
 retired-handle rejection, flush failure propagation, recovery lifecycle and
 production-extraction identity fixtures. The owner completed the admin-role and
-reaction callback corrections from RV-IDENTITY-11. A final inbound update seam
-in `ConnectionsManager.onUnparsedMessageReceived` still needs its originating
-token carried through the stage queue; NET-INT-13 is integrated in `50b7c5e8`.
+reaction callback corrections from RV-IDENTITY-11. NET-INT-13, integrated in
+`50b7c5e8`, carries the originating token through the final inbound update seam
+and stage queue in `ConnectionsManager.onUnparsedMessageReceived`.
 The identity fixture uses synthetic services/native boundaries; it does not
 establish authenticated end-to-end isolation or runtime acceptance.
 

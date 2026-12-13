@@ -5872,6 +5872,35 @@ mod lifecycle_tests {
         buffer
     }
 
+    fn outbound_rpc(mut packet: OutboundPacket) -> (i64, Vec<u8>) {
+        assert!(packet.encrypted_mtproto);
+        let len = packet.data.limit();
+        packet.data.set_position(0);
+        assert_eq!(packet.data.read_int64().unwrap(), 123);
+        let msg_key: [u8; 16] = packet.data.as_bytes()[8..24].try_into().unwrap();
+        let (key, mut iv) = super::super::datacenter::generate_message_key(&[0x5a; 256], &msg_key, false, 2);
+        assert!(crate::jni_utilities::aes_ige_in_place(
+            &mut packet.data.as_full_bytes_mut()[24..len], &key, &mut iv, false));
+        packet.data.set_position(40);
+        let message_id = packet.data.read_int64().unwrap();
+        let _seq_no = packet.data.read_int32().unwrap();
+        let body_len = usize::try_from(packet.data.read_int32().unwrap()).unwrap();
+        let bytes = packet.data.read_bytes_vec(body_len).unwrap();
+        let mut body = NativeByteBuffer::from_slice(&bytes);
+        // A delayed frame may wrap its sole RPC in an MTProto msg_container.
+        if body.read_uint32().unwrap() == 0x73f1_f8dc {
+            assert_eq!(body.read_int32().unwrap(), 1);
+            let inner_id = body.read_int64().unwrap();
+            let _inner_seq_no = body.read_int32().unwrap();
+            let inner_len = usize::try_from(body.read_int32().unwrap()).unwrap();
+            let inner = body.read_bytes_vec(inner_len).unwrap();
+            assert_eq!(body.remaining(), 0);
+            (inner_id, inner)
+        } else {
+            (message_id, bytes)
+        }
+    }
+
     #[test]
     fn accepted_prelogin_requests_are_released_by_initial_login() {
         let mut f = Fixture::new();
@@ -6161,7 +6190,7 @@ mod lifecycle_tests {
             (ConnectionType::Generic, true), (ConnectionType::Download, true),
         ] {
             let mut f = Fixture::new();
-            let _primary_writes = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+            let mut primary_writes = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
             let mut secondary_writes = ready_dc(&mut f.actor, 3, ct);
             f.actor.current_user_id = 7;
             let mut request = running_request(11, 0, 3);
@@ -6178,10 +6207,25 @@ mod lifecycle_tests {
             assert!(!f.actor.datacenters[&3].authorized);
             assert_eq!(f.actor.current_user_id, 7);
             assert_eq!(f.actor.guids_by_requests[&11], 99);
-            assert_eq!(f.actor.requests_queue.iter().filter(|r| {
+            // The connected primary writer dispatches the immediate export in
+            // the same drain. It need not remain in requests_queue.
+            assert_eq!(f.actor.requests_queue.iter().chain(&f.actor.running_requests).filter(|r| {
                 r.internal_kind == Some(InternalRequestKind::AuthExportAuthorization(3))
             }).count(), 1, "authorization recovery must be scheduled");
+            assert!(f.actor.datacenters[&3].exporting_authorization);
+            let export = f.actor.running_requests.iter().find(|r| {
+                r.internal_kind == Some(InternalRequestKind::AuthExportAuthorization(3))
+            }).unwrap();
+            assert_eq!(f.actor.resolve_dc_id(export.datacenter_id), 2);
+            assert_eq!(outbound_rpc(primary_writes.try_recv().unwrap()),
+                (export.message_id, vec![0xcd, 0xff, 0xbf, 0xe5, 3, 0, 0, 0]));
+            f.actor.process_request_queue(0, 0, None);
+            assert!(primary_writes.try_recv().is_err(), "a pending export must not be duplicated");
             assert!(secondary_writes.try_recv().is_err());
+            assert!(f.completions().is_empty());
+            assert!(f.actor.datacenters[&2].authorized);
+            assert_eq!(f.actor.datacenters[&2].auth_key_temp.as_deref(), Some([0x5a; 256].as_slice()));
+            assert_eq!(f.handle.request_generation.load(Ordering::Acquire), 0);
 
             // Model completed DC authorization; dispatch still uses an in-memory writer.
             f.actor.datacenters.get_mut(&3).unwrap().authorized = true;

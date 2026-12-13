@@ -1,11 +1,16 @@
 # Engineering execution record — 2026-12-13
 
-The parent session's native session registry records **29 engineering child
+The parent session's earlier native session registry recorded **29 engineering child
 sessions**, each with provider `xingchi` and model `gpt-6.1-sol`. This is a count
 of distinct dispatched sessions, including sessions reused for follow-up work;
 it is neither a count of simultaneous workers nor a claim that 29 reviews or
 implementations passed. Two earlier provider/tool probe sessions are excluded.
 The separate set of 30 installed profile definitions is not added to this count.
+
+After the full integration CI exposed concrete failures, the parent dispatched
+two additional repair sessions below. Thus the recorded dispatch ledger now has
+31 engineering sessions (29 earlier plus two CI follow-ups); no new concurrency
+or completed-review count is inferred from this total.
 
 The source of this observation is the authenticated OpenCode session API on
 2026-12-13, filtered by parent `ses_d945df642ffeMNKQ41tgFZ6Aaj`, excluding probe
@@ -44,6 +49,8 @@ sanitized index intentionally contains no credentials, account data or captures.
 | `ses_d937e8ef8ffedO1CwejWnGVyTK` | JNI/unsafe audit and boundary repairs |
 | `ses_d934b071affedOy7xJNhe9j6nX` | Stable game-send replay identity |
 | `ses_d937ecb16ffe9tbUgmcjuHw0Cp` | Dependency advisory and archive provenance |
+| `ses_d930d2b4fffeq5fQm2JYncUtxE` | CI-WAMR-14: observed WAMR provenance failure |
+| `ses_d930d2b4bffemH8rSZxD4SRJ06` | CI-RUST-15: observed vault and authorization lifecycle fixture failures |
 
 Integration and verification are parent-owned. The authoritative application
 evidence is the exact-revision record in
