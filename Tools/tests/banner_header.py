@@ -20,6 +20,9 @@ decoder = (JAVA / "org/telegram/ui/Components/AnimatedFileDrawable.java").read_t
 start = decoder.index("    public void checkRepeat() {")
 end = decoder.index("\n    private int decoderTryCount", start)
 repeat_policy = decoder[start:end]
+receiver = (JAVA / "org/telegram/messenger/ImageReceiver.java").read_text()
+start = receiver.index("    public void invalidate() {")
+invalidate = receiver[start:receiver.index("\n    public void getParentPosition(", start)]
 
 profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
 start = profile.index("    private float rustBannerScale")
@@ -160,7 +163,9 @@ public final class View {
     public final ArrayList<OnAttachStateChangeListener> listeners = new ArrayList<>();
     public boolean isAttachedToWindow() { return attached; }
     public boolean isShown() { return shown; }
-    public void invalidate() {}
+    public int redraws;
+    public void invalidate() { redraws++; }
+    public void invalidate(int l, int t, int r, int b) { if (r > l && b > t) redraws++; }
     public void addOnAttachStateChangeListener(OnAttachStateChangeListener l) { listeners.add(l); }
     public void removeOnAttachStateChangeListener(OnAttachStateChangeListener l) { listeners.remove(l); }
     public void attach(boolean value) {
@@ -178,7 +183,12 @@ public final class ImageReceiver {
     public boolean ignoreNotifications;
     public int animatedFileDrawableRepeatMaxCount;
     private boolean attached;
-    public ImageReceiver(View host) {}
+    private final View parentView;
+    private boolean invalidateAll;
+    private float imageX, imageY, imageW, imageH;
+    public ImageReceiver(View host) { parentView = host; }
+    public void setInvalidateAll(boolean value) { invalidateAll = value; }
+""" + invalidate + """
     public void setAutoRepeatCount(int count) { animatedFileDrawableRepeatMaxCount = count; }
     public boolean isAttachedToWindow() { return attached; }
     public boolean onAttachedToWindow() { attached = true; return true; }
@@ -232,6 +242,9 @@ public final class BannerHeaderTest {
         require(!drawable.running, "Started before host attachment");
         host.attach(true);
         wraps(drawable);
+        int before = host.redraws;
+        drawable.parents.iterator().next().invalidate();
+        require(host.redraws > before, "Decoder tick invalidated an empty region");
         playback.setVisible(false);
         drawable.checkRepeat(); // An in-flight decode must not restart a hidden banner.
         require(!drawable.running && drawable.parents.isEmpty(), "Hidden banner restarted");
@@ -268,7 +281,7 @@ public final class BannerHeaderTest {
         }
         require(RustBannerLayout.clampTop(-60, 420, 800) == -60, "Valid crop changed");
         me.s0nd3r.rustgram.presence.RemoteBannerTest.run();
-        System.out.println("Banner regressions passed: 400 wraps, attach/hide/release, 80 layouts, remote replacement");
+        System.out.println("Banner regressions passed: 400 wraps, redraw, attach/hide/release, 80 layouts, remote replacement");
     }
 }
 """,

@@ -18,6 +18,9 @@ public final class RustBannerPlayback implements View.OnAttachStateChangeListene
         this.drawable = drawable;
         parent = new ImageReceiver(host);
         parent.ignoreNotifications = true;
+        // The host draws the banner directly. The receiver has no image bounds,
+        // so its default dirty rectangle would be empty on every frame tick.
+        parent.setInvalidateAll(true);
         parent.setAutoRepeatCount(0); // Unlimited, independent of other image receivers.
         host.addOnAttachStateChangeListener(this);
     }

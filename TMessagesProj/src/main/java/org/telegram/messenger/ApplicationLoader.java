@@ -399,6 +399,15 @@ public class ApplicationLoader extends Application {
                     ensureCurrentNetworkGet(true);
                 }
             }
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                super.onActivityStopped(activity);
+                if (isBackground() && !activity.isChangingConfigurations()
+                        && !(activity instanceof uz.unnarsx.cherrygram.core.helpers.AppRestartHelper)) {
+                    LauncherIconController.onAppBackgrounded();
+                }
+            }
         };
         if (BuildConfig.DEBUG_VERSION) {
             new ANRDetector(FileLog::dumpANR);

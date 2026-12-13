@@ -369,7 +369,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     MessagesController.DialogFilter filter = MessagesController.getInstance(currentAccount).selectedDialogFilter[dialogsType == 8 ? 1 : 0];
                     pinned = filter != null && filter.pinnedDialogs.indexOfKey(dialog.id) >= 0;
                 } else {
-                    pinned = dialog.pinned;
+                    pinned = MessagesController.getInstance(currentAccount).isVisiblePin(dialog);
                 }
                 isFolder = dialog.isFolder;
                 isForumCell = MessagesController.getInstance(currentAccount).isForum(dialog.id);
@@ -1263,6 +1263,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
             int idx2 = filter.pinnedDialogs.get(toDialog.id);
             filter.pinnedDialogs.put(fromDialog.id, idx2);
             filter.pinnedDialogs.put(toDialog.id, idx1);
+        } else if (MessagesController.getInstance(currentAccount).isLocalPin(fromDialog)) {
+            MessagesController.getInstance(currentAccount).swapLocalPins(fromDialog.id, toDialog.id);
         } else {
             int oldNum = fromDialog.pinnedNum;
             fromDialog.pinnedNum = toDialog.pinnedNum;

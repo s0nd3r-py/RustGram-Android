@@ -8,6 +8,9 @@
 
 package org.telegram.messenger;
 
+import me.s0nd3r.rustgram.features.LocalDialogPins;
+import me.s0nd3r.rustgram.features.RustChatEffectsConfig;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 import static org.telegram.messenger.NotificationsController.TYPE_CHANNEL;
@@ -6478,6 +6481,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        localPins = null;
+        localPinsEnabled = false;
         getContactsController().cleanup();
         MediaController.getInstance().cleanup();
         getNotificationsController().cleanup();
@@ -9993,6 +9998,66 @@ public class MessagesController extends BaseController implements NotificationCe
 
 
 
+    private LocalDialogPins localPins;
+    private long localPinsOwner;
+    private boolean localPinsEnabled;
+
+    private LocalDialogPins localDialogPins() {
+        long owner = getUserConfig().getClientUserId();
+        if (localPins == null || owner != localPinsOwner) {
+            localPinsOwner = owner;
+            localPins = new LocalDialogPins(mainPreferences.getString("rg_pins_" + owner, ""));
+        }
+        return localPins;
+    }
+
+    private void saveLocalPins() {
+        mainPreferences.edit().putString("rg_pins_" + localPinsOwner, localPins.encode()).apply();
+    }
+
+    public boolean isLocalPin(TLRPC.Dialog dialog) {
+        return dialog != null && localPinsEnabled && dialog.folder_id == 0 && localPins != null && localPins.contains(dialog.id);
+    }
+
+    public boolean isVisiblePin(TLRPC.Dialog dialog) {
+        return dialog.pinned || isLocalPin(dialog);
+    }
+
+    public void swapLocalPins(long first, long second) {
+        LocalDialogPins pins = localDialogPins();
+        if (pins.contains(first) && pins.contains(second)) {
+            pins.swap(first, second);
+            saveLocalPins();
+        }
+    }
+
+    private void forgetLocalPin(long id) {
+        if (localDialogPins().set(id, false)) saveLocalPins();
+    }
+
+    public boolean setLocalPin(long id, boolean pinned) {
+        TLRPC.Dialog dialog = dialogs_dict.get(id);
+        if (dialog == null || dialog.folder_id != 0 || dialog.pinned || !RustChatEffectsConfig.localPremium()) return false;
+        if (localDialogPins().set(id, pinned)) {
+            saveLocalPins();
+            sortDialogs(null);
+            getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+        }
+        return true;
+    }
+
+    public static void refreshLocalPins() {
+        for (MessagesController controller : Instance) {
+            if (controller != null && controller.getUserConfig().isClientActivated()) {
+                controller.sortDialogs(null);
+                if (RustChatEffectsConfig.localPremium()) {
+                    controller.loadDialogs(0, 0, 100, true);
+                }
+                controller.getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+            }
+        }
+    }
+
     public ArrayList<TLRPC.Dialog> getDialogs(int folderId) {
         ArrayList<TLRPC.Dialog> dialogs = dialogsByFolder.get(folderId);
         if (dialogs == null) {
@@ -10071,6 +10136,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (dialog == null) {
             return;
         }
+        forgetLocalPin(dialog.id);
         long did = dialog.id;
         if (dialogsServerOnly.remove(dialog) && DialogObject.isChannel(dialog)) {
             Utilities.stageQueue.postRunnable(() -> {
@@ -12581,6 +12647,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     continue;
                 }
                 added = true;
+                if (dialog.folder_id != folderId) forgetLocalPin(dialog.id);
                 dialog.folder_id = folderId;
                 if (pinnedNum > 0) {
                     dialog.pinned = true;
@@ -12699,7 +12766,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 ArrayList<TLRPC.Dialog> dialogs = getDialogs(folderId);
                 for (int a = dialogs.size() - 1; a >= 0; a--) {
                     TLRPC.Dialog dialog = dialogs.get(a);
-                    if (dialog.pinned) {
+                    if (isVisiblePin(dialog)) {
                         continue;
                     }
                     if (!DialogObject.isEncryptedDialog(dialog.id) && dialog.top_message > 0) {
@@ -17506,6 +17573,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (dialog instanceof TLRPC.TL_dialogFolder) {
                     continue;
                 }
+                if (isLocalPin(dialog)) continue;
                 if (!dialog.pinned) {
                     if (dialog.id != promoDialogId) {
                         break;
@@ -17557,6 +17625,7 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    // Local UI actions go through setLocalPin. Updates and pending tasks describe cloud state only.
     public boolean pinDialog(long dialogId, boolean pin, TLRPC.InputPeer peer, long taskId) {
         TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
         if (dialog == null || dialog.pinned == pin) {
@@ -17569,7 +17638,7 @@ public class MessagesController extends BaseController implements NotificationCe
             int maxPinnedNum = 0;
             for (int a = 0; a < dialogs.size(); a++) {
                 TLRPC.Dialog d = dialogs.get(a);
-                if (d instanceof TLRPC.TL_dialogFolder) {
+                if (d instanceof TLRPC.TL_dialogFolder || isLocalPin(d)) {
                     continue;
                 }
                 if (!d.pinned) {
@@ -17744,7 +17813,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     int pinnedNum = firstIsFolder ? 1 : 0;
                     for (int a = 0; a < dialogs.size(); a++) {
                         TLRPC.Dialog dialog = dialogs.get(a);
-                        if (dialog instanceof TLRPC.TL_dialogFolder) {
+                        if (dialog instanceof TLRPC.TL_dialogFolder || isLocalPin(dialog)) {
                             continue;
                         }
                         if (DialogObject.isEncryptedDialog(dialog.id)) {
@@ -18762,6 +18831,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     continue;
                 }
                 if (dialog.folder_id != folderPeer.folder_id) {
+                    forgetLocalPin(dialogId);
                     dialog.pinned = false;
                     dialog.pinnedNum = 0;
                     dialog.folder_id = folderPeer.folder_id;
@@ -22814,6 +22884,8 @@ public class MessagesController extends BaseController implements NotificationCe
         unreadUnmutedDialogs = 0;
         boolean selfAdded = false;
         long selfId = getUserConfig().getClientUserId();
+        localPinsEnabled = selfId != 0 && RustChatEffectsConfig.localPremium();
+        if (localPinsEnabled) localDialogPins();
         if (selectedDialogFilter[0] != null || selectedDialogFilter[1] != null) {
             for (int b = 0; b < selectedDialogFilter.length; b++) {
                 sortingDialogFilter = selectedDialogFilter[b];
@@ -22886,6 +22958,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         for (int a = 0, N = allDialogs.size(); a < N; a++) {
             TLRPC.Dialog d = allDialogs.get(a);
+            if (d.pinned && isLocalPin(d)) forgetLocalPin(d.id);
             if (d instanceof TLRPC.TL_dialog) {
                 ArrayList<MessageObject> messageObjects = dialogMessage.get(d.id);
                 if (messageObjects != null) {
@@ -22897,7 +22970,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
                     if (maxDate > Integer.MIN_VALUE) {
-                        if (maxDate < dialogsLoadedTillDate) {
+                        if (maxDate < dialogsLoadedTillDate && !isLocalPin(d)) {
                             continue;
                         }
                     }
@@ -23015,6 +23088,14 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
 
+        if (localPinsEnabled) {
+            ArrayList<TLRPC.Dialog> main = dialogsByFolder.get(0);
+            if (main != null) {
+                int header = 0;
+                while (header < main.size() && (main.get(header) instanceof TLRPC.TL_dialogFolder || main.get(header).id == promoDialogId)) header++;
+                localPins.apply(main, header, dialog -> dialog.id);
+            }
+        }
         hasArchivedChats = dialogsByFolder.get(1, null) != null;
     }
 

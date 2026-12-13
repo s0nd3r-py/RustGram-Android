@@ -2582,6 +2582,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
             int fromIndex = source.getAdapterPosition();
             int toIndex = target.getAdapterPosition();
+            boolean localMove = parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && getMessagesController().isLocalPin(dialog);
+            if (parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && source.itemView instanceof DialogCell) {
+                TLRPC.Dialog from = getMessagesController().dialogs_dict.get(((DialogCell) source.itemView).getDialogId());
+                if (from == null || localMove != getMessagesController().isLocalPin(from)) return false;
+            }
             if (parentPage.listView.getItemAnimator() == null) {
                 parentPage.listView.setItemAnimator(parentPage.dialogsItemAnimator);
             }
@@ -2592,7 +2597,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (!movingDialogFilters.contains(filter)) {
                     movingDialogFilters.add(filter);
                 }
-            } else {
+            } else if (!localMove) {
                 movingWas = true;
             }
             return true;
@@ -8928,7 +8933,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 (containsFilter = (viewPages[0].dialogsType == 7 || viewPages[0].dialogsType == 8) && (!actionBar.isActionModeShowed() || actionBar.isActionModeShowed(null))) ?
                         getMessagesController().selectedDialogFilter[viewPages[0].dialogsType == 8 ? 1 : 0] : null
         );
-        if (!isDialogPinned(dialog)) {
+        if (!isDialogPinned(dialog) && !useLocalPins(filter)) {
             int pinnedCount = 0;
             int pinnedSecretCount = 0;
             int newPinnedCount = 0;
@@ -9005,6 +9010,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (undoView == null) {
                         return;
                     }
+                    boolean syncPin = filter == null && (!useLocalPins(filter) || dialog != null && dialog.pinned);
                     if (!isDialogPinned(dialog)) {
                         pinDialog(dialogId, true, filter, minPinnedNum, true);
                         undoView.showWithAction(0, UndoView.ACTION_PIN_DIALOGS, 1, 1600, null, null);
@@ -9026,7 +9032,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (filter != null) {
                         FilterCreateActivity.saveFilterToServer(filter, filter.flags, filter.emoticon, filter.name, filter.entities, filter.title_noanimate, filter.color, filter.alwaysShow, filter.neverShow, filter.pinnedDialogs, false, false, true, true, false, DialogsActivity.this, null);
                     }
-                    getMessagesController().reorderPinnedDialogs(folderId, null, 0);
+                    if (syncPin) getMessagesController().reorderPinnedDialogs(folderId, null, 0);
                     updateCounters(true);
                     if (viewPages != null) {
                         for (int a = 0; a < viewPages.length; a++) {
@@ -9393,7 +9399,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (filter != null) {
             return filter.pinnedDialogs.indexOfKey(dialog.id) >= 0;
         }
-        return dialog.pinned;
+        return getMessagesController().isVisiblePin(dialog);
+    }
+
+    private boolean useLocalPins(MessagesController.DialogFilter filter) {
+        return filter == null && folderId == 0 && communityId == 0
+                && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium();
     }
 
     private void performSelectedDialogsAction(ArrayList<Long> selectedDialogs, int action, boolean alert, boolean longPress) {
@@ -9413,6 +9424,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         int count = selectedDialogs.size();
         int pinnedActionCount = 0;
+        boolean syncPins = false;
         if (action == archive || action == archive2) {
             ArrayList<Long> copy = new ArrayList<>(selectedDialogs);
             getMessagesController().addDialogToFolder(copy, canUnarchiveCount == 0 ? 1 : 0, -1, null, 0);
@@ -9491,7 +9503,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             } else {
                 maxPinnedCount = getUserConfig().isPremium() ? getMessagesController().dialogFiltersPinnedLimitPremium : getMessagesController().dialogFiltersPinnedLimitDefault;
             }
-            if (newPinnedSecretCount + pinnedSecretCount > maxPinnedCount || newPinnedCount + pinnedCount - alreadyAdded > maxPinnedCount) {
+            if (!useLocalPins(filter) && (newPinnedSecretCount + pinnedSecretCount > maxPinnedCount || newPinnedCount + pinnedCount - alreadyAdded > maxPinnedCount)) {
                 if (folderId != 0 || filter != null) {
                     AlertsCreator.showSimpleAlert(DialogsActivity.this, LocaleController.formatString("PinFolderLimitReached", R.string.PinFolderLimitReached, LocaleController.formatPluralString("Chats", maxPinnedCount)));
                 } else {
@@ -9638,6 +9650,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         continue;
                     }
                     pinnedActionCount++;
+                    syncPins |= !useLocalPins(filter);
                     pinDialog(selectedDialog, true, filter, minPinnedNum, count == 1);
                     if (filter != null) {
                         minPinnedNum++;
@@ -9656,6 +9669,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         continue;
                     }
                     pinnedActionCount++;
+                    syncPins |= dialog.pinned || !useLocalPins(filter);
                     pinDialog(selectedDialog, false, filter, minPinnedNum, count == 1);
                 }
             } else if (action == read) {
@@ -9832,7 +9846,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (action == pin || action == pin2) {
             if (filter != null) {
                 FilterCreateActivity.saveFilterToServer(filter, filter.flags, filter.emoticon, filter.name, filter.entities, filter.title_noanimate, filter.color, filter.alwaysShow, filter.neverShow, filter.pinnedDialogs, false, false, true, true, false, DialogsActivity.this, null);
-            } else {
+            } else if (syncPins) {
                 getMessagesController().reorderPinnedDialogs(folderId, null, 0);
             }
             UndoView undoView = getUndoView();
@@ -9994,6 +10008,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (animated) {
                 getMessagesController().onFilterUpdate(filter);
             }
+            updated = true;
+        } else if (useLocalPins(null) && getMessagesController().setLocalPin(selectedDialog, pin)) {
             updated = true;
         } else {
             updated = getMessagesController().pinDialog(selectedDialog, pin, null, -1);
