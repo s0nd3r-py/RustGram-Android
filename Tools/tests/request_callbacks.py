@@ -17,6 +17,8 @@ end = source.index("    public void cancelRequest(int token, boolean notifyServe
 registry = source[start:end]
 cancel = source[source.index("    public void cancelRequest(int token, boolean notifyServer) {"):source.index("    public void cancelRequestsForGuid(")]
 login = source[source.index("    public void setUserId(long id) {"):source.index("    public void checkConnection() {")]
+inbound = source[source.index("    public static void onUnparsedMessageReceived("):source.index("    public static void onUpdate(")]
+session_created = source[source.index("    public static void onSessionCreated("):source.index("    public static void onConnectionStateChanged(")]
 constants = []
 for name in ("RequestFlagWithoutLogin", "RequestFlagListenAfterCancel", "RequestFlagDownloadByteBudget",
              "ConnectionTypeGeneric", "ConnectionTypeDownload", "DownloadConnectionsCount"):
@@ -27,10 +29,35 @@ for name in ("RequestFlagWithoutLogin", "RequestFlagListenAfterCancel", "Request
 loader_source = (ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/FileLoadOperation.java").read_text()
 clear_operation = loader_source[loader_source.index("    private void clearOperation("):loader_source.index("    private void requestReference(")]
 
+# Service-boundary fake: runStorageTask always runs under the supplied token,
+# including stale/zero tokens. Acceptance is checked separately by the cache sink.
+# Kotlin dispatcher/storage behavior has its own identity suite.
+dispatcher_fixture = r'''
+package me.s0nd3r.rustgram.core;
+import java.util.*;
+public final class RustEventDispatcher {
+ private static final Map<Integer,Long> current=new HashMap<>();
+ private static final ThreadLocal<Map<Integer,Long>> work=new ThreadLocal<>();
+ public static void reset(){current.clear();work.remove();}
+ public static void setGeneration(int account,long generation){current.put(account,generation);}
+ public static long captureStorageGeneration(int account){
+  Map<Integer,Long> context=work.get();
+  return context!=null && context.containsKey(account)?context.get(account):current.getOrDefault(account,0L);
+ }
+ public static void runStorageTask(int account,long generation,Runnable task){
+  Map<Integer,Long> previous=work.get(),context=previous==null?new HashMap<>():new HashMap<>(previous);
+  context.put(account,generation);work.set(context);
+  try{task.run();}finally{if(previous==null)work.remove();else work.set(previous);}
+ }
+ public static boolean acceptsCacheWrite(int account,long token){return token!=0 && token==current.getOrDefault(account,0L);}
+}
+'''
+
 fixture = r'''
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import me.s0nd3r.rustgram.core.RustEventDispatcher;
 public class CallbackTest {
  interface RequestDelegateInternal {
   void run(long response,int errorCode,String errorText,int networkType,long timestamp,long requestMsgId,int dcId);
@@ -49,7 +76,13 @@ public class CallbackTest {
   }
   static class TLRPC {
    static class TL_error extends TLObject {int code;String text;}
-   static class Updates extends TLObject {}
+   static class Updates extends TLObject {
+    static Updates next;static Runnable decodeHook;static int decoded;
+    static Updates TLdeserialize(NativeByteBuffer buffer,int constructor,boolean strict){
+     check(buffer.borrowed && buffer.reused,"inbound decode must borrow the JNI buffer");
+     decoded++;if(decodeHook!=null)decodeHook.run();return next;
+    }
+   }
    static class TL_upload_getFile extends TLObject {int limit;}
    static class TL_upload_getWebFile extends TLObject {int limit;}
    static class TL_upload_getCdnFile extends TLObject {int limit;}
@@ -58,9 +91,9 @@ public class CallbackTest {
    static class TL_upload_cdnFile extends TLObject {}
   }
   static class NativeByteBuffer {
-   static int allocations,releases,detaches,borrowedReleases;long address;boolean reused,borrowed;
+   static int allocations,releases,detaches,borrowedReleases;static Runnable wrapHook;long address;boolean reused,borrowed;
    NativeByteBuffer(int size){address=++allocations;}
-   static NativeByteBuffer wrap(long address){NativeByteBuffer b=new NativeByteBuffer(0);allocations--;b.address=address;b.borrowed=true;return b;}
+   static NativeByteBuffer wrap(long address){if(wrapHook!=null)wrapHook.run();NativeByteBuffer b=new NativeByteBuffer(0);allocations--;b.address=address;b.borrowed=true;return b;}
    void setDataSourceType(int type){} int limit(){return 4;}int readInt32(boolean strict){return 0;}
    long detach(){long result=address;if(result!=0){address=0;detaches++;}return result;}
    void reuse(){if(address!=0){address=0;if(borrowed)borrowedReleases++;else releases++;}}
@@ -74,7 +107,7 @@ public class CallbackTest {
   }
   static class Utilities {static final StageQueue stageQueue=new StageQueue();}
   static class BuildVars {static boolean LOGS_ENABLED=false,DEBUG_PRIVATE_VERSION=false;}
-  static class FileLog {static void d(String s){}static void e(String s){}static void e(Exception e){}static void fatal(Exception e){}static void dumpResponseAndRequest(int a,TLObject q,TLObject r,TLRPC.TL_error e,long m,long s,int t){}}
+  static class FileLog {static void d(String s){}static void e(String s){}static void e(Exception e){}static void fatal(Exception e){}static void dumpResponseAndRequest(int a,TLObject q,TLObject r,TLRPC.TL_error e,long m,long s,int t){}static void dumpUnparsedMessage(TLRPC.Updates u,long messageId,int account){}}
   static class CherrygramDebugConfig {static final CherrygramDebugConfig INSTANCE=new CherrygramDebugConfig();boolean getShowRPCErrors(){return false;}}
   static class CherrygramCoreConfig {static boolean isStandaloneStableBuild(){return true;}static boolean isPlayStoreBuild(){return false;}}
   static class ErrorDatabaseHelper {static final ErrorDatabaseHelper INSTANCE=new ErrorDatabaseHelper();void showErrorToast(TLObject r,String s){}}
@@ -83,7 +116,17 @@ public class CallbackTest {
   static class DefaultBandwidthMeter {static DefaultBandwidthMeter getSingletonInstance(Object o){return new DefaultBandwidthMeter();}void onTransfer(long size,long delta){}}
   static class KeepAliveJob {static void finishJob(){}}
   static class UserConfig {boolean isClientActivated(){return true;}}
-  static class AccountInstance {static AccountInstance getInstance(int i){return new AccountInstance();}AccountInstance getMessagesController(){return this;}void processUpdates(TLRPC.Updates u,boolean b){}}
+  static class AccountInstance {
+   static final AccountInstance[] accounts={new AccountInstance(0),new AccountInstance(1)};
+   final int account;final List<Long> updateTokens=new ArrayList<>(),differenceTokens=new ArrayList<>(),cacheWrites=new ArrayList<>();
+   AccountInstance(int account){this.account=account;}
+   static AccountInstance getInstance(int i){return accounts[i];}AccountInstance getMessagesController(){return this;}
+   void processUpdates(TLRPC.Updates update,boolean fromQueue){
+    long token=RustEventDispatcher.captureStorageGeneration(account);updateTokens.add(token);
+    if(RustEventDispatcher.acceptsCacheWrite(account,token))cacheWrites.add(token);
+   }
+   void getDifference(){differenceTokens.add(RustEventDispatcher.captureStorageGeneration(account));}
+  }
   static class AndroidUtilities {static void runOnUIThread(Runnable r){r.run();}}
   static class DownloadSpeedEstimator {static boolean isFast(){return true;}}
   static class ConnectionsManager {
@@ -103,6 +146,8 @@ public class CallbackTest {
   __REGISTRY__
    __CANCEL__
    __LOGIN__
+   __INBOUND__
+   __SESSION_CREATED__
   }
   static class FileLoadOperation {
    static class RequestInfo {
@@ -174,7 +219,8 @@ public class CallbackTest {
    check(responses.get()==(response?1:0),"terminal response count");
   }
    lifecycleTests();
-   System.out.println("Production Java lifecycle passed: generation guards, deferred terminal ownership, cancellation/file handoff, failures and registry races");
+   inboundStorageGenerationTests();
+   System.out.println("Production Java lifecycle passed: generation guards, inbound storage ownership, deferred terminal ownership, cancellation/file handoff, failures and registry races");
   }
   static ConnectionsManager fresh(){Utilities.stageQueue.pending.clear();ConnectionsManager manager=new ConnectionsManager(0);ConnectionsManager.accounts[0]=manager;return manager;}
   static TLObject request(){TLObject request=new TLObject();request.answer=new TLRPC.TL_upload_file();return request;}
@@ -270,13 +316,52 @@ public class CallbackTest {
    manager=fresh();TLObject malformed=request();malformed.decodeThrows=true;AtomicInteger decodeWaiter=new AtomicInteger();int malformedToken=sync(manager,malformed,(r,e)->{throw new AssertionError("malformed response delivered");});
    manager.listenCancel(malformedToken,decodeWaiter::incrementAndGet);response(malformedToken);Utilities.stageQueue.all();
    check(decodeWaiter.get()==1 && manager.requestCallbacks.isEmpty() && NativeByteBuffer.borrowedReleases==0,"decode failure lost waiter/released borrowed JNI buffer");
+   }
+  static void resetInbound(long generation){
+   fresh();RustEventDispatcher.reset();RustEventDispatcher.setGeneration(0,generation);
+   NativeByteBuffer.wrapHook=null;TLRPC.Updates.decodeHook=null;TLRPC.Updates.next=new TLRPC.Updates();TLRPC.Updates.decoded=0;
+   for(AccountInstance account:AccountInstance.accounts){account.updateTokens.clear();account.differenceTokens.clear();account.cacheWrites.clear();}
+  }
+  static void inboundStorageGenerationTests(){
+   final long accountA=101L,accountB=202L;AccountInstance sink=AccountInstance.getInstance(0);
+   int borrowedReleases=NativeByteBuffer.borrowedReleases,detaches=NativeByteBuffer.detaches;
+
+   resetInbound(accountA);ConnectionsManager.onUnparsedMessageReceived(99,0,7);
+   check(sink.updateTokens.isEmpty() && TLRPC.Updates.decoded==1,"inbound update bypassed stage queue");
+   RustEventDispatcher.setGeneration(0,accountB);Utilities.stageQueue.all();
+   check(sink.updateTokens.equals(Arrays.asList(accountA)) && sink.cacheWrites.isEmpty(),"queued A update adopted B storage generation");
+   check(RustEventDispatcher.captureStorageGeneration(0)==accountB,"inbound task leaked A context");
+
+   resetInbound(accountA);ConnectionsManager.onUnparsedMessageReceived(99,0,8);Utilities.stageQueue.all();
+   check(sink.updateTokens.equals(Arrays.asList(accountA)) && sink.cacheWrites.equals(Arrays.asList(accountA)),"uninterrupted inbound update lost storage write");
+
+   resetInbound(accountA);TLRPC.Updates.decodeHook=()->RustEventDispatcher.setGeneration(0,accountB);
+   ConnectionsManager.onUnparsedMessageReceived(99,0,9);Utilities.stageQueue.all();
+   check(sink.updateTokens.equals(Arrays.asList(accountA)) && sink.cacheWrites.isEmpty(),"generation captured after TL decode");
+
+   resetInbound(accountA);NativeByteBuffer.wrapHook=()->RustEventDispatcher.setGeneration(0,accountB);
+   ConnectionsManager.onUnparsedMessageReceived(99,0,10);NativeByteBuffer.wrapHook=null;Utilities.stageQueue.all();
+   check(sink.updateTokens.equals(Arrays.asList(accountA)) && sink.cacheWrites.isEmpty(),"generation captured after JNI buffer wrapping");
+
+   resetInbound(0L);ConnectionsManager.onUnparsedMessageReceived(99,0,11);
+   RustEventDispatcher.setGeneration(0,accountB);Utilities.stageQueue.all();
+   check(sink.updateTokens.equals(Arrays.asList(0L)) && sink.cacheWrites.isEmpty(),"unowned inbound update adopted later login");
+
+   resetInbound(accountA);ConnectionsManager.onSessionCreated(0);
+   RustEventDispatcher.setGeneration(0,accountB);Utilities.stageQueue.all();
+   check(sink.differenceTokens.equals(Arrays.asList(accountA)),"session difference request adopted B generation");
+   resetInbound(accountA);ConnectionsManager.onSessionCreated(0);Utilities.stageQueue.all();
+   check(sink.differenceTokens.equals(Arrays.asList(accountA)),"uninterrupted session difference lost its owner");
+   check(NativeByteBuffer.borrowedReleases==borrowedReleases && NativeByteBuffer.detaches==detaches,"inbound callback released/detached a borrowed JNI buffer");
   }
  static void await(CountDownLatch latch){try{latch.await();}catch(InterruptedException error){throw new AssertionError(error);}}
 }
-'''.replace("__REGISTRY__", registry).replace("__CANCEL__", cancel).replace("__LOGIN__", login).replace("__CONSTANTS__", "\n".join(constants)).replace("__CLEAR_OPERATION__", clear_operation)
+'''.replace("__REGISTRY__", registry).replace("__CANCEL__", cancel).replace("__LOGIN__", login).replace("__CONSTANTS__", "\n".join(constants)).replace("__CLEAR_OPERATION__", clear_operation).replace("__INBOUND__", inbound).replace("__SESSION_CREATED__", session_created)
 
 with tempfile.TemporaryDirectory(prefix="rustgram-callbacks-") as directory:
     path = Path(directory) / "CallbackTest.java"
     path.write_text(fixture)
-    subprocess.run(["javac", "-d", directory, str(path)], check=True, timeout=90)
+    dispatcher_path = Path(directory) / "RustEventDispatcher.java"
+    dispatcher_path.write_text(dispatcher_fixture)
+    subprocess.run(["javac", "-d", directory, str(dispatcher_path), str(path)], check=True, timeout=90)
     subprocess.run(["java", "-cp", directory, "CallbackTest"], check=True, timeout=60)

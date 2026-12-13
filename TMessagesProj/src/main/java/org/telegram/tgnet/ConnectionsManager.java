@@ -1010,6 +1010,7 @@ public class ConnectionsManager extends BaseController {
     @Keep
     public static void onUnparsedMessageReceived(long address, final int currentAccount, long messageId) {
         try {
+            final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
             NativeByteBuffer buff = NativeByteBuffer.wrap(address);
             buff.setDataSourceType(TLDataSourceType.NETWORK);
             buff.reused = true;
@@ -1021,7 +1022,9 @@ public class ConnectionsManager extends BaseController {
                     FileLog.d("java received " + message);
                 }
                 KeepAliveJob.finishJob();
-                Utilities.stageQueue.postRunnable(() -> AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates((TLRPC.Updates) message, false));
+                Utilities.stageQueue.postRunnable(() -> me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(
+                        currentAccount, storageGeneration,
+                        () -> AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates(message, false)));
             } else {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d(String.format("java received unknown constructor 0x%x", constructor));
@@ -1037,7 +1040,10 @@ public class ConnectionsManager extends BaseController {
     }
 
     public static void onSessionCreated(final int currentAccount) {
-        Utilities.stageQueue.postRunnable(() -> AccountInstance.getInstance(currentAccount).getMessagesController().getDifference());
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
+        Utilities.stageQueue.postRunnable(() -> me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(
+                currentAccount, storageGeneration,
+                () -> AccountInstance.getInstance(currentAccount).getMessagesController().getDifference()));
     }
 
     public static void onConnectionStateChanged(final int state, final int currentAccount) {
