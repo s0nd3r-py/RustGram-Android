@@ -38,7 +38,6 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.Layout;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -263,16 +262,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final boolean contentChanged = listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating());
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
-                if (rustBannerRenderer != null) {
-                    final float headerHeight = listView != null ? top() : 0;
-                    final int bannerH = listView != null ? Math.round(listView.getY() + headerHeight) : 0;
-                    final boolean bannerDrawn = rustBannerRenderer.getBannerVisible() && bannerH > 0
-                            && (searchItem == null || !searchItem.isSearchFieldVisible2());
-                    rustBannerRenderer.setDrawingVisible(bannerDrawn && headerHeight > 0);
-                    if (bannerDrawn) {
-                        rustBannerRenderer.draw(canvas, getMeasuredWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1.0f);
-                    }
-                }
                 super.dispatchDraw(canvas);
                 if (contentChanged || (rustBannerRenderer != null && rustBannerRenderer.getNeedsAnimationFrame())) {
                     glassEngine.invalidate();
@@ -355,7 +344,26 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         search.loadFaqWebPage();
 
-        listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick);
+        listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
+            @Override
+            public void onDraw(Canvas canvas) {
+                // The section decoration paints an opaque background, including behind the header.
+                super.onDraw(canvas);
+                if (rustBannerRenderer == null) return;
+                final float headerHeight = SettingsActivity.this.top();
+                final int bannerH = Math.round(getY() + headerHeight);
+                final boolean visible = headerHeight > 0 && bannerH > 0 && rustBannerRenderer.getBannerVisible()
+                        && !searchItem.isSearchFieldVisible2();
+                rustBannerRenderer.setDrawingVisible(visible);
+                if (visible) {
+                    // The list extends above the viewport to provide overscan for the glass effect.
+                    canvas.save();
+                    canvas.translate(0, -getY());
+                    rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
+                    canvas.restore();
+                }
+            }
+        };
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
         listView.setSections();
@@ -558,7 +566,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (rustBannerRenderer == null) {
             rustBannerRenderer = new me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer();
         }
-        rustBannerRenderer.bindSelf(currentAccount, contentView, true, this::updateColors);
+        rustBannerRenderer.bindSelf(currentAccount, listView, true, this::updateColors);
 
         telegramSettingsHelper.bindViews(avatarTouchView, avatarView, cameraButton, imageUpdater, listView);
         telegramSettingsHelper.checkAvatarActions();
@@ -588,8 +596,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         } else if (id == NotificationCenter.updateInterfaces || id == NotificationCenter.mainUserInfoChanged) {
             setInfo();
-            if (rustBannerRenderer != null && contentView != null) {
-                rustBannerRenderer.bindSelf(currentAccount, contentView, id == NotificationCenter.mainUserInfoChanged, this::updateColors);
+            if (rustBannerRenderer != null && listView != null) {
+                rustBannerRenderer.bindSelf(currentAccount, listView, id == NotificationCenter.mainUserInfoChanged, this::updateColors);
                 updateColors();
             }
         } else if (id == NotificationCenter.newSuggestionsAvailable) {
@@ -633,18 +641,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private int lastNavigationBarColor;
 
     public void updateColors() {
-        final boolean hasBannerOverlay = rustBannerRenderer != null && rustBannerRenderer.getBannerVisible() && rustBannerRenderer.getHasCustomMedia();
-        if (hasBannerOverlay) {
-            titleView.setTextColor(Color.WHITE);
-            titleView.setShadowLayer(dp(4), 0, dp(1), 0x88000000);
-            subtitleView.setTextColor(0xE0FFFFFF);
-            subtitleView.setShadowLayer(dp(3), 0, dp(1), 0x77000000);
-        } else {
-            titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-            titleView.setShadowLayer(0f, 0f, 0f, 0);
-            subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-            subtitleView.setShadowLayer(0f, 0f, 0f, 0);
-        }
+        // The lower part of the banner fades to the current settings surface behind both labels.
+        titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
 
         final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
@@ -714,9 +713,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (listView.adapter != null) {
             listView.adapter.update(false);
         }
-        if (rustBannerRenderer != null && contentView != null) {
+        if (rustBannerRenderer != null && listView != null) {
             rustBannerRenderer.setActive(true);
-            rustBannerRenderer.bindSelf(currentAccount, contentView, false, this::updateColors);
+            rustBannerRenderer.bindSelf(currentAccount, listView, false, this::updateColors);
             updateColors();
         }
         telegramSettingsHelper.updateOtherItem();
@@ -1604,8 +1603,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             colors.add(Theme.key_windowBackgroundWhiteBlueText);
         }
 
-        private boolean twoLines;
-
         public void set(
             int iconColorTop, int iconColorBottom, int icon,
             CharSequence title,
@@ -1646,7 +1643,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 iconView.clearColorFilter();
             }
-            subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
+            subtitleView.setVisibility(!TextUtils.isEmpty(subtitle) ? View.VISIBLE : View.GONE);
             subtitleView.setText(subtitle);
             setValue(value);
             updateColors();
@@ -1659,43 +1656,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            super.onMeasure(
-                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(
-                        cgSettings ? 0 : dp(mini ? 44 : twoLines ? 60 : 50),
-                        cgSettings ? MeasureSpec.UNSPECIFIED : MeasureSpec.EXACTLY
-                )
-            );
-
-            if (cgSettings) {
-                int lines = 0;
-                if (subtitleView.getVisibility() == View.VISIBLE) {
-                    Layout layout = subtitleView.getLayout();
-                    if (layout != null) {
-                        lines = layout.getLineCount();
-                    } else {
-                        subtitleView.measure(
-                                MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.AT_MOST),
-                                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-                        );
-                        lines = subtitleView.getLineCount();
-                    }
-                }
-
-                int minHeight;
-                if (lines >= 2) {
-                    minHeight = dp(74);
-                } else if (lines == 1) {
-                    minHeight = dp(62);
-                } else {
-                    minHeight = dp(52);
-                }
-
-                setMeasuredDimension(
-                        getMeasuredWidth(),
-                        Math.max(minHeight, getMeasuredHeight())
-                );
-            }
+            // Let the weighted text column wrap at its real width, after icons and badges.
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            int lines = subtitleView.getVisibility() == View.VISIBLE ? subtitleView.getLineCount() : 0;
+            int minHeight = cgSettings ? (lines >= 2 ? 74 : lines == 1 ? 62 : 52)
+                    : (mini ? 44 : lines > 0 ? 60 : 50);
+            setMeasuredDimension(getMeasuredWidth(), resolveSize(Math.max(dp(minHeight), getMeasuredHeight()), heightMeasureSpec));
         }
 
         public static class Background extends Drawable {

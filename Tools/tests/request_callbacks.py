@@ -137,7 +137,8 @@ public class CallbackTest {
    UserConfig getUserConfig(){return new UserConfig();}
    long native_getCurrentPingTime(int account){return 0;}
    void native_sendRequest(int account,long pointer,int flags,int dc,int type,boolean immediate,int token,int size){check(pointer!=0,"detached pointer missing");submissions++;}
-   void native_cancelRequest(int account,int token,boolean notify){cancels++;}
+   int notifiedCancels;
+   void native_cancelRequest(int account,int token,boolean notify){cancels++;if(notify)notifiedCancels++;}
    void native_cleanUp(int account,boolean reset){cleanups++;}
    void native_setUserId(int account,long id){}
    void discardConnection(int dc,int type){}
@@ -219,6 +220,9 @@ public class CallbackTest {
    check(responses.get()==(response?1:0),"terminal response count");
   }
    lifecycleTests();
+   deferredCancellationTests();
+   decodeFailureTests();
+   downloadWriteDuringDelivery();
    storageRequestDuringDelivery();
    inboundStorageGenerationTests();
    System.out.println("Production Java lifecycle passed: generation guards, inbound storage ownership, deferred terminal ownership, cancellation/file handoff, failures and registry races");
@@ -228,6 +232,67 @@ public class CallbackTest {
   static int send(ConnectionsManager manager,TLObject request,int flags,RequestDelegate response){return manager.sendRequest(request,response,null,null,null,flags,2,ConnectionsManager.ConnectionTypeGeneric,true);}
   static int sync(ConnectionsManager manager,TLObject request,RequestDelegate response){return manager.sendRequestSync(request,response,null,null,ConnectionsManager.RequestFlagListenAfterCancel,2,ConnectionsManager.ConnectionTypeDownload,true);}
   static void response(int token){ConnectionsManager.onRequestComplete(0,token,99,0,null,0,0,0,2);}
+  static void deferredCancellationTests(){
+   for(boolean completeFirst:new boolean[]{false,true}){
+    ConnectionsManager manager=fresh();TLObject chunk=request();List<String> order=new ArrayList<>();
+    int token=sync(manager,chunk,(r,e)->order.add("response"));
+    manager.cancelRequest(token,true,()->order.add("cancel"));
+    // The actor reaches a terminal state while cancellation waits on stageQueue.
+    if(completeFirst)response(token);else ConnectionsManager.onRequestClear(0,token,true);
+    Utilities.stageQueue.all();
+    check(manager.cancels==0,"deferred cancellation submitted after terminal callback");
+    check(order.equals(completeFirst?Arrays.asList("response","cancel"):Arrays.asList("cancel")) && manager.requestCallbacks.isEmpty(),"terminal race lost a callback");
+   }
+   for(boolean notifyFirst:new boolean[]{false,true}){
+    ConnectionsManager manager=fresh();AtomicInteger waiters=new AtomicInteger();
+    int token=sync(manager,request(),(r,e)->{throw new AssertionError("unexpected response");});
+    manager.cancelRequest(token,notifyFirst,waiters::incrementAndGet);
+    manager.cancelRequest(token,true,waiters::incrementAndGet);
+    manager.cancelRequest(token,true,waiters::incrementAndGet);
+    Utilities.stageQueue.all();
+    check(manager.cancels==(notifyFirst?1:2) && manager.notifiedCancels==1,"duplicate or missing server cancellation");
+    check(waiters.get()==0,"released late listener before native clear");
+    ConnectionsManager.onRequestClear(0,token,true);Utilities.stageQueue.all();
+    check(waiters.get()==3 && manager.requestCallbacks.isEmpty(),"coalesced cancellation lost waiters");
+   }
+  }
+  static void decodeFailureTests(){
+   for(boolean failWrap:new boolean[]{false,true}){
+    ConnectionsManager manager=fresh();TLObject malformed=request();malformed.decodeThrows=!failWrap;
+    List<String> order=new ArrayList<>();
+    RequestDelegate failure=(r,e)->{
+     check(r==null && e!=null && e.code<0 && "RESPONSE_DECODE_FAILED".equals(e.text),"decode error reported as success or leaked details");
+     order.add("error");
+    };
+    int token=failWrap?manager.sendRequest(malformed,null,(r,e,t)->{check(t==73,"lost timestamp");failure.run(r,e);},null,null,0,2,ConnectionsManager.ConnectionTypeGeneric,true):send(manager,malformed,0,failure);
+    Utilities.stageQueue.all();manager.listenCancel(token,()->order.add("waiter"));
+    if(failWrap)NativeByteBuffer.wrapHook=()->{throw new IllegalStateException("wrap");};
+    try{ConnectionsManager.onRequestComplete(0,token,99,0,null,0,73,0,2);}finally{NativeByteBuffer.wrapHook=null;}
+    ConnectionsManager.onRequestClear(0,token,true);response(token);
+    check(order.isEmpty(),"decode failure bypassed stage queue");Utilities.stageQueue.all();
+    check(order.equals(Arrays.asList("error","waiter")) && manager.requestCallbacks.isEmpty() && NativeByteBuffer.borrowedReleases==0,"decode failure lost callback or released borrowed JNI buffer");
+   }
+   ConnectionsManager manager=fresh();TLObject stale=request();stale.decodeThrows=true;AtomicInteger waiter=new AtomicInteger();
+   int token=sync(manager,stale,(r,e)->{throw new AssertionError("stale decode error delivered");});
+   manager.listenCancel(token,waiter::incrementAndGet);response(token);manager.cleanup(false);Utilities.stageQueue.all();
+   check(waiter.get()==1 && manager.requestCallbacks.isEmpty(),"stale decode error leaked waiter");
+  }
+  static void downloadWriteDuringDelivery() throws Exception {
+   ConnectionsManager manager=fresh();
+   int download=sync(manager,request(),(r,e)->{});
+   // A retry emits onRequestWriteToSocket synchronously even though the
+   // download supplied no write delegate. The actor must be free to continue.
+   FutureTask<Void> retry=new FutureTask<>(()->{ConnectionsManager.onRequestWriteToSocket(0,download);return null;});
+   int other=send(manager,request(),0,(r,e)->{
+    Thread actor=new Thread(retry,"fixture-network");actor.setDaemon(true);actor.start();
+    try{retry.get(5,TimeUnit.SECONDS);}
+    catch(TimeoutException timeout){throw new AssertionError("empty write callback blocked the network actor behind a response",timeout);}
+    catch(Exception failure){throw new AssertionError(failure);}
+   });
+   Utilities.stageQueue.one();response(other);Utilities.stageQueue.all();
+   response(download);Utilities.stageQueue.all();
+   check(retry.isDone() && manager.requestCallbacks.isEmpty(),"download retry lost terminal ownership");
+  }
   static void storageRequestDuringDelivery() throws Exception {
    // A channel response can wait for getDialogReadMax behind a storage job
    // that must first enqueue a media-count or missing draft reply request.
@@ -343,9 +408,6 @@ public class CallbackTest {
    manager=fresh();TLObject broken=request();broken.serializeThrows=true;AtomicInteger failedWaiter=new AtomicInteger();int beforeRelease=NativeByteBuffer.releases;
    int brokenToken=send(manager,broken,0,(r,e)->{throw new AssertionError("serialization failure delivered");});manager.listenCancel(brokenToken,failedWaiter::incrementAndGet);Utilities.stageQueue.all();
    check(broken.frees==1 && NativeByteBuffer.releases==beforeRelease+1 && failedWaiter.get()==1 && manager.requestCallbacks.isEmpty(),"serialization failure leaked owners");
-   manager=fresh();TLObject malformed=request();malformed.decodeThrows=true;AtomicInteger decodeWaiter=new AtomicInteger();int malformedToken=sync(manager,malformed,(r,e)->{throw new AssertionError("malformed response delivered");});
-   manager.listenCancel(malformedToken,decodeWaiter::incrementAndGet);response(malformedToken);Utilities.stageQueue.all();
-   check(decodeWaiter.get()==1 && manager.requestCallbacks.isEmpty() && NativeByteBuffer.borrowedReleases==0,"decode failure lost waiter/released borrowed JNI buffer");
    }
   static void resetInbound(long generation){
    fresh();RustEventDispatcher.reset();RustEventDispatcher.setGeneration(0,generation);

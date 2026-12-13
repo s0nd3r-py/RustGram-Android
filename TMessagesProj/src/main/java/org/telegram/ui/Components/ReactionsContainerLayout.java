@@ -165,6 +165,9 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     public boolean hitLimit;
     private int currentAccount;
     private long waitingLoadingChatId;
+    private TLRPC.ChatFull reactionsChat;
+    private int reactionsVersion;
+    private int boundAccount = -1;
     private boolean isTop;
 
     private boolean mirrorX;
@@ -445,7 +448,11 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         } else {
             bgPaint.setColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
         }
-        MediaDataController.getInstance(currentAccount).preloadDefaultReactions();
+        MediaDataController media = MediaDataController.getInstance(currentAccount);
+        if (type != TYPE_MESSAGE_EFFECTS && media.getReactionsList().isEmpty()) {
+            media.checkReactions();
+        }
+        media.preloadDefaultReactions();
     }
 
     public boolean showExpandableReactions() {
@@ -1153,6 +1160,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     public void setMessage(MessageObject message, TLRPC.ChatFull chatFull, boolean animated) {
         this.messageObject = message;
+        boundAccount = currentAccount;
+        waitingLoadingChatId = 0;
         int chosenCount = 0;
         if (messageObject != null && messageObject.messageOwner != null && messageObject.messageOwner.reactions != null) {
             for (TLRPC.ReactionCount reactionCount : messageObject.messageOwner.reactions.results) {
@@ -1163,8 +1172,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
         hitLimit = type == TYPE_DEFAULT && messageObject != null && chosenCount >= MessagesController.getInstance(currentAccount).getChatMaxUniqReactions(messageObject.getDialogId());
         channelReactions = type == TYPE_DEFAULT && messageObject != null && ChatObject.isChannelAndNotMegaGroup(MessagesController.getInstance(currentAccount).getChat(-messageObject.getDialogId()));
-        TLRPC.ChatFull reactionsChat = chatFull;
-        List<ReactionsLayoutInBubble.VisibleReaction> visibleReactions = new ArrayList<>();
+        reactionsChat = chatFull;
         if (message != null && message.isForwardedChannelPost()) {
             reactionsChat = MessagesController.getInstance(currentAccount).getChatFull(-message.getFromChatId());
             if (reactionsChat == null) {
@@ -1174,6 +1182,21 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 return;
             }
         }
+        updateMessageReactions(animated);
+
+        if (message != null && message.messageOwner.reactions != null && message.messageOwner.reactions.results != null) {
+            for (int i = 0; i < message.messageOwner.reactions.results.size(); i++) {
+                if (message.messageOwner.reactions.results.get(i).chosen) {
+                    selectedReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(message.messageOwner.reactions.results.get(i).reaction));
+                }
+            }
+        }
+    }
+
+    private void updateMessageReactions(boolean animated) {
+        reactionsVersion = MediaDataController.getInstance(currentAccount).getReactionsVersion();
+        List<ReactionsLayoutInBubble.VisibleReaction> visibleReactions = new ArrayList<>();
+        allReactionsAvailable = false;
         hasStar = false;
         if (type == TYPE_TAGS) {
             allReactionsAvailable = UserConfig.getInstance(currentAccount).isPremium();
@@ -1206,11 +1229,12 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             } else if (reactionsChat.available_reactions instanceof TLRPC.TL_chatReactionsSome) {
                 TLRPC.TL_chatReactionsSome reactionsSome = (TLRPC.TL_chatReactionsSome) reactionsChat.available_reactions;
                 for (TLRPC.Reaction s : reactionsSome.reactions) {
+                    if (s instanceof TLRPC.TL_reactionCustomEmoji) {
+                        visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(s));
+                        continue;
+                    }
                     for (TLRPC.TL_availableReaction a : MediaDataController.getInstance(currentAccount).getEnabledReactionsList()) {
                         if (s instanceof TLRPC.TL_reactionEmoji && a.reaction.equals(((TLRPC.TL_reactionEmoji) s).emoticon)) {
-                            visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(s));
-                            break;
-                        } else if (s instanceof TLRPC.TL_reactionCustomEmoji) {
                             visibleReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(s));
                             break;
                         }
@@ -1230,13 +1254,20 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             showExpandableReactions = true;
         }
         setVisibleReactionsList(visibleReactions, animated);
+    }
 
-        if (message != null && message.messageOwner.reactions != null && message.messageOwner.reactions.results != null) {
-            for (int i = 0; i < message.messageOwner.reactions.results.size(); i++) {
-                if (message.messageOwner.reactions.results.get(i).chosen) {
-                    selectedReactions.add(ReactionsLayoutInBubble.VisibleReaction.fromTL(message.messageOwner.reactions.results.get(i).reaction));
-                }
-            }
+    private void refreshReactionMetadata(int account) {
+        // Tags and story pickers deliberately bind without a MessageObject.
+        if (account != currentAccount || boundAccount != account || (messageObject != null && messageObject.currentAccount != account)
+                || !isAttachedToWindow() || waitingLoadingChatId != 0
+                || reactionsVersion == MediaDataController.getInstance(account).getReactionsVersion()) {
+            return;
+        }
+        // Reuse the resolved permissions (including forwarded channels) and keep
+        // the current selection. Existing rows may now have image metadata.
+        updateMessageReactions(false);
+        if (reactionsWindow != null) {
+            reactionsWindow.refreshReactionMetadata(account, allReactionsList);
         }
     }
 
@@ -1691,6 +1722,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     public ReactionsContainerDelegate getDelegate() {
         return delegate;
+    }
+
+    public int getCurrentAccount() {
+        return currentAccount;
     }
 
     public void setCurrentAccount(int currentAccount) {
@@ -2433,6 +2468,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         super.onAttachedToWindow();
         NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatInfoDidLoad);
+        if (type != TYPE_MESSAGE_EFFECTS) {
+            NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.reactionsDidLoad);
+            refreshReactionMetadata(currentAccount);
+        }
         if (type == TYPE_MESSAGE_EFFECTS) {
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.availableEffectsUpdate);
         }
@@ -2443,6 +2482,9 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         super.onDetachedFromWindow();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
+        if (type != TYPE_MESSAGE_EFFECTS) {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.reactionsDidLoad);
+        }
         if (type == TYPE_MESSAGE_EFFECTS) {
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.availableEffectsUpdate);
         }
@@ -2457,6 +2499,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 setVisibility(View.VISIBLE);
                 startEnterAnimation(false);
             }
+        } else if (id == NotificationCenter.reactionsDidLoad && args.length > 0 && args[0] instanceof Integer) {
+            refreshReactionMetadata((int) args[0]);
         } else if (id == NotificationCenter.emojiLoaded) {
             invalidateEmojis();
         } else if (id == NotificationCenter.availableEffectsUpdate) {

@@ -42,7 +42,6 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
     @Override protected CharSequence getTitle() { return getString(R.string.RG_ChatEffects); }
 
     @Override protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.RG_LocalPremium)));
         items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium), getString(R.string.RG_LocalPremiumInfo))
                 .setChecked(RustChatEffectsConfig.localPremium()));
         if (RustChatEffectsConfig.localPremium()) {
@@ -50,11 +49,9 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asButton(3, getString(R.string.RG_ClearLocalStatus)));
         }
         items.add(UItem.asShadow(getString(R.string.RG_PremiumLimits)));
-        items.add(UItem.asHeader(getString(R.string.RG_TypingAnimation)));
         items.add(SettingsHelper.asTextDetail(4, 0, getString(R.string.RG_TypingAnimation), typingNames()[RustChatEffectsConfig.typingStyle()]));
         items.add(UItem.asButton(5, getString(R.string.RG_TypingPreview)));
         items.add(UItem.asShadow(getString(R.string.RG_TypingInfo)));
-        items.add(UItem.asHeader(getString(R.string.RG_SendAnimation)));
         items.add(SettingsHelper.asTextDetail(6, 0, getString(R.string.RG_SendAnimation), sendNames()[RustChatEffectsConfig.sendStyle()]));
         items.add(UItem.asButton(7, getString(R.string.RG_SendPreview)));
         items.add(UItem.asShadow(getString(R.string.RG_SendAnimationInfo)));

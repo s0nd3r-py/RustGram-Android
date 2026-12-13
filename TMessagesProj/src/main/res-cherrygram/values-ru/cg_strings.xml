@@ -682,7 +682,7 @@
     <string name="RG_Plugins_Configure">Настройки</string>
     <string name="RG_Plugins_InstallError">Не удалось разобрать или установить плагин</string>
 
-    <string name="RG_Engine_Title">Ядро Rust, Сеть и Сейф</string>
+    <string name="RG_Engine_Title">Ядро Rust, сеть и сейф</string>
     <string name="RG_Engine_CategoryDesc">Соединение, экран, звук и локальное хранилище</string>
     <string name="RG_Engine_Telemetry">Состояние</string>
     <string name="RG_Engine_DisplayRate">Экран</string>
@@ -968,21 +968,21 @@
     <string name="RG_Bot_RuntimeStartMissing">Установите модуль Python 3.11 в Bot Studio.</string>
     <string name="RG_Bot_RuntimeStartFailed">Не удалось запустить Python. Переустановите модуль Python 3.11 в Bot Studio.</string>
     <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
-    <string name="RG_ChatEffects">Локальный Premium и эффекты чата</string>
+    <string name="RG_ChatEffects">Эффекты чата и Premium</string>
     <string name="RG_LocalPremium">Локальный Premium</string>
     <string name="RG_LocalPremiumInfo">Звезда Premium и свой эмодзи-статус для себя на этом устройстве.</string>
     <string name="RG_LocalOnly">Только на этом устройстве</string>
     <string name="RG_LocalStatus">Локальный эмодзи-статус</string>
-    <string name="RG_ClearLocalStatus">Сбросить локальный эмодзи-статус</string>
+    <string name="RG_ClearLocalStatus">Сбросить эмодзи-статус</string>
     <string name="RG_PremiumLimits">Локальное оформление не активирует подписку Telegram. Лимиты загрузки, отправка платных эмодзи, расшифровка и другие серверные функции зависят от прав в Telegram.</string>
     <string name="RG_TypingAnimation">Анимация набора текста</string>
-    <string name="RG_TypingPreview">Попробовать анимацию набора</string>
+    <string name="RG_TypingPreview">Попробовать анимацию</string>
     <string name="RG_TypingInfo">Новые символы мягко проявляются, текст и курсор остаются на месте. Автозамена и составляемый клавиатурой текст появляются сразу. Учитывает системное отключение анимаций.</string>
     <string name="RG_TypeSoftFade">Мягкое появление</string>
     <string name="RG_TypeGentle">Плавное проявление</string>
     <string name="RG_TypeSubtle">Лёгкое проявление</string>
     <string name="RG_TypeHere">Введите текст…</string>
-    <string name="RG_SendAnimation">Эффекты сообщения через правки</string>
+    <string name="RG_SendAnimation">Эффекты при отправке</string>
     <string name="RG_SendPreview">Предпросмотр без отправки</string>
     <string name="RG_SendAnimationInfo">Полный текст остаётся видимым; небольшой символ меняется три раза с интервалом две секунды, затем исчезает. Правки показываются отдельными шагами, без плавной анимации пузыря. Для обычного текста до 512 символов в личных чатах; не чаще раза в 15 секунд. Форматирование, ссылки, отложенные, платные и исчезающие сообщения пропускаются. Telegram может задерживать изменения; восстановление текста может ждать подключения или повторного открытия RustGram.</string>
     <string name="RG_EffectSample">Привет из RustGram ✨</string>

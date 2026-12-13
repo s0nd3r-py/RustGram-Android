@@ -977,7 +977,7 @@
     <string name="RG_Bot_RuntimeStartMissing">Install the Python 3.11 module in Bot Studio.</string>
     <string name="RG_Bot_RuntimeStartFailed">Could not start Python. Reinstall the Python 3.11 module in Bot Studio.</string>
     <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
-    <string name="RG_ChatEffects">Local Premium and chat effects</string>
+    <string name="RG_ChatEffects">Chat effects and Premium</string>
     <string name="RG_LocalPremium">Local Premium</string>
     <string name="RG_LocalPremiumInfo">Show a Premium star and a custom emoji status for yourself on this device.</string>
     <string name="RG_LocalOnly">Only on this device</string>

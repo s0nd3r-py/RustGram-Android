@@ -1112,25 +1112,50 @@ public class StoriesUtilities {
 
     public static class EnsureStoryFileLoadedObject {
 
-        long dialogId;
-        StoriesController storiesController;
+        private final long dialogId;
+        private final StoriesController storiesController;
+        private Runnable onDoneOrTimeout;
+        public final Runnable runnable = () -> finish(false);
+        private ImageReceiver imageReceiver;
 
-        private EnsureStoryFileLoadedObject(StoriesController storiesController, long dialogId) {
+        private EnsureStoryFileLoadedObject(StoriesController storiesController, long dialogId, Runnable onDoneOrTimeout) {
             this.dialogId = dialogId;
             this.storiesController = storiesController;
+            this.onDoneOrTimeout = onDoneOrTimeout;
         }
 
-        public Runnable runnable;
-        private boolean cancelled = false;
-        ImageReceiver imageReceiver;
+        private void finish(boolean cancelled) {
+            Runnable done = onDoneOrTimeout;
+            if (done == null) {
+                return;
+            }
+            onDoneOrTimeout = null;
+            AndroidUtilities.cancelRunOnUIThread(runnable);
+            storiesController.setLoading(dialogId, false);
+            if (cancelled) {
+                imageReceiver.onDetachedFromWindow();
+            } else {
+                // A memory hit can complete inside ImageReceiver.setImage().
+                AndroidUtilities.runOnUIThread(imageReceiver::onDetachedFromWindow);
+                done.run();
+            }
+        }
 
         public void cancel() {
-            cancelled = true;
-            storiesController.setLoading(dialogId, false);
+            finish(true);
         }
     }
 
     public static EnsureStoryFileLoadedObject ensureStoryFileLoaded(TL_stories.PeerStories stories, Runnable onDoneOrTimeout) {
+        int account = UserConfig.selectedAccount;
+        return prepareStoryFile(stories, () -> {
+            if (account == UserConfig.selectedAccount) {
+                onDoneOrTimeout.run();
+            }
+        });
+    }
+
+    private static EnsureStoryFileLoadedObject prepareStoryFile(TL_stories.PeerStories stories, Runnable onDoneOrTimeout) {
         if (stories == null || stories.stories.isEmpty() || DialogObject.getPeerDialogId(stories.peer) == UserConfig.getInstance(UserConfig.selectedAccount).clientUserId) {
             onDoneOrTimeout.run();
             return null;
@@ -1149,6 +1174,7 @@ public class StoriesUtilities {
             storyItem = stories.stories.get(0);
         }
 
+        TLRPC.PhotoSize photoSize = null;
         if (storyItem.media != null && storyItem.media.document != null) {
             File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(storyItem.media.document, "", false);
             if (file != null && file.exists()) {
@@ -1172,65 +1198,45 @@ public class StoriesUtilities {
             }
         } else {
             TLRPC.Photo photo = storyItem.media != null ? storyItem.media.photo : null;
-            if (photo != null && photo.sizes != null) {
-                TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE);
-                File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(size, "", false);
-                if (file != null && file.exists()) {
-                    onDoneOrTimeout.run();
-                    return null;
-                }
-            } else {
+            if (photo != null) {
+                photoSize = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE);
+            }
+            if (photoSize == null) {
+                onDoneOrTimeout.run();
+                return null;
+            }
+            File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(photoSize, "", false);
+            if (file != null && file.exists() && file.length() > 0) {
                 onDoneOrTimeout.run();
                 return null;
             }
         }
 
-        EnsureStoryFileLoadedObject ensureStoryFileLoadedObject = new EnsureStoryFileLoadedObject(storiesController, DialogObject.getPeerDialogId(stories.peer));
-        ensureStoryFileLoadedObject.runnable = () -> {
-            if (ensureStoryFileLoadedObject.cancelled) {
-                return;
-            }
-            onDoneOrTimeout.run();
-        };
-        Runnable[] runnableRef = new Runnable[1];
-        runnableRef[0] = () -> {
-            runnableRef[0] = null;
-            ensureStoryFileLoadedObject.runnable.run();
-            if (ensureStoryFileLoadedObject.imageReceiver != null) {
-                ensureStoryFileLoadedObject.imageReceiver.onDetachedFromWindow();
-            }
-        };
-        AndroidUtilities.runOnUIThread(runnableRef[0], 3000);
-        ensureStoryFileLoadedObject.imageReceiver = new ImageReceiver() {
+        // FileRefController needs the signed peer id to refresh expired file references.
+        storyItem.dialogId = DialogObject.getPeerDialogId(stories.peer);
+        EnsureStoryFileLoadedObject load = new EnsureStoryFileLoadedObject(storiesController, storyItem.dialogId, onDoneOrTimeout);
+        load.imageReceiver = new ImageReceiver() {
             @Override
             protected boolean setImageBitmapByKey(Drawable drawable, String key, int type, boolean memCache, int guid) {
                 boolean res = super.setImageBitmapByKey(drawable, key, type, memCache, guid);
-                if (runnableRef[0] != null) {
-                    AndroidUtilities.cancelRunOnUIThread(runnableRef[0]);
-                    ensureStoryFileLoadedObject.runnable.run();
+                if (res) {
+                    load.runnable.run();
                 }
-                AndroidUtilities.runOnUIThread(this::onDetachedFromWindow);
                 return res;
             }
         };
-        ensureStoryFileLoadedObject.imageReceiver.setAllowLoadingOnAttachedOnly(true);
-        ensureStoryFileLoadedObject.imageReceiver.onAttachedToWindow();
+        load.imageReceiver.setAllowLoadingOnAttachedOnly(true);
+        load.imageReceiver.onAttachedToWindow();
+        AndroidUtilities.runOnUIThread(load.runnable, 3000);
 
         String filter = getStoryImageFilter();
 
-        if (storyItem.media != null && storyItem.media.document != null) {
-            ensureStoryFileLoadedObject.imageReceiver.setImage(ImageLocation.getForDocument(storyItem.media.document), filter + "_pframe", null, null, null, 0, null, storyItem, 0);
+        if (photoSize == null) {
+            load.imageReceiver.setImage(ImageLocation.getForDocument(storyItem.media.document), filter + "_pframe", null, null, null, 0, null, storyItem, 0);
         } else {
-            TLRPC.Photo photo = storyItem.media != null ? storyItem.media.photo : null;
-            if (photo != null && photo.sizes != null) {
-                TLRPC.PhotoSize size = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, Integer.MAX_VALUE);
-                ensureStoryFileLoadedObject.imageReceiver.setImage(null, null, ImageLocation.getForPhoto(size, photo), filter, null, null, null, 0, null, storyItem, 0);
-            } else {
-                ensureStoryFileLoadedObject.runnable.run();
-                return null;
-            }
+            load.imageReceiver.setImage(null, null, ImageLocation.getForPhoto(photoSize, storyItem.media.photo), filter, null, null, null, 0, null, storyItem, 0);
         }
-        return ensureStoryFileLoadedObject;
+        return load.onDoneOrTimeout == null ? null : load;
     }
 
     public static class AvatarStoryParams {
@@ -1420,7 +1426,13 @@ public class StoriesUtilities {
             }
 
             int currentAccount = UserConfig.selectedAccount;
-            MessagesController messagesController = MessagesController.getInstance(UserConfig.selectedAccount);
+            if (operation != null) {
+                if (operation.currentAccount == currentAccount && operation.dialogId == dialogId) {
+                    return;
+                }
+                operation.cancel();
+            }
+            MessagesController messagesController = MessagesController.getInstance(currentAccount);
             StoriesController storiesController = messagesController.getStoriesController();
             if (drawHiddenStoriesAsSegments) {
                 openStory(0, null);
@@ -1434,14 +1446,14 @@ public class StoriesUtilities {
                 if (dialogId > 0) {
                     TLRPC.User user = messagesController.getUser(dialogId);
                     if (user != null && !user.stories_unavailable && user.stories_max_id != null && user.stories_max_id.max_id > 0) {
-                        UserStoriesLoadOperation operation = new UserStoriesLoadOperation();
+                        operation = new UserStoriesLoadOperation();
                         operation.load(dialogId, view, this);
                         return;
                     }
                 } else {
                     TLRPC.Chat chat = messagesController.getChat(-dialogId);
                     if (chat != null && !chat.stories_unavailable && chat.stories_max_id != null && chat.stories_max_id.max_id > 0) {
-                        UserStoriesLoadOperation operation = new UserStoriesLoadOperation();
+                        operation = new UserStoriesLoadOperation();
                         operation.load(dialogId, view, this);
                         return;
                     }
@@ -1482,49 +1494,43 @@ public class StoriesUtilities {
 
     public static class UserStoriesLoadOperation {
 
-        int guid = ConnectionsManager.generateClassGuid();
-        long dialogId;
+        private long dialogId;
         private int currentAccount;
-        AvatarStoryParams params;
-        View view;
-
-        boolean canceled;
-        int reqId;
+        private AvatarStoryParams params;
+        private View view;
+        private StoriesController.StoryLoadRequest request;
+        private EnsureStoryFileLoadedObject fileLoad;
 
         void load(long dialogId, View view, AvatarStoryParams params) {
             currentAccount = UserConfig.selectedAccount;
             this.dialogId = dialogId;
             this.params = params;
             this.view = view;
-            MessagesController messagesController = MessagesController.getInstance(UserConfig.selectedAccount);
+            MessagesController messagesController = MessagesController.getInstance(currentAccount);
             StoriesController storiesController = messagesController.getStoriesController();
 
             storiesController.setLoading(dialogId, true);
             view.invalidate();
 
             TL_stories.TL_stories_getPeerStories req = new TL_stories.TL_stories_getPeerStories();
-            req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-            reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                boolean openned = false;
-                boolean finished = true;
-                if (response != null) {
-                    TL_stories.TL_stories_peerStories stories_userStories = (TL_stories.TL_stories_peerStories) response;
-                    MessagesController.getInstance(currentAccount).putUsers(stories_userStories.users, false);
-                    MessagesController.getInstance(currentAccount).putChats(stories_userStories.chats, false);
-                    TL_stories.PeerStories stories = stories_userStories.stories;
-                    if (!stories.stories.isEmpty()) {
-                        MessagesController.getInstance(currentAccount).getStoriesController().putStories(dialogId, stories);
-                        finished = false;
-                        ensureStoryFileLoaded(stories, () -> {
-                            AndroidUtilities.runOnUIThread(() -> {
-                                view.invalidate();
-                                MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
-                            }, 500);
-                            params.openStory(dialogId, null);
-                        });
-                    }
+            req.peer = messagesController.getInputPeer(dialogId);
+            request = new StoriesController.StoryLoadRequest(currentAccount);
+            request.send(req, (response, error) -> {
+                if (params.operation != this) {
+                    return;
                 }
-                if (!openned) {
+                TL_stories.TL_stories_peerStories result = response instanceof TL_stories.TL_stories_peerStories
+                        ? (TL_stories.TL_stories_peerStories) response : null;
+                if (error == null && currentAccount == UserConfig.selectedAccount && params.dialogId == dialogId && result != null
+                        && result.stories != null && DialogObject.getPeerDialogId(result.stories.peer) == dialogId) {
+                    messagesController.putUsers(result.users, false);
+                    messagesController.putChats(result.chats, false);
+                    TL_stories.PeerStories stories = result.stories;
+                    if (!stories.stories.isEmpty()) {
+                        storiesController.putStories(dialogId, stories);
+                        fileLoad = prepareStoryFile(stories, () -> finish(true));
+                        return;
+                    }
                     if (dialogId > 0) {
                         TLRPC.User user2 = messagesController.getUser(dialogId);
                         if (user2 != null) {
@@ -1544,17 +1550,28 @@ public class StoriesUtilities {
                     }
                 }
 
-                if (finished) {
-                    view.invalidate();
-                    MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
-                }
-            }));
+                finish(false);
+            });
+        }
+
+        private void finish(boolean open) {
+            if (params.operation != this) {
+                return;
+            }
+            params.operation = null;
+            MessagesController.getInstance(currentAccount).getStoriesController().setLoading(dialogId, false);
+            view.invalidate();
+            if (open && currentAccount == UserConfig.selectedAccount && params.dialogId == dialogId) {
+                params.openStory(dialogId, null);
+            }
         }
 
         void cancel() {
-            ConnectionsManager.getInstance(currentAccount).cancelRequest(reqId, false);
-            canceled = true;
-            params = null;
+            finish(false);
+            request.cancel();
+            if (fileLoad != null) {
+                fileLoad.cancel();
+            }
         }
     }
 

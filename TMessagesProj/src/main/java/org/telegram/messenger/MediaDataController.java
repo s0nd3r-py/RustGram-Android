@@ -269,7 +269,8 @@ public class MediaDataController extends BaseController {
     private List<TLRPC.TL_availableReaction> enabledReactionsList = new ArrayList<>();
     private HashMap<String, TLRPC.TL_availableReaction> reactionsMap = new HashMap<>();
     private String doubleTapReaction;
-    private boolean isLoadingReactions;
+    private Object reactionsLoad;
+    private int reactionsVersion;
     private int reactionsUpdateDate;
     private boolean reactionsCacheGenerated;
 
@@ -352,6 +353,14 @@ public class MediaDataController extends BaseController {
     private boolean[] emojiStatusesFetching = new boolean[4];
 
     public void cleanup() {
+        reactionsLoad = null;
+        reactionsUpdateDate = reactionsUpdateHash = 0;
+        reactionsCacheGenerated = false;
+        reactionsList.clear();
+        reactionsMap.clear();
+        enabledReactionsList.clear();
+        reactionsVersion++;
+        AnimatedEmojiDrawable.clearDocumentFetcher(currentAccount);
         for (int a = 0; a < recentStickers.length; a++) {
             if (recentStickers[a] != null) {
                 recentStickers[a].clear();
@@ -439,7 +448,7 @@ public class MediaDataController extends BaseController {
     }
 
     public void checkReactions() {
-        if (!isLoadingReactions && Math.abs(System.currentTimeMillis() / 1000 - reactionsUpdateDate) >= 60 * 60) {
+        if (reactionsList.isEmpty() || Math.abs(System.currentTimeMillis() / 1000 - reactionsUpdateDate) >= 60 * 60) {
             loadReactions(true, null);
         }
     }
@@ -744,8 +753,17 @@ public class MediaDataController extends BaseController {
         return reactionsList;
     }
 
+    public int getReactionsVersion() {
+        return reactionsVersion;
+    }
+
     public void loadReactions(boolean cache, Integer lastHash) {
-        isLoadingReactions = true;
+        if (reactionsLoad != null) {
+            return;
+        }
+        // FileRefController can publish metadata independently. Only the owner of
+        // this lookup may finish it, and cleanup invalidates outstanding callbacks.
+        final Object load = reactionsLoad = new Object();
         if (cache) {
             getMessagesStorage().getStorageQueue().postRunnable(() -> {
                 SQLiteCursor c = null;
@@ -779,6 +797,10 @@ public class MediaDataController extends BaseController {
                 int finalHash = hash;
                 int finalDate = date;
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (reactionsLoad != load) {
+                        return;
+                    }
+                    reactionsLoad = null;
                     processLoadedReactions(finalReactions, finalHash, finalDate, true);
                 });
             });
@@ -786,8 +808,15 @@ public class MediaDataController extends BaseController {
             TLRPC.TL_messages_getAvailableReactions req = new TLRPC.TL_messages_getAvailableReactions();
             req.hash = lastHash != null ? lastHash : reactionsUpdateHash;
             getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (reactionsLoad != load) {
+                    return;
+                }
+                reactionsLoad = null;
+                if (error != null) {
+                    return;
+                }
                 int date = (int) (System.currentTimeMillis() / 1000);
-                if (response instanceof TLRPC.TL_messages_availableReactionsNotModified) {
+                if (response instanceof TLRPC.TL_messages_availableReactionsNotModified && !reactionsList.isEmpty()) {
                     processLoadedReactions(null, 0, date, false);
                 } else if (response instanceof TLRPC.TL_messages_availableReactions) {
                     TLRPC.TL_messages_availableReactions r = (TLRPC.TL_messages_availableReactions) response;
@@ -798,6 +827,10 @@ public class MediaDataController extends BaseController {
     }
 
     public void processLoadedReactions(List<TLRPC.TL_availableReaction> reactions, int hash, int date, boolean cache) {
+        if (cache && (date == 0 || reactions == null || reactions.isEmpty())) {
+            loadReactions(false, 0);
+            return;
+        }
         if (reactions != null && date != 0) {
             reactionsList.clear();
             reactionsMap.clear();
@@ -811,25 +844,29 @@ public class MediaDataController extends BaseController {
                 }
             }
             reactionsUpdateHash = hash;
+            reactionsVersion++;
         }
         reactionsUpdateDate = date;
         if (reactions != null) {
+            final int version = reactionsVersion;
             AndroidUtilities.runOnUIThread(() -> {
+                if (version != reactionsVersion) {
+                    return;
+                }
                 preloadDefaultReactions();
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reactionsDidLoad);
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reactionsDidLoad, currentAccount);
             });
         }
 
-        isLoadingReactions = false;
         if (!cache) {
             putReactionsToCache(reactions, hash, date);
-        } else if (Math.abs(System.currentTimeMillis() / 1000 - date) >= 60 * 60 || true) {
+        } else {
             loadReactions(false, hash);
         }
     }
 
     public void preloadDefaultReactions() {
-        if (reactionsList == null || reactionsCacheGenerated || !LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS)) {
+        if (reactionsList.isEmpty() || reactionsCacheGenerated || !LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS)) {
             return;
         }
         if (currentAccount != UserConfig.selectedAccount) {

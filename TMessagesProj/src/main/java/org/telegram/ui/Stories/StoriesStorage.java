@@ -62,7 +62,7 @@ public class StoriesStorage {
                     if (dialogId > 0) {
                         usersToLoad.add(dialogId);
                     } else {
-                        chatsToLoad.add(dialogId);
+                        chatsToLoad.add(-dialogId);
                     }
                 }
                 cursor.dispose();

@@ -10268,10 +10268,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 rustBannerScale = CherrygramAppearanceConfig.INSTANCE.getBannerScale();
                 rustBannerOffsetX = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
                 rustBannerOffsetY = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
-            } else {
-                rustBannerScale = b.getScale();
-                rustBannerOffsetX = b.getOffsetX();
-                rustBannerOffsetY = b.getOffsetY();
             }
             try {
                 rustBannerGradColor1 = Color.parseColor(b.getGradientHex1());
@@ -10286,6 +10282,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if ("custom".equals(b.getBannerType()) && !keepSelfLocalCustom) {
                 loadRustRemoteBanner(b, false);
             } else if (!keepSelfLocalCustom) {
+                ++rustBannerMediaGeneration;
                 rustLoadedBannerKey = "";
                 setRustBannerMedia(null, null, null);
             }
@@ -10362,20 +10359,33 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void loadRustRemoteBanner(me.s0nd3r.rustgram.presence.RemoteBannerInfo banner, boolean force) {
         String version = !TextUtils.isEmpty(banner.getImageVersion()) ? banner.getImageVersion() : String.valueOf(banner.getTgDocId());
         final String key = banner.getUserId() + ":" + version;
-        if (!force && key.equals(rustLoadedBannerKey)
-                && (rustBannerBitmap != null || rustBannerVideoDrawable != null || rustBannerMovie != null)) return;
-        rustLoadedBannerKey = key;
-        final long expectedUid = userId;
+        // Reselecting the displayed image also supersedes any pending replacement.
         final long generation = ++rustBannerMediaGeneration;
+        if (!force && key.equals(rustLoadedBannerKey)
+                && (rustBannerBitmap != null || rustBannerVideoDrawable != null || rustBannerMovie != null)) {
+            applyRustRemoteBannerCrop(banner);
+            return;
+        }
+        final long expectedUid = userId;
         me.s0nd3r.rustgram.presence.RustPresenceSync.loadBannerMedia(currentAccount, banner, media -> {
             if (getParentActivity() != null && generation == rustBannerMediaGeneration
-                    && expectedUid == userId && key.equals(rustLoadedBannerKey) && media != null) {
+                    && expectedUid == userId && media != null
+                    && (media.getBitmap() != null || media.getGifFile() != null || media.getVideoFile() != null)) {
                 setRustBannerMedia(media.getBitmap(), media.getGifFile(), media.getVideoFile());
+                rustLoadedBannerKey = key;
+                applyRustRemoteBannerCrop(banner);
                 if (topView != null) topView.invalidate();
                 refreshRustBannerForegroundColors();
             }
             return kotlin.Unit.INSTANCE;
         });
+    }
+
+    private void applyRustRemoteBannerCrop(me.s0nd3r.rustgram.presence.RemoteBannerInfo banner) {
+        if (userId == getUserConfig().getClientUserId()) return;
+        rustBannerScale = banner.getScale();
+        rustBannerOffsetX = banner.getOffsetX();
+        rustBannerOffsetY = banner.getOffsetY();
     }
 
     private static android.graphics.Bitmap decodeRustProfileBanner(String path) {
