@@ -233,6 +233,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private Object currentParentObject;
     private boolean currentIsAvatar;
     private boolean crossfadeIsAvatar;
+    private boolean avatarLoadFailed;
     private boolean canceledLoading;
     private static PorterDuffColorFilter selectedColorFilter = new PorterDuffColorFilter(0xffdddddd, PorterDuff.Mode.MULTIPLY);
     private static PorterDuffColorFilter selectedGroupColorFilter = new PorterDuffColorFilter(0xffbbbbbb, PorterDuff.Mode.MULTIPLY);
@@ -724,6 +725,14 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
             if (!canceledLoading) {
                 currentIsAvatar = isAvatarRequest(mediaLocation, mediaFilter, imageLocation, thumbLocation, thumb, parentObject, avatarIntent);
+                if (avatarLoadFailed && currentIsAvatar && currentImageDrawable == null && currentMediaDrawable == null &&
+                        imageKey != null && imageKey.equals(currentImageKey) && isAvatarLocation(imageLocation)) {
+                    // Keep the preview until the replacement arrives. A fresh peer
+                    // may have updated access information for the same photo.
+                    currentImageLocation = imageLocation;
+                    currentParentObject = parentObject;
+                    loadImage();
+                }
                 return;
             }
         }
@@ -2530,7 +2539,16 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         return drawRegion;
     }
 
+    void onAvatarLoadFailed(int account, String key, int guid) {
+        if (currentAccount == account && currentGuid == guid && currentIsAvatar &&
+                isAvatarLocation(currentImageLocation) && key != null && key.equals(currentImageKey) &&
+                currentImageDrawable == null && currentMediaDrawable == null) {
+            avatarLoadFailed = true;
+        }
+    }
+
     public int getNewGuid() {
+        avatarLoadFailed = false;
         return ++currentGuid;
     }
 

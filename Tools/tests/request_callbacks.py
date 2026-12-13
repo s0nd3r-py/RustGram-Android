@@ -219,6 +219,7 @@ public class CallbackTest {
    check(responses.get()==(response?1:0),"terminal response count");
   }
    lifecycleTests();
+   storageRequestDuringDelivery();
    inboundStorageGenerationTests();
    System.out.println("Production Java lifecycle passed: generation guards, inbound storage ownership, deferred terminal ownership, cancellation/file handoff, failures and registry races");
   }
@@ -227,6 +228,35 @@ public class CallbackTest {
   static int send(ConnectionsManager manager,TLObject request,int flags,RequestDelegate response){return manager.sendRequest(request,response,null,null,null,flags,2,ConnectionsManager.ConnectionTypeGeneric,true);}
   static int sync(ConnectionsManager manager,TLObject request,RequestDelegate response){return manager.sendRequestSync(request,response,null,null,ConnectionsManager.RequestFlagListenAfterCancel,2,ConnectionsManager.ConnectionTypeDownload,true);}
   static void response(int token){ConnectionsManager.onRequestComplete(0,token,99,0,null,0,0,0,2);}
+  static void storageRequestDuringDelivery() throws Exception {
+   // A channel response can wait for getDialogReadMax behind a storage job
+   // that must first enqueue a media-count or missing draft reply request.
+   ConnectionsManager manager=fresh();
+   TLObject channel=request(),media=request();
+   CountDownLatch reading=new CountDownLatch(1);
+   FutureTask<Integer> storage=new FutureTask<>(()->{
+    await(reading);
+    return send(manager,media,0,(r,e)->{});
+   });
+   int token=send(manager,channel,0,(r,e)->{
+    reading.countDown();
+    try {storage.get(5,TimeUnit.SECONDS);}
+    catch(TimeoutException timeout){throw new AssertionError("stage response blocked storage request admission",timeout);}
+    catch(Exception failure){throw new AssertionError(failure);}
+    check(r.frees==0,"response released during storage lookup");
+   });
+   Utilities.stageQueue.one();
+   response(token);
+   Thread worker=new Thread(storage,"fixture-storage");
+   worker.setDaemon(true);
+   worker.start();
+   Utilities.stageQueue.one();
+   int mediaToken=storage.get(5,TimeUnit.SECONDS);
+   Utilities.stageQueue.one();
+   check(channel.answer.frees==1 && manager.submissions==2,"channel response or nested send lost");
+   response(mediaToken);Utilities.stageQueue.all();
+   check(media.answer.frees==1 && manager.requestCallbacks.isEmpty(),"nested response leaked");
+  }
   static void lifecycleTests(){
    ConnectionsManager manager=fresh();TLObject old=request();AtomicInteger callbacks=new AtomicInteger();
    send(manager,old,0,(r,e)->callbacks.incrementAndGet());
