@@ -596,41 +596,23 @@ public class FileLoadOperation {
 
     }
 
-    private static volatile java.lang.reflect.Method fileRangesStageCompute;
-    private static volatile boolean fileRangesStageDisabled;
-    private static final int MIN_NATIVE_RANGE_COUNT = 64;
-
-    private long[] computeMissingRangesBatch(ArrayList<Range> ranges, int operation, long start, long end) {
+    private static long[] snapshotMissingRanges(ArrayList<Range> ranges) {
         // Tiny maps are cheaper to scan in Java; don't pay for an array copy,
         // JNI marshalling and a result allocation for the common case.
-        if (ranges.size() < MIN_NATIVE_RANGE_COUNT || fileRangesStageDisabled) {
+        if (!FileRangesStage1.canCompute(ranges.size())) {
             return null;
         }
-        try {
-            long[] encoded = new long[ranges.size() * 2];
-            for (int i = 0; i < ranges.size(); i++) {
-                Range range = ranges.get(i);
-                encoded[i * 2] = range.start;
-                encoded[i * 2 + 1] = range.end;
-            }
-            java.lang.reflect.Method method = fileRangesStageCompute;
-            if (method == null) {
-                synchronized (FileLoadOperation.class) {
-                    method = fileRangesStageCompute;
-                    if (method == null) {
-                        Class<?> bridge = Class.forName("org.telegram.messenger.FileRangesStage1");
-                        method = bridge.getDeclaredMethod("compute", long[].class, int.class,
-                                long.class, long.class, long.class, long.class);
-                        method.setAccessible(true);
-                        fileRangesStageCompute = method;
-                    }
-                }
-            }
-            return (long[]) method.invoke(null, encoded, operation, start, end, totalBytesCount, downloadedBytes);
-        } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
-            fileRangesStageDisabled = true;
-            return null;
+        long[] encoded = new long[ranges.size() * 2];
+        for (int i = 0; i < ranges.size(); i++) {
+            Range range = ranges.get(i);
+            encoded[i * 2] = range.start;
+            encoded[i * 2 + 1] = range.end;
         }
+        return encoded;
+    }
+
+    private long[] computeMissingRangesBatch(ArrayList<Range> ranges, int operation, long start, long end) {
+        return FileRangesStage1.compute(snapshotMissingRanges(ranges), operation, start, end, totalBytesCount, downloadedBytes);
     }
 
     private static void applyMissingRangesBatch(ArrayList<Range> ranges, long[] result) {
@@ -642,24 +624,7 @@ public class FileLoadOperation {
     }
 
     private static Boolean validateMissingRangesBatch(ArrayList<Range> ranges, long totalBytes, long tempLength) {
-        if (ranges.size() < MIN_NATIVE_RANGE_COUNT || fileRangesStageDisabled) {
-            return null;
-        }
-        try {
-            long[] encoded = new long[ranges.size() * 2];
-            for (int i = 0; i < ranges.size(); i++) {
-                Range range = ranges.get(i);
-                encoded[i * 2] = range.start;
-                encoded[i * 2 + 1] = range.end;
-            }
-            java.lang.reflect.Method method = Class.forName("org.telegram.messenger.FileRangesStage1")
-                    .getDeclaredMethod("validatePersistedMissingRanges", long[].class, long.class, long.class);
-            method.setAccessible(true);
-            return (Boolean) method.invoke(null, encoded, totalBytes, tempLength);
-        } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
-            fileRangesStageDisabled = true;
-            return null;
-        }
+        return FileRangesStage1.validatePersistedMissingRanges(snapshotMissingRanges(ranges), totalBytes, tempLength);
     }
 
     long totalTime;

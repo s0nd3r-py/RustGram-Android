@@ -340,5 +340,6 @@ for name, code in pieces.items():
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / 'FileLoadOperation.java'
     path.write_text(fixture, encoding='utf-8')
-    subprocess.run(['javac', '-encoding', 'UTF-8', '-d', tmp, str(MESSENGER / 'FileLoaderPriorityQueue.java'), str(path)], check=True)
+    subprocess.run(['javac', '-encoding', 'UTF-8', '-d', tmp, MESSENGER / 'FileLoaderPriorityQueue.java',
+                    MESSENGER / 'FileRangesStage1.java', path], check=True)
     subprocess.run(['java', '-cp', tmp, 'org.telegram.messenger.FileLoadOperation', tmp], check=True, timeout=30)

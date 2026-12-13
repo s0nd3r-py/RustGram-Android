@@ -23,8 +23,8 @@ chat_activity = (JAVA.parent / "ui/ChatActivity.java").read_text()
 
 assert "if (cell != null && !cell.isCompactMode()) {\n                                ImageReceiver cellAvatar = cell.getAvatarImage();" in chat_activity, \
     "compact-mode scrim should leave the author avatar to ChatMessageCell name layout"
-assert "float ax = dp(scrimMsg.isRepostPreview ? 15 : 6);" in chat_activity, \
-    "scrim fallback avatar must use the same left inset as the message-list avatar"
+assert "scrimSenderAvatarReceiver" not in chat_activity, \
+    "a private message without an avatar gutter must not draw a sender over its text"
 
 
 def method(source, signature):

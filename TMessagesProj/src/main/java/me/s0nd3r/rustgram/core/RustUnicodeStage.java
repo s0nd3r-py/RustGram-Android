@@ -62,6 +62,14 @@ public final class RustUnicodeStage {
             if ("tr".equals(language) || "az".equals(language) || "lt".equals(language)) {
                 return new TranslitResult(false, null);
             }
+            // Rust may know a newer case pair than the platform (e.g. U+A7E2).
+            // LocaleController lowercases one UTF-16 unit at a time.
+            for (int i = 0; i < source.length(); i++) {
+                char unit = source.charAt(i);
+                if (unit >= 128 && !Character.isDefined(unit)) {
+                    return new TranslitResult(false, null);
+                }
+            }
         }
         if (!ensureNativeLoaded()) {
             return new TranslitResult(false, null);

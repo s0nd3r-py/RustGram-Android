@@ -2340,22 +2340,13 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                         imageView.premiumLockIconView.setVisibility(View.GONE);
                         imageView.premiumLockIconView.setImageReceiver(null);
                     }
-                    if (reaction == null && currentReaction.isEffect) {
-                        imageView.setDrawable(Emoji.getEmojiDrawable(currentReaction.emojicon));
-                    }
                 } else {
                     imageView.isDefaultReaction = false;
                     imageView.span = new AnimatedEmojiSpan(currentReaction.documentId, null);
                     imageView.document = null;
                     imageView.imageReceiver.clearImage();
                     imageView.preloadEffectImageReceiver.clearImage();
-                    AnimatedEmojiDrawable drawable = emojiSearchGridView.animatedEmojiDrawables.get(imageView.span.getDocumentId());
-
-                    if (drawable == null) {
-                        drawable = AnimatedEmojiDrawable.make(currentAccount, getCacheType(), imageView.span.getDocumentId());
-                        emojiSearchGridView.animatedEmojiDrawables.put(imageView.span.getDocumentId(), drawable);
-                    }
-                    imageView.setDrawable(drawable);
+                    imageView.setDrawable(reactionDrawable(emojiSearchGridView, currentReaction));
                 }
 
                 if (!UserConfig.getInstance(currentAccount).isPremium() && type == TYPE_EFFECTS && currentReaction.isEffect && currentReaction.premium) {
@@ -2737,18 +2728,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                     imageView.document = null;
                     imageView.imageReceiver.clearImage();
                     imageView.preloadEffectImageReceiver.clearImage();
-                    Drawable drawable = emojiGridView.animatedEmojiDrawables.get(imageView.span.getDocumentId());
-
-                    if (drawable == null) {
-                        int cacheType = getCacheType();
-                        if (cacheType == AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW && currentReaction.sticker) {
-                            cacheType = AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_LARGE_50;
-                        }
-
-                        drawable = AnimatedEmojiDrawable.make(currentAccount, cacheType, imageView.span.getDocumentId());
-                        emojiGridView.animatedEmojiDrawables.put(imageView.span.getDocumentId(), (AnimatedEmojiDrawable) drawable);
-                    }
-                    imageView.setDrawable(drawable);
+                    imageView.setDrawable(reactionDrawable(emojiGridView, currentReaction));
                 }
 
                 if (!UserConfig.getInstance(currentAccount).isPremium() && type == TYPE_EFFECTS && currentReaction.isEffect && currentReaction.premium) {
@@ -4331,6 +4311,23 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
             int spanCount = items * 5;
             layoutManager.setSpanCount(spanCount);
         }
+    }
+
+    private AnimatedEmojiDrawable reactionDrawable(EmojiListView grid, ReactionsLayoutInBubble.VisibleReaction reaction) {
+        AnimatedEmojiDrawable drawable = grid.animatedEmojiDrawables.get(reaction.documentId);
+        if (drawable == null) {
+            int cacheType = getCacheType();
+            if (cacheType == AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW && reaction.sticker) {
+                cacheType = AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_LARGE_50;
+            }
+            TLRPC.Document sticker = reaction.isEffect
+                    ? MessagesController.getInstance(currentAccount).getEffectDocument(reaction.documentId) : null;
+            // Keep effect-specific thumbnails local to the picker and out of the shared emoji cache.
+            drawable = sticker == null ? AnimatedEmojiDrawable.make(currentAccount, cacheType, reaction.documentId)
+                    : new AnimatedEmojiDrawable(cacheType, currentAccount, sticker, reaction.emojicon);
+            grid.animatedEmojiDrawables.put(reaction.documentId, drawable);
+        }
+        return drawable;
     }
 
     private int getCacheType() {

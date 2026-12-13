@@ -70,7 +70,10 @@ TESTS = r'''
             boolean ru = (flags & 1) != 0, english = (flags & 2) != 0;
             String expected = getTranslitStringJava(s, ru, english);
             var actual = RustUnicodeStage.transliterate(s, ru, english);
-            check(actual.nativeAvailable && Objects.equals(expected, actual.value), "translit " + flags, s);
+            boolean legacyCase = english && s != null && s.chars().anyMatch(c -> !Character.isDefined(c));
+            check(actual.nativeAvailable == !legacyCase, "translit JNI status " + flags, s);
+            String result = actual.nativeAvailable ? actual.value : getTranslitString(s, ru, english);
+            check(Objects.equals(expected, result), "translit " + flags, s);
             translitCases++;
         }
     }
@@ -89,7 +92,7 @@ TESTS = r'''
         Locale.setDefault(Locale.ROOT);
         UnicodeHost host = new UnicodeHost();
         host.translit(null);
-        for (String s : new String[]{"", "abc123", "ЙХЩъё", "İẞœї", " ,.'&-/", "\ud800x\udfff",
+        for (String s : new String[]{"", "abc123", "ЙХЩъё", "İẞœї", "Й\ua7e2щ", " ,.'&-/", "\ud800x\udfff",
                 "1️⃣#️⃣*️⃣", "1️", "❤️‍🔥", "👍🏽 👨‍👩‍👧‍👦\n🇺🇸", "😀\ud83c", "🏴\udb40\udc67\udb40",
                 "A\u0301\u0302B\u0301\u0302\u0303\u202e", "😀\u05b0\u0301\u05b0\u2069"}) {
             emoji(s); host.translit(s); zalgo(s);

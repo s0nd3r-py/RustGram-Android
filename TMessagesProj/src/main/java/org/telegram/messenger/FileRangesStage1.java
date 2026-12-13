@@ -18,6 +18,10 @@ final class FileRangesStage1 {
     private FileRangesStage1() {
     }
 
+    static boolean canCompute(int count) {
+        return !nativeUnavailable && count >= 64 && count <= MAX_RANGE_COUNT;
+    }
+
     private static native long[] nativeComputeMissingRanges(
             long[] ranges, int operation, long start, long end, long totalBytes, long downloadedBytes);
 
@@ -47,7 +51,7 @@ final class FileRangesStage1 {
     }
 
     static Boolean validatePersistedMissingRanges(long[] ranges, long totalBytes, long tempLength) {
-        if (ranges == null || ranges.length / 2 < 64) {
+        if (ranges == null || !canCompute(ranges.length / 2)) {
             return null;
         }
         long[] result = compute(ranges, VALIDATE_RANGES, 0, 0, totalBytes, tempLength);
