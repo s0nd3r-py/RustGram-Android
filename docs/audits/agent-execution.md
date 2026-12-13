@@ -8,8 +8,9 @@ implementations passed. Two earlier provider/tool probe sessions are excluded.
 The separate set of 30 installed profile definitions is not added to this count.
 
 After the full integration CI exposed concrete failures, the parent dispatched
-two additional repair sessions below. Thus the recorded dispatch ledger now has
-31 engineering sessions (29 earlier plus two CI follow-ups); no new concurrency
+two additional repair sessions below, followed by one review of the SDK repair.
+Thus the recorded dispatch ledger now has 32 engineering sessions (29 earlier
+plus two CI follow-ups and RV-SDK-17); no new concurrency
 or completed-review count is inferred from this total.
 
 The source of this observation is the authenticated OpenCode session API on
@@ -51,6 +52,7 @@ sanitized index intentionally contains no credentials, account data or captures.
 | `ses_d937ecb16ffe9tbUgmcjuHw0Cp` | Dependency advisory and archive provenance |
 | `ses_d930d2b4fffeq5fQm2JYncUtxE` | CI-WAMR-14: observed WAMR provenance failure |
 | `ses_d930d2b4bffemH8rSZxD4SRJ06` | CI-RUST-15: observed vault and authorization lifecycle fixture failures |
+| `ses_d92f0e1ddffeYGWj4PDXJiaFWy` | RV-SDK-17: current-source recovery sync review at 508db679; zero confirmed defects; child diff blocked by tool permission layer, parent independently inspected exact diff |
 
 Integration and verification are parent-owned. The authoritative application
 evidence is the exact-revision record in

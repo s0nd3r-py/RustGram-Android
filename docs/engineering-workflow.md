@@ -265,6 +265,7 @@ tracks owned follow-ups separately from installed profiles:
 | CI-WAMR-14 | `ses_d930d2b4fffeq5fQm2JYncUtxE` | Read-only handoff for `Tools/ci/verify_wamr.py` and builder, baseline `983c4ced`; parent owns patch/fixture/workflow | All four ABI validations and evidence artifacts PASS in 49051131535 at ecc533e7 |
 | CI-RUST-15 | `ses_d930d2b4bffemH8rSZxD4SRJ06` | Test sections in `rustgram-core/src/lib.rs` and `src/tgnet/manager.rs`; baseline `983c4ced` | Test-only repair GREEN in 49050462513 at 51756c0e: 158/158 Rust tests and complete verify job PASS |
 | CI-SDK-16 | Parent | `DatabaseMigrationHelper.syncRecoveryPath`, `Tools/tests/database_recovery*`; baseline ecc533e7 | Repair public-SDK directory sync and add type/fsync/descriptor regression; GREEN pending |
+| RV-SDK-17 | `ses_d92f0e1ddffeYGWj4PDXJiaFWy` | Read-only current source at 508db679: recovery helper and five fixture files | Zero confirmed defects; API24 source compatibility supported; child diff denied by tool permissions, parent inspected exact diff; CI/device evidence separate |
 | CI-FINAL | Parent | Workflow, exact-revision gates, APK/native/signature artifacts, merge/publication | Eight prerequisites PASS at ecc533e7; APK Java compile blocked by hidden O_DIRECTORY; device deferred, coverage not measured |
 
 ## Static acceptance for these assets

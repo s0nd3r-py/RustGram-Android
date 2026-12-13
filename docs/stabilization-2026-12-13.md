@@ -19,6 +19,15 @@ and descriptor cleanup. Existing recovery interruption scenarios remain active.
 The SDK compile failure is observed RED; the new behavioral case's baseline is
 unrun and GREEN awaits CI. No local compilation or application tests were run.
 
+RV-SDK-17 (`ses_d92f0e1ddffeYGWj4PDXJiaFWy`) returned zero confirmed
+caller-reachable defects in its six-file current-source scope at `508db679`.
+It traced recovery ordering and cited Android 7.0's public API signature file
+for all replacement APIs. The child's baseline diff was denied by the tool
+permission layer; the parent separately inspected the exact `ecc533e7` to
+`508db679` diff. This is bounded static evidence. The host descriptor adapter
+does not establish Android descriptor identity under path replacement, syscall
+behavior on ART, or power-loss durability. Device acceptance remains deferred.
+
 Follow-up head `51756c0e2c5b3ffcc945b03865c495a0db7b4fbe` ran in
 [49050462513](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49050462513).
 Its complete `verify` job passed: 158/158 Rust tests, locked checks and Clippy,
