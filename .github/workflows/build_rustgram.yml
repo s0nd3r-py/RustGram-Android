@@ -133,6 +133,8 @@ jobs:
         run: python3 Tools/tests/banner_header.py
       - name: Verify the persistent app greeting notification
         run: python3 Tools/tests/greeting_notification.py
+      - name: Verify Telegram API credential validation
+        run: python3 Tools/tests/telegram_api_config.py
       - name: Verify local dialog pins survive ordering and restart
         run: python3 Tools/tests/local_dialog_pins.py
       - name: Verify icon picker and deferred launcher changes
@@ -665,9 +667,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      # PRs and manual branch checks use a disposable key and the public API
-      # configuration in gradle.properties. Only main/master pushes sign
-      # distributable APKs with the release identity.
+      # PRs and manual branch checks use a disposable key. Only main/master
+      # pushes sign distributable APKs with the release identity.
       - name: Prepare disposable CI signing key
         if: github.event_name != 'push' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master')
         run: |
@@ -689,6 +690,13 @@ jobs:
             echo 'RELEASE_KEY_PASSWORD=rustgram_ci_key'
           } >> "$GITHUB_ENV"
 
+      - name: Prepare Telegram API credentials for manual builds
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
+        run: bash Tools/ci/validate_telegram_api_credentials.sh
+
       - name: Prepare trusted release signing and API configuration
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         env:
@@ -696,8 +704,8 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || 'rustgram_release_store' }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'rustgram' }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'rustgram_release_key' }}
-          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID || '4' }}
-          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH || '014b35b6184100b085b0d0572f9b5103' }}
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
         run: |
           mkdir -p TMessagesProj/config
           rm -f TMessagesProj/config/release.keystore
@@ -710,9 +718,8 @@ jobs:
             printf 'RELEASE_STORE_PASSWORD=%s\n' "$RELEASE_STORE_PASSWORD"
             printf 'RELEASE_KEY_ALIAS=%s\n' "$RELEASE_KEY_ALIAS"
             printf 'RELEASE_KEY_PASSWORD=%s\n' "$RELEASE_KEY_PASSWORD"
-            printf 'TELEGRAM_APP_ID=%s\n' "$TELEGRAM_APP_ID"
-            printf 'TELEGRAM_APP_HASH=%s\n' "$TELEGRAM_APP_HASH"
           } >> "$GITHUB_ENV"
+          bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Build RustGram Release APKs
         env:
