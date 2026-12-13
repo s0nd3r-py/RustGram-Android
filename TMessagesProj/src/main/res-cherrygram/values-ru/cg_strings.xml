@@ -970,11 +970,11 @@
     <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
     <string name="RG_ChatEffects">Эффекты чата и Premium</string>
     <string name="RG_LocalPremium">Локальный Premium</string>
-    <string name="RG_LocalPremiumInfo">Звезда Premium и свой эмодзи-статус для себя на этом устройстве.</string>
+    <string name="RG_LocalPremiumInfo">Звезда Premium, эмодзи-статус и больше 10 закреплённых чатов в основном списке.</string>
     <string name="RG_LocalOnly">Только на этом устройстве</string>
     <string name="RG_LocalStatus">Локальный эмодзи-статус</string>
     <string name="RG_ClearLocalStatus">Сбросить эмодзи-статус</string>
-    <string name="RG_PremiumLimits">Локальное оформление не активирует подписку Telegram. Лимиты загрузки, отправка платных эмодзи, расшифровка и другие серверные функции зависят от прав в Telegram.</string>
+    <string name="RG_PremiumLimits">Новые закрепления сохраняются только на этом устройстве. Если выключить локальный Premium, они скроются до следующего включения. Серверные функции зависят от подписки Telegram.</string>
     <string name="RG_TypingAnimation">Анимация набора текста</string>
     <string name="RG_TypingPreview">Попробовать анимацию</string>
     <string name="RG_TypingInfo">Новые символы мягко проявляются, текст и курсор остаются на месте. Автозамена и составляемый клавиатурой текст появляются сразу. Учитывает системное отключение анимаций.</string>

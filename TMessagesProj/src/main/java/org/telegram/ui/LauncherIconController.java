@@ -17,6 +17,9 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.ForegroundDetector;
+
+import java.util.ArrayList;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
@@ -51,120 +54,143 @@ public class LauncherIconController {
         return null;
     }
 
+    // DONT_KILL_APP does not protect the foreground task when its launching alias is disabled.
+    // The saved key is the desired icon, even if the process dies before the last activity stops.
+    private static boolean switchPending;
+    private static final Runnable APPLY_PENDING = LauncherIconController::applyPendingIcon;
+
     private static boolean isComponentEnabled(PackageManager pm, ComponentName component, boolean manifestDefaultEnabled) {
-        try {
-            int state = pm.getComponentEnabledSetting(component);
-            return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                    || (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && manifestDefaultEnabled);
-        } catch (Throwable e) {
-            FileLog.e(e);
-            return manifestDefaultEnabled;
-        }
+        int state = pm.getComponentEnabledSetting(component);
+        return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                || (state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && manifestDefaultEnabled);
     }
 
-    private static boolean isComponentExplicitlyEnabled(PackageManager pm, ComponentName component) {
-        try {
-            return pm.getComponentEnabledSetting(component) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
-        } catch (Throwable e) {
-            FileLog.e(e);
-            return false;
+    private static ArrayList<ComponentName> enabledAliases(Context ctx) {
+        PackageManager pm = ctx.getPackageManager();
+        ArrayList<ComponentName> enabled = new ArrayList<>();
+        for (LauncherIcon icon : LauncherIcon.values()) {
+            ComponentName component = icon.getComponentName(ctx);
+            if (isComponentEnabled(pm, component, icon == LauncherIcon.CHERRY)) {
+                enabled.add(component);
+            }
         }
+        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
+            ComponentName component = new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]);
+            if (isComponentEnabled(pm, component, false)) {
+                enabled.add(component);
+            }
+        }
+        return enabled;
     }
 
     public static synchronized void tryFixLauncherIconIfNeeded() {
         cachedCurrentIcon = null;
         Context ctx = ApplicationLoader.applicationContext;
-        PackageManager pm = ctx.getPackageManager();
         String savedKey = CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey();
-        LauncherIcon savedIcon = findIconByKey(savedKey);
-
-        int enabledCount = 0;
-        int legacyEnabledCount = 0;
-        LauncherIcon firstExplicit = null;
-        LauncherIcon savedExplicit = null;
-        LauncherIcon firstEnabled = null;
-        LauncherIcon legacyTarget = null;
-
-        for (LauncherIcon icon : LauncherIcon.values()) {
-            ComponentName cn = icon.getComponentName(ctx);
-            if (isComponentEnabled(pm, cn, icon == LauncherIcon.CHERRY)) {
-                enabledCount++;
-                if (firstEnabled == null) {
-                    firstEnabled = icon;
-                }
-                if (isComponentExplicitlyEnabled(pm, cn)) {
-                    if (firstExplicit == null) {
-                        firstExplicit = icon;
-                    }
-                    if (icon == savedIcon) {
-                        savedExplicit = icon;
-                    }
-                }
+        switchPending = true;
+        try {
+            ArrayList<ComponentName> enabled = enabledAliases(ctx);
+            LauncherIcon target = resolveCurrentIcon(savedKey, enabled);
+            if (!TextUtils.equals(savedKey, target.key)) {
+                CherrygramAppearanceConfig.INSTANCE.setSelectedLauncherIconKey(target.key);
             }
-        }
-
-        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
-            ComponentName legacyCn = new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]);
-            if (isComponentEnabled(pm, legacyCn, false)) {
-                enabledCount++;
-                legacyEnabledCount++;
-                if (legacyTarget == null) {
-                    legacyTarget = findIconByKey(pair[1]);
-                }
+            cachedCurrentIcon = target;
+            cachedCurrentIconKey = target.key;
+            // Application.onCreate also runs while an alias is launching. Never retire it here.
+            if (enabled.isEmpty()) {
+                enableAlias(ctx.getPackageManager(), target.getComponentName(ctx));
+                switchPending = false;
+            } else {
+                switchPending = enabled.size() != 1 || !enabled.contains(target.getComponentName(ctx));
             }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
         }
-
-        if (enabledCount == 1 && legacyEnabledCount == 0 && firstEnabled != null) {
-            if (!TextUtils.equals(savedKey, firstEnabled.key)) {
-                CherrygramAppearanceConfig.INSTANCE.setSelectedLauncherIconKey(firstEnabled.key);
-            }
-            return;
-        }
-
-        LauncherIcon target = savedExplicit != null ? savedExplicit
-                : (legacyTarget != null ? legacyTarget
-                : (firstExplicit != null ? firstExplicit
-                : (savedIcon != null ? savedIcon : LauncherIcon.CHERRY)));
-        setIcon(target);
     }
 
     public static boolean isEnabled(LauncherIcon icon) {
-        if (icon == null) return false;
-        Context ctx = ApplicationLoader.applicationContext;
-        return isComponentEnabled(ctx.getPackageManager(), icon.getComponentName(ctx), icon == LauncherIcon.CHERRY);
+        return icon != null && icon == getCurrentIcon();
     }
 
-    public static synchronized void setIcon(LauncherIcon icon) {
-        if (icon == null) return;
-        // Resolve the actual enabled component again after the switch, including partial PM failures.
-        cachedCurrentIcon = null;
-        CherrygramAppearanceConfig.INSTANCE.setSelectedLauncherIconKey(icon.key);
+    public static void setIcon(LauncherIcon icon) {
+        trySetIcon(icon);
+    }
+
+    /** Success means the selection was validated and saved. Android applies it after backgrounding. */
+    public static synchronized boolean trySetIcon(LauncherIcon icon) {
+        if (icon == null) return false;
+        Context ctx = ApplicationLoader.applicationContext;
+        try {
+            ctx.getPackageManager().getActivityInfo(icon.getComponentName(ctx), PackageManager.MATCH_DISABLED_COMPONENTS);
+            if (!CherrygramAppearanceConfig.INSTANCE.saveLauncherIconKey(icon.key)) {
+                return false;
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            FileLog.e(e);
+            return false;
+        }
+        cachedCurrentIcon = icon;
+        cachedCurrentIconKey = icon.key;
+        switchPending = true;
+        applySplashTheme(LaunchActivity.instance, icon);
+        return true;
+    }
+
+    public static synchronized void onAppBackgrounded() {
+        if (switchPending) {
+            AndroidUtilities.cancelRunOnUIThread(APPLY_PENDING);
+            AndroidUtilities.runOnUIThread(APPLY_PENDING, 500);
+        }
+    }
+
+    private static void enableAlias(PackageManager pm, ComponentName target) {
+        pm.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+        if (pm.getComponentEnabledSetting(target) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            throw new IllegalStateException("Launcher alias failed to enable: " + target);
+        }
+    }
+
+    private static synchronized void applyPendingIcon() {
+        ForegroundDetector detector = ForegroundDetector.getInstance();
+        if (!switchPending || detector == null || !detector.isBackground()) return;
         Context ctx = ApplicationLoader.applicationContext;
         PackageManager pm = ctx.getPackageManager();
-        for (LauncherIcon i : LauncherIcon.values()) {
-            try {
-                pm.setComponentEnabledSetting(
-                        i.getComponentName(ctx),
-                        i == icon ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED : PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP
-                );
-            } catch (Throwable e) {
-                FileLog.e(e);
+        try {
+            ArrayList<ComponentName> enabled = enabledAliases(ctx);
+            LauncherIcon icon = resolveCurrentIcon(CherrygramAppearanceConfig.INSTANCE.getSelectedLauncherIconKey(), enabled);
+            ComponentName target = icon.getComponentName(ctx);
+            boolean needsEnable = !enabled.remove(target);
+            if (Build.VERSION.SDK_INT >= 33 && !enabled.isEmpty()) {
+                ArrayList<PackageManager.ComponentEnabledSetting> changes = new ArrayList<>();
+                if (needsEnable) {
+                    changes.add(new PackageManager.ComponentEnabledSetting(target,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP));
+                }
+                for (ComponentName old : enabled) {
+                    changes.add(new PackageManager.ComponentEnabledSetting(old,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP));
+                }
+                pm.setComponentEnabledSettings(changes);
+            } else {
+                // Older Android versions lack atomic updates. Keep a working launcher at every step.
+                if (needsEnable) enableAlias(pm, target);
+                for (ComponentName old : enabled) {
+                    pm.setComponentEnabledSetting(old, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                }
             }
-        }
-        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
-            try {
-                pm.setComponentEnabledSetting(
-                        new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP
-                );
-            } catch (Throwable e) {
-                FileLog.e(e);
+            if (!isComponentEnabled(pm, target, icon == LauncherIcon.CHERRY)) {
+                enableAlias(pm, target);
             }
+            for (ComponentName old : enabled) {
+                if (isComponentEnabled(pm, old, old.equals(LauncherIcon.CHERRY.getComponentName(ctx)))) {
+                    throw new IllegalStateException("Launcher alias still enabled: " + old);
+                }
+            }
+            switchPending = false;
+        } catch (RuntimeException e) {
+            // Keep the selected key and retry from a fresh snapshot on the next background transition.
+            FileLog.e(e);
         }
-        appliedSplashTheme = 0;
-        applySplashTheme(LaunchActivity.instance, icon);
     }
 
     public enum LauncherIcon {
@@ -230,43 +256,30 @@ public class LauncherIconController {
         if (cachedCurrentIcon != null && TextUtils.equals(savedKey, cachedCurrentIconKey)) {
             return cachedCurrentIcon;
         }
-        cachedCurrentIcon = resolveCurrentIcon(savedKey);
+        cachedCurrentIcon = findIconByKey(savedKey);
+        if (cachedCurrentIcon == null) {
+            try {
+                cachedCurrentIcon = resolveCurrentIcon(savedKey, enabledAliases(ApplicationLoader.applicationContext));
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+                return LauncherIcon.CHERRY;
+            }
+        }
         cachedCurrentIconKey = savedKey;
         return cachedCurrentIcon;
     }
 
-    private static LauncherIcon resolveCurrentIcon(String savedKey) {
-        Context ctx = ApplicationLoader.applicationContext;
-        PackageManager pm = ctx.getPackageManager();
+    private static LauncherIcon resolveCurrentIcon(String savedKey, ArrayList<ComponentName> enabled) {
         LauncherIcon savedIcon = findIconByKey(savedKey);
-
-        LauncherIcon firstEnabled = null;
-        for (LauncherIcon icon : LauncherIcon.values()) {
-            ComponentName cn = icon.getComponentName(ctx);
-            if (isComponentEnabled(pm, cn, icon == LauncherIcon.CHERRY)) {
-                if (isComponentExplicitlyEnabled(pm, cn)) {
-                    if (savedIcon == null || icon == savedIcon) {
-                        return icon;
-                    }
-                }
-                if (firstEnabled == null) {
-                    firstEnabled = icon;
-                }
+        if (savedIcon != null) return savedIcon;
+        // Older installs may have an explicitly enabled custom icon alongside the manifest default.
+        for (ComponentName component : enabled) {
+            LauncherIcon icon = findIconByKey(component.getClassName().substring(CHERRYGRAM_ALIAS_PREFIX.length()));
+            if (icon != null && icon != LauncherIcon.CHERRY) {
+                return icon;
             }
         }
-        for (String[] pair : LEGACY_ALIAS_MIGRATIONS) {
-            ComponentName legacyCn = new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + pair[0]);
-            if (isComponentEnabled(pm, legacyCn, false)) {
-                LauncherIcon migrated = findIconByKey(pair[1]);
-                if (migrated != null) {
-                    return migrated;
-                }
-            }
-        }
-        if (firstEnabled != null) {
-            return firstEnabled;
-        }
-        return savedIcon != null ? savedIcon : LauncherIcon.CHERRY;
+        return LauncherIcon.CHERRY;
     }
 
     public static void applySplashTheme(Activity activity, LauncherIcon icon) {

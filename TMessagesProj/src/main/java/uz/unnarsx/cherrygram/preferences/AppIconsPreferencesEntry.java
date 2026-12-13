@@ -10,76 +10,58 @@ package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
+import static org.telegram.ui.Components.LayoutHelper.MATCH_PARENT;
+import static org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT;
 
-import android.animation.ObjectAnimator;
-import android.annotation.SuppressLint;
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
 import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
-import android.graphics.RadialGradient;
-import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.Typeface;
+import android.graphics.Rect;
 import android.os.Build;
-import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
-import androidx.core.graphics.ColorUtils;
-import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewpager.widget.PagerAdapter;
+import androidx.viewpager.widget.ViewPager;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.Bulletin;
-import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.RecyclerListView;
-import org.telegram.ui.Components.ScaleStateListAnimator;
-import org.telegram.ui.Components.UItem;
-import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.LauncherIconController.LauncherIcon;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
+import java.util.List;
 
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
-import uz.unnarsx.cherrygram.preferences.cells.LauncherIconTint;
 
 public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
-
-    private final ArrayList<LauncherIcon> icons = new ArrayList<>();
-    private final EnumMap<LauncherIcon, LauncherIconDrawable> cardDrawables = new EnumMap<>(LauncherIcon.class);
-
-    private LinearLayout rootLayout;
-    private HeroPreviewView heroPreviewView;
-    private RecyclerListView gridView;
-    private GridLayoutManager gridLayoutManager;
-    private IconsGridAdapter gridAdapter;
-    private ButtonWithCounterView applyButton;
-
-    private LauncherIcon activeIcon;
-    private LauncherIcon previewIcon;
+    private final Rect pagerBounds = new Rect();
+    private IconPickerSelection<LauncherIcon> selection;
+    private LinearLayout root;
+    private ViewPager pager;
+    private ImageButton previous, next;
+    private TextView position;
+    private ButtonWithCounterView apply;
 
     @Override
     protected CharSequence getTitle() {
@@ -93,405 +75,271 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     @Override
-    protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-    }
-
-    @Override
     public View createView(Context context) {
         View view = super.createView(context);
         listView.setVisibility(View.GONE);
+        List<LauncherIcon> icons = Build.VERSION.SDK_INT < 27
+                ? Arrays.asList(LauncherIcon.CHERRY, LauncherIcon.PREMIUM, LauncherIcon.TURBO, LauncherIcon.NOX)
+                : Arrays.asList(LauncherIcon.values());
+        boolean rtl = LocaleController.isRTL;
+        selection = new IconPickerSelection<>(icons, rtl, LauncherIconController.getCurrentIcon(),
+                selection == null ? null : selection.preview());
 
-        icons.clear();
-        icons.addAll(Arrays.asList(LauncherIcon.values()));
-        if (Build.VERSION.SDK_INT < 27) {
-            icons.clear();
-            icons.add(LauncherIcon.CHERRY);
-            icons.add(LauncherIcon.PREMIUM);
-            icons.add(LauncherIcon.TURBO);
-            icons.add(LauncherIcon.NOX);
-        }
+        root = new LinearLayout(context);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        contentView.addView(root, 1, LayoutHelper.createFrame(MATCH_PARENT, MATCH_PARENT));
+        updateInsets(mSystemInsets.left, mSystemInsets.top, mSystemInsets.right, mSystemInsets.bottom);
 
-        activeIcon = LauncherIconController.getCurrentIcon();
-        previewIcon = activeIcon;
-
-        rootLayout = new LinearLayout(context);
-        rootLayout.setOrientation(LinearLayout.VERTICAL);
-        int topInset = Math.max(mSystemInsets.top, AndroidUtilities.statusBarHeight) + ActionBar.getCurrentActionBarHeight();
-        rootLayout.setPadding(dp(16), topInset + dp(8), dp(16), Math.max(mSystemInsets.bottom, AndroidUtilities.navigationBarHeight) + dp(16));
-        contentView.addView(rootLayout, 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-
-        heroPreviewView = new HeroPreviewView(context);
-        rootLayout.addView(heroPreviewView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
-
-        gridView = new RecyclerListView(context);
-        boolean portrait = AndroidUtilities.displaySize.y >= AndroidUtilities.displaySize.x;
-        gridLayoutManager = new GridLayoutManager(context, portrait ? 3 : 5);
-        gridView.setLayoutManager(gridLayoutManager);
-        gridView.setClipToPadding(false);
-        gridView.setVerticalScrollBarEnabled(false);
-        gridView.setSelectorDrawableColor(0);
-        gridView.setAdapter(gridAdapter = new IconsGridAdapter(context));
-        gridView.setOnItemClickListener((v, position) -> {
-            if (position < 0 || position >= icons.size()) return;
-            LauncherIcon tapped = icons.get(position);
-            try {
-                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-            } catch (Throwable ignore) {
+        ViewPager.PageTransformer stack = (viewPage, offset) -> {
+            // Cancel the default horizontal scroll for the two cards tucked under the front one.
+            float depth = Math.max(0, rtl ? -offset : offset);
+            float scale = 1f - .065f * depth;
+            IconPage page = (IconPage) viewPage;
+            page.setTranslationX(depth == 0 ? 0 : -offset * page.getWidth());
+            page.card.setPivotX(page.card.getWidth() * .5f);
+            page.card.setScaleX(scale);
+            page.card.setScaleY(scale);
+            page.card.setTranslationY(-Math.min(2f, depth) * page.step);
+            page.card.setAlpha(depth <= 2 ? 1f - .2f * depth : Math.max(0, .6f * (3f - depth)));
+        };
+        pager = new ViewPager(context) {
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                // ViewPager can attach the new back card after its last scroll callback.
+                if (getWidth() == 0) return;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View page = getChildAt(i);
+                    stack.transformPage(page, (page.getLeft() - getScrollX()) / (float) getWidth());
+                }
             }
-            if (previewIcon == tapped && tapped != activeIcon) {
-                applySelectedIcon();
-                return;
+        };
+        pager.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        pager.setOffscreenPageLimit(2);
+        pager.setPageTransformer(!rtl, stack, View.LAYER_TYPE_NONE);
+        pager.setAdapter(new PagerAdapter() {
+            @Override
+            public int getCount() {
+                return icons.size();
             }
-            previewIcon = tapped;
-            heroPreviewView.setIcon(previewIcon, true);
-            updateApplyButton(true);
-            refreshVisibleCards(true);
+
+            @NonNull
+            @Override
+            public Object instantiateItem(@NonNull ViewGroup container, int page) {
+                IconPage item = new IconPage(context, selection.iconAtPage(page));
+                container.addView(item);
+                return item;
+            }
+
+            @Override
+            public void destroyItem(@NonNull ViewGroup container, int page, @NonNull Object item) {
+                container.removeView((View) item);
+            }
+
+            @Override
+            public boolean isViewFromObject(@NonNull View view, @NonNull Object item) {
+                return item == view;
+            }
         });
-        rootLayout.addView(gridView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f));
+        pager.setCurrentItem(selection.pageFor(selection.index()), false);
+        root.addView(pager, LayoutHelper.createLinear(MATCH_PARENT, 0, 1f));
 
-        applyButton = new ButtonWithCounterView(context, getResourceProvider()).setRound();
-        applyButton.getTextPaint().setTypeface(AndroidUtilities.bold());
-        applyButton.setOnClickListener(v -> applySelectedIcon());
-        rootLayout.addView(applyButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 12, 0, 0));
+        LinearLayout controls = new LinearLayout(context) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                boolean compact = MeasureSpec.getSize(heightSpec) < dp(320) && MeasureSpec.getSize(widthSpec) >= dp(420);
+                setOrientation(compact ? HORIZONTAL : VERTICAL);
+                LayoutParams params = (LayoutParams) apply.getLayoutParams();
+                params.width = compact ? 0 : MATCH_PARENT;
+                params.weight = compact ? 1 : 0;
+                params.topMargin = compact ? 0 : dp(8);
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        controls.setGravity(Gravity.CENTER);
+        root.addView(controls, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT));
+        LinearLayout navigation = new LinearLayout(context);
+        navigation.setLayoutDirection(rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        navigation.setGravity(Gravity.CENTER);
+        previous = navigationButton(context, -1, R.string.AccDescrPrevious);
+        next = navigationButton(context, 1, R.string.Next);
+        navigation.addView(previous, LayoutHelper.createLinear(48, 48));
+        position = new TextView(context);
+        position.setGravity(Gravity.CENTER);
+        position.setMinWidth(dp(96));
+        position.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        position.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        navigation.addView(position, LayoutHelper.createLinear(WRAP_CONTENT, WRAP_CONTENT));
+        navigation.addView(next, LayoutHelper.createLinear(48, 48));
+        controls.addView(navigation, LayoutHelper.createLinear(WRAP_CONTENT, 48));
 
-        heroPreviewView.setIcon(previewIcon, false);
-        updateApplyButton(false);
+        apply = new ButtonWithCounterView(context, getResourceProvider()).setRound();
+        apply.setText(getString(R.string.Apply));
+        apply.setOnClickListener(v -> applySelection());
+        controls.addView(apply, LayoutHelper.createLinear(MATCH_PARENT, 48));
+
+        pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
+            @Override
+            public void onPageSelected(int page) {
+                selection.setPage(page);
+                updateControls();
+            }
+
+            @Override
+            public void onPageScrollStateChanged(int state) {
+                selection.setScrolling(state != ViewPager.SCROLL_STATE_IDLE);
+                apply.setEnabled(selection.canApply());
+            }
+        });
+        updateColors();
+        updateControls();
         return view;
+    }
+
+    private ImageButton navigationButton(Context context, int direction, int label) {
+        ImageButton button = new ImageButton(context);
+        button.setImageResource(R.drawable.msg_arrowright);
+        button.setScaleX(LocaleController.isRTL ? -direction : direction);
+        button.setContentDescription(getString(label));
+        button.setOnClickListener(v -> {
+            boolean animate = SharedConfig.animationsEnabled()
+                    && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled());
+            pager.setCurrentItem(selection.pageFor(selection.index() + direction), animate);
+        });
+        return button;
+    }
+
+    private void updateControls() {
+        int index = selection.index();
+        int count = pager.getAdapter().getCount();
+        previous.setEnabled(index > 0);
+        previous.setAlpha(previous.isEnabled() ? 1f : .35f);
+        next.setEnabled(index < count - 1);
+        next.setAlpha(next.isEnabled() ? 1f : .35f);
+        String progress = LocaleController.formatString(R.string.Of, index + 1, count);
+        position.setText(progress);
+        String name = getString(selection.preview().title);
+        String current = selection.preview() == selection.active() ? ", " + getString(R.string.AP_AppIcon_Current_Desc) : "";
+        pager.setContentDescription(name + ", " + progress + current);
+        apply.setContentDescription(getString(R.string.Apply) + ", " + name);
+        apply.setEnabled(selection.canApply());
+    }
+
+    private void applySelection() {
+        if (!selection.canApply()) return;
+        boolean changed = selection.apply(LauncherIconController::trySetIcon);
+        updateControls();
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            ((IconPage) pager.getChildAt(i)).updateCheck();
+        }
+        if (changed) {
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin,
+                    Bulletin.TYPE_APP_ICON, selection.active());
+        } else {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
+        }
+    }
+
+    @Override
+    public boolean isSwipeBackEnabled(MotionEvent event) {
+        return event == null || pager == null || !pager.getGlobalVisibleRect(pagerBounds)
+                || !pagerBounds.contains((int) event.getRawX(), (int) event.getRawY());
     }
 
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         super.onInsets(left, top, right, bottom);
-        if (rootLayout != null) {
-            int safeTop = Math.max(top, AndroidUtilities.statusBarHeight) + ActionBar.getCurrentActionBarHeight();
-            int safeBottom = Math.max(bottom, AndroidUtilities.navigationBarHeight);
-            rootLayout.setPadding(dp(16), safeTop + dp(8), dp(16), safeBottom + dp(16));
-        }
+        if (root != null) updateInsets(left, top, right, bottom);
+    }
+
+    private void updateInsets(int left, int top, int right, int bottom) {
+        int safeTop = Math.max(top, AndroidUtilities.statusBarHeight);
+        root.setPadding(left + dp(16), safeTop + ActionBar.getCurrentActionBarHeight(), right + dp(16), bottom + dp(12));
     }
 
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
-        if (heroPreviewView != null) {
-            heroPreviewView.updateColors();
+        if (apply != null) updateColors();
+    }
+
+    private void updateColors() {
+        position.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+        for (ImageButton button : new ImageButton[]{previous, next}) {
+            button.setColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), PorterDuff.Mode.SRC_IN);
+            button.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)));
         }
-        updateApplyButton(false);
-        refreshVisibleCards(false);
-    }
-
-    private void updateApplyButton(boolean animated) {
-        if (applyButton == null || previewIcon == null) return;
-        boolean alreadyActive = previewIcon == activeIcon;
-        applyButton.setText(getString(R.string.ApplyTheme), animated);
-        applyButton.setEnabled(!alreadyActive);
-        int tint = LauncherIconTint.getColor(previewIcon);
-        int buttonBg = tint != 0 ? tint : Theme.getColor(Theme.key_featuredStickers_addButton);
-        applyButton.setColor(buttonBg);
-        applyButton.setTextColor(ColorUtils.calculateLuminance(buttonBg) > 0.55 ? 0xFF1C1C1E : Color.WHITE);
-    }
-
-    private void refreshVisibleCards(boolean animated) {
-        if (gridView == null) return;
-        for (int i = 0; i < gridView.getChildCount(); i++) {
-            View child = gridView.getChildAt(i);
-            if (child instanceof IconCardView) {
-                ((IconCardView) child).updateState(animated);
-            }
+        apply.updateColors();
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            ((IconPage) pager.getChildAt(i)).updateColors();
         }
     }
 
-    private void applySelectedIcon() {
-        if (previewIcon == null || previewIcon == activeIcon) return;
-        LauncherIconController.setIcon(previewIcon);
-        activeIcon = previewIcon;
-        heroPreviewView.setIcon(previewIcon, true);
-        updateApplyButton(true);
-        refreshVisibleCards(true);
-        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_APP_ICON, activeIcon);
-    }
+    private class IconPage extends FrameLayout {
+        private final LauncherIcon icon;
+        private final LinearLayout card;
+        private final TextView title;
+        private final ImageView check;
+        private int step;
 
-    private LauncherIconDrawable getCardDrawable(LauncherIcon icon) {
-        LauncherIconDrawable d = cardDrawables.get(icon);
-        if (d == null) {
-            d = new LauncherIconDrawable(getContext(), icon, dp(56));
-            cardDrawables.put(icon, d);
-        }
-        return d;
-    }
-
-    private class HeroPreviewView extends FrameLayout {
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF cardRect = new RectF();
-        private final IconCanvasView iconView;
-        private final TextView nameView;
-        private final TextView statusView;
-
-        private LauncherIcon shownIcon;
-        private int iconTint = 0xFFEA580C;
-
-        HeroPreviewView(Context context) {
+        IconPage(Context context, LauncherIcon icon) {
             super(context);
-            setWillNotDraw(false);
-            setPadding(dp(18), dp(16), dp(18), dp(16));
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(dp(1));
+            this.icon = icon;
+            setClipToPadding(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            card = new LinearLayout(context);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER);
+            card.setPivotY(0);
+            card.setElevation(dp(2));
+            addView(card, LayoutHelper.createFrame(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER));
 
-            LinearLayout row = new LinearLayout(context);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            addView(row, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+            FrameLayout artwork = new FrameLayout(context);
+            ImageView image = new ImageView(context);
+            image.setImageDrawable(new LauncherIconDrawable(context, icon, dp(136)));
+            image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            artwork.addView(image, LayoutHelper.createFrame(MATCH_PARENT, MATCH_PARENT));
+            check = new ImageView(context);
+            check.setImageResource(R.drawable.checkbig);
+            check.setPadding(dp(4), dp(4), dp(4), dp(4));
+            artwork.addView(check, LayoutHelper.createFrame(26, 26, Gravity.TOP | Gravity.END));
+            card.addView(artwork, LayoutHelper.createLinear(MATCH_PARENT, 0, 1f));
 
-            iconView = new IconCanvasView(context);
-            row.addView(iconView, LayoutHelper.createLinear(76, 76, 0, 0, 16, 0));
-
-            LinearLayout texts = new LinearLayout(context);
-            texts.setOrientation(LinearLayout.VERTICAL);
-            row.addView(texts, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
-
-            nameView = new TextView(context);
-            nameView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19);
-            nameView.setTypeface(AndroidUtilities.bold());
-            nameView.setSingleLine(true);
-            nameView.setEllipsize(TextUtils.TruncateAt.END);
-            texts.addView(nameView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-
-            statusView = new TextView(context);
-            statusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-            statusView.setLines(2);
-            statusView.setEllipsize(TextUtils.TruncateAt.END);
-            statusView.setLineSpacing(dp(2), 1f);
-            texts.addView(statusView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
-
+            title = new TextView(context);
+            title.setText(getString(icon.title));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+            title.setTypeface(AndroidUtilities.bold());
+            title.setGravity(Gravity.CENTER);
+            card.addView(title, LayoutHelper.createLinear(MATCH_PARENT, WRAP_CONTENT, 0, 8, 0, 0));
             updateColors();
+            updateCheck();
         }
 
-        void setIcon(LauncherIcon icon, boolean animated) {
-            if (icon == null) return;
-            shownIcon = icon;
-            iconTint = LauncherIconTint.getColor(icon);
-            iconView.drawable = new LauncherIconDrawable(getContext(), icon, dp(76));
-            iconView.invalidate();
-            nameView.setText(getString(icon.title));
-            statusView.setText(getString(icon == activeIcon ? R.string.AP_AppIcon_Current_Desc : R.string.AP_AppIcon_Hint));
-            if (animated) {
-                iconView.setScaleX(0.92f);
-                iconView.setScaleY(0.92f);
-                iconView.animate().scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).start();
-            }
-            updateColors();
+        void updateCheck() {
+            check.setVisibility(icon == selection.active() ? VISIBLE : GONE);
         }
 
         void updateColors() {
-            bgPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
-            borderPaint.setColor(Theme.multAlpha(getThemedColor(Theme.key_divider), 0.7f));
-            nameView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-            statusView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-            if (getWidth() > 0 && getHeight() > 0) {
-                int c = ColorUtils.setAlphaComponent(iconTint, 46);
-                glowPaint.setShader(new RadialGradient(dp(56), getHeight() * 0.5f, dp(130), c, Color.TRANSPARENT, Shader.TileMode.CLAMP));
-            }
-            invalidate();
+            card.setBackground(Theme.createRoundRectDrawable(dp(24), getThemedColor(Theme.key_windowBackgroundWhite)));
+            title.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            check.setBackground(Theme.createCircleDrawable(dp(26), getThemedColor(Theme.key_checkbox)));
+            check.setColorFilter(getThemedColor(Theme.key_checkboxCheck), PorterDuff.Mode.SRC_IN);
         }
 
         @Override
-        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            int c = ColorUtils.setAlphaComponent(iconTint, 46);
-            glowPaint.setShader(new RadialGradient(dp(56), h * 0.5f, dp(130), c, Color.TRANSPARENT, Shader.TileMode.CLAMP));
-        }
-
-        @Override
-        protected void onDraw(@NonNull Canvas canvas) {
-            cardRect.set(0.5f, 0.5f, getWidth() - 0.5f, getHeight() - 0.5f);
-            canvas.drawRoundRect(cardRect, dp(18), dp(18), bgPaint);
-            if (glowPaint.getShader() != null) {
-                canvas.save();
-                android.graphics.Path p = new android.graphics.Path();
-                p.addRoundRect(cardRect, dp(18), dp(18), android.graphics.Path.Direction.CW);
-                canvas.clipPath(p);
-                canvas.drawRect(cardRect, glowPaint);
-                canvas.restore();
-            }
-            canvas.drawRoundRect(cardRect, dp(18), dp(18), borderPaint);
-        }
-
-        private class IconCanvasView extends View {
-            LauncherIconDrawable drawable;
-
-            IconCanvasView(Context context) {
-                super(context);
-            }
-
-            @Override
-            protected void onDraw(@NonNull Canvas canvas) {
-                if (drawable == null) return;
-                drawable.setBounds(0, 0, getWidth(), getHeight());
-                drawable.draw(canvas);
-            }
-        }
-    }
-
-    private class IconsGridAdapter extends RecyclerListView.SelectionAdapter {
-        private final Context context;
-
-        IconsGridAdapter(Context context) {
-            this.context = context;
-        }
-
-        @Override
-        public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            return false;
-        }
-
-        @Override
-        public int getItemCount() {
-            return icons.size();
-        }
-
-        @NonNull
-        @Override
-        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new RecyclerListView.Holder(new IconCardView(context));
-        }
-
-        @Override
-        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
-            ((IconCardView) holder.itemView).bind(icons.get(position));
-        }
-    }
-
-    @SuppressLint("ViewConstructor")
-    private class IconCardView extends FrameLayout {
-        private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint checkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF cardRect = new RectF();
-
-        private final View iconSlot;
-        private final TextView titleLabel;
-
-        private LauncherIcon icon;
-        private LauncherIconDrawable drawable;
-        private float selectProgress;
-        private ObjectAnimator selectAnimator;
-
-        IconCardView(Context context) {
-            super(context);
-            setWillNotDraw(false);
-            ScaleStateListAnimator.apply(this, 0.03f, 1.2f);
-            strokePaint.setStyle(Paint.Style.STROKE);
-            checkPaint.setStyle(Paint.Style.STROKE);
-            checkPaint.setColor(Color.WHITE);
-            checkPaint.setStrokeCap(Paint.Cap.ROUND);
-            checkPaint.setStrokeJoin(Paint.Join.ROUND);
-            checkPaint.setStrokeWidth(dp(1.8f));
-
-            LinearLayout inner = new LinearLayout(context);
-            inner.setOrientation(LinearLayout.VERTICAL);
-            inner.setGravity(Gravity.CENTER_HORIZONTAL);
-            inner.setPadding(dp(8), dp(14), dp(8), dp(12));
-            addView(inner, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-
-            iconSlot = new View(context) {
-                @Override
-                protected void onDraw(@NonNull Canvas canvas) {
-                    if (drawable == null) return;
-                    drawable.setBounds(0, 0, getWidth(), getHeight());
-                    drawable.draw(canvas);
-                }
-            };
-            inner.addView(iconSlot, LayoutHelper.createLinear(56, 56, Gravity.CENTER_HORIZONTAL));
-
-            titleLabel = new TextView(context);
-            titleLabel.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f);
-            titleLabel.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
-            titleLabel.setGravity(Gravity.CENTER_HORIZONTAL);
-            titleLabel.setSingleLine(true);
-            titleLabel.setEllipsize(TextUtils.TruncateAt.END);
-            inner.addView(titleLabel, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 8, 0, 0));
-        }
-
-        void bind(LauncherIcon icon) {
-            this.icon = icon;
-            this.drawable = getCardDrawable(icon);
-            titleLabel.setText(getString(icon.title));
-            iconSlot.invalidate();
-            updateState(false);
-        }
-
-        void updateState(boolean animated) {
-            if (icon == null) return;
-            boolean selected = icon == previewIcon;
-            float target = selected ? 1f : 0f;
-            if (selectAnimator != null) selectAnimator.cancel();
-            if (animated && isAttachedToWindow()) {
-                selectAnimator = ObjectAnimator.ofFloat(this, "selectProgress", target);
-                selectAnimator.setDuration(200);
-                selectAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-                selectAnimator.start();
-            } else {
-                setSelectProgress(target);
-            }
-        }
-
-        @Keep
-        public void setSelectProgress(float v) {
-            selectProgress = v;
-            invalidate();
-        }
-
-        @Keep
-        public float getSelectProgress() {
-            return selectProgress;
-        }
-
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int w = MeasureSpec.getSize(widthMeasureSpec);
-            super.onMeasure(
-                    MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(dp(112), MeasureSpec.EXACTLY)
-            );
-        }
-
-        @Override
-        protected void onDraw(@NonNull Canvas canvas) {
-            int pad = dp(4);
-            cardRect.set(pad, pad, getWidth() - pad, getHeight() - pad);
-
-            cardPaint.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
-            canvas.drawRoundRect(cardRect, dp(16), dp(16), cardPaint);
-
-            strokePaint.setColor(Theme.multAlpha(getThemedColor(Theme.key_divider), 0.7f));
-            strokePaint.setStrokeWidth(dp(1));
-            canvas.drawRoundRect(cardRect, dp(16), dp(16), strokePaint);
-
-            int accent = LauncherIconTint.getColor(icon != null ? icon : LauncherIcon.CHERRY);
-            if (accent == 0) accent = getThemedColor(Theme.key_featuredStickers_addButton);
-
-            if (selectProgress > 0.01f) {
-                strokePaint.setColor(accent);
-                strokePaint.setStrokeWidth(dp(2.2f));
-                strokePaint.setAlpha(Math.round(255 * selectProgress));
-                canvas.drawRoundRect(cardRect, dp(16), dp(16), strokePaint);
-                strokePaint.setAlpha(255);
-            }
-
-            boolean isCurrent = icon == activeIcon;
-            if (isCurrent) {
-                float cx = cardRect.right - dp(12);
-                float cy = cardRect.top + dp(12);
-                badgePaint.setColor(accent);
-                canvas.drawCircle(cx, cy, dp(8.5f), badgePaint);
-                canvas.drawLine(cx - dp(3.5f), cy, cx - dp(0.8f), cy + dp(2.8f), checkPaint);
-                canvas.drawLine(cx - dp(0.8f), cy + dp(2.8f), cx + dp(3.8f), cy - dp(2.6f), checkPaint);
-            }
-
-            boolean highlighted = icon == previewIcon || isCurrent;
-            titleLabel.setTextColor(getThemedColor(highlighted ? Theme.key_windowBackgroundWhiteBlackText : Theme.key_windowBackgroundWhiteGrayText));
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec);
+            int height = MeasureSpec.getSize(heightSpec);
+            step = Math.min(dp(13), height / 14);
+            int w = Math.min(dp(292), width - width / 8);
+            int h = Math.min(dp(312), height - 2 * step - dp(12));
+            int x = (width - w) / 2;
+            int y = (height - Math.max(0, h)) / 2;
+            setPadding(x, y + step, x, y - step);
+            int gap = Math.max(0, Math.min(dp(28), h / 10));
+            card.setPadding(dp(12), gap, dp(12), gap);
+            super.onMeasure(widthSpec, heightSpec);
         }
     }
 }

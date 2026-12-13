@@ -979,11 +979,11 @@
     <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
     <string name="RG_ChatEffects">Chat effects and Premium</string>
     <string name="RG_LocalPremium">Local Premium</string>
-    <string name="RG_LocalPremiumInfo">Show a Premium star and a custom emoji status for yourself on this device.</string>
+    <string name="RG_LocalPremiumInfo">Show a Premium star, set an emoji status and pin more than 10 chats in the main list.</string>
     <string name="RG_LocalOnly">Only on this device</string>
     <string name="RG_LocalStatus">Local emoji status</string>
     <string name="RG_ClearLocalStatus">Reset local emoji status</string>
-    <string name="RG_PremiumLimits">Local appearance does not activate a Telegram subscription. Upload limits, paid emoji sending, transcription and other server features require Telegram access.</string>
+    <string name="RG_PremiumLimits">New pins stay on this device. Turning off local Premium hides them until you turn it back on. Server features depend on your Telegram subscription.</string>
     <string name="RG_TypingAnimation">Typing animation</string>
     <string name="RG_TypingPreview">Try typing animation</string>
     <string name="RG_TypingInfo">Softly fades in new characters without moving the text or cursor. Autocorrection and composing text appear immediately. Respects system animation settings.</string>

@@ -131,6 +131,13 @@ jobs:
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
       - name: Verify banner layout and looping lifecycle
         run: python3 Tools/tests/banner_header.py
+      - name: Verify local dialog pins survive ordering and restart
+        run: python3 Tools/tests/local_dialog_pins.py
+      - name: Verify icon picker and deferred launcher changes
+        run: |
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/uz/unnarsx/cherrygram/preferences/IconPickerSelection.java Tools/tests/IconPickerSelectionTest.java
+          java -ea -cp "$RUNNER_TEMP" uz.unnarsx.cherrygram.preferences.IconPickerSelectionTest
+          python3 Tools/tests/launcher_icon_switch.py
       - name: Verify notification swipes and cancellation
         run: python3 Tools/tests/notification_overlay.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify text effects and edit recovery

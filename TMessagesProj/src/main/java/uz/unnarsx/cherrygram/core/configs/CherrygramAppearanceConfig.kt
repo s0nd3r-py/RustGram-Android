@@ -87,7 +87,17 @@ object CherrygramAppearanceConfig {
 
     /** Appearance start */
     var iconBasedSplash by sharedPreferences.boolean("RG_IconBasedSplash_v1", true)
-    var selectedLauncherIconKey by sharedPreferences.string("RG_LauncherIconKey_v1", "")
+    private const val LAUNCHER_ICON_KEY = "RG_LauncherIconKey_v1"
+    var selectedLauncherIconKey by sharedPreferences.string(LAUNCHER_ICON_KEY, "")
+
+    fun saveLauncherIconKey(key: String): Boolean {
+        val previous = selectedLauncherIconKey
+        if (key == previous) return true
+        if (sharedPreferences.edit().putString(LAUNCHER_ICON_KEY, key).commit()) return true
+        // A failed commit still updates SharedPreferences' in-memory map.
+        sharedPreferences.edit().putString(LAUNCHER_ICON_KEY, previous).apply()
+        return false
+    }
 
     const val ICON_REPLACE_NONE = 0
     const val ICON_REPLACE_SOLAR = 1
