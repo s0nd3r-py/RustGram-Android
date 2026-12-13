@@ -42,6 +42,21 @@ update continuations and valid pre-open work retaining zero tokens. Assigned
 owners are correcting these paths with focused regressions before the complete
 revision is pushed.
 
+Network integration is now committed in `e789e470`. Follow-up `RV-NET-10`
+returned zero blockers in the inspected patch: cleanup/send epochs share the
+admission boundary, one FIFO drain preserves overflow order, and pending-send
+cancellation survives connected state. Inspected regressions include a saturated
+channel, a fresh send before cleanup executes, cancel before admission, terminal
+callback ownership, late chunks and expiry without a server answer. All remain
+unexecuted until the new CI run.
+
+A subsequent narrow recovery review (`RV-RECOVERY-09`, `7945a71b` plus the
+inspected dirty storage lifecycle) returned zero new confirmed findings. It
+checked usable-original returns, startup backup restoration, reset/params reload,
+the four transaction branches and fixture extraction signatures. The lifecycle
+adapter declaration was aligned with production. Interruption and busy-COMMIT
+cases still require their configured CI execution.
+
 The external ECC V2/Bionic adapter now supports native multi-file patch
 attribution. Its owner observed four failures among the six initial targeted
 regressions and then 26 passing adapter/Memory Vault tests. These are OpenCode
@@ -50,6 +65,14 @@ registry reported `ecc-hooks` active; an earlier empty registry snapshot did
 not reproduce. Loading the new attribution source and observing one real patch
 remain pending a safe server-wide reload after active owners finish. Global
 provider settings and credentials were not changed by this follow-up.
+
+The parent also searched the project Memory Vault before saving a sanitized
+lifecycle/recovery/compatibility lesson (`mem_20261213_79360ada5738472cbdc8`).
+The source CLI reported a complete empty initial search and a successful
+create-only write; `doctor` then reported one valid memory, no duplicates,
+broken links or truncation. This is manual, unreviewed context linked to the
+repository evidence. The project vault keeps its bodies out of Git, and the
+automatic observer remains disabled.
 
 The core now gates its host-only UniFFI generator behind `bindgen-cli` and
 builds only the library for Android. Runtime UniFFI disables default metadata
