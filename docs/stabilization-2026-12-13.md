@@ -50,6 +50,21 @@ channel, a fresh send before cleanup executes, cancel before admission, terminal
 callback ownership, late chunks and expiry without a server answer. All remain
 unexecuted until the new CI run.
 
+Storage/identity integration is committed in `2ab099c0`, including authenticated
+pending epochs, bound update callbacks and replay, namespaced vault/cache files,
+retired-handle rejection, flush failure propagation, recovery lifecycle and
+production-extraction identity fixtures. The owner completed the admin-role and
+reaction callback corrections from RV-IDENTITY-11. A final inbound update seam
+in `ConnectionsManager.onUnparsedMessageReceived` still needs its originating
+token carried through the stage queue; NET-INT-13 owns that narrow correction.
+The identity fixture uses synthetic services/native boundaries; it does not
+establish authenticated end-to-end isolation or runtime acceptance.
+
+RV-IDENTITY-12 returned zero unresolved blockers in that narrow static review
+of the integrated admin/reaction callbacks, fixture assembly and pending-token
+acceptance/rejection cases. Its assertions remain unexecuted and do not cover
+the separately assigned native inbound-update seam.
+
 A subsequent narrow recovery review (`RV-RECOVERY-09`, `7945a71b` plus the
 inspected dirty storage lifecycle) returned zero new confirmed findings. It
 checked usable-original returns, startup backup restoration, reset/params reload,

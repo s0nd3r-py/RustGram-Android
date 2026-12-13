@@ -18,11 +18,17 @@ of sync/secret parameters. The source now uses current table names, replaces
 the seeded params row, reloads persisted values after reset, and asserts those
 outcomes in the production-extraction fixture. Runtime acceptance remains pending.
 
-SS-03/08 identity and persistence, and SS-07 callback cleanup, remain owned
-integration work. Follow-up review found cleanup/admission and overflow/cancel
-ordering races in the native request queue, plus generation loss across update
-continuations and valid pre-open work retaining zero tokens. Assigned owners
-are correcting those concrete paths before CI. The authoritative exact-revision CI record lives in
+SS-07 callback cleanup and the follow-up cleanup/admission and overflow/cancel
+ordering repairs are integrated in `e789e470`; RV-NET-10 returned zero blockers
+in the inspected source and focused regressions. SS-03/08 identity and persistence
+remain owned integration work. RV-IDENTITY-11 confirmed the remap/difference and
+pre-open token repairs by static inspection, but found unbound admin-role and
+typed reaction callbacks plus incomplete fixture assembly in the observed working
+snapshot. Those paths and the fixture are integrated in `2ab099c0`;
+RV-IDENTITY-12 returned zero unresolved blockers in the narrow static follow-up.
+The inbound MTProto update stage hop remains separately assigned to NET-INT-13.
+RV-RECOVERY-09
+returned zero new confirmed recovery findings. The authoritative exact-revision CI record lives in
 [stabilization](../stabilization-2026-12-13.md). Source changes and configured
 CI targets do not establish a passing run. Coverage is **not measured** and
 device acceptance remains deferred by the user.

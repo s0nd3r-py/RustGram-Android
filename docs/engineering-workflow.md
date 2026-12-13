@@ -253,13 +253,14 @@ tracks owned follow-ups separately from installed profiles:
 | Task | Owner session | Files / acceptance | State |
 | --- | --- | --- | --- |
 | JNI-01/02/07/08, SS-04/06, runtime startup | Parent; returned native/storage/game owners | Native ownership, SQLite/JNI/game fixtures and locked core in Actions | Integrated in `3cf0141f`; CI pending |
-| SS-01/02/05 recovery | `ses_d9370ecacffebpV73oT7uW40c2` | Migration helper and recovery fixtures; preserve rows, params and recoverable files | Returned; helper/fixtures integrated in `ed3ffcf8`; storage lifecycle shares identity owner's pending commit |
-| SS-03/08 identity | `ses_d934ba5e8ffemarp4o7ZR04TJY` | Vault/storage exports, dispatcher, MessagesStorage/Controller; stale generation rejection and valid caller preservation | Running; sole owner of the two shared message Java files |
+| SS-01/02/05 recovery | `ses_d9370ecacffebpV73oT7uW40c2` | Migration helper and recovery fixtures; preserve rows, params and recoverable files | Helper/fixtures integrated in `ed3ffcf8`; lifecycle integrated in `2ab099c0`; CI pending |
+| SS-03/08 identity | `ses_d934ba5e8ffemarp4o7ZR04TJY` | Vault/storage exports, dispatcher, MessagesStorage/Controller; stale generation rejection and valid caller preservation | Integrated in `2ab099c0`; narrow inbound update seam assigned to network owner; CI pending |
 | NET-INT-07 | `ses_d93714b30ffeEY1CkqsQ923OW1` | Java callbacks, request manager and lifecycle fixture; cancellation and cleanup ownership | Integrated in `e789e470`; follow-up review returned zero blockers; CI pending |
+| NET-INT-13 | `ses_d93714b30ffeEY1CkqsQ923OW1` | ConnectionsManager inbound updates and callback fixture; carry origin token through stage queue | Running; narrow Java ingress seam identified at identity handoff |
 | DEP-COMPAT | `ses_d937ecb16ffe9tbUgmcjuHw0Cp` | OkHttp declaration, compatibility fixture and dependency audit; AAR compile SDK gate | Integrated in `145be375`; CI pending |
 | ECC-PATCH | `ses_d93668ed9ffenKrhGdkUSeNFYN` | External V2 adapter only; patch attribution, native reload/smoke evidence | Returned: 26 adapter tests passed; server reload and live patch attribution pending |
 | RV-NATIVE-05 / RV-CI-07 / RV-RECOVERY-09 | `ses_d938c2746ffe9fAyDfw5v14v29` | Read-only native/SQLite/JNI, workflow and recovery integration review | Consuming-callsite fixture corrected; workflow and final narrow recovery review returned zero new confirmed findings; runtime checks pending |
-| RV-RECOVERY-04 / RV-IDENTITY-08 | `ses_d9389540effeFHwmAjFhFwx2W8` | Read-only recovery and asynchronous identity review | Recovery findings integrated; two generation propagation/admission findings assigned to identity owner |
+| RV-RECOVERY-04 / RV-IDENTITY-08 / RV-IDENTITY-11 / RV-IDENTITY-12 | `ses_d9389540effeFHwmAjFhFwx2W8` | Read-only recovery and asynchronous identity review | Prior blockers corrected; RV-IDENTITY-12 returned zero unresolved blockers in the bounded static review; CI pending |
 | RV-NET-06 / RV-NET-10 | `ses_d93818889ffeCiO6K4BJiwgHDU` | Read-only native request lifecycle review | Initial two findings corrected; follow-up returned zero blockers in inspected source/regressions; execution pending |
 | CI-FINAL | Parent | Workflow, exact-revision gates, APK/native/signature artifacts, merge/publication | Pending complete integration; device remains deferred, coverage not measured |
 
