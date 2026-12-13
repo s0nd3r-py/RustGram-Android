@@ -34,6 +34,8 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Verify Rhino and OkHttp host compatibility boundaries
+        run: python3 Tools/tests/android_dependency_compat.py
       - uses: actions/cache@v4
         with:
           path: |
@@ -100,6 +102,24 @@ jobs:
         run: pwsh -File Tools/tests/sqlite_jni.ps1
       - name: Verify image JNI boundary contracts
         run: pwsh -File Tools/tests/jni_boundary.ps1
+      - name: Verify AES and dialog-sort JNI writable-buffer contracts
+        run: python3 Tools/tests/jni_writable.py
+      - name: Verify native buffer ownership and consuming sends
+        run: python3 Tools/tests/native_buffer_ownership.py
+      - name: Verify SQLite lifecycle, transaction faults and persisted encodings
+        run: python3 Tools/tests/sqlite_lifecycle.py
+      - name: Verify recovery generations and message batch rollback
+        run: python3 Tools/tests/database_recovery.py
+      - name: Verify request completion and cancellation ownership
+        run: python3 Tools/tests/request_callbacks.py
+      - name: Verify stable game-send pending-task replay
+        run: python3 Tools/tests/game_send_replay.py
+      - name: Verify dispatcher account identity and cache flush boundaries
+        run: |
+          curl --fail --location --silent --show-error https://github.com/JetBrains/kotlin/releases/download/v2.3.21/kotlin-compiler-2.3.21.zip -o "$RUNNER_TEMP/kotlin-compiler.zip"
+          echo "a8cfc1d62cd4d0de4d04f42575e40135bd620588c17d568a20eb9c7c259af14f  $RUNNER_TEMP/kotlin-compiler.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP/rustgram-kotlin"
+          python3 Tools/tests/vault_identity.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify upload cancellation, failure and replacement accounting
         run: pwsh -File Tools/tests/file_loader_upload.ps1
       - name: Verify native dialog ordering bridge
@@ -355,7 +375,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: prebuilt-ndk/${{ matrix.abi }}
-          key: ${{ runner.os }}-ndk-so-v2-ndk27.2.12479018-cmake3.22.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle') }}-${{ steps.native-tree.outputs.digest }}
+          key: ${{ runner.os }}-ndk-so-v3-ndk27.2.12479018-cmake3.22.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle') }}-${{ steps.native-tree.outputs.digest }}
 
       - name: Init submodules on NDK cache miss
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -444,6 +464,10 @@ jobs:
           CCACHE_MAXSIZE: "2G"
           CCACHE_COMPRESS: "1"
         run: |
+          ABIS='${{ matrix.abi }}' API=21 JOBS=4 \
+          CMAKE_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/cmake" \
+          NINJA_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/ninja" \
+            bash TMessagesProj/jni/prebuild/build_wamr.sh
           chmod +x gradlew
           ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true
@@ -454,20 +478,92 @@ jobs:
             "${LLVM_STRIP}" --strip-unneeded "prebuilt-ndk/${{ matrix.abi }}"/*.so
           fi
 
-      - name: Verify prebuilt NDK outputs
+      - name: Record WAMR inputs and native output hashes
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        env:
+          ABI: ${{ matrix.abi }}
         run: |
-          test -f "prebuilt-ndk/${{ matrix.abi }}/libtmessages.49.so"
-          test -f "prebuilt-ndk/${{ matrix.abi }}/libtwidget.so"
+          out="prebuilt-ndk/$ABI"
+          mkdir -p "$out/wamr"
+          cp "TMessagesProj/jni/prebuild/lib/$ABI/libiwasm.a" "$out/wamr/"
+          cp "TMessagesProj/jni/prebuild/lib/$ABI/libiwasm.a.provenance.txt" "$out/wamr/"
+          git rev-parse HEAD:TMessagesProj/jni/third_party/wamr > "$out/wamr/SOURCE_REVISION"
+          git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1 > "$out/wamr/NATIVE_TREE_SHA256"
+          sha256sum TMessagesProj/jni/prebuild/build_wamr.sh TMessagesProj/jni/prebuild/common.sh > "$out/wamr/SOURCE_SHA256SUMS"
+          (cd "$out" && sha256sum ./*.so wamr/* > SHA256SUMS)
+
+      - name: Verify prebuilt NDK outputs and WAMR provenance
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          out="prebuilt-ndk/$ABI"
+          test -s "$out/libtmessages.49.so"
+          test -s "$out/libtwidget.so"
+          (cd "$out" && sha256sum --check --strict SHA256SUMS)
+          sha256sum --check --strict "$out/wamr/SOURCE_SHA256SUMS"
+          test "$(cat "$out/wamr/SOURCE_REVISION")" = "$(git rev-parse HEAD:TMessagesProj/jni/third_party/wamr)"
+          test "$(cat "$out/wamr/NATIVE_TREE_SHA256")" = "$(git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1)"
+          python3 Tools/ci/verify_wamr.py "$ABI" "$out/wamr"
 
       - name: Upload NDK libraries artifact
         uses: actions/upload-artifact@v4
         with:
           name: ndk-${{ matrix.abi }}
-          path: prebuilt-ndk/${{ matrix.abi }}
+          path: prebuilt-ndk/${{ matrix.abi }}/*.so
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload WAMR archive and native dependency evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ndk-wamr-evidence-${{ matrix.abi }}
+          path: |
+            prebuilt-ndk/${{ matrix.abi }}/SHA256SUMS
+            prebuilt-ndk/${{ matrix.abi }}/wamr/
+          if-no-files-found: error
+          retention-days: 1
+
+  verify-wamr-x86:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [x86_64, x86]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init pinned WAMR sources
+        run: git submodule update --init --depth 1 TMessagesProj/jni/third_party/wamr
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install pinned Android native toolchain
+        run: |
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDK_MANAGER}" --licenses > /dev/null || true
+          "${SDK_MANAGER}" "cmake;3.22.1" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build and verify WAMR archive
+        env:
+          ABIS: ${{ matrix.abi }}
+          API: '21'
+          JOBS: '4'
+        run: |
+          CMAKE_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/cmake" \
+          NINJA_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/ninja" \
+            bash TMessagesProj/jni/prebuild/build_wamr.sh
+          python3 Tools/ci/verify_wamr.py "$ABIS" "TMessagesProj/jni/prebuild/lib/$ABIS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ndk-wamr-evidence-${{ matrix.abi }}
+          path: |
+            TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libiwasm.a
+            TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libiwasm.a.provenance.txt
+          if-no-files-found: error
           retention-days: 1
 
   build-android:
-    needs: [verify, verify-worker, warm-rust, warm-ndk]
+    needs: [verify, verify-worker, warm-rust, warm-ndk, verify-wamr-x86]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -574,20 +670,11 @@ jobs:
         run: |
           mkdir -p TMessagesProj/config
           rm -f TMessagesProj/config/release.keystore
-          if [ -n "${RELEASE_KEYSTORE_BASE64}" ]; then
-            echo "${RELEASE_KEYSTORE_BASE64}" | base64 -d > TMessagesProj/config/release.keystore
-          else
-            keytool -genkeypair -v \
-              -storetype JKS \
-              -keystore TMessagesProj/config/release.keystore \
-              -alias "$RELEASE_KEY_ALIAS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$RELEASE_STORE_PASSWORD" \
-              -keypass "$RELEASE_KEY_PASSWORD" \
-              -dname "CN=RustGram, OU=Engineering, O=RustGram, L=Global, ST=Global, C=US"
+          if [ -z "${RELEASE_KEYSTORE_BASE64}" ]; then
+            echo "Release signing key is required to preserve update compatibility" >&2
+            exit 1
           fi
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > TMessagesProj/config/release.keystore
           {
             printf 'RELEASE_STORE_PASSWORD=%s\n' "$RELEASE_STORE_PASSWORD"
             printf 'RELEASE_KEY_ALIAS=%s\n' "$RELEASE_KEY_ALIAS"
@@ -607,6 +694,32 @@ jobs:
             -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
             -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
             -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
+
+      - name: Verify trusted APK signing identity
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          expected = "e0c858d9fe84f916ed8f5bf5141b0b265966efdf9250225f3ef8ad9a4dbdfed9"
+          signer = str(Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0/apksigner")
+          roots = [Path("TMessagesProj_App/build/outputs/apk"),
+                   Path("feature_geckoview/build/outputs/apk"),
+                   Path("feature_bot_python/build/outputs/apk")]
+          for root in roots:
+              apks = sorted(root.rglob("*.apk"))
+              if not apks:
+                  raise SystemExit("Missing signed APKs: " + str(root))
+              for apk in apks:
+                  result = subprocess.check_output([signer, "verify", "--print-certs", str(apk)], text=True)
+                  digests = re.findall(r"^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]+)$", result, re.M)
+                  if [digest.lower() for digest in digests] != [expected]:
+                      raise SystemExit("Release certificate mismatch: " + str(apk))
+                  print("Verified release certificate:", apk)
+          PY
 
       - name: Verify chat effect labels inside release APKs
         run: python3 Tools/tests/chat_effects_localization.py --apk-dir TMessagesProj_App/build/outputs/apk
