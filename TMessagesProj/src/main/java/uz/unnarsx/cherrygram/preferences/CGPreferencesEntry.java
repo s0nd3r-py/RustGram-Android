@@ -128,7 +128,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.RG_ControlCenter_Title)));
         items.add(
                 category(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title), IconBackgroundColors.BLUE)
                 .slug("rg_control_center")
@@ -187,7 +186,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.CGP_Header_About)));
         items.add(
                 category(aboutRow, R.drawable.settings_info_filled_solar, getString(R.string.CGP_Header_About), IconBackgroundColors.BLUE_DEEP)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About)

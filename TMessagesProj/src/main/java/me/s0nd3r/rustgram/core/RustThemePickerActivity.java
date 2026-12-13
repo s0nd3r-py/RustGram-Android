@@ -12,7 +12,6 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.animation.ObjectAnimator;
-import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -22,12 +21,15 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.text.Layout;
+import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
-import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 
 import androidx.annotation.Keep;
@@ -37,8 +39,6 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -69,17 +69,33 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
     private static final int MENU_DAY_NIGHT = 1;
 
-    private static final int[] CURATED_ACCENTS = new int[]{
-            0,          // Preset Default
-            0xFFF48444, // Rust Orange
-            0xFF2481CC, // Telegram Blue
-            0xFF00A8E8, // Cyan
-            0xFF5E6AD2, // Indigo
-            0xFF9B5DE5, // Violet
-            0xFFEC4899, // Rose
-            0xFF10B981, // Emerald
-            0xFFF59E0B, // Amber
-            0xFFEF4444  // Crimson
+    private static class Accent {
+        final int argb;
+        final int label;
+        final int secondary;
+
+        Accent(int argb, int label) {
+            this(argb, label, 0);
+        }
+
+        Accent(int argb, int label, int secondary) {
+            this.argb = argb;
+            this.label = label;
+            this.secondary = secondary;
+        }
+    }
+
+    private static final Accent[] CURATED_ACCENTS = {
+            new Accent(0, R.string.Default),
+            new Accent(0xFFF48444, R.string.ColorOrange),
+            new Accent(0xFF2481CC, R.string.ColorBlue),
+            new Accent(0xFF00A8E8, R.string.ColorCyan),
+            new Accent(0xFF5E6AD2, R.string.ColorBlue, R.string.ColorViolet),
+            new Accent(0xFF9B5DE5, R.string.ColorViolet),
+            new Accent(0xFFEC4899, R.string.ColorPink),
+            new Accent(0xFF10B981, R.string.ColorGreen),
+            new Accent(0xFFF59E0B, R.string.ColorYellow, R.string.ColorOrange),
+            new Accent(0xFFEF4444, R.string.ColorRed)
     };
 
     private static class PresetEntry {
@@ -244,7 +260,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
         sunDrawable.setCurrentFrame(lastIsDark ? sunDrawable.getFramesCount() - 1 : 0);
         dayNightItem = menu.addItem(MENU_DAY_NIGHT, sunDrawable);
-        updateSunTint();
+        updateDayNightItem();
 
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -261,8 +277,39 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         ThemeBind.backgroundColor(root, Theme.key_windowBackgroundGray);
         fragmentView = root;
 
-        listView = new RecyclerListView(context);
+        listView = new RecyclerListView(context) {
+            private final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            private float downX, downY;
+            private boolean startedOnStrip, horizontalDrag;
+
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent e) {
+                // The page sees MOVE before the strip, even when both axes cross slop at once.
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getX();
+                        downY = e.getY();
+                        startedOnStrip = findChildViewUnder(downX, downY) instanceof RecyclerListView;
+                        horizontalDrag = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (startedOnStrip) {
+                            float dx = Math.abs(e.getX() - downX);
+                            if (horizontalDrag || (dx > slop && dx > Math.abs(e.getY() - downY))) {
+                                horizontalDrag = true;
+                                return false;
+                            }
+                        }
+                        break;
+                    default:
+                        startedOnStrip = horizontalDrag = false;
+                }
+                return super.onInterceptTouchEvent(e);
+            }
+        };
         listView.setSections();
+        // Keep the nested RecyclerViews' scroll delegates instead of advertising a row click.
+        listView.setAccessibilityEnabled(false);
         listView.setSectionsDrawBackground(true);
         listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
         listView.setVerticalScrollBarEnabled(false);
@@ -293,9 +340,21 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         RustThemeController.toggleDayNightSmooth(this, toDark, dayNightItem != null ? dayNightItem.getIconView() : null);
     }
 
-    private void updateSunTint() {
+    private void updateDayNightItem() {
+        if (dayNightItem != null) {
+            dayNightItem.setContentDescription(getString(lastIsDark ? R.string.AccDescrSwitchToDayTheme : R.string.AccDescrSwitchToNightTheme));
+        }
         if (sunDrawable != null) {
             sunDrawable.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon), PorterDuff.Mode.SRC_IN));
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // The night settings screen can change the schedule without switching the current theme.
+        if (listAdapter != null) {
+            listAdapter.notifyItemChanged(autoNightRow);
         }
     }
 
@@ -303,6 +362,9 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.didSetNewTheme || id == NotificationCenter.needSetDayNightTheme) {
             onThemeColorsChanged();
+            if (listAdapter != null) {
+                listAdapter.notifyItemChanged(autoNightRow);
+            }
         }
     }
 
@@ -344,7 +406,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         if (fragmentView != null) {
             fragmentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         }
-        updateSunTint();
+        updateDayNightItem();
         if (actionBar != null) {
             actionBar.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefault));
             actionBar.setTitleColor(Theme.getColor(Theme.key_actionBarDefaultTitle));
@@ -449,7 +511,9 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            return holder.getItemViewType() == TYPE_TEXT;
+            // RecyclerListView also applies this flag to the nested lists when they attach.
+            int type = holder.getItemViewType();
+            return type == TYPE_TEXT || type == TYPE_PRESETS || type == TYPE_ACCENTS;
         }
 
         @Override
@@ -490,11 +554,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     presetsRecyclerView = new RecyclerListView(mContext) {
                         @Override
                         public boolean onInterceptTouchEvent(MotionEvent e) {
-                            if (getParent() != null) {
-                                getParent().requestDisallowInterceptTouchEvent(true);
-                                if (getParent().getParent() != null) {
-                                    getParent().getParent().requestDisallowInterceptTouchEvent(true);
-                                }
+                            if (getParent() != null && getParent().getParent() != null) {
+                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
                             }
                             return super.onInterceptTouchEvent(e);
                         }
@@ -522,11 +583,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     accentsRecyclerView = new RecyclerListView(mContext) {
                         @Override
                         public boolean onInterceptTouchEvent(MotionEvent e) {
-                            if (getParent() != null) {
-                                getParent().requestDisallowInterceptTouchEvent(true);
-                                if (getParent().getParent() != null) {
-                                    getParent().getParent().requestDisallowInterceptTouchEvent(true);
-                                }
+                            if (getParent() != null && getParent().getParent() != null) {
+                                getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
                             }
                             return super.onInterceptTouchEvent(e);
                         }
@@ -557,7 +615,18 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     break;
                 case TYPE_TEXT:
                 default:
-                    view = new TextCell(mContext);
+                    view = new TextCell(mContext) {
+                        @Override
+                        public boolean performAccessibilityAction(int action, android.os.Bundle arguments) {
+                            if (action == AccessibilityNodeInfo.ACTION_CLICK && isEnabled() && getParent() == listView) {
+                                int position = listView.getChildAdapterPosition(this);
+                                if (position == RecyclerView.NO_POSITION) return false;
+                                listView.clickItem(this, position);
+                                return true;
+                            }
+                            return super.performAccessibilityAction(action, arguments);
+                        }
+                    };
                     break;
             }
             return new RecyclerListView.Holder(view);
@@ -698,8 +767,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         private LinearGradient bgGradient;
         private int cachedW = -1, cachedTop = 0, cachedBottom = 0;
         private String cachedEntryId = "";
-        private CharSequence cachedLabel = "";
-        private float cachedLabelWidth;
+        private StaticLayout labelLayout;
 
         private PresetEntry entry;
         private float selectionProgress;
@@ -707,6 +775,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         PresetCardView(Context context) {
             super(context);
+            setFocusable(true);
             setWillNotDraw(false);
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(dp(2.5f));
@@ -715,9 +784,27 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         }
 
         void bind(PresetEntry e) {
+            if (entry == null || !TextUtils.equals(entry.label, e.label)) {
+                labelLayout = StaticLayout.Builder.obtain(e.label, 0, e.label.length(), titlePaint, dp(86) - dp(4))
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                        .setIncludePad(false)
+                        .setMaxLines(2)
+                        .setEllipsize(TextUtils.TruncateAt.END)
+                        .build();
+            }
             this.entry = e;
             updateSelection(false);
             invalidate();
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (entry == null) return;
+            info.setText(entry.label);
+            info.setClassName("android.widget.RadioButton");
+            info.setCheckable(true);
+            info.setChecked(TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id));
         }
 
         void updateSelection(boolean animated) {
@@ -773,8 +860,6 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                 );
                 clipPath.rewind();
                 clipPath.addRoundRect(innerRect, dp(8), dp(8), android.graphics.Path.Direction.CW);
-                cachedLabel = TextUtils.ellipsize(entry.label, titlePaint, Math.max(1, w - dp(4)), TextUtils.TruncateAt.END);
-                cachedLabelWidth = titlePaint.measureText(cachedLabel, 0, cachedLabel.length());
                 cachedW = w;
                 cachedTop = entry.wpTop;
                 cachedBottom = entry.wpBottom;
@@ -824,7 +909,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
             boolean selected = TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id);
             titlePaint.setColor(Theme.getColor(selected ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteGrayText));
-            canvas.drawText(cachedLabel, 0, cachedLabel.length(), (w - cachedLabelWidth) / 2f, dp(116), titlePaint);
+            canvas.save();
+            int labelTop = Math.min(dp(116) - labelLayout.getLineBaseline(0), getMeasuredHeight() - labelLayout.getHeight());
+            canvas.translate((w - labelLayout.getWidth()) / 2f, labelTop);
+            labelLayout.draw(canvas);
+            canvas.restore();
         }
     }
 
@@ -854,9 +943,12 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             AccentDotView dot = (AccentDotView) holder.itemView;
-            int argb = CURATED_ACCENTS[position];
-            dot.setColorArgb(argb);
-            dot.setOnClickListener(v -> onAccentSelected(argb, v));
+            Accent accent = CURATED_ACCENTS[position];
+            String name = getString(accent.label);
+            if (accent.secondary != 0) name += " / " + getString(accent.secondary);
+            dot.setContentDescription(getString(R.string.ColorPickerMainColor) + ": " + name);
+            dot.setColorArgb(accent.argb);
+            dot.setOnClickListener(v -> onAccentSelected(accent.argb, v));
         }
     }
 
@@ -868,6 +960,15 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         AccentDotView(Context context) {
             super(context);
+            setFocusable(true);
+        }
+
+        @Override
+        public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.RadioButton");
+            info.setCheckable(true);
+            info.setChecked(CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb() == accentArgb);
         }
 
         void setColorArgb(int argb) {

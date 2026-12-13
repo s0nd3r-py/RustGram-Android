@@ -131,6 +131,12 @@ jobs:
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
       - name: Verify banner layout and looping lifecycle
         run: python3 Tools/tests/banner_header.py
+      - name: Verify notification swipes and cancellation
+        run: python3 Tools/tests/notification_overlay.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
+      - name: Verify preset selection and catalog search
+        run: python3 Tools/tests/preset_selection.py
+      - name: Verify theme picker scrolling and accessibility
+        run: python3 Tools/tests/theme_scroll.py
       - name: Verify text effects and edit recovery
         run: python3 Tools/tests/chat_effects.py
       - name: Verify chat effect localization inputs
