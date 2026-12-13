@@ -25,6 +25,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -354,9 +355,18 @@ public final class AndroidDependencyCompat {
 
 def download(directory: Path, name: str) -> tuple[str, Path]:
     artifact, expected = ARTIFACTS[name]
-    request = urllib.request.Request(MAVEN + artifact, headers={"User-Agent": "RustGram-CI-dependency-fixture/1"})
-    with urllib.request.urlopen(request, timeout=25) as response:
-        data = response.read(8 * 1024 * 1024 + 1)
+    def fetch(base: str) -> bytes:
+        request = urllib.request.Request(base + artifact, headers={"User-Agent": "RustGram-CI-dependency-fixture/1"})
+        with urllib.request.urlopen(request, timeout=25) as response:
+            return response.read(8 * 1024 * 1024 + 1)
+
+    try:
+        data = fetch(MAVEN)
+    except urllib.error.HTTPError as error:
+        if error.code not in (429, 500, 502, 503, 504):
+            raise
+        print(f"Maven Central HTTP {error.code}, using Google mirror for {name}")
+        data = fetch("https://maven-central.storage-download.googleapis.com/maven2/")
     if len(data) > 8 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != expected:
         raise RuntimeError(f"Fixture size/checksum mismatch: {artifact}")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
