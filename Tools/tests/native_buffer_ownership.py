@@ -10,6 +10,7 @@ JVM so a native abort is a failing child exit, never the expected result.
 
 from pathlib import Path
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -196,8 +197,12 @@ def child(root, classes, library, main_class, case):
 def main():
     # Inspect the actual consuming callsite as well as executing the native consumer.
     cm = (JAVA / "org/telegram/tgnet/ConnectionsManager.java").read_text(encoding="utf-8")
-    if "native_sendRequest(currentAccount, buffer.detach()," not in cm:
-        raise AssertionError("production sendRequest must explicitly detach its consumed buffer")
+    handoff = (r"long address = buffer\.detach\(\);\s*"
+               r"buffer = null; // JNI consumes the detached buffer\.\s*"
+               r"native_sendRequest\(currentAccount, address, flags, datacenterId, "
+               r"connectionType, immediate, requestToken, downloadSize\);")
+    if len(re.findall(handoff, cm)) != 1:
+        raise AssertionError("production sendRequest must detach, relinquish its wrapper and consume that address exactly once")
     with tempfile.TemporaryDirectory(prefix="rustgram-buffer-ownership-") as temp:
         root = Path(temp)
         classes, library = build(root, [Path(__file__).with_suffix("") / "NativeBufferOwnershipTest.java"])

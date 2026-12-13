@@ -8,7 +8,7 @@ Inspected on 2026-12-13 at base commit `d9a026ef6320fce6bcb1bc9a5a61887e14f5643f
 | --- | --- | --- |
 | Static inspection | A manifest entry, navigation route, persisted preference, or implementation hook exists. Route-only and preference-only evidence is identified below. | Performed; no claim of successful execution. |
 | Host / CI execution | A named harness or build ran against an identified revision/artifact with a recorded result. Doubles establish only the behavior they model. | Existing harnesses and workflow definitions inspected; no local builds/tests run and no current CI result retrieved. |
-| Actual device | Observed behavior on a named device, installed package/artifact, account state, and settings. | Blocked: `phone_devices` reported `No Android devices found.` No device behavior verified. |
+| Actual device | Observed behavior on a named device, installed package/artifact, account state, and settings. | Deferred by the user's later instruction to finish software first. Earlier absence of an ADB device is historical; no reconnection or new device pass is authorized in this phase. |
 
 Use [AGENTS.md](../../AGENTS.md) and the [Android device-testing skill](../../.opencode/skills/android-device-testing/SKILL.md). The requested ECC `kotlin-testing` and `android-clean-architecture` guidance informs behavior-focused cases and checks across UI, controller, storage, JNI, and service boundaries; it is not evidence that the app follows a new architecture or passes tests.
 
@@ -74,13 +74,18 @@ The inspected [build workflow][workflow] configures the following checks. Config
 
 ## Device handoff and result record
 
-Run `/phone-connect` with the phone's **current wireless-debugging IP**, **fresh pairing port/code**, and **connection port**; pairing and connection ports can differ. Verify the selected serial with `phone_devices`. Do not reuse a historical address, guess a code, bypass authentication with root, or store the pairing code in documentation/evidence. Continue read-only documentation while connection is unavailable.
+The user subsequently deferred ADB until software and artifacts are ready.
+Do not initiate a connection or request pairing during this phase. When the user
+resumes device acceptance, use the current connection details and the device
+skill; pairing and connection ports can differ. Verify the selected serial and
+never reuse historical addresses, guess codes, bypass authentication or retain
+pairing codes in evidence.
 
 After connection, identify the installed package/version, ABI, Android version and artifact provenance; a matching version label alone does not prove it contains this working tree. Limit this pass to authorized observation/navigation and local previews. No actual authentication, outgoing messages/edits/reactions, calls, purchases, presence/banner publication, plugin execution or bot operations. Avoid unapproved chats because reads, typing and pet/presence connections can happen automatically. Never clear data/cache, reset/import settings, or grant sensitive permissions as smoke-test setup.
 
 Keep the user's theme, banner, customizations, animations, timeout, keep-awake, battery/Doze and connectivity settings. No global animation/power changes are needed by default. Capture exact originals before any necessary, already-authorized temporary change and restore/verify them afterwards, including interrupted runs. Report restoration failures explicitly.
 
-Record each executed case as: **ID/capability · artifact/dirty-tree provenance · host or device/serial/OS/ABI · initial state/settings · input/actions · expected vs observed · passed/failed/blocked/not run · private evidence location · cleanup/restoration**. Keep screenshots, logs, account details and tokens outside Git; only add redacted findings. Current result: static inventory complete; host/CI execution unverified here; all actual-device cases blocked by connection.
+Record each executed case as: **ID/capability · artifact/dirty-tree provenance · host or device/serial/OS/ABI · initial state/settings · input/actions · expected vs observed · passed/failed/blocked/not run · private evidence location · cleanup/restoration**. Keep screenshots, logs, account details and tokens outside Git; only add redacted findings. Current result: static inventory complete; see the revision-specific stabilization record for CI; all actual-device cases remain deferred by the user.
 
 [manifest]: ../../TMessagesProj/src/main/AndroidManifest.xml
 [launch]: ../../TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java

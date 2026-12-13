@@ -246,6 +246,23 @@ about the count or completion of other parent-session workers.
 | ASSET-05 | Parent | Confirm native registry discovery and distinguish definitions from executions | Location API confirms 38 agents including all 30 project profiles, 43 skills and 14 commands including all ten project commands; execution ledger is separate |
 | ASSET-06 | Parent / assigned verifier | Integrate product fixes and inspect current CI/device/coverage results | Separate task; no result inferred from these assets |
 
+The actual dispatched-session index is
+[agent-execution](audits/agent-execution.md). The current integration board
+tracks owned follow-ups separately from installed profiles:
+
+| Task | Owner session | Files / acceptance | State |
+| --- | --- | --- | --- |
+| JNI-01/02/07/08, SS-04/06, runtime startup | Parent; returned native/storage/game owners | Native ownership, SQLite/JNI/game fixtures and locked core in Actions | Integrated in `3cf0141f`; CI pending |
+| SS-01/02/05 recovery | `ses_d9370ecacffebpV73oT7uW40c2` | Migration helper and recovery fixtures; preserve rows, params and recoverable files | Returned; helper/fixtures integrated in `ed3ffcf8`; storage lifecycle shares identity owner's pending commit |
+| SS-03/08 identity | `ses_d934ba5e8ffemarp4o7ZR04TJY` | Vault/storage exports, dispatcher, MessagesStorage/Controller; stale generation rejection and valid caller preservation | Running; sole owner of the two shared message Java files |
+| NET-INT-07 | `ses_d93714b30ffeEY1CkqsQ923OW1` | Java callbacks, request manager and lifecycle fixture; cancellation and cleanup ownership | Correcting RV-NET-06 cleanup/admission and overflow/cancel ordering findings |
+| DEP-COMPAT | `ses_d937ecb16ffe9tbUgmcjuHw0Cp` | OkHttp declaration, compatibility fixture and dependency audit; AAR compile SDK gate | Integrated in `145be375`; CI pending |
+| ECC-PATCH | `ses_d93668ed9ffenKrhGdkUSeNFYN` | External V2 adapter only; patch attribution, native reload/smoke evidence | Returned: 26 adapter tests passed; server reload and live patch attribution pending |
+| RV-NATIVE-05 / RV-CI-07 | `ses_d938c2746ffe9fAyDfw5v14v29` | Read-only native/SQLite/JNI and workflow review | Returned one consuming-callsite fixture blocker, corrected by parent; workflow review returned zero concrete findings; workflow integrated in `2c2edf49` |
+| RV-RECOVERY-04 / RV-IDENTITY-08 | `ses_d9389540effeFHwmAjFhFwx2W8` | Read-only recovery and asynchronous identity review | Recovery findings integrated; two generation propagation/admission findings assigned to identity owner |
+| RV-NET-06 | `ses_d93818889ffeCiO6K4BJiwgHDU` | Read-only native request lifecycle review | Returned two queue/generation findings, assigned to network owner |
+| CI-FINAL | Parent | Workflow, exact-revision gates, APK/native/signature artifacts, merge/publication | Pending complete integration; device remains deferred, coverage not measured |
+
 ## Static acceptance for these assets
 
 Validate JSON and parse all frontmatter as YAML. Require exactly 30 unique

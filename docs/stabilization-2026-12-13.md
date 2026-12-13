@@ -2,6 +2,55 @@
 
 ## Follow-up build scope (pending CI)
 
+The latest completed run for `f4b09aab` is
+[49043762187](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49043762187).
+It failed `verify`: 121 Rust tests passed and two failed. One exposed concurrent
+first initialization building and dropping an unused Tokio runtime from an
+async context; the working patch serializes fallible startup and adds a fresh-cell
+concurrent regression. The other failed the manager lifecycle snapshot assertion
+and now has an isolated actor-lifecycle regression awaiting execution. Wallet,
+Worker, Rust Android output and both NDK
+prerequisites passed; APK assembly was skipped. This run supplies no passing
+evidence for the uncommitted follow-ups.
+
+The current CI definition adds actual Java/native-buffer/SQLite lifecycle,
+file-backed transaction faults, recovery interruption, request callback,
+game-replay, dispatcher identity and JNI writability harnesses. WAMR provenance
+and archives are checked on both ARM release ABIs and separately on x86/x86_64.
+The configured checks remain **NOT RUN** until a complete revision is pushed.
+Coverage is **not measured**; device acceptance remains deferred by the user.
+
+Independent integration review also found that OkHttp 5.5.1's Android AAR
+requires compile SDK 37, while the project uses 36. Commit `145be375` retains
+5.4.0, with AAR metadata checks added alongside JVM compatibility
+fixtures. The upstream certificate-distrust safeguard remains outstanding.
+Recovery review found obsolete table names and default `params` shadowing the
+original row. Commit `ed3ffcf8` repairs selection and adds production-extraction
+fixtures; the storage lifecycle integration reloads persisted fields and treats
+a successfully reopened original backup as usable. Runtime verification remains
+pending. Trusted-main signing now requires the existing keystore secret and
+checks the published certificate digest on app and optional-runtime APKs;
+it must fail instead of generating a replacement production key.
+
+Final read-only review returned zero additional native/SQLite/JNI defects after
+the consuming-send fixture was aligned with the detached-address handoff. The
+workflow/WAMR/signing review also returned zero confirmed concrete findings;
+the workflow is integrated in `2c2edf49`. These are static findings, not build
+or archive/signature verification. Network review found cleanup/admission and
+overflow/cancel ordering races. Identity review found lost generations across
+update continuations and valid pre-open work retaining zero tokens. Assigned
+owners are correcting these paths with focused regressions before the complete
+revision is pushed.
+
+The external ECC V2/Bionic adapter now supports native multi-file patch
+attribution. Its owner observed four failures among the six initial targeted
+regressions and then 26 passing adapter/Memory Vault tests. These are OpenCode
+adapter checks, not RustGram application tests. The correctly encoded location
+registry reported `ecc-hooks` active; an earlier empty registry snapshot did
+not reproduce. Loading the new attribution source and observing one real patch
+remain pending a safe server-wide reload after active owners finish. Global
+provider settings and credentials were not changed by this follow-up.
+
 The core now gates its host-only UniFFI generator behind `bindgen-cli` and
 builds only the library for Android. Runtime UniFFI disables default metadata
 and the unused Tokio bridge; direct Tokio enables only runtime, networking,

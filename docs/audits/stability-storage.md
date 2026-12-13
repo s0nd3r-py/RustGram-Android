@@ -5,6 +5,28 @@ Date: 2026-12-13. Inspected HEAD:
 This is a source audit, not a runtime verification record. The findings below
 describe existing behavior; they do not establish which revision introduced it.
 
+## Integration disposition
+
+The sections below preserve the audited snapshot and reproducer rationale.
+SS-04 and SS-06 have source repairs and focused regressions integrated in
+`3cf0141f`; execution remains pending. SS-01/02/05 recovery and transaction
+patches include migration/fixtures in `ed3ffcf8` and the storage-owner lifecycle
+integration. Independent review found
+two additional blockers: obsolete recovery table names do not match
+`createTables()`, and the seeded default `params` row suppresses preservation
+of sync/secret parameters. The source now uses current table names, replaces
+the seeded params row, reloads persisted values after reset, and asserts those
+outcomes in the production-extraction fixture. Runtime acceptance remains pending.
+
+SS-03/08 identity and persistence, and SS-07 callback cleanup, remain owned
+integration work. Follow-up review found cleanup/admission and overflow/cancel
+ordering races in the native request queue, plus generation loss across update
+continuations and valid pre-open work retaining zero tokens. Assigned owners
+are correcting those concrete paths before CI. The authoritative exact-revision CI record lives in
+[stabilization](../stabilization-2026-12-13.md). Source changes and configured
+CI targets do not establish a passing run. Coverage is **not measured** and
+device acceptance remains deferred by the user.
+
 ## Evidence and scope
 
 Only this document and

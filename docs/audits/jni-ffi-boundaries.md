@@ -13,6 +13,21 @@ OCR, OpenGL intro rendering, or arbitrary concurrent Java access to native memor
 No tests, builds, benchmarks, device checks, commits, or pushes were performed.
 Regression cases below are designs for the integrating session and CI.
 
+## Integration status
+
+The findings describe the audited snapshot; they are not a claim that the
+current source still contains each defect. The parent integrated JNI-03/04/05/06
+in `f4b09aab` and JNI-01/02/07/08 in `3cf0141f`. Native-buffer ownership and
+SQLite lifecycle use the production Java wrappers and native implementations;
+the dedicated image and writability harnesses exercise their selected exports.
+The transaction follow-up also adds real file-backed busy-COMMIT cases.
+
+The latest run for `f4b09aab` failed in the earlier Rust-core step, so it did not
+execute the new image boundary harness. The follow-up harnesses and Android
+integration remain **NOT RUN** at this recording point. No source-only repair
+is labeled runtime-verified, and coverage is **not measured**. See
+[stabilization](../stabilization-2026-12-13.md) for exact revision/run evidence.
+
 The actual ECC `rust-patterns`, `rust-testing`, and `security-review` skills were
 read from `../setup-sources/everything-claude-code/skills/<name>/SKILL.md`, relative
 to the repository root. Their ownership, input-validation, and testing guidance
