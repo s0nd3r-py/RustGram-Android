@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 
 import org.telegram.messenger.DispatchQueue;
+import me.s0nd3r.rustgram.core.RustMediaAlgorithmsJni;
 
 /** The white die-cut outline of a wallet card sticker, built off the main thread. */
 final class WalletStickerOutline {
@@ -29,6 +30,20 @@ final class WalletStickerOutline {
 
     /** Puts {@code src} (non-premultiplied ARGB, SIZE×SIZE) over its white outline into {@code out}. */
     static void compose(int[] src, int[] out, int[] alpha, int[] line) {
+        final int pixels = SIZE * SIZE;
+        if (src == null || out == null || alpha == null || line == null
+                || src.length < pixels || out.length < pixels || alpha.length < pixels
+                || line.length < SIZE) {
+            return;
+        }
+        if (RustMediaAlgorithmsJni.composeStickerOutline(src, out, alpha, line)) {
+            return;
+        }
+        composeJava(src, out, alpha, line);
+    }
+
+    /** Compatibility fallback retained for missing native symbols and invalid JNI buffers. */
+    private static void composeJava(int[] src, int[] out, int[] alpha, int[] line) {
         final int n = SIZE;
         // rows: distance to the nearest opaque pixel, capped at CAP
         for (int y = 0; y < n; y++) {

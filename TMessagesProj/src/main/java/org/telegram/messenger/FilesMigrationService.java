@@ -30,9 +30,12 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.StickerImageView;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.stream.Stream;
 
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
@@ -110,17 +113,32 @@ public class FilesMigrationService extends Service {
         File oldPath = new File(path, "Telegram");
 
         totalFilesCount = getFilesCount(oldPath);
+        movedFilesCount = 0;
 
         long moveStart = System.currentTimeMillis();
-        if (oldPath.canRead() && oldPath.canWrite()) {
-            moveDirectory(oldPath, telegramPath);
-        }
+        SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
+        FileMigrationStage1.Result result = FileMigrationStage1.migrate(oldPath, telegramPath,
+                new FileMigrationStage1.Listener() {
+                    @Override
+                    public void onFileMoved() {
+                        movedFilesCount++;
+                        updateProgress();
+                    }
+
+                    @Override
+                    public void onError(Exception error) {
+                        FileLog.e(error, false);
+                    }
+                }, (source, target) -> {
+                    Files.move(source, target);
+                    if (!Files.notExists(source, LinkOption.NOFOLLOW_LINKS)
+                            || !Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                        throw new IOException("File move could not be confirmed: " + source);
+                    }
+                }, () -> sharedPreferences.edit().putBoolean("migration_to_scoped_storage_finished", true).apply());
         long dt = System.currentTimeMillis() - moveStart;
 
         FileLog.d("move time = " + dt);
-
-        SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
-        sharedPreferences.edit().putBoolean("migration_to_scoped_storage_finished", true).apply();
     }
 
     private int getFilesCount(File source) {
@@ -139,40 +157,6 @@ public class FilesMigrationService extends Service {
             }
         }
         return count;
-    }
-
-    private void moveDirectory(File source, File target) {
-        if (!source.exists() || (!target.exists() && !target.mkdir())) {
-            return;
-        }
-        try (Stream<Path> files = Files.list(source.toPath())) {
-            files.forEach(path -> {
-                File dest = new File(target, path.getFileName().toString());
-                if (Files.isDirectory(path)) {
-                    moveDirectory(path.toFile(), dest);
-                } else {
-                    try {
-                        Files.move(path, dest.toPath());
-                    } catch (Exception e) {
-                        FileLog.e(e, false);
-                        try {
-                            path.toFile().delete();
-                        } catch (Exception e1) {
-                            FileLog.e(e1);
-                        }
-                    }
-                    movedFilesCount++;
-                    updateProgress();
-                }
-            });
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-        try {
-            source.delete();
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
     }
 
     long lastUpdateTime;
@@ -326,5 +310,97 @@ public class FilesMigrationService extends Service {
             stopForeground(true);
         } catch (Throwable ignore) {}
         stopSelf();
+    }
+}
+
+/** Pure Java tree-move logic kept alongside the Android service for host tests. */
+final class FileMigrationStage1 {
+
+    interface MoveAction {
+        void move(Path source, Path target) throws IOException;
+    }
+
+    interface Listener {
+        void onFileMoved();
+        void onError(Exception error);
+    }
+
+    static final class Result {
+        final boolean successful;
+        final int movedFiles;
+
+        Result(boolean successful, int movedFiles) {
+            this.successful = successful;
+            this.movedFiles = movedFiles;
+        }
+    }
+
+    private FileMigrationStage1() {
+    }
+
+    static Result migrate(File source, File target, Listener listener, MoveAction moveAction, Runnable onSuccess) {
+        if (!source.exists()) {
+            onSuccess.run();
+            return new Result(true, 0);
+        }
+        if (!source.canRead() || !source.canWrite()) {
+            return new Result(false, 0);
+        }
+        if (target.exists() ? !target.isDirectory() : !target.mkdir()) {
+            return new Result(false, 0);
+        }
+
+        List<Path> sourceDirectories = new ArrayList<>();
+        int[] movedFiles = new int[1];
+        boolean successful = moveContents(source, target, sourceDirectories, listener, moveAction, movedFiles);
+        if (!successful) {
+            return new Result(false, movedFiles[0]);
+        }
+
+        // Retain every source directory after any partial failure. Once all
+        // contents moved successfully, delete empty source directories deepest
+        // first; retries therefore need only process the remaining source tree.
+        for (int i = sourceDirectories.size() - 1; i >= 0; i--) {
+            try {
+                Files.delete(sourceDirectories.get(i));
+            } catch (Exception error) {
+                listener.onError(error);
+                return new Result(false, movedFiles[0]);
+            }
+        }
+        onSuccess.run();
+        return new Result(true, movedFiles[0]);
+    }
+
+    private static boolean moveContents(File source, File target, List<Path> sourceDirectories,
+            Listener listener, MoveAction moveAction, int[] movedFiles) {
+        if (!source.isDirectory() || (target.exists() ? !target.isDirectory() : !target.mkdir())) {
+            return false;
+        }
+        sourceDirectories.add(source.toPath());
+        boolean successful = true;
+        try (Stream<Path> files = Files.list(source.toPath())) {
+            for (Path path : (Iterable<Path>) files::iterator) {
+                File destination = new File(target, path.getFileName().toString());
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                    successful &= moveContents(path.toFile(), destination, sourceDirectories, listener, moveAction, movedFiles);
+                } else {
+                    try {
+                        // MoveAction returns only after source absence and target
+                        // presence were verified by the service's Files.move.
+                        moveAction.move(path, destination.toPath());
+                        movedFiles[0]++;
+                        listener.onFileMoved();
+                    } catch (Exception error) {
+                        listener.onError(error);
+                        successful = false;
+                    }
+                }
+            }
+        } catch (Exception error) {
+            listener.onError(error);
+            successful = false;
+        }
+        return successful;
     }
 }

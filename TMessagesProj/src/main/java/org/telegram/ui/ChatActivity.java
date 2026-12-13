@@ -19461,7 +19461,7 @@ public class ChatActivity extends BaseFragment implements
                                 cell.drawCompactScrimBackground(canvas, scrimViewProgress);
                             }
                             child.draw(canvas);
-                            if (cell != null) {
+                            if (cell != null && !cell.isCompactMode()) {
                                 ImageReceiver cellAvatar = cell.getAvatarImage();
                                 if (cellAvatar != null && cellAvatar.hasBitmapImage() && cellAvatar.getVisible()) {
                                     canvas.save();
@@ -19498,7 +19498,7 @@ public class ChatActivity extends BaseFragment implements
                                             }
                                         }
                                         int avSize = dp(28);
-                                        float ax = Math.max(dp(10), cell.getBackgroundDrawableLeft() + dp(4));
+                                        float ax = dp(scrimMsg.isRepostPreview ? 15 : 6);
                                         float ay = cell.getBackgroundDrawableTop() >= avSize + dp(8)
                                                 ? cell.getBackgroundDrawableTop() - avSize - dp(4)
                                                 : Math.max(dp(4), child.getMeasuredHeight() - avSize - dp(4));

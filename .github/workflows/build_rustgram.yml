@@ -52,6 +52,16 @@ jobs:
           cargo test --locked --lib
           cargo check --locked --all-targets
           cargo check --locked --features bindgen-cli --bin uniffi-bindgen
+      - name: Compare Rust migration with Java and Build 179
+        run: |
+          git fetch --no-tags --depth=1 origin d9340160cb516403261a020756f3dfab68fc5c82
+          for suite in files_migration_stage1 rust_unicode_stage2 stage3/dialog_rules_differential \
+              file_expiration_stage4 file_queue_stage4 audio_stage5_differential stage6_differential \
+              stage7_differential stage7_charts stage8_formats stage9_cache_read; do
+            echo "::group::$suite"
+            python3 "Tools/tests/$suite.py"
+            echo '::endgroup::'
+          done
       - name: Compare offline tgnet queue footprint
         run: python3 Tools/benchmarks/tgnet_queue.py
       - name: Run Clippy on the locked Rust core

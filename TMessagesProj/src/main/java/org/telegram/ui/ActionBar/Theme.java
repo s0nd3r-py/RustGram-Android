@@ -76,6 +76,7 @@ import androidx.core.math.MathUtils;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import me.s0nd3r.rustgram.core.RustFormatsStage8;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Bitmaps;
@@ -7814,80 +7815,42 @@ public class Theme {
     }
 
     public static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink, boolean monetAmoled) {
-        FileInputStream stream = null;
         SparseIntArray stringMap = new SparseIntArray();
+        RustFormatsStage8.AtthemeFile parsed = null;
         try {
-            byte[] bytes = new byte[1024];
-            int currentPosition = 0;
             if (assetName != null) {
                 file = getAssetFile(assetName);
             }
-            stream = new FileInputStream(file);
-            int idx;
-            int read;
-            boolean finished = false;
-            int wallpaperFileOffset = -1;
-            while ((read = stream.read(bytes)) != -1) {
-                int previousPosition = currentPosition;
-                int start = 0;
-                for (int a = 0; a < read; a++) {
-                    if (bytes[a] == '\n') {
-                        int len = a - start + 1;
-                        String line = new String(bytes, start, len - 1);
-                        if (line.startsWith("WLS=")) {
-                            if (wallpaperLink != null && wallpaperLink.length > 0) {
-                                wallpaperLink[0] = line.substring(4);
-                            }
-                        } else if (line.startsWith("WPS")) {
-                            wallpaperFileOffset = currentPosition + len;
-                            finished = true;
-                            break;
-                        } else {
-                            if ((idx = line.indexOf('=')) != -1) {
-                                String key = line.substring(0, idx);
-                                String param = line.substring(idx + 1).trim();
-                                int value;
-                                if (param.length() > 0 && param.charAt(0) == '#') {
-                                    try {
-                                        value = Color.parseColor(param);
-                                    } catch (Exception ignore) {
-                                        value = Utilities.parseInt(param);
-                                    }
-                                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (param.startsWith("a") || param.startsWith("n") || param.startsWith("monet"))) {
-                                    value = MonetHelper.getColor(param, monetAmoled);
-                                } else {
-                                    value = Utilities.parseInt(param);
-                                }
-                                int keyFromString = ThemeColors.stringKeyToInt(key);
-                                if (keyFromString >= 0) {
-                                    stringMap.put(keyFromString, value);
-                                }
-                            }
+            parsed = RustFormatsStage8.parse(file);
+            for (RustFormatsStage8.AtthemeLine line : parsed.getLines()) {
+                if (line.isWallpaperLink()) {
+                    if (wallpaperLink != null && wallpaperLink.length > 0) {
+                        wallpaperLink[0] = line.getValue();
+                    }
+                } else if (!line.isWallpaperMarker() && line.hasAssignment()) {
+                    String param = line.getValue().trim();
+                    int value;
+                    if (param.length() > 0 && param.charAt(0) == '#') {
+                        try {
+                            value = Color.parseColor(param);
+                        } catch (Exception ignore) {
+                            value = Utilities.parseInt(param);
                         }
-                        start += len;
-                        currentPosition += len;
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (param.startsWith("a") || param.startsWith("n") || param.startsWith("monet"))) {
+                        value = MonetHelper.getColor(param, monetAmoled);
+                    } else {
+                        value = Utilities.parseInt(param);
+                    }
+                    int keyFromString = ThemeColors.stringKeyToInt(line.getKey());
+                    if (keyFromString >= 0) {
+                        stringMap.put(keyFromString, value);
                     }
                 }
-                if (previousPosition == currentPosition) {
-                    break;
-                }
-                stream.getChannel().position(currentPosition);
-                if (finished) {
-                    break;
-                }
             }
-            stringMap.put(key_wallpaperFileOffset, wallpaperFileOffset);
         } catch (Throwable e) {
             FileLog.e(e);
-        } finally {
-            try {
-                if (stream != null) {
-                    stream.close();
-                }
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
         }
+        stringMap.put(key_wallpaperFileOffset, parsed == null ? -1 : parsed.getWallpaperFileOffset());
         return stringMap;
     }
 

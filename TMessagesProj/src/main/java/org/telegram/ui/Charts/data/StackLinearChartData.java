@@ -49,6 +49,8 @@ public class StackLinearChartData extends ChartData {
         int n = lines.get(0).y.length;
         int k = lines.size();
 
+        // This runs after the optional language filtering above. Do not reuse the
+        // pre-filter native sum: the original Java code sums the retained lines only.
         ySum = new long[n];
         for (int i = 0; i < n; i++) {
             ySum[i] = 0;
@@ -111,6 +113,11 @@ public class StackLinearChartData extends ChartData {
     @Override
     protected void measure() {
         super.measure();
+        if (nativeSimplifiedY != null) {
+            simplifiedY = nativeSimplifiedY;
+            simplifiedSize = nativeSimplifiedSize;
+            return;
+        }
         simplifiedSize = 0;
         int n = xPercentage.length;
         int nl = lines.size();

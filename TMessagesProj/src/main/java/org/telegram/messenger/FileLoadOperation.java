@@ -553,6 +553,11 @@ public class FileLoadOperation {
         if (ranges == null || end < start) {
             return;
         }
+        long[] nativeResult = computeMissingRangesBatch(ranges, 0, start, end);
+        if (nativeResult != null) {
+            applyMissingRangesBatch(ranges, nativeResult);
+            return;
+        }
         int count = ranges.size();
         Range range;
         boolean modified = false;
@@ -591,38 +596,111 @@ public class FileLoadOperation {
 
     }
 
+    private static volatile java.lang.reflect.Method fileRangesStageCompute;
+    private static volatile boolean fileRangesStageDisabled;
+    private static final int MIN_NATIVE_RANGE_COUNT = 64;
+
+    private long[] computeMissingRangesBatch(ArrayList<Range> ranges, int operation, long start, long end) {
+        // Tiny maps are cheaper to scan in Java; don't pay for an array copy,
+        // JNI marshalling and a result allocation for the common case.
+        if (ranges.size() < MIN_NATIVE_RANGE_COUNT || fileRangesStageDisabled) {
+            return null;
+        }
+        try {
+            long[] encoded = new long[ranges.size() * 2];
+            for (int i = 0; i < ranges.size(); i++) {
+                Range range = ranges.get(i);
+                encoded[i * 2] = range.start;
+                encoded[i * 2 + 1] = range.end;
+            }
+            java.lang.reflect.Method method = fileRangesStageCompute;
+            if (method == null) {
+                synchronized (FileLoadOperation.class) {
+                    method = fileRangesStageCompute;
+                    if (method == null) {
+                        Class<?> bridge = Class.forName("org.telegram.messenger.FileRangesStage1");
+                        method = bridge.getDeclaredMethod("compute", long[].class, int.class,
+                                long.class, long.class, long.class, long.class);
+                        method.setAccessible(true);
+                        fileRangesStageCompute = method;
+                    }
+                }
+            }
+            return (long[]) method.invoke(null, encoded, operation, start, end, totalBytesCount, downloadedBytes);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+            fileRangesStageDisabled = true;
+            return null;
+        }
+    }
+
+    private static void applyMissingRangesBatch(ArrayList<Range> ranges, long[] result) {
+        int count = (int) result[2];
+        ranges.clear();
+        for (int i = 0; i < count; i++) {
+            ranges.add(new Range(result[3 + i * 2], result[4 + i * 2]));
+        }
+    }
+
+    private static Boolean validateMissingRangesBatch(ArrayList<Range> ranges, long totalBytes, long tempLength) {
+        if (ranges.size() < MIN_NATIVE_RANGE_COUNT || fileRangesStageDisabled) {
+            return null;
+        }
+        try {
+            long[] encoded = new long[ranges.size() * 2];
+            for (int i = 0; i < ranges.size(); i++) {
+                Range range = ranges.get(i);
+                encoded[i * 2] = range.start;
+                encoded[i * 2 + 1] = range.end;
+            }
+            java.lang.reflect.Method method = Class.forName("org.telegram.messenger.FileRangesStage1")
+                    .getDeclaredMethod("validatePersistedMissingRanges", long[].class, long.class, long.class);
+            method.setAccessible(true);
+            return (Boolean) method.invoke(null, encoded, totalBytes, tempLength);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
+            fileRangesStageDisabled = true;
+            return null;
+        }
+    }
+
     long totalTime;
 
     private void addPart(ArrayList<Range> ranges, long start, long end, boolean save) {
         if (ranges == null || end < start) {
             return;
         }
-        boolean modified = false;
-        int count = ranges.size();
-        Range range;
-        for (int a = 0; a < count; a++) {
-            range = ranges.get(a);
-            if (start <= range.start) {
-                if (end >= range.end) {
-                    ranges.remove(a);
-                    modified = true;
-                    break;
-                } else if (end > range.start) {
-                    range.start = end;
-                    modified = true;
-                    break;
-                }
-            } else {
-                if (end < range.end) {
-                    Range newRange = new Range(range.start, start);
-                    ranges.add(0, newRange);
-                    modified = true;
-                    range.start = end;
-                    break;
-                } else if (start < range.end) {
-                    range.end = start;
-                    modified = true;
-                    break;
+        long[] nativeResult = computeMissingRangesBatch(ranges, 1, start, end);
+        boolean modified;
+        if (nativeResult != null) {
+            modified = nativeResult[1] != 0;
+            applyMissingRangesBatch(ranges, nativeResult);
+        } else {
+            modified = false;
+            int count = ranges.size();
+            Range range;
+            for (int a = 0; a < count; a++) {
+                range = ranges.get(a);
+                if (start <= range.start) {
+                    if (end >= range.end) {
+                        ranges.remove(a);
+                        modified = true;
+                        break;
+                    } else if (end > range.start) {
+                        range.start = end;
+                        modified = true;
+                        break;
+                    }
+                } else {
+                    if (end < range.end) {
+                        Range newRange = new Range(range.start, start);
+                        ranges.add(0, newRange);
+                        modified = true;
+                        range.start = end;
+                        break;
+                    } else if (start < range.end) {
+                        range.end = start;
+                        modified = true;
+                        break;
+                    }
                 }
             }
         }
@@ -692,6 +770,7 @@ public class FileLoadOperation {
                 }
             }
         }
+
     }
 
     private void notifyStreamListeners() {
@@ -745,6 +824,8 @@ public class FileLoadOperation {
                 return Math.min(length, Math.max(downloadedBytes - offset, 0));
             }
         } else {
+            // This method is used by stream reads. Keep its small, local scan
+            // rather than allocating/copying the full range map across JNI.
             int count = ranges.size();
             Range range;
             Range minRange = null;
@@ -1224,14 +1305,19 @@ public class FileLoadOperation {
                             Collections.sort(notLoadedBytesRanges, (a, b) -> Long.compare(a.start, b.start));
                             long previousEnd = 0;
                             long tempLength = cacheFileTemp.length();
+                            Boolean nativeValidation = validateMissingRangesBatch(notLoadedBytesRanges, totalBytesCount, tempLength);
+                            if (Boolean.FALSE.equals(nativeValidation)) {
+                                throw new java.io.IOException("Inconsistent download range map");
+                            }
                             for (Range range : notLoadedBytesRanges) {
-                                if (range.start < previousEnd || (range.start > previousEnd && range.start > tempLength)) {
+                                if (nativeValidation == null && (range.start < previousEnd
+                                        || (range.start > previousEnd && range.start > tempLength))) {
                                     throw new java.io.IOException("Inconsistent download range map");
                                 }
                                 notRequestedBytesRanges.add(new Range(range.start, range.end));
                                 previousEnd = range.end;
                             }
-                            if (previousEnd < totalBytesCount && tempLength < totalBytesCount) {
+                            if (nativeValidation == null && previousEnd < totalBytesCount && tempLength < totalBytesCount) {
                                 throw new java.io.IOException("Missing download tail");
                             }
                         }

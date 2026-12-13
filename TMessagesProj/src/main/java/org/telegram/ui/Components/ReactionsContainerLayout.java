@@ -2175,7 +2175,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 if (particles == null) {
                     particles = new StarsReactionsSheet.Particles(StarsReactionsSheet.Particles.TYPE_RADIAL, SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_HIGH ? 45 : 18);
                 }
-            } else if ((type == TYPE_STICKER_SET_EMOJI || me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack()) && react != null && react.emojicon != null) {
+            } else if (react != null && react.emojicon != null && !react.isEffect
+                    && (type == TYPE_STICKER_SET_EMOJI || me.s0nd3r.rustgram.core.RustEmojiManager.hasActiveCustomPack())) {
                 enterImageView.setVisibility(View.GONE);
                 loopImageView.setVisibility(View.VISIBLE);
                 switchedToLoopView = true;
