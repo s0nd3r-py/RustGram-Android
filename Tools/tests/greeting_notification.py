@@ -25,9 +25,11 @@ public class Context {
     "android/app/NotificationChannel.java": """
 package android.app;
 public class NotificationChannel {
-    private final String id; private final int importance; public boolean showBadge = true;
-    public NotificationChannel(String id, CharSequence name, int importance) { this.id = id; this.importance = importance; }
+    private final String id; private final int importance; private CharSequence name; public boolean showBadge = true;
+    public NotificationChannel(String id, CharSequence name, int importance) { this.id = id; this.name = name; this.importance = importance; }
     public String getId() { return id; }
+    public CharSequence getName() { return name; }
+    public void setName(CharSequence value) { name = value; }
     public int getImportance() { return importance; }
     public void setShowBadge(boolean value) { showBadge = value; }
 }
@@ -90,10 +92,11 @@ public final class GreetingNotificationTest {
         NotificationManager manager = context.manager;
         GreetingNotification.show(context);
         Notification notification = manager.notifications.get("rustgram_greeting4902");
-        check(notification != null && "(^o^)<3:-):3:O:38-)".equals(notification.text), "show the exact app message");
+        check(notification != null && "🙂".equals(notification.text), "show a single consistent smiley");
         check(notification.ongoing && notification.silent && notification.icon == 7, "ongoing, quiet, app-branded notification");
         check(notification.deleteIntent != null, "dismissal callback restores the notification");
         check(manager.channels.get("rustgram_greeting").getImportance() == NotificationManager.IMPORTANCE_LOW, "low-importance channel");
+        check("RustGram".contentEquals(manager.channels.get("rustgram_greeting").getName()), "use an app name for the notification channel");
         check(!manager.channels.get("rustgram_greeting").showBadge, "no app badge");
         GreetingNotification.show(context);
         check(manager.notifications.size() == 1 && manager.notifyCalls == 2, "repost updates one stable notification");
@@ -111,9 +114,16 @@ public final class GreetingNotificationTest {
         GreetingNotification.show(context);
         check(manager.notifyCalls == callbacks + 1, "respect app-level notification setting");
         manager.enabled = true;
+        manager.channels.put("rustgram_greeting", new NotificationChannel("rustgram_greeting", "(^o^)<3:-):3:O:38-)", NotificationManager.IMPORTANCE_LOW));
+        GreetingNotification.show(context);
+        check("RustGram".contentEquals(manager.channels.get("rustgram_greeting").getName()), "rename the old app-created channel");
+        check(manager.notifyCalls == callbacks + 2, "restore after migrating the old channel name");
+        manager.channels.put("rustgram_greeting", new NotificationChannel("rustgram_greeting", "My custom channel", NotificationManager.IMPORTANCE_LOW));
+        GreetingNotification.show(context);
+        check("My custom channel".contentEquals(manager.channels.get("rustgram_greeting").getName()), "preserve a user-renamed channel");
         manager.channels.put("rustgram_greeting", new NotificationChannel("rustgram_greeting", "test", NotificationManager.IMPORTANCE_NONE));
         GreetingNotification.show(context);
-        check(manager.notifyCalls == callbacks + 1, "respect a disabled greeting channel");
+        check(manager.notifyCalls == callbacks + 3, "respect a disabled greeting channel");
 
         Build.VERSION.SDK_INT = 25;
         context = new Context();
