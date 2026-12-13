@@ -1544,7 +1544,8 @@ public class ImageLoader {
                             }
                         }
                         if (image == null) {
-                            if (canDeleteFile && (cacheFileFinal.length() == 0 || cacheImage.filter == null)) {
+                            if (canDeleteFile && (cacheFileFinal.length() == 0 || cacheImage.filter == null ||
+                                    isUnreadableCachedAvatar(cacheFileFinal))) {
                                 cacheFileFinal.delete();
                             }
                         } else {
@@ -1617,6 +1618,36 @@ public class ImageLoader {
                 } else {
                     onPostExecute(image != null ? new BitmapDrawable(image) : null);
                 }
+            }
+        }
+
+        private boolean isUnreadableCachedAvatar(File file) throws java.io.IOException {
+            ImageLocation avatar = cacheImage.imageLocation;
+            if (cacheImage.type != ImageReceiver.TYPE_IMAGE || avatar.photoPeer == null ||
+                    (avatar.photoPeerType != ImageLocation.TYPE_SMALL && avatar.photoPeerType != ImageLocation.TYPE_BIG) ||
+                    avatar.location == null || avatar.path != null || avatar.isEncrypted() || cacheImage.encryptionKeyPath != null) {
+                return false;
+            }
+            File cache = FileLoader.checkDirectory(FileLoader.MEDIA_DIR_CACHE);
+            String name = avatar.location.volume_id + "_" + avatar.location.local_id + ".jpg";
+            if (cache == null || !file.equals(new File(cache, name)) || !file.isFile()) {
+                return false;
+            }
+
+            // Other sizes share this file. Recheck the current header in case the
+            // file was replaced or only the sampled bitmap allocation failed.
+            long length = file.length();
+            long modified = file.lastModified();
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (FileInputStream input = new FileInputStream(file)) {
+                BitmapFactory.decodeStream(input, null, bounds);
+            }
+            if (bounds.outWidth > 0 || bounds.outHeight > 0 || file.length() != length || file.lastModified() != modified) {
+                return false;
+            }
+            synchronized (sync) {
+                return !isCancelled;
             }
         }
 
