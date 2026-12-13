@@ -18,6 +18,7 @@ public final class LocalDialogPinsTest {
     check("12,13,14".equals(pins.encode()), "malformed entries do not corrupt storage");
     check(pins.set(20, true) && pins.contains(20), "new pin is added");
     check(pins.set(20, false) && !pins.contains(20), "local pin can be removed");
+    check(pins.set(20, true) && pins.set(20, false) && !pins.contains(20), "unpin is not swallowed by a no-op check");
     pins.swap(12, 14);
     check("14,13,12".equals(pins.encode()), "order survives a drag");
     ArrayList<Long> rows = new ArrayList<>(Arrays.asList(99L, 12L, 13L, 14L, 88L));

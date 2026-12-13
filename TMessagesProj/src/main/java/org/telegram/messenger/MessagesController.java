@@ -17625,7 +17625,13 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public boolean pinDialog(long dialogId, boolean pin, TLRPC.InputPeer peer, long taskId) {
         TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
-        if (dialog == null || dialog.pinned == pin) {
+        if (dialog == null) {
+            return false;
+        }
+        if (!dialog.pinned && isLocalPin(dialog)) {
+            return pin || setLocalPin(dialogId, false);
+        }
+        if (dialog.pinned == pin) {
             return dialog != null;
         }
         int folderId = dialog.folder_id;
