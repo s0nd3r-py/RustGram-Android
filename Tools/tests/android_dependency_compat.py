@@ -2,14 +2,16 @@
 """CI-only JDK 17 fixtures: python3 Tools/tests/android_dependency_compat.py
 
 Uses Python's standard library, javac/java/keytool and checksum-pinned Maven
-jars in RUNNER_TEMP. No app/Gradle/Rust build, bots, tokens, messages, app data,
+JARs/AARs in RUNNER_TEMP. No app/Gradle/Rust build, bots, tokens, messages, app data,
 public TLS endpoints, permissive trust managers, or vulnerability payloads.
 
 Rhino 1.7.15 is the retained API-24 production baseline. 1.9.3 is a HOST-ONLY
 candidate: upstream's Android integration requires API 26. These fixtures model
 the interpreted ES6/javaToJS/Function.call boundary, not the production Kotlin
-runtime or Android's D8/R8/ART behavior. OkHttp uses its JVM variant, not the
-Android trust provider. See the dependency audit's maintenance amendment.
+runtime or Android's D8/R8/ART behavior. OkHttp 5.4.0 uses its JVM variant, not
+the Android trust provider. Android AAR metadata also gates minCompileSdk against
+both consumers; 5.5.1 is metadata-only and remains blocked by 37 > 36.
+See the dependency audit's maintenance amendment.
 """
 
 import argparse
@@ -28,6 +30,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 MAVEN = "https://repo.maven.apache.org/maven2/"
+SDK_CONSUMERS = ("TMessagesProj/build.gradle", "TMessagesProj_App/build.gradle")
+AAR_METADATA = "META-INF/com/android/build/gradle/aar-metadata.properties"
 # JVM POM minimum: Kotlin 2.1.21; Android variant minimum: 2.2.21.
 # Exercise the current project's 2.3.21 stdlib without changing its plugin or
 # Python API2 retention rules. This is not the resolved Android dependency graph.
@@ -41,12 +45,20 @@ ARTIFACTS = {
         "9c10e8b14d3bc777093d115dd2899b05e831d810efc8bd00aaa55f7812d0fb8f",
     ),
     "okhttp": (
-        "com/squareup/okhttp3/okhttp-jvm/5.5.1/okhttp-jvm-5.5.1.jar",
-        "4039527bd1f2e40b66e20b0e52c689cf56074b938ea02678141495f5160f1047",
+        "com/squareup/okhttp3/okhttp-jvm/5.4.0/okhttp-jvm-5.4.0.jar",
+        "b15e605ca0a4b12c62ea7f657dad413c236c947e875854767349cdbe20df473c",
+    ),
+    "okhttp-android": (
+        "com/squareup/okhttp3/okhttp-android/5.4.0/okhttp-android-5.4.0.aar",
+        "0e9cbf6c7c373a5f0b0cde7f773185eb69b485faa19f76bcfab3310badbda901",
+    ),
+    "okhttp-android-candidate": (
+        "com/squareup/okhttp3/okhttp-android/5.5.1/okhttp-android-5.5.1.aar",
+        "ce00fd7751cf7e4f28ba73a0287b3cc0c62b8b83f038e428592eeef189513ee1",
     ),
     "okio": (
-        "com/squareup/okio/okio-jvm/3.18.1/okio-jvm-3.18.1.jar",
-        "b97b640557a650d15411f2be29aef558c4e422a83653cb18ba494311dbed18be",
+        "com/squareup/okio/okio-jvm/3.17.0/okio-jvm-3.17.0.jar",
+        "3b13dcc3e1573047c2d507fc4f7fcb0bb0cbcd9d395da21d20e09406e2cd6a73",
     ),
     "kotlin": (
         "org/jetbrains/kotlin/kotlin-stdlib/2.3.21/kotlin-stdlib-2.3.21.jar",
@@ -358,6 +370,39 @@ def download(directory: Path, name: str) -> tuple[str, Path]:
     return name, path
 
 
+def min_compile_sdk(aar: Path) -> int:
+    with zipfile.ZipFile(aar) as archive:
+        metadata = archive.read(AAR_METADATA).decode("utf-8")
+    values = re.findall(r"^minCompileSdk=([0-9]+)\s*$", metadata, re.MULTILINE)
+    if len(values) != 1:
+        raise RuntimeError(f"Expected one numeric minCompileSdk in {aar.name}")
+    return int(values[0])
+
+
+def verify_android_metadata(artifacts: dict[str, Path], compile_sdks: dict[str, int]) -> None:
+    production_required = min_compile_sdk(artifacts["okhttp-android"])
+    if production_required != 36:
+        raise RuntimeError("Review the pinned OkHttp 5.4.0 Android minCompileSdk")
+    for consumer, compile_sdk in compile_sdks.items():
+        if production_required > compile_sdk:
+            raise RuntimeError(
+                f"OkHttp 5.4.0 minCompileSdk {production_required} > {consumer} compileSdk {compile_sdk}"
+            )
+        print(f"PASS Android metadata: OkHttp 5.4.0 requires {production_required} <= {consumer} {compile_sdk}", flush=True)
+
+    # Metadata-only negative candidate: no 5.5.1 code is compiled or promoted.
+    candidate_required = min_compile_sdk(artifacts["okhttp-android-candidate"])
+    if candidate_required != 37 or set(compile_sdks.values()) != {36}:
+        raise RuntimeError("Review the expected OkHttp 5.5.1 compileSdk blocker: 37 > 36")
+    for consumer, compile_sdk in compile_sdks.items():
+        if candidate_required <= compile_sdk:
+            raise RuntimeError(f"Expected OkHttp 5.5.1 metadata rejection for {consumer}")
+        print(
+            f"EXPECTED BLOCKER: OkHttp 5.5.1 minCompileSdk {candidate_required} > {consumer} {compile_sdk}; unpromoted",
+            flush=True,
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.parse_args()
@@ -374,23 +419,33 @@ def main() -> None:
         if re.search(r'^(?:java|openjdk|javac)(?: version)? "?17(?:[.\s"])', version, re.MULTILINE) is None:
             parser.error(f"JDK 17 required for this fixture: {version.strip()}")
     gradle = (ROOT / "TMessagesProj/build.gradle").read_text()
-    for coordinate in ("org.mozilla:rhino:1.7.15", "com.squareup.okhttp3:okhttp:5.5.1"):
+    for coordinate in ("org.mozilla:rhino:1.7.15", "com.squareup.okhttp3:okhttp:5.4.0"):
         if re.search(r"implementation\s+['\"]" + re.escape(coordinate) + r"['\"]", gradle) is None:
             parser.error(f"Declaration drift: {coordinate}; review fixture pins and Android compatibility")
     if re.search(r"minSdkVersion\s+24\b", gradle) is None or "JavaVersion.VERSION_17" not in gradle:
         parser.error("Review fixtures after changing the Java 17 / minSdk 24 configuration")
+    compile_sdks = {}
+    for consumer in SDK_CONSUMERS:
+        values = re.findall(
+            r"^\s*compileSdk(?:Version)?\s+(?:=\s*)?([0-9]+)\s*$",
+            (ROOT / consumer).read_text(), re.MULTILINE,
+        )
+        if len(values) != 1:
+            parser.error(f"Expected one literal compileSdk in {consumer}; review the metadata gate")
+        compile_sdks[consumer] = int(values[0])
 
     with tempfile.TemporaryDirectory(prefix="rustgram-dependency-compat-", dir=os.environ.get("RUNNER_TEMP")) as temporary:
         directory = Path(temporary)
         with ThreadPoolExecutor(max_workers=4) as downloads:
-            jars = dict(downloads.map(lambda name: download(directory, name), ARTIFACTS))
+            artifacts = dict(downloads.map(lambda name: download(directory, name), ARTIFACTS))
+        verify_android_metadata(artifacts, compile_sdks)
         source = directory / "AndroidDependencyCompat.java"
         source.write_text(FIXTURE, encoding="utf-8")
         classes = directory / "classes"
         classes.mkdir()
 
         def classpath(rhino: str) -> str:
-            entries = [classes, jars[rhino]] + [jars[n] for n in ("okhttp", "okio", "kotlin", "annotations")]
+            entries = [classes, artifacts[rhino]] + [artifacts[n] for n in ("okhttp", "okio", "kotlin", "annotations")]
             return os.pathsep.join(map(str, entries))
 
         subprocess.run([
@@ -406,7 +461,7 @@ def main() -> None:
         ], check=True, timeout=25)
         for rhino in ("rhino-baseline", "rhino-candidate"):
             label = (
-                "production Rhino 1.7.15 + OkHttp 5.5.1"
+                "production Rhino 1.7.15 + OkHttp 5.4.0 / Okio 3.17.0"
                 if rhino == "rhino-baseline" else "Rhino 1.9.3 host candidate; Android API-24 promotion blocked"
             )
             print(f"JVM fixture: {label}", flush=True)
