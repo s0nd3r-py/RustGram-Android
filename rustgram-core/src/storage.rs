@@ -4,9 +4,9 @@ use dashmap::DashMap;
 use moka::sync::Cache;
 use rusqlite::{params, Connection, OpenFlags};
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex, RwLock};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
 use std::time::Duration;
 
@@ -92,6 +92,8 @@ enum WriteOp {
 
 pub struct AccountStorage {
     account: i32,
+    active: RwLock<bool>,
+    writer_failed: Arc<AtomicBool>,
     dialogs_l1: DashMap<i64, CachedDialog>,
     messages_l1: Cache<i64, Arc<RwLock<VecDeque<CachedMessage>>>>,
     users_l1: Cache<i64, Vec<u8>>,
@@ -102,6 +104,64 @@ pub struct AccountStorage {
     writer_tx: mpsc::SyncSender<WriteOp>,
     l1_hits: Arc<AtomicUsize>,
     l2_hits: Arc<AtomicUsize>,
+}
+
+pub(crate) fn identity_db_path(db_path: &str, identity: i64) -> RustResult<PathBuf> {
+    if identity <= 0 {
+        return Err(RustGramError::Storage {
+            reason: "Authenticated storage identity required".into(),
+        });
+    }
+    let base = Path::new(db_path);
+    let name = base.file_name().ok_or_else(|| RustGramError::Storage {
+        reason: "Invalid storage path".into(),
+    })?;
+    Ok(base
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join("identities")
+        .join(identity.to_string())
+        .join(name))
+}
+
+pub(crate) fn open_identity_database(db_path: &str, identity: i64) -> RustResult<Connection> {
+    let path = identity_db_path(db_path, identity)?;
+    std::fs::create_dir_all(path.parent().ok_or_else(|| RustGramError::Storage {
+        reason: "Invalid storage path".into(),
+    })?)?;
+    let mut conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let bound: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='rustgram_identity')", [], |row| row.get(0))?;
+    if !bound {
+        let populated: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name NOT LIKE 'sqlite_%')",
+            [],
+            |row| row.get(0),
+        )?;
+        if populated {
+            return Err(RustGramError::Storage {
+                reason: "Unbound storage retained without assigning an owner".into(),
+            });
+        }
+        tx.execute_batch("CREATE TABLE rustgram_identity (id INTEGER PRIMARY KEY CHECK(id=1), user_id INTEGER NOT NULL);")?;
+        tx.execute(
+            "INSERT INTO rustgram_identity(id, user_id) VALUES(1, ?1)",
+            params![identity],
+        )?;
+    }
+    let owners: Vec<i64> = {
+        let mut stmt = tx.prepare("SELECT user_id FROM rustgram_identity")?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    if owners != [identity] {
+        return Err(RustGramError::Storage {
+            reason: "Storage identity does not match authenticated owner".into(),
+        });
+    }
+    tx.commit()?;
+    Ok(conn)
 }
 
 fn configure_sqlite_pragmas(conn: &Connection) -> RustResult<()> {
@@ -153,113 +213,110 @@ fn init_schema(conn: &Connection) -> RustResult<()> {
     Ok(())
 }
 
-fn apply_write_op(conn: &mut Connection, op: WriteOp) -> bool {
+fn apply_write_op(conn: &mut Connection, op: WriteOp) -> RustResult<()> {
     match op {
         WriteOp::UpsertDialog(d) => {
-            let _ = conn.execute(
+            conn.execute(
                 "INSERT INTO dialogs_cache (dialog_id, date, unread_count, top_message, raw)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(dialog_id) DO UPDATE SET
                  date=excluded.date, unread_count=excluded.unread_count,
                  top_message=excluded.top_message, raw=excluded.raw",
                 params![d.dialog_id, d.date, d.unread_count, d.top_message, d.raw_tl],
-            );
-            true
+            )?;
+            Ok(())
         }
         WriteOp::UpsertDialogs(batch) => {
-            if let Ok(tx) = conn.transaction() {
-                for d in batch {
-                    let _ = tx.execute(
-                        "INSERT INTO dialogs_cache (dialog_id, date, unread_count, top_message, raw)
+            let tx = conn.transaction()?;
+            for d in batch {
+                tx.execute(
+                    "INSERT INTO dialogs_cache (dialog_id, date, unread_count, top_message, raw)
                          VALUES (?1, ?2, ?3, ?4, ?5)
                          ON CONFLICT(dialog_id) DO UPDATE SET
                          date=excluded.date, unread_count=excluded.unread_count,
                          top_message=excluded.top_message, raw=excluded.raw",
-                        params![d.dialog_id, d.date, d.unread_count, d.top_message, d.raw_tl],
-                    );
-                }
-                let _ = tx.commit();
+                    params![d.dialog_id, d.date, d.unread_count, d.top_message, d.raw_tl],
+                )?;
             }
-            true
+            tx.commit()?;
+            Ok(())
         }
         WriteOp::UpsertMessages(batch) => {
-            if let Ok(tx) = conn.transaction() {
-                for m in batch {
-                    let _ = tx.execute(
-                        "INSERT INTO messages_cache (dialog_id, message_id, date, flags, raw)
+            let tx = conn.transaction()?;
+            for m in batch {
+                tx.execute(
+                    "INSERT INTO messages_cache (dialog_id, message_id, date, flags, raw)
                          VALUES (?1, ?2, ?3, ?4, ?5)
                          ON CONFLICT(dialog_id, message_id) DO UPDATE SET
                          date=excluded.date, flags=excluded.flags, raw=excluded.raw",
-                        params![m.dialog_id, m.message_id, m.date, m.flags, m.raw_tl],
-                    );
-                    let _ = tx.execute(
-                        "DELETE FROM messages_fts WHERE dialog_id = ?1 AND message_id = ?2",
-                        params![m.dialog_id, m.message_id],
-                    );
-                    if !m.text.is_empty() {
-                        let _ = tx.execute(
+                    params![m.dialog_id, m.message_id, m.date, m.flags, m.raw_tl],
+                )?;
+                tx.execute(
+                    "DELETE FROM messages_fts WHERE dialog_id = ?1 AND message_id = ?2",
+                    params![m.dialog_id, m.message_id],
+                )?;
+                if !m.text.is_empty() {
+                    tx.execute(
                             "INSERT INTO messages_fts (text, dialog_id, message_id) VALUES (?1, ?2, ?3)",
                             params![m.text, m.dialog_id, m.message_id],
-                        );
-                    }
+                        )?;
                 }
-                let _ = tx.commit();
             }
-            true
+            tx.commit()?;
+            Ok(())
         }
         WriteOp::UpsertUser(u) => {
-            let _ = conn.execute(
+            conn.execute(
                 "INSERT INTO users_cache (user_id, raw) VALUES (?1, ?2)
                  ON CONFLICT(user_id) DO UPDATE SET raw=excluded.raw",
                 params![u.id, u.raw_tl],
-            );
-            true
+            )?;
+            Ok(())
         }
         WriteOp::UpsertChat(c) => {
-            let _ = conn.execute(
+            conn.execute(
                 "INSERT INTO chats_cache (chat_id, raw) VALUES (?1, ?2)
                  ON CONFLICT(chat_id) DO UPDATE SET raw=excluded.raw",
                 params![c.id, c.raw_tl],
-            );
-            true
+            )?;
+            Ok(())
         }
         WriteOp::DeleteMessage {
             dialog_id,
             message_id,
         } => {
-            let _ = conn.execute(
+            let tx = conn.transaction()?;
+            tx.execute(
                 "DELETE FROM messages_cache WHERE dialog_id = ?1 AND message_id = ?2",
                 params![dialog_id, message_id],
-            );
-            let _ = conn.execute(
+            )?;
+            tx.execute(
                 "DELETE FROM messages_fts WHERE dialog_id = ?1 AND message_id = ?2",
                 params![dialog_id, message_id],
-            );
-            true
+            )?;
+            tx.commit()?;
+            Ok(())
         }
         WriteOp::DeleteDialog(dialog_id) => {
-            if let Ok(tx) = conn.transaction() {
-                let _ = tx.execute(
-                    "DELETE FROM dialogs_cache WHERE dialog_id = ?1",
-                    params![dialog_id],
-                );
-                let _ = tx.execute(
-                    "DELETE FROM messages_cache WHERE dialog_id = ?1",
-                    params![dialog_id],
-                );
-                let _ = tx.execute(
-                    "DELETE FROM messages_fts WHERE dialog_id = ?1",
-                    params![dialog_id],
-                );
-                let _ = tx.commit();
-            }
-            true
+            let tx = conn.transaction()?;
+            tx.execute(
+                "DELETE FROM dialogs_cache WHERE dialog_id = ?1",
+                params![dialog_id],
+            )?;
+            tx.execute(
+                "DELETE FROM messages_cache WHERE dialog_id = ?1",
+                params![dialog_id],
+            )?;
+            tx.execute(
+                "DELETE FROM messages_fts WHERE dialog_id = ?1",
+                params![dialog_id],
+            )?;
+            tx.commit()?;
+            Ok(())
         }
-        WriteOp::Flush(ack) => {
-            let _ = ack.send(Ok(()));
-            true
-        }
-        WriteOp::Shutdown => false,
+        WriteOp::Flush(_) | WriteOp::Shutdown => Err(RustGramError::Storage {
+            reason: "Unexpected writer control operation".into(),
+        }),
     }
 }
 
@@ -272,7 +329,15 @@ impl AccountStorage {
             }
         }
 
-        let mut writer_conn = Connection::open(path)?;
+        Self::from_connection(account, path, Connection::open(path)?)
+    }
+
+    pub fn open_for_identity(account: i32, db_path: &str, identity: i64) -> RustResult<Self> {
+        let conn = open_identity_database(db_path, identity)?;
+        Self::from_connection(account, &identity_db_path(db_path, identity)?, conn)
+    }
+
+    fn from_connection(account: i32, path: &Path, mut writer_conn: Connection) -> RustResult<Self> {
         configure_sqlite_pragmas(&writer_conn)?;
         init_schema(&writer_conn)?;
 
@@ -313,16 +378,35 @@ impl AccountStorage {
         }
 
         let (writer_tx, writer_rx) = mpsc::sync_channel::<WriteOp>(4096);
+        let writer_failed = Arc::new(AtomicBool::new(false));
+        let failed = Arc::clone(&writer_failed);
         let thread_name = format!("rustgram-db-writer-{}", account);
         thread::Builder::new()
             .name(thread_name)
             .spawn(move || {
+                let mut first_error: Option<String> = None;
                 while let Ok(op) = writer_rx.recv() {
+                    match op {
+                        WriteOp::Shutdown => break,
+                        WriteOp::Flush(ack) => {
+                            // Sticky for this handle: a later successful write cannot
+                            // certify a previously rejected operation as persisted.
+                            let result = first_error.as_ref().map_or(Ok(()), |reason| {
+                                Err(RustGramError::Storage {
+                                    reason: reason.clone(),
+                                })
+                            });
+                            let _ = ack.send(result);
+                            continue;
+                        }
+                        _ => {}
+                    }
                     if is_ui_scrolling() {
                         thread::sleep(Duration::from_millis(2));
                     }
-                    if !apply_write_op(&mut writer_conn, op) {
-                        break;
+                    if let Err(error) = apply_write_op(&mut writer_conn, op) {
+                        failed.store(true, Ordering::Release);
+                        first_error.get_or_insert_with(|| error.to_string());
                     }
                 }
             })
@@ -332,6 +416,8 @@ impl AccountStorage {
 
         Ok(Self {
             account,
+            active: RwLock::new(true),
+            writer_failed,
             dialogs_l1,
             messages_l1: Cache::builder().max_capacity(256).build(),
             users_l1: Cache::builder().max_capacity(8192).build(),
@@ -345,36 +431,75 @@ impl AccountStorage {
         })
     }
 
+    fn require_active(&self) -> RustResult<RwLockReadGuard<'_, bool>> {
+        let guard = self.active.read().map_err(|_| RustGramError::Storage {
+            reason: "Storage lifecycle lock poisoned".into(),
+        })?;
+        if !*guard {
+            return Err(RustGramError::Storage {
+                reason: "Storage generation retired".into(),
+            });
+        }
+        Ok(guard)
+    }
+
+    fn invalidate_l1(&self) {
+        self.dialogs_l1.clear();
+        self.messages_l1.invalidate_all();
+        self.users_l1.invalidate_all();
+        self.user_status_l1.clear();
+        self.chats_l1.invalidate_all();
+    }
+
+    fn enqueue(&self, op: WriteOp) -> RustResult<()> {
+        self.writer_tx.send(op).map_err(|_| {
+            self.writer_failed.store(true, Ordering::Release);
+            self.invalidate_l1();
+            RustGramError::Storage {
+                reason: "Storage writer channel closed".into(),
+            }
+        })
+    }
+
+    pub fn retire(&self) -> RustResult<()> {
+        let mut guard = self.active.write().map_err(|_| RustGramError::Storage {
+            reason: "Storage lifecycle lock poisoned".into(),
+        })?;
+        *guard = false;
+        let result = self.flush_writer();
+        self.invalidate_l1();
+        result
+    }
+
     fn next_reader(&self) -> &Arc<Mutex<Connection>> {
         let idx = self.reader_rr.fetch_add(1, Ordering::Relaxed) % self.readers.len();
         &self.readers[idx]
     }
 
     pub fn put_dialog(&self, dialog: CachedDialog) -> RustResult<()> {
+        let _active = self.require_active()?;
         self.dialogs_l1.insert(dialog.dialog_id, dialog.clone());
-        self.writer_tx
-            .send(WriteOp::UpsertDialog(dialog))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::UpsertDialog(dialog))
     }
 
     pub fn put_dialogs(&self, dialogs: Vec<CachedDialog>) -> RustResult<()> {
+        let _active = self.require_active()?;
         if dialogs.is_empty() {
             return Ok(());
         }
         for d in &dialogs {
             self.dialogs_l1.insert(d.dialog_id, d.clone());
         }
-        self.writer_tx
-            .send(WriteOp::UpsertDialogs(dialogs))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::UpsertDialogs(dialogs))
     }
 
     pub fn get_dialogs(&self, limit: u32, offset: u32) -> RustResult<Vec<CachedDialog>> {
-        if offset == 0 && !self.dialogs_l1.is_empty() && (limit as usize) <= self.dialogs_l1.len() {
+        let _active = self.require_active()?;
+        if !self.writer_failed.load(Ordering::Acquire)
+            && offset == 0
+            && !self.dialogs_l1.is_empty()
+            && (limit as usize) <= self.dialogs_l1.len()
+        {
             self.l1_hits.fetch_add(1, Ordering::Relaxed);
             let mut items: Vec<CachedDialog> =
                 self.dialogs_l1.iter().map(|e| e.value().clone()).collect();
@@ -413,6 +538,7 @@ impl AccountStorage {
     }
 
     pub fn put_messages(&self, messages: Vec<CachedMessage>) -> RustResult<()> {
+        let _active = self.require_active()?;
         if messages.is_empty() {
             return Ok(());
         }
@@ -433,11 +559,7 @@ impl AccountStorage {
                 merge_message_batch(&mut guard, &batch);
             };
         }
-        self.writer_tx
-            .send(WriteOp::UpsertMessages(messages))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::UpsertMessages(messages))
     }
 
     pub fn get_messages(
@@ -446,7 +568,8 @@ impl AccountStorage {
         limit: u32,
         max_id: i32,
     ) -> RustResult<Vec<CachedMessage>> {
-        if max_id == 0 || max_id == i32::MAX {
+        let _active = self.require_active()?;
+        if !self.writer_failed.load(Ordering::Acquire) && (max_id == 0 || max_id == i32::MAX) {
             if let Some(ring) = self.messages_l1.get(&dialog_id) {
                 if let Ok(guard) = ring.read() {
                     if !guard.is_empty() && (limit as usize) <= guard.len() {
@@ -501,24 +624,30 @@ impl AccountStorage {
     }
 
     pub fn put_user(&self, user: CachedEntity) -> RustResult<()> {
+        let _active = self.require_active()?;
         self.users_l1.insert(user.id, user.raw_tl.clone());
-        self.writer_tx
-            .send(WriteOp::UpsertUser(user))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::UpsertUser(user))
     }
 
     pub fn put_user_with_status(&self, user: CachedEntity, status_expires: i32) -> RustResult<()> {
+        let _active = self.require_active()?;
         self.user_status_l1.insert(user.id, status_expires);
-        self.put_user(user)
+        self.users_l1.insert(user.id, user.raw_tl.clone());
+        self.enqueue(WriteOp::UpsertUser(user))
     }
 
     pub fn update_user_status(&self, user_id: i64, status_expires: i32) {
+        let Ok(_active) = self.require_active() else {
+            return;
+        };
         self.user_status_l1.insert(user_id, status_expires);
     }
 
     pub fn get_user_with_status(&self, user_id: i64) -> Option<(Vec<u8>, i32)> {
+        let _active = self.require_active().ok()?;
+        if self.writer_failed.load(Ordering::Acquire) {
+            return None;
+        }
         let raw = self.users_l1.get(&user_id)?;
         let status = self
             .user_status_l1
@@ -530,13 +659,22 @@ impl AccountStorage {
     }
 
     pub fn get_chat_l1(&self, chat_id: i64) -> Option<Vec<u8>> {
+        let _active = self.require_active().ok()?;
+        if self.writer_failed.load(Ordering::Acquire) {
+            return None;
+        }
         let raw = self.chats_l1.get(&chat_id)?;
         self.l1_hits.fetch_add(1, Ordering::Relaxed);
         Some(raw)
     }
 
     pub fn get_user(&self, user_id: i64) -> RustResult<Option<Vec<u8>>> {
-        if let Some(raw) = self.users_l1.get(&user_id) {
+        let _active = self.require_active()?;
+        if let Some(raw) = self
+            .users_l1
+            .get(&user_id)
+            .filter(|_| !self.writer_failed.load(Ordering::Acquire))
+        {
             self.l1_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(Some(raw));
         }
@@ -556,16 +694,18 @@ impl AccountStorage {
     }
 
     pub fn put_chat(&self, chat: CachedEntity) -> RustResult<()> {
+        let _active = self.require_active()?;
         self.chats_l1.insert(chat.id, chat.raw_tl.clone());
-        self.writer_tx
-            .send(WriteOp::UpsertChat(chat))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::UpsertChat(chat))
     }
 
     pub fn get_chat(&self, chat_id: i64) -> RustResult<Option<Vec<u8>>> {
-        if let Some(raw) = self.chats_l1.get(&chat_id) {
+        let _active = self.require_active()?;
+        if let Some(raw) = self
+            .chats_l1
+            .get(&chat_id)
+            .filter(|_| !self.writer_failed.load(Ordering::Acquire))
+        {
             self.l1_hits.fetch_add(1, Ordering::Relaxed);
             return Ok(Some(raw));
         }
@@ -585,29 +725,23 @@ impl AccountStorage {
     }
 
     pub fn delete_message(&self, dialog_id: i64, message_id: i32) -> RustResult<()> {
+        let _active = self.require_active()?;
         if let Some(ring) = self.messages_l1.get(&dialog_id) {
             if let Ok(mut guard) = ring.write() {
                 guard.retain(|m| m.message_id != message_id);
             }
         }
-        self.writer_tx
-            .send(WriteOp::DeleteMessage {
-                dialog_id,
-                message_id,
-            })
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::DeleteMessage {
+            dialog_id,
+            message_id,
+        })
     }
 
     pub fn delete_dialog(&self, dialog_id: i64) -> RustResult<()> {
+        let _active = self.require_active()?;
         self.dialogs_l1.remove(&dialog_id);
         self.messages_l1.invalidate(&dialog_id);
-        self.writer_tx
-            .send(WriteOp::DeleteDialog(dialog_id))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })
+        self.enqueue(WriteOp::DeleteDialog(dialog_id))
     }
 
     pub fn index_message_text(
@@ -636,6 +770,7 @@ impl AccountStorage {
         query: &str,
         limit: u32,
     ) -> RustResult<Vec<FtsSearchHit>> {
+        let _active = self.require_active()?;
         let trimmed = query.trim();
         if trimmed.is_empty() {
             return Ok(Vec::new());
@@ -735,15 +870,24 @@ impl AccountStorage {
     }
 
     pub fn flush(&self) -> RustResult<()> {
+        let _active = self.require_active()?;
+        self.flush_writer()
+    }
+
+    // A successful barrier means every preceding queued write committed. It does
+    // not checkpoint SQLite, sync cache4.db/the vault, or promise power-loss durability.
+    fn flush_writer(&self) -> RustResult<()> {
         let (tx, rx) = mpsc::sync_channel(1);
-        self.writer_tx
-            .send(WriteOp::Flush(tx))
-            .map_err(|e| RustGramError::Storage {
-                reason: e.to_string(),
-            })?;
-        rx.recv().map_err(|e| RustGramError::Storage {
-            reason: e.to_string(),
-        })?
+        let result = self.enqueue(WriteOp::Flush(tx)).and_then(|()| {
+            rx.recv().map_err(|_| RustGramError::Storage {
+                reason: "Storage writer stopped before flush acknowledgment".into(),
+            })?
+        });
+        if result.is_err() {
+            self.writer_failed.store(true, Ordering::Release);
+            self.invalidate_l1();
+        }
+        result
     }
 
     pub fn stats(&self) -> StorageStats {
@@ -807,5 +951,239 @@ mod regression_tests {
             .unwrap();
         assert_eq!(edited.text, "edited");
         assert_eq!(edited.raw_tl, 400i32.to_le_bytes());
+    }
+}
+
+#[cfg(test)]
+mod persistence_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct Fixture(std::path::PathBuf);
+
+    impl Fixture {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "rustgram-cache-{}-{}",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> String {
+            self.0.join("rust_cache.db").to_string_lossy().into()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn dialog(id: i64) -> CachedDialog {
+        CachedDialog {
+            dialog_id: id,
+            date: id as i32,
+            unread_count: 0,
+            top_message: 1,
+            raw_tl: vec![id as u8],
+        }
+    }
+
+    #[test]
+    fn flush_reports_rejected_write_and_keeps_error_after_successful_writes() {
+        let fixture = Fixture::new();
+        let storage = AccountStorage::open(32001, &fixture.path()).unwrap();
+        let conn = Connection::open(fixture.path()).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_dialog BEFORE INSERT ON dialogs_cache WHEN NEW.dialog_id=42 BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END;").unwrap();
+        storage.put_dialog(dialog(42)).unwrap();
+        assert!(storage.flush().is_err());
+        assert!(
+            storage.get_dialogs(1, 0).unwrap().is_empty(),
+            "failed L1 write must not survive a failed flush"
+        );
+        storage.put_dialog(dialog(43)).unwrap();
+        assert!(
+            storage.flush().is_err(),
+            "later success must not hide an earlier discarded write"
+        );
+        assert_eq!(storage.get_dialogs(1, 0).unwrap()[0].dialog_id, 43);
+        assert!(storage.retire().is_err());
+        let reopened = AccountStorage::open(32001, &fixture.path()).unwrap();
+        assert_eq!(
+            reopened
+                .get_dialogs(5, 0)
+                .unwrap()
+                .iter()
+                .map(|d| d.dialog_id)
+                .collect::<Vec<_>>(),
+            [43]
+        );
+        reopened.retire().unwrap();
+    }
+
+    #[test]
+    fn failed_batch_rolls_back_all_rows_and_flush_fails() {
+        let fixture = Fixture::new();
+        let storage = AccountStorage::open(32002, &fixture.path()).unwrap();
+        let conn = Connection::open(fixture.path()).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_dialog BEFORE INSERT ON dialogs_cache WHEN NEW.dialog_id=42 BEGIN SELECT RAISE(ABORT, 'synthetic batch failure'); END;").unwrap();
+        storage
+            .put_dialogs(vec![dialog(41), dialog(42), dialog(43)])
+            .unwrap();
+        assert!(storage.flush().is_err());
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM dialogs_cache", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert!(storage.get_dialogs(3, 0).unwrap().is_empty());
+        assert!(storage.retire().is_err());
+    }
+
+    #[test]
+    fn transaction_begin_and_commit_errors_reach_write_result() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        init_schema(&conn).unwrap();
+        conn.execute_batch("BEGIN").unwrap();
+        assert!(apply_write_op(&mut conn, WriteOp::UpsertDialogs(vec![dialog(1)])).is_err());
+        conn.execute_batch("ROLLBACK; PRAGMA foreign_keys=ON;
+            CREATE TABLE parent(id INTEGER PRIMARY KEY);
+            CREATE TABLE child(id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER reject_commit AFTER INSERT ON dialogs_cache BEGIN INSERT INTO child VALUES(NEW.dialog_id); END;").unwrap();
+        assert!(apply_write_op(&mut conn, WriteOp::UpsertDialogs(vec![dialog(2)])).is_err());
+        assert!(conn.is_autocommit());
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM dialogs_cache", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn retired_handles_cannot_repopulate_reopened_identity_or_l1() {
+        let fixture = Fixture::new();
+        let old = Arc::new(AccountStorage::open_for_identity(32003, &fixture.path(), 101).unwrap());
+        old.put_dialog(dialog(1)).unwrap();
+        old.retire().unwrap();
+        let current = AccountStorage::open_for_identity(32003, &fixture.path(), 101).unwrap();
+        current.put_dialog(dialog(2)).unwrap();
+        current.flush().unwrap();
+        assert!(old.put_dialog(dialog(3)).is_err());
+        assert!(old
+            .index_message_text(42, 7, 123, "late content".into())
+            .is_err());
+        assert!(old.get_dialogs(1, 0).is_err());
+        assert_eq!(current.get_dialogs(5, 0).unwrap().len(), 2);
+        current.retire().unwrap();
+        let other = AccountStorage::open_for_identity(32003, &fixture.path(), 202).unwrap();
+        assert!(other.get_dialogs(5, 0).unwrap().is_empty());
+        assert!(other
+            .search_messages_fts(None, "late", 40)
+            .unwrap()
+            .is_empty());
+        other.retire().unwrap();
+    }
+
+    #[test]
+    fn writer_channel_closure_is_not_a_successful_flush() {
+        let fixture = Fixture::new();
+        let storage = AccountStorage::open(32004, &fixture.path()).unwrap();
+        storage.writer_tx.send(WriteOp::Shutdown).unwrap();
+        assert!(storage.flush().is_err());
+    }
+
+    #[test]
+    fn failed_message_index_rolls_back_payload_and_bypasses_speculative_l1() {
+        let fixture = Fixture::new();
+        let storage = AccountStorage::open(32005, &fixture.path()).unwrap();
+        let message = |text: &str, raw: u8| CachedMessage {
+            dialog_id: 42,
+            message_id: 7,
+            date: 123,
+            flags: 0,
+            text: text.into(),
+            raw_tl: vec![raw],
+        };
+        storage
+            .put_messages(vec![message("persisted original", 1)])
+            .unwrap();
+        storage.flush().unwrap();
+        let conn = Connection::open(fixture.path()).unwrap();
+        conn.execute_batch("DROP TABLE messages_fts").unwrap();
+        storage
+            .put_messages(vec![message("rejected index", 2)])
+            .unwrap();
+        assert!(storage.flush().is_err());
+        let raw: Vec<u8> = conn
+            .query_row(
+                "SELECT raw FROM messages_cache WHERE dialog_id=42 AND message_id=7",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            raw,
+            [1],
+            "an FTS failure must roll back its preceding payload write"
+        );
+        assert!(
+            storage.get_messages(42, 1, 0).is_err(),
+            "a failed L2 read must not be hidden by speculative L1 data"
+        );
+        assert!(storage.retire().is_err());
+    }
+
+    #[test]
+    fn failed_entity_persistence_disables_direct_l1_reads() {
+        let fixture = Fixture::new();
+        let storage = AccountStorage::open(32006, &fixture.path()).unwrap();
+        let conn = Connection::open(fixture.path()).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_user BEFORE INSERT ON users_cache WHEN NEW.user_id=42 BEGIN SELECT RAISE(ABORT, 'synthetic user failure'); END;
+            CREATE TRIGGER reject_chat BEFORE INSERT ON chats_cache WHEN NEW.chat_id=42 BEGIN SELECT RAISE(ABORT, 'synthetic chat failure'); END;").unwrap();
+        storage
+            .put_user_with_status(
+                CachedEntity {
+                    id: 42,
+                    raw_tl: vec![1],
+                },
+                777,
+            )
+            .unwrap();
+        storage
+            .put_chat(CachedEntity {
+                id: 42,
+                raw_tl: vec![2],
+            })
+            .unwrap();
+        assert!(storage.flush().is_err());
+        assert!(storage.get_user_with_status(42).is_none());
+        assert!(storage.get_chat_l1(42).is_none());
+        assert!(storage.get_user(42).unwrap().is_none());
+        assert!(storage.get_chat(42).unwrap().is_none());
+        storage
+            .put_user_with_status(
+                CachedEntity {
+                    id: 43,
+                    raw_tl: vec![3],
+                },
+                888,
+            )
+            .unwrap();
+        assert!(storage.flush().is_err());
+        assert_eq!(storage.get_user(43).unwrap(), Some(vec![3]));
+        assert!(
+            storage.get_user_with_status(43).is_none(),
+            "later success must not re-enable speculative L1"
+        );
+        assert!(storage.retire().is_err());
     }
 }

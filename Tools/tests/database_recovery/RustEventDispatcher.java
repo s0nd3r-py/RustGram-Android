@@ -6,6 +6,8 @@ public final class RustEventDispatcher {
     public static int opens;
 
     public static void closeStorage(int account) {}
+    public static void beginStorageLifecycle(int account) {}
+    public static void prepareStorageOpen(int account) {}
     public static void openStorage(int account, String path) {
         opens++;
         if (openObserver != null) openObserver.run();

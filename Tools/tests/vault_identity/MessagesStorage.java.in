@@ -1,0 +1,42 @@
+package org.telegram.messenger;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import me.s0nd3r.rustgram.core.RustEventDispatcher;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.BufferPool;
+import org.telegram.tgnet.NativeByteBuffer;
+
+// Primary DB and serialization are service adapters; production queue and cache
+// call expressions are inserted below. This suite makes no primary-SQLite claim.
+public final class MessagesStorage {
+    final int currentAccount;
+    final String path;
+    final DispatchQueue2 storageQueue = new IdentityStorageQueue("storage");
+    MessagesController controller;
+    int primaryBatches;
+
+    MessagesStorage(int account, String path) { currentAccount = account; this.path = path; }
+    public DispatchQueue2 getStorageQueue() { return storageQueue; }
+    MessagesController getMessagesController() { return controller; }
+    void cleanupInternal(boolean deleteFiles) { RustEventDispatcher.prepareStorageOpen(currentAccount); }
+    void deleteAllReactionsFromChat(long dialogId, long fromId, int messageId) {}
+    void openDatabase(int tries) {
+        RustEventDispatcher.prepareStorageOpen(currentAccount);
+        RustEventDispatcher.openStorage(currentAccount, path);
+    }
+    void putUsersAndChatsInternal(List<TLRPC.User> users, List<TLRPC.Chat> chats, boolean transaction) {
+        primaryBatches++;
+        putUsersInternal(users);
+        putChatsInternal(chats);
+    }
+    static final class FixtureBuffer {
+        final long address;
+        FixtureBuffer(byte[] bytes) { address = BufferPool.INSTANCE.allocate(bytes); }
+        long getAddress() { return address; }
+        void reuse() { NativeByteBuffer.wrap(address).reuse(); }
+    }
+
+    // PRODUCTION
+}
