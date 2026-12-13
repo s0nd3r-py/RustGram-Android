@@ -304,3 +304,54 @@ with tempfile.TemporaryDirectory(prefix="rustgram-avatar-retry-") as directory:
     source.write_text(retry)
     subprocess.run(["javac", "-d", directory, str(source)], check=True)
     subprocess.run(["java", "-cp", directory, "AvatarRetryTest"], check=True)
+
+# A failed filtered peer-photo decode must evict an app-owned corrupt file.
+# Otherwise a same-key bind will select the existing file again and never
+# restart FileLoader, despite AvatarRetryTest observing the failure and rebinding.
+if "private static boolean shouldDeleteFailedImageFile(" not in loader:
+    raise AssertionError("filtered peer-photo decode failures must evict corrupt cache files")
+
+delete_policy = method(loader, "private static boolean shouldDeleteFailedImageFile(")
+cache_out_start = loader.index("private class CacheOutTask")
+assert "shouldDeleteFailedImageFile(cacheFileFinal, canDeleteFile, cacheImage.filter," in loader[cache_out_start:]
+assert "cacheFileFinal.delete();" in loader[
+    loader.index("shouldDeleteFailedImageFile(cacheFileFinal", cache_out_start):
+]
+
+cache_failure = r"""
+import java.io.*;
+public class AvatarCacheFailureTest {
+    // PRODUCTION_DELETE_POLICY
+    static void check(String name, boolean expected, boolean actual) {
+        if (actual != expected) throw new AssertionError(name + ": expected " + expected + ", got " + actual);
+    }
+    public static void main(String[] args) throws Exception {
+        File corrupt = File.createTempFile("rustgram-avatar-cache-", ".jpg");
+        File empty = File.createTempFile("rustgram-avatar-empty-cache-", ".jpg");
+        try {
+            try (FileOutputStream output = new FileOutputStream(corrupt)) { output.write(new byte[]{1, 2, 3}); }
+            check("filtered peer-photo cache is invalidated", true,
+                    shouldDeleteFailedImageFile(corrupt, true, "50_50", true));
+            check("ordinary filtered cache keeps existing policy", false,
+                    shouldDeleteFailedImageFile(corrupt, true, "50_50", false));
+            check("caller-owned peer-photo source is preserved", false,
+                    shouldDeleteFailedImageFile(corrupt, false, "50_50", true));
+            check("empty owned cache remains removable", true,
+                    shouldDeleteFailedImageFile(empty, true, "50_50", false));
+            check("unfiltered owned cache remains removable", true,
+                    shouldDeleteFailedImageFile(corrupt, true, null, false));
+            check("missing path is not deletable", false,
+                    shouldDeleteFailedImageFile(null, true, "50_50", true));
+            System.out.println("Avatar cache failure: filtered peer-photo eviction policy passed");
+        } finally {
+            corrupt.delete();
+            empty.delete();
+        }
+    }
+}
+""".replace("// PRODUCTION_DELETE_POLICY", delete_policy)
+with tempfile.TemporaryDirectory(prefix="rustgram-avatar-cache-failure-") as directory:
+    source = Path(directory) / "AvatarCacheFailureTest.java"
+    source.write_text(cache_failure)
+    subprocess.run(["javac", "-d", directory, str(source)], check=True)
+    subprocess.run(["java", "-cp", directory, "AvatarCacheFailureTest"], check=True)
