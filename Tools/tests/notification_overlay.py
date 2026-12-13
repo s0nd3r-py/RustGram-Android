@@ -52,7 +52,7 @@ class Replay {
     val delegate: Replay? = this
     var clicks = 0
     fun onBannerClicked(account: Int, dialog: Long, topic: Long, message: Int) { clicks++ }
-    fun hideImmediate() = error("Unexpected immediate dismissal")
+    fun hideImmediate(): Unit = error("Unexpected immediate dismissal")
 ''' + region('    private var activeAccount', '    private val springY:') + region(
     '    private var velocityTracker:', '    init {') + region(
     '    private fun hideAnimated(', '    override fun onDetachedFromWindow()') + r'''

@@ -469,19 +469,20 @@ public class ConnectionsManager extends BaseController {
                     TLRPC.TL_error error = null;
                     int responseSize = 0;
                     if (response != 0) {
-                        NativeByteBuffer buff = NativeByteBuffer.wrap(response);
-                        buff.setDataSourceType(TLDataSourceType.NETWORK);
-                        buff.reused = true;
-                        responseSize = buff.limit();
-                        int magic = buff.readInt32(true);
                         try {
+                            NativeByteBuffer buff = NativeByteBuffer.wrap(response);
+                            buff.setDataSourceType(TLDataSourceType.NETWORK);
+                            buff.reused = true;
+                            responseSize = buff.limit();
+                            int magic = buff.readInt32(true);
                             resp = object.deserializeResponse(buff, magic, true);
-                        } catch (Exception e2) {
-                            if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                                throw e2;
-                            }
-                            FileLog.fatal(e2);
-                            return;
+                        } catch (Exception e) {
+                            // Native has completed the RPC. Deliver a terminal error through
+                            // the same stage queue and generation check as a server error.
+                            FileLog.e(e);
+                            error = new TLRPC.TL_error();
+                            error.code = -1001;
+                            error.text = "RESPONSE_DECODE_FAILED";
                         }
                     } else if (errorText != null) {
                         error = new TLRPC.TL_error();
@@ -624,6 +625,7 @@ public class ConnectionsManager extends BaseController {
         public int flags;
         public boolean submitted;
         public boolean cancelled;
+        public boolean cancelNotifiedServer;
         public boolean terminal;
         public boolean completionQueued;
         public RequestDelegateInternal onComplete;
@@ -760,6 +762,12 @@ public class ConnectionsManager extends BaseController {
     public static void onRequestWriteToSocket(int currentAccount, int requestToken) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
+        // Native retries also report writes for downloads without a listener.
+        // Don't block the network actor behind an unrelated stage response.
+        synchronized (connectionsManager.requestCallbacks) {
+            RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
+            if (callbacks == null || callbacks.onWriteToSocket == null) return;
+        }
         synchronized (connectionsManager.responseDelivery) {
             WriteToSocketDelegate write;
             synchronized (connectionsManager.requestCallbacks) {
@@ -776,10 +784,9 @@ public class ConnectionsManager extends BaseController {
     }
 
     public void cancelRequest(int token, boolean notifyServer, Runnable onCancelled) {
-        final boolean cancelNative;
+        final RequestCallbacks callbacks;
         synchronized (requestCallbacks) {
-            RequestCallbacks callbacks = requestCallbacks.get(token);
-            cancelNative = callbacks != null && callbacks.submitted && !callbacks.terminal;
+            callbacks = requestCallbacks.get(token);
             if (callbacks != null && !callbacks.submitted && !callbacks.terminal) {
                 callbacks.cancelled = true;
             }
@@ -797,8 +804,15 @@ public class ConnectionsManager extends BaseController {
                     onCancelled.run();
                 });
             }
-            // Queued sends cancelled before admission never created a native token.
-            if (cancelNative) {
+            // Completion/clear may have won while this task waited on stageQueue.
+            // A late listener can have several waiters but needs only one drop answer.
+            synchronized (requestCallbacks) {
+                if (callbacks == null || requestCallbacks.get(token) != callbacks || !callbacks.submitted || callbacks.terminal
+                        || (callbacks.cancelled && (!notifyServer || callbacks.cancelNotifiedServer))) {
+                    return;
+                }
+                callbacks.cancelled = true;
+                callbacks.cancelNotifiedServer = notifyServer;
                 native_cancelRequest(currentAccount, token, notifyServer);
             }
         };
