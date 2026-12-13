@@ -2054,7 +2054,19 @@ public class ImageLoader {
             }
             for (int a = 0; a < imageReceiverArray.size(); a++) {
                 ImageReceiver imageReceiver = imageReceiverArray.get(a);
-                imageLoadingByTag.remove(imageReceiver.getTag(type));
+                int receiverType = types.get(a);
+                if (image == null && receiverType == ImageReceiver.TYPE_IMAGE && imageLocation != null && imageLocation.photoPeer != null) {
+                    // One URL can have multiple filtered keys. Snapshot each subscriber
+                    // before clearing the lists; the cell may be rebound before delivery.
+                    String failedKey = keys.get(a);
+                    int guid = imageReceiverGuidsArray.get(a);
+                    int account = currentAccount;
+                    AndroidUtilities.runOnUIThread(() -> imageReceiver.onAvatarLoadFailed(account, failedKey, guid));
+                }
+                int tag = imageReceiver.getTag(receiverType);
+                if (imageLoadingByTag.get(tag) == this) {
+                    imageLoadingByTag.remove(tag);
+                }
             }
             imageReceiverArray.clear();
             imageReceiverGuidsArray.clear();

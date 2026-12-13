@@ -211,8 +211,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-avatar-shape-") as directory:
 loader = (JAVA / "org/telegram/messenger/ImageLoader.java").read_text()
 same_key = request_setter[request_setter.index("if (mediaKey == null && currentImageKey"):
                           request_setter.index("ImageLocation strippedLoc;")]
-failure = (method(receiver, "void onAvatarLoadFailed(")
-           if "void onAvatarLoadFailed(" in receiver else "")
+failure = method(receiver, "void onAvatarLoadFailed(")
 retry = r'''
 import java.util.*;
 public class AvatarRetryTest {
