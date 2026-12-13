@@ -94,7 +94,8 @@ TESTS = r'''
         host.translit(null);
         for (String s : new String[]{"", "abc123", "ЙХЩъё", "İẞœї", "Й\ua7e2щ", " ,.'&-/", "\ud800x\udfff",
                 "1️⃣#️⃣*️⃣", "1️", "❤️‍🔥", "👍🏽 👨‍👩‍👧‍👦\n🇺🇸", "😀\ud83c", "🏴\udb40\udc67\udb40",
-                "A\u0301\u0302B\u0301\u0302\u0303\u202e", "😀\u05b0\u0301\u05b0\u2069"}) {
+                "A\u0301\u0302B\u0301\u0302\u0303\u202e", "😀\u05b0\u0301\u05b0\u2069",
+                "\u1734".repeat(5) + "x", "😀" + Character.toString(0x1d167).repeat(5)}) {
             emoji(s); host.translit(s); zalgo(s);
         }
         for (String[] page : EmojiData.data) for (String s : page) emoji(s);
