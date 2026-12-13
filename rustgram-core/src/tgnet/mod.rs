@@ -575,10 +575,52 @@ mod tests {
 
     #[test]
     fn layer5_requests_and_manager_lifecycle() {
-        use super::api_scheme::TlDataJson;
-        use super::manager::{check_phone_by_prefix_rules, decode_secret, get_instance, InitParams};
-        use super::request::{RpcPayload, RequestCallback, Request};
-        use super::defines::ConnectionType;
+        use super::api_scheme::{TlConfig, TlDataJson};
+        use super::buffers::PooledBuffer;
+        use super::defines::{ConnectionState, ConnectionType};
+        use super::manager::{
+            check_phone_by_prefix_rules, decode_secret, ConnectionsManagerDelegate,
+            ConnectionsManagerHandle, InitParams,
+        };
+        use super::request::{Request, RequestCallback, RpcPayload};
+        use std::sync::{atomic::Ordering, mpsc, Arc};
+
+        // Actor destruction acknowledges that its command channel was drained
+        // and the final snapshot published. No timing-based polling or singleton.
+        struct ActorExit(mpsc::Sender<()>);
+        impl Drop for ActorExit {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+            }
+        }
+        impl ConnectionsManagerDelegate for ActorExit {
+            fn on_update(&self, _: i32) {}
+            fn on_session_created(&self, _: i32) {}
+            fn on_connection_state_changed(&self, _: ConnectionState, _: i32) {}
+            fn on_unparsed_message_received(&self, _: i64, _: PooledBuffer, _: u32, _: i32) {}
+            fn on_logout(&self, _: i32) {}
+            fn on_update_config(&self, _: &TlConfig, _: i32) {}
+            fn on_internal_push_received(&self, _: i32) {}
+            fn on_bytes_sent(&self, _: i32, _: i32, _: i32) {}
+            fn on_bytes_received(&self, _: i32, _: i32, _: i32) {}
+            fn on_request_new_server_ip_and_port(&self, _: i32, _: i32) {}
+            fn on_proxy_error(&self, _: i32) {}
+            fn get_host_by_name(&self, _: &str, _: i32, _: i64) {}
+            fn get_init_flags(&self, _: i32) -> i32 {
+                0
+            }
+            fn on_premium_flood_wait(&self, _: i32, _: i32, _: bool) {}
+            fn on_integrity_check_classic(&self, _: i32, _: i32, _: &str, _: &str) {}
+            fn on_captcha_check(&self, _: i32, _: i32, _: i32, _: &str, _: &str) {}
+            fn on_request_complete(
+                &self, _: i32, _: i32, _: Option<PooledBuffer>, _: i32,
+                _: Option<&str>, _: i32, _: i64, _: i64, _: i32,
+            ) {}
+            fn on_request_quick_ack(&self, _: i32, _: i32) {}
+            fn on_request_write_to_socket(&self, _: i32, _: i32) {}
+            fn on_request_clear(&self, _: i32, _: i32, _: bool) {}
+            fn on_proxy_check_result(&self, _: u64, _: i64) {}
+        }
 
         // 1. Secret decoding (hex + base64url).
         let s_hex = decode_secret("ee000102030405060708090a0b0c0d0e0f10676f6f676c652e636f6d");
@@ -627,10 +669,20 @@ mod tests {
         req.payload.try_compress_if_smaller().unwrap();
         assert!(req.payload.get_object_size().unwrap() < big.len());
 
-        // 5. ConnectionsManagerHandle singleton init & actor commands on instance 77 (isolated test slot).
-        let dir = std::env::temp_dir().join(format!("rg_mgr_test_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let mgr = get_instance(77);
+        // 5. Independent handles can use the same account number without sharing
+        // a clamped singleton slot. Keep a peer uninitialized as an isolation control.
+        let dir = std::env::temp_dir().join(format!(
+            "rg_mgr_test_{}_{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos(),
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let mgr = ConnectionsManagerHandle::spawn(0);
+        let peer = ConnectionsManagerHandle::spawn(0);
+        let snapshot = Arc::clone(&mgr.snapshot);
+        let (exited_tx, exited_rx) = mpsc::channel();
+        let (peer_exited_tx, peer_exited_rx) = mpsc::channel();
+        mgr.set_delegate(Arc::new(ActorExit(exited_tx)));
+        peer.set_delegate(Arc::new(ActorExit(peer_exited_tx)));
         mgr.init(InitParams {
             version: 1,
             layer: 200,
@@ -665,13 +717,14 @@ mod tests {
         );
         mgr.send_java_request(vec![1, 2, 3, 4], 0, 2, ConnectionType::Generic as u32, true, 9001, 0);
         mgr.cancel_request(9001, false);
-        for _ in 0..50 {
-            if mgr.current_datacenter_id() == 2 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert_eq!(mgr.current_datacenter_id(), 2);
+        drop(mgr);
+        exited_rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("manager actor must drain commands and exit");
+        assert_eq!(snapshot.current_datacenter_id.load(Ordering::Relaxed), 2);
+        assert_eq!(peer.current_datacenter_id(), super::defines::DEFAULT_DATACENTER_ID);
+        drop(peer);
+        peer_exited_rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("independent peer actor must exit");
         let _ = TlDataJson { data: "{}".into() };
         let _ = std::fs::remove_dir_all(&dir);
     }

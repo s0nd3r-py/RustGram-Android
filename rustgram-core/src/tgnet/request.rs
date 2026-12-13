@@ -402,6 +402,19 @@ impl Request {
         self.message_id == id || self.responds_to_message_ids.contains(&id)
     }
 
+    pub(super) fn mark_cancelled(&mut self, now: i32) {
+        if self.cancelled {
+            return;
+        }
+        self.cancelled = true;
+        if (self.request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0 {
+            // A missing rpc_drop_answer response must not retain the listener
+            // forever. The existing response path can renew its 25-second grace.
+            self.do_not_clear_on_drop = true;
+            self.clear_after = now.saturating_add(25);
+        }
+    }
+
     pub fn clear(&mut self, reset_time: bool) {
         self.message_id = 0;
         self.message_seq_no = 0;
@@ -437,6 +450,35 @@ impl Request {
         let media = PFS_ENABLED && self.is_media_request() && has_media_address;
         (!media && last_init_version != current_version)
             || (media && last_init_media_version != current_version)
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+
+    #[test]
+    fn late_listener_cancellation_starts_one_bounded_grace_period() {
+        let mut request = Request::new(0, 11, ConnectionType::Download as u32,
+            request_flag::LISTEN_AFTER_CANCEL, 2, 0, RpcPayload::HelpGetConfig, RequestCallback::None);
+        request.mark_cancelled(100);
+        assert!(request.cancelled);
+        assert!(request.do_not_clear_on_drop);
+        assert_eq!(request.clear_after, 125);
+        request.mark_cancelled(110);
+        request.clear(true);
+        assert!(request.cancelled, "retry state reset cannot revive a cancellation");
+        assert_eq!(request.clear_after, 125, "repeated cancellation cannot extend retention");
+    }
+
+    #[test]
+    fn ordinary_cancellation_does_not_retain_a_late_listener() {
+        let mut request = Request::new(0, 11, ConnectionType::Generic as u32,
+            0, 2, 0, RpcPayload::HelpGetConfig, RequestCallback::None);
+        request.mark_cancelled(100);
+        assert!(request.cancelled);
+        assert!(!request.do_not_clear_on_drop);
+        assert_eq!(request.clear_after, 0);
     }
 }
 
