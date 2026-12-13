@@ -6,6 +6,20 @@ This audit follows application RPCs from Java `ConnectionsManager` through Rust 
 
 The ECC `rust-patterns`, `security-review`, and `team-agent-orchestration` skills were read before applying their ownership, concurrency, input-boundary, and collaboration guidance. They were installed under the sibling `setup-sources/everything-claude-code/skills/` directory. Collaboration guidance was applied through file ownership and preservation of other work; no subagents were started.
 
+## Integration amendment
+
+The sections below retain their original audit snapshot. Commit `e789e470`
+replaces per-command overflow tasks with one FIFO drain, reserves cleanup/send
+epochs under shared admission, and tracks pending sends for cancellation. Java
+callbacks retain terminal ownership through decoding, queued delivery and response
+release before cancellation waiters run. Commit `2ab099c0` carries authenticated
+storage ownership through controller callbacks, ID remapping and queued update
+replay. NET-INT-13 adds the Java inbound-update/session stage-hop guard. These
+repairs do not establish a total backlog byte/count cap or device acceptance.
+Current revision-specific execution evidence belongs to
+[the stabilization record](../stabilization-2026-12-13.md); the original findings
+and proposed tests below must not be read as current passing CI results.
+
 ## Main conclusions
 
 The production RPC implementation is Rust **tgnet**, with direct JNI callbacks to Java. `MtprotoEngine` and `ParallelFileLoader` form a separate auxiliary path. Application network-change hooks do instantiate the auxiliary engine and emit events, but that does not move application RPCs onto it.

@@ -56,7 +56,7 @@ retired-handle rejection, flush failure propagation, recovery lifecycle and
 production-extraction identity fixtures. The owner completed the admin-role and
 reaction callback corrections from RV-IDENTITY-11. A final inbound update seam
 in `ConnectionsManager.onUnparsedMessageReceived` still needs its originating
-token carried through the stage queue; NET-INT-13 owns that narrow correction.
+token carried through the stage queue; NET-INT-13 is integrated in `50b7c5e8`.
 The identity fixture uses synthetic services/native boundaries; it does not
 establish authenticated end-to-end isolation or runtime acceptance.
 
@@ -77,9 +77,13 @@ attribution. Its owner observed four failures among the six initial targeted
 regressions and then 26 passing adapter/Memory Vault tests. These are OpenCode
 adapter checks, not RustGram application tests. The correctly encoded location
 registry reported `ecc-hooks` active; an earlier empty registry snapshot did
-not reproduce. Loading the new attribution source and observing one real patch
-remain pending a safe server-wide reload after active owners finish. Global
-provider settings and credentials were not changed by this follow-up.
+not reproduce. After all owners finished, the active-session API listed only
+the parent. A bodyless server-wide reload exited 0; in the adapter directory,
+one real two-file patch then yielded both paths as `added` in the same session's
+`changed-files` store, whose baseline was empty. Sanitized external evidence is
+`evidence/ecc-live-02/parent-live-smoke.json`. Historical attribution and another
+live session's isolation were not claimed. Global provider settings and
+credentials were not changed by this follow-up.
 
 The parent also searched the project Memory Vault before saving a sanitized
 lifecycle/recovery/compatibility lesson (`mem_20261213_79360ada5738472cbdc8`).

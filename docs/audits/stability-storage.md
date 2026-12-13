@@ -26,7 +26,7 @@ pre-open token repairs by static inspection, but found unbound admin-role and
 typed reaction callbacks plus incomplete fixture assembly in the observed working
 snapshot. Those paths and the fixture are integrated in `2ab099c0`;
 RV-IDENTITY-12 returned zero unresolved blockers in the narrow static follow-up.
-The inbound MTProto update stage hop remains separately assigned to NET-INT-13.
+The inbound MTProto update stage hop is integrated in `50b7c5e8` (NET-INT-13).
 RV-RECOVERY-09
 returned zero new confirmed recovery findings. The authoritative exact-revision CI record lives in
 [stabilization](../stabilization-2026-12-13.md). Source changes and configured

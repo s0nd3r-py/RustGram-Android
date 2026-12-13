@@ -19,6 +19,15 @@ API, dependency, libc, UI, theme or liquid-glass behavior. Existing unrelated ed
 were preserved. The ECC `benchmark-optimization-loop`, `rust-patterns` and
 `rust-testing` skills were read first and applied to the proposed methodology.
 
+Integration amendment: the original source observations below remain anchored
+to the audited snapshot. `e789e470` now uses one FIFO overflow drain rather than
+one sender task for each deferred command; its queue is still uncapped. The
+manifest/CI follow-up gates the host UniFFI generator behind `bindgen-cli`, builds
+Android with `--lib`, and narrows unused runtime features. These changes have no
+current measured CPU, allocation or APK-size benefit. Consult
+[the stabilization record](../stabilization-2026-12-13.md) for exact-revision CI
+evidence and the separate historical blur measurements.
+
 ## Build and measurement facts
 
 [Cargo.toml](../../rustgram-core/Cargo.toml#L7) declares a `cdylib`, with no explicit
