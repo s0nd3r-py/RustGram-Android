@@ -205,3 +205,103 @@ with tempfile.TemporaryDirectory(prefix="rustgram-avatar-shape-") as directory:
     source.write_text(test)
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(root), str(source)], check=True)
     subprocess.run(["java", "-cp", str(root), "AvatarShapeTest"], check=True)
+
+# A failed transfer drops its CacheImage. Rebinding the same photo must then
+# request the real image again, while an in-flight request stays coalesced.
+loader = (JAVA / "org/telegram/messenger/ImageLoader.java").read_text()
+same_key = request_setter[request_setter.index("if (mediaKey == null && currentImageKey"):
+                          request_setter.index("ImageLocation strippedLoc;")]
+failure = (method(receiver, "void onAvatarLoadFailed(")
+           if "void onAvatarLoadFailed(" in receiver else "")
+retry = r'''
+import java.util.*;
+public class AvatarRetryTest {
+    static class Drawable {}
+    static class AnimatedFileDrawable extends Drawable {
+        boolean isWebmSticker;
+        AnimatedFileDrawable makeCopy() { return this; }
+        void recycle() {}
+    }
+    static class ImageLocation {
+        static final int TYPE_SMALL=1, TYPE_BIG=0;
+        Object photoPeer = new Object(); int photoPeerType=TYPE_SMALL;
+    }
+    static class AndroidUtilities {
+        static final Deque<Runnable> ui = new ArrayDeque<>();
+        static void runOnUIThread(Runnable r) { ui.add(r); }
+        static void drain() { while (!ui.isEmpty()) ui.remove().run(); }
+    }
+    static class ImageLoader {
+        static final ImageLoader instance = new ImageLoader();
+        static ImageLoader getInstance() { return instance; }
+        void loadImageForImageReceiver(ImageReceiver r, Object ignored) { r.getNewGuid(); r.loads++; }
+    }
+    static class ImageReceiver {
+        static final int TYPE_IMAGE=0, TYPE_THUMB=1;
+        int currentAccount=1, currentGuid, loads;
+        boolean canceledLoading, currentIsAvatar=true, avatarLoadFailed;
+        String currentImageKey="peer@50_50", currentMediaKey;
+        ImageLocation currentImageLocation=new ImageLocation();
+        Drawable currentImageDrawable,currentThumbDrawable,currentMediaDrawable,staticThumbDrawable=new Drawable();
+        Object preloadReceivers, currentParentObject;
+        interface Delegate { void didSetImage(ImageReceiver r, boolean a, boolean b, boolean c); }
+        Delegate delegate;
+        int getTag(int type) { return type; }
+        boolean setImageBitmapByKey(Drawable d,String k,int type,boolean cached,int guid) { throw new AssertionError(); }
+        void invalidate() {}
+        boolean isAvatarRequest(Object... args) { return true; }
+        __RECEIVER__
+        void rebind() {
+            String imageKey=currentImageKey, mediaKey=null, mediaFilter=null;
+            ImageLocation imageLocation=new ImageLocation(), mediaLocation=null, thumbLocation=null;
+            Drawable thumb=staticThumbDrawable; Object parentObject=new Object(); boolean avatarIntent=true;
+            __SAME_KEY__
+            throw new AssertionError("same-key retry discarded its existing thumbnail");
+        }
+    }
+    static class CacheImage {
+        int currentAccount=1, type;
+        ImageLocation imageLocation=new ImageLocation();
+        String key="peer@50_50",url="peer.jpg";
+        ArrayList<ImageReceiver> imageReceiverArray=new ArrayList<>();
+        ArrayList<Integer> imageReceiverGuidsArray=new ArrayList<>(), types=new ArrayList<>();
+        ArrayList<String> keys=new ArrayList<>();
+        Map<Object,Object> imageLoadingByUrl=new HashMap<>(), imageLoadingByUrlPframe=new HashMap<>(),
+            imageLoadingByKeys=new HashMap<>(), imageLoadingByTag=new HashMap<>();
+        Set<String> imageLoadingKeys=new HashSet<>();
+        String cutFilter(String k) {return k;}
+        void decrementUseCount(String k) {}
+        void fail(ImageReceiver r,String k,int slot) {
+            imageReceiverArray.add(r);imageReceiverGuidsArray.add(r.currentGuid);types.add(slot);keys.add(k);
+            setImageAndClear(null,null);
+        }
+        __DELIVERY__
+    }
+    public static void main(String[] args) {
+        ImageReceiver r=new ImageReceiver(); Drawable preview=r.staticThumbDrawable;
+        r.loadImage(); r.rebind();
+        if (r.loads!=1) throw new AssertionError("duplicate in-flight avatar");
+        new CacheImage().fail(r,r.currentImageKey,0); AndroidUtilities.drain();
+        r.rebind(); r.rebind();
+        if (r.loads!=2 || r.staticThumbDrawable!=preview) throw new AssertionError("failed avatar stuck on stripped preview");
+        new CacheImage().fail(r,r.currentImageKey,0); r.loadImage(); AndroidUtilities.drain(); r.rebind();
+        if (r.loads!=3) throw new AssertionError("stale failure restarted current request");
+        new CacheImage().fail(r,"other@50_50",0);
+        new CacheImage().fail(r,r.currentImageKey,1);
+        CacheImage other=new CacheImage(); other.currentAccount=2; other.fail(r,r.currentImageKey,0);
+        AndroidUtilities.drain(); r.rebind();
+        if (r.loads!=3) throw new AssertionError("wrong key, slot or account retried");
+        r.currentImageDrawable=new Drawable(); new CacheImage().fail(r,r.currentImageKey,0);
+        AndroidUtilities.drain(); r.rebind();
+        if (r.loads!=3) throw new AssertionError("loaded image retried");
+        System.out.println("Avatar retry: same-key recovery and stale failure rejection passed");
+    }
+}
+'''.replace("__RECEIVER__", "\n".join([method(receiver, "private static boolean isAvatarLocation("),
+    method(receiver, "public int getNewGuid("), method(receiver, "private void loadImage("), failure])) \
+    .replace("__SAME_KEY__", same_key).replace("__DELIVERY__", method(loader, "public void setImageAndClear("))
+with tempfile.TemporaryDirectory(prefix="rustgram-avatar-retry-") as directory:
+    source = Path(directory) / "AvatarRetryTest.java"
+    source.write_text(retry)
+    subprocess.run(["javac", "-d", directory, str(source)], check=True)
+    subprocess.run(["java", "-cp", directory, "AvatarRetryTest"], check=True)
