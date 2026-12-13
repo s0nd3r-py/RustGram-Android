@@ -128,7 +128,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAvera
 
 #[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesIgeDirect(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     buffer: JByteBuffer,
     key: JByteArray,
@@ -147,10 +147,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesIg
     let Some(iv_bytes) = read_byte_array(&env, &iv, 32) else {
         return JNI_FALSE;
     };
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return JNI_FALSE;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return JNI_FALSE;
     };
     let off = offset as usize;
@@ -183,7 +180,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesIg
 
 #[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesCbcDirect(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     buffer: JByteBuffer,
     key: JByteArray,
@@ -201,10 +198,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesCb
     let Some(iv_bytes) = read_byte_array(&env, &iv, 16) else {
         return JNI_FALSE;
     };
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return JNI_FALSE;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return JNI_FALSE;
     };
     let off = offset as usize;
@@ -227,7 +221,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesCb
 
 #[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesCtrDirect(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     buffer: JByteBuffer,
     key: JByteArray,
@@ -244,10 +238,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeAesCt
     let Some(iv_bytes) = read_byte_array(&env, &iv, 16) else {
         return JNI_FALSE;
     };
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return JNI_FALSE;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return JNI_FALSE;
     };
     let off = offset as usize;

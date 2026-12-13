@@ -21,6 +21,8 @@ public class SQLitePreparedStatement {
 
     private boolean isFinalized = false;
     private long sqliteStatementHandle;
+    private final SQLiteDatabase database;
+    private boolean hasRow;
 
     private long startTime;
     private String query;
@@ -30,7 +32,17 @@ public class SQLitePreparedStatement {
     }
 
     public SQLitePreparedStatement(SQLiteDatabase db, String sql) throws SQLiteException {
-        sqliteStatementHandle = prepare(db.getSQLiteHandle(), sql);
+        database = db;
+        db.checkOpened();
+        boolean success = false;
+        try {
+            sqliteStatementHandle = prepare(db.getSQLiteHandle(), sql);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
         if (BuildVars.LOGS_ENABLED) {
             query = sql;
             startTime = SystemClock.elapsedRealtime();
@@ -45,48 +57,77 @@ public class SQLitePreparedStatement {
 
 
     public SQLiteCursor query(Object[] args) throws SQLiteException {
-        if (args == null) {
-            throw new IllegalArgumentException();
-        }
-
         checkFinalized();
-
-        reset(sqliteStatementHandle);
-
-        int i = 1;
-        for (int a = 0; a < args.length; a++) {
-            Object obj = args[a];
-            if (obj == null) {
-                bindNull(sqliteStatementHandle, i);
-            } else if (obj instanceof Integer) {
-                bindInt(sqliteStatementHandle, i, (Integer) obj);
-            } else if (obj instanceof Double) {
-                bindDouble(sqliteStatementHandle, i, (Double) obj);
-            } else if (obj instanceof String) {
-                bindString(sqliteStatementHandle, i, (String) obj);
-            } else if (obj instanceof Long) {
-                bindLong(sqliteStatementHandle, i, (Long) obj);
-            } else {
+        boolean success = false;
+        try {
+            if (args == null) {
                 throw new IllegalArgumentException();
             }
-            i++;
-        }
+            hasRow = false;
+            reset(sqliteStatementHandle);
 
-        return new SQLiteCursor(this);
+            int i = 1;
+            for (int a = 0; a < args.length; a++) {
+                Object obj = args[a];
+                if (obj == null) {
+                    bindNull(sqliteStatementHandle, i);
+                } else if (obj instanceof Integer) {
+                    bindInt(sqliteStatementHandle, i, (Integer) obj);
+                } else if (obj instanceof Double) {
+                    bindDouble(sqliteStatementHandle, i, (Double) obj);
+                } else if (obj instanceof String) {
+                    bindString(sqliteStatementHandle, i, (String) obj);
+                } else if (obj instanceof Long) {
+                    bindLong(sqliteStatementHandle, i, (Long) obj);
+                } else {
+                    throw new IllegalArgumentException();
+                }
+                i++;
+            }
+
+            SQLiteCursor cursor = new SQLiteCursor(this);
+            success = true;
+            return cursor;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public int step() throws SQLiteException {
-        return step(sqliteStatementHandle);
+        checkFinalized();
+        hasRow = false;
+        boolean success = false;
+        try {
+            int result = step(sqliteStatementHandle);
+            hasRow = result == 0;
+            success = result != -1;
+            return result;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public SQLitePreparedStatement stepThis() throws SQLiteException {
-        step(sqliteStatementHandle);
+        step();
         return this;
     }
 
     public void requery() throws SQLiteException {
         checkFinalized();
-        reset(sqliteStatementHandle);
+        hasRow = false;
+        boolean success = false;
+        try {
+            reset(sqliteStatementHandle);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void dispose() {
@@ -97,12 +138,29 @@ public class SQLitePreparedStatement {
         if (isFinalized) {
             throw new SQLiteException("Prepared query finalized");
         }
+        database.checkOpened();
+    }
+
+    void checkFinalizedUnchecked() {
+        try {
+            checkFinalized();
+        } catch (SQLiteException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+    }
+
+    boolean hasRow() {
+        return hasRow;
     }
 
     public void finalizeQuery() {
         if (isFinalized) {
             return;
         }
+        isFinalized = true;
+        hasRow = false;
+        long handle = sqliteStatementHandle;
+        sqliteStatementHandle = 0;
         if (BuildVars.LOGS_ENABLED) {
             long diff = SystemClock.elapsedRealtime() - startTime;
             if (diff > 500) {
@@ -110,9 +168,10 @@ public class SQLitePreparedStatement {
             }
         }
         try {
-            isFinalized = true;
-            finalize(sqliteStatementHandle);
+            // sqlite3_finalize destroys the statement even if it reports an error.
+            finalize(handle);
         } catch (SQLiteException e) {
+            database.onTransactionError();
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e(e.getMessage(), e);
             }
@@ -120,43 +179,117 @@ public class SQLitePreparedStatement {
     }
 
     public void bindInteger(int index, int value) throws SQLiteException {
-        bindInt(sqliteStatementHandle, index, value);
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindInt(sqliteStatementHandle, index, value);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void bindDouble(int index, double value) throws SQLiteException {
-        bindDouble(sqliteStatementHandle, index, value);
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindDouble(sqliteStatementHandle, index, value);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void bindByteBuffer(int index, ByteBuffer value) throws SQLiteException {
-        bindByteBuffer(sqliteStatementHandle, index, value, value.limit());
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindByteBuffer(sqliteStatementHandle, index, value, value.limit());
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void bindByteBuffer(int index, NativeByteBuffer value) throws SQLiteException {
-        bindByteBuffer(sqliteStatementHandle, index, value.buffer, value.limit());
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindByteBuffer(sqliteStatementHandle, index, value.buffer, value.limit());
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void bindTlObject(int index, TLObject object) throws Exception {
-        NativeByteBuffer data = new NativeByteBuffer(object.getObjectSize());
+        checkFinalized();
+        boolean success = false;
         try {
-            object.serializeToStream(data);
-            bindByteBuffer(index, data);
+            NativeByteBuffer data = new NativeByteBuffer(object.getObjectSize());
+            try {
+                object.serializeToStream(data);
+                bindByteBuffer(index, data);
+            } finally {
+                data.reuse();
+            }
+            success = true;
         } finally {
-            data.reuse();
+            if (!success) {
+                database.onTransactionError();
+            }
         }
     }
 
     public void bindString(int index, String value) throws SQLiteException {
-        bindString(sqliteStatementHandle, index, value);
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindString(sqliteStatementHandle, index, value);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void bindLong(int index, long value) throws SQLiteException {
-        bindLong(sqliteStatementHandle, index, value);
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindLong(sqliteStatementHandle, index, value);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
     public void bindNull(int index) throws SQLiteException {
-        bindNull(sqliteStatementHandle, index);
+        checkFinalized();
+        boolean success = false;
+        try {
+            bindNull(sqliteStatementHandle, index);
+            success = true;
+        } finally {
+            if (!success) {
+                database.onTransactionError();
+            }
+        }
     }
 
+    // Implementation-only raw handles: the guarded wrappers and database must be
+    // used on one serialized queue. Arbitrary/stale integers are not valid handles.
     native void bindByteBuffer(long statementHandle, int index, ByteBuffer value, int length) throws SQLiteException;
     native void bindString(long statementHandle, int index, String value) throws SQLiteException;
     native void bindInt(long statementHandle, int index, int value) throws SQLiteException;

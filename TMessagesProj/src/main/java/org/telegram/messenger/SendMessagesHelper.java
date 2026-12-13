@@ -4445,7 +4445,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             try {
                 data = new NativeByteBuffer(peer.getObjectSize() + game.getObjectSize() + 4 + 8);
                 data.writeInt32(3);
-                data.writeInt64(random_id);
+                data.writeInt64(request.random_id);
                 peer.serializeToStream(data);
                 game.serializeToStream(data);
             } catch (Exception e) {
