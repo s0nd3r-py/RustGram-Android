@@ -2,6 +2,7 @@
 from pathlib import Path
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
+from stage_jni import build_jni
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -119,11 +120,7 @@ if snapshot(False, []) != reference:
     raise AssertionError('Chart snapshot mismatch')
 numeric_reference = snapshot(True, ['--reference', 'numeric'])
 with TemporaryDirectory() as temp:
-    deps = ROOT / 'rustgram-core/target/debug/deps'
-    jni = max(deps.glob('libjni-*.rlib'), key=lambda p: p.stat().st_mtime)
-    library = Path(temp) / 'librustgram_core.so'
-    run(['rustc', '--edition=2021', '--crate-type=cdylib', '-O', '-L', f'dependency={deps}',
-         '--extern', f'jni={jni}', ROOT / 'rustgram-core/src/layout_charts_stage.rs', '-o', library], check=True)
+    library = build_jni(temp, ROOT / 'rustgram-core/src/layout_charts_stage.rs')
     loaded = snapshot(False, [str(library)])
     if loaded != reference:
         raise AssertionError('Chart JNI results differ from d9340160 Java constructors')

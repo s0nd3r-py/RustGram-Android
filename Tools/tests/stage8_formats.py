@@ -7,12 +7,12 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+from stage_jni import build_jni
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUST_SOURCE = ROOT / "rustgram-core/src/formats_stage.rs"
 JAVA_SOURCE = ROOT / "TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustFormatsStage8.java"
-RUST_DEPS = ROOT / "rustgram-core/target/debug/deps"
 
 
 def put_u32(output: bytearray, value: int) -> None:
@@ -168,7 +168,6 @@ def main() -> None:
     java = shutil.which("java")
     if not (rustc and javac and java):
         raise SystemExit("stage8 formats test requires rustc, javac and java")
-    subprocess.run(["cargo", "test", "--locked", "--lib", "formats_stage"], cwd=ROOT / "rustgram-core", check=True)
 
     full = b"key=1\nWLS=https://example.test/a\nWPS=ignored\nremaining=3\n"
     boundary_lines = [b"padding=" + b"x" * 1015, b"WLS=https://x.test/wp", b"WPS trailing bytes"]
@@ -213,18 +212,13 @@ def main() -> None:
         subprocess.run([rustc, "--edition=2021", "--test", str(rust_test_wrapper), "-o", str(rust_test_binary)], check=True)
         subprocess.run([str(rust_test_binary)], check=True, stdout=subprocess.DEVNULL)
 
-        jni = max(RUST_DEPS.glob("libjni-*.rlib"), key=lambda path: path.stat().st_mtime)
         jni_source = tmp / "formats_stage_jni.rs"
         jni_source.write_text(
             RUST_SOURCE.read_text().replace(
                 '#[cfg(target_os = "android")]\nmod jni_bridge {', "mod jni_bridge {", 1
             )
         )
-        native_library = tmp / "librustgram_core.so"
-        subprocess.run([
-            rustc, "--edition=2021", "--crate-type=cdylib", "-O", "-L", f"dependency={RUST_DEPS}",
-            "--extern", f"jni={jni}", str(jni_source), "-o", str(native_library),
-        ], check=True)
+        build_jni(tmp, jni_source)
 
         stubs = make_java_stubs(tmp / "java")
         java_classes = tmp / "classes"

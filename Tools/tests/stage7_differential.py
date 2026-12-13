@@ -2,16 +2,13 @@
 from pathlib import Path
 from subprocess import check_output, run
 from tempfile import TemporaryDirectory
+from stage_jni import build_jni
 
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = ROOT / 'TMessagesProj/src/main/java'
 TESTS = ROOT / 'Tools/tests'
-DEPS = ROOT / 'rustgram-core/target/debug/deps'
 with TemporaryDirectory() as temp:
-    lib = Path(temp) / 'librustgram_core.so'
-    jni = max(DEPS.glob('libjni-*.rlib'), key=lambda p: p.stat().st_mtime)
-    run(['rustc', '--edition=2021', '--crate-type=cdylib', '-O', '-L', f'dependency={DEPS}',
-         '--extern', f'jni={jni}', ROOT / 'rustgram-core/src/layout_charts_stage.rs', '-o', lib], check=True)
+    build_jni(temp, ROOT / 'rustgram-core/src/layout_charts_stage.rs')
     run(['javac', '-d', temp, JAVA / 'org/telegram/utils/pip/MosaicLayout.java',
          JAVA / 'me/s0nd3r/rustgram/core/RustLayoutChartsBridge.java',
          TESTS / 'Stage7MosaicGolden.java'], check=True)
