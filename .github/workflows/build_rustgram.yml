@@ -98,6 +98,8 @@ jobs:
         run: pwsh -File Tools/tests/buffer_jni.ps1
       - name: Verify SQLite JNI blob bounds with bundled SQLite
         run: pwsh -File Tools/tests/sqlite_jni.ps1
+      - name: Verify image JNI boundary contracts
+        run: pwsh -File Tools/tests/jni_boundary.ps1
       - name: Verify upload cancellation, failure and replacement accounting
         run: pwsh -File Tools/tests/file_loader_upload.ps1
       - name: Verify native dialog ordering bridge

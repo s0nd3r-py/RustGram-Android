@@ -516,7 +516,7 @@ wrapper_start = helper.index("    private void performSendMessageRequest(final T
 wrapper_end = helper.index("    private DelayedMessage findMaxDelayedMessageForMessageId(", wrapper_start)
 ownership_field = next(line for line in helper.splitlines() if "rustEffectEdits = " in line)
 composer = (ROOT / "TMessagesProj/src/main/java/org/telegram/ui/Components/ChatActivityEnterView.java").read_text()
-assert ".editMessage(editingMessageObject, null, null, null, null, null, null, false, false, null)" in composer, "Composer save callpath changed; update integration harness"
+assert ".editMessage(editingMessageObject, null, null, null, null, null, null, false, editingMessageObject.hasMediaSpoilers(), null)" in composer, "Composer save callpath changed; update integration harness"
 SOURCES["org/telegram/messenger/SendMessagesHelper.java"] = """
 package org.telegram.messenger;
 import java.util.*;

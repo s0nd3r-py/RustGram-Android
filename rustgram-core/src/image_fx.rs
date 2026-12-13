@@ -164,6 +164,31 @@ pub fn extract_palette_accent(
     })
 }
 
+// One output may contain at most 4096 * 4096 RGBA8 pixels (64 MiB). This
+// accommodates a 4K square while bounding transient image work on mobile.
+// Source storage and any UniFFI copies are additional to this allocation budget.
+const MAX_DOWNSCALE_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+
+fn downscale_output_len(width: u32, height: u32) -> RustResult<usize> {
+    if width == 0 || height == 0 {
+        return Err(RustGramError::InvalidArgument {
+            reason: "Target dimensions must be non-zero".to_string(),
+        });
+    }
+    let len = (width as usize).checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| RustGramError::InvalidArgument {
+            reason: "Output image dimension overflow".to_string(),
+        })?;
+    if len > isize::MAX as usize || len > MAX_DOWNSCALE_OUTPUT_BYTES {
+        return Err(RustGramError::InvalidArgument {
+            reason: "Output image exceeds the 64 MiB allocation budget".to_string(),
+        });
+    }
+    Ok(len)
+}
+
+/// Bilinear RGBA8 resampling with a 64 MiB output budget and fallible reservation.
 pub fn downscale_rgba_bilinear(
     rgba: &[u8],
     src_w: u32,
@@ -172,19 +197,15 @@ pub fn downscale_rgba_bilinear(
     dst_h: u32,
 ) -> RustResult<Vec<u8>> {
     let (sw, sh) = validate_rgba(rgba.len(), src_w, src_h)?;
+    let out_len = downscale_output_len(dst_w, dst_h)?;
     let dw = dst_w as usize;
     let dh = dst_h as usize;
-    if dw == 0 || dh == 0 {
-        return Err(RustGramError::InvalidArgument {
-            reason: "Target dimensions must be non-zero".to_string(),
-        });
-    }
-    let out_len = dw.checked_mul(dh).and_then(|px| px.checked_mul(4)).ok_or_else(|| {
-        RustGramError::InvalidArgument {
-            reason: "Output image dimension overflow".to_string(),
-        }
+    let mut out = Vec::new();
+    out.try_reserve_exact(out_len).map_err(|_| RustGramError::InvalidArgument {
+        reason: "Unable to reserve output image storage".to_string(),
     })?;
-    let mut out = vec![0u8; out_len];
+    // Reservation succeeded, so zero-initializing these bytes cannot allocate.
+    out.resize(out_len, 0u8);
 
     for dy in 0..dh {
         let sy_f = ((dy as f32 + 0.5) * sh as f32 / dh as f32 - 0.5).clamp(0.0, (sh - 1) as f32);
@@ -265,4 +286,33 @@ pub fn directional_motion_blur_rgba(
     });
 
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn downscale_rejects_output_budget_and_layout_overflow_before_allocation() {
+        // Check the exact budget edge without allocating a 64 MiB test image.
+        assert_eq!(downscale_output_len(4096, 4096).unwrap(), 64 * 1024 * 1024);
+        assert!(downscale_output_len(4097, 4096).is_err());
+        for (width, height) in [(0, 1), (1, 0), (u32::MAX, u32::MAX), (1 << 29, 1)] {
+            assert!(matches!(
+                downscale_rgba_bilinear(&[1, 2, 3, 255], 1, 1, width, height),
+                Err(RustGramError::InvalidArgument { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn downscale_preserves_identity_and_bilinear_center_sample() {
+        let pixel = [18, 52, 86, 255];
+        assert_eq!(downscale_rgba_bilinear(&pixel, 1, 1, 1, 1).unwrap(), pixel);
+        let square = [
+            0, 0, 0, 255, 64, 64, 64, 255,
+            128, 128, 128, 255, 64, 64, 64, 255,
+        ];
+        assert_eq!(downscale_rgba_bilinear(&square, 2, 2, 1, 1).unwrap(), [64, 64, 64, 255]);
+    }
 }

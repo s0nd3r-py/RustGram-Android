@@ -7,6 +7,8 @@
 
 #[cfg(target_os = "android")]
 use crate::image_fx;
+#[cfg(target_os = "android")]
+use crate::jni_buffers::{disjoint_regions, readable_direct_buffer, writable_direct_buffer};
 use crate::runtime::rayon_pool;
 #[cfg(target_os = "android")]
 use jni::objects::{JByteBuffer, JClass, JFloatArray, JIntArray, JObject};
@@ -127,20 +129,23 @@ impl LockedBitmap {
         })
     }
 
-    pub(crate) unsafe fn as_slice_mut(&mut self) -> Option<&mut [u8]> {
+    fn pixel_region(&self) -> Option<(*mut u8, usize)> {
         let total = (self.info.height as usize).checked_mul(self.info.stride as usize)?;
-        if total == 0 {
+        if self.pixels.is_null() || total == 0 || total > isize::MAX as usize {
             return None;
         }
-        Some(std::slice::from_raw_parts_mut(self.pixels, total))
+        (self.pixels as usize).checked_add(total)?;
+        Some((self.pixels, total))
+    }
+
+    pub(crate) unsafe fn as_slice_mut(&mut self) -> Option<&mut [u8]> {
+        let (ptr, len) = self.pixel_region()?;
+        Some(std::slice::from_raw_parts_mut(ptr, len))
     }
 
     pub(crate) unsafe fn as_slice(&self) -> Option<&[u8]> {
-        let total = (self.info.height as usize).checked_mul(self.info.stride as usize)?;
-        if total == 0 {
-            return None;
-        }
-        Some(std::slice::from_raw_parts(self.pixels, total))
+        let (ptr, len) = self.pixel_region()?;
+        Some(std::slice::from_raw_parts(ptr, len))
     }
 }
 
@@ -186,7 +191,7 @@ fn get_colors_565(p: &[u8]) -> u64 {
     r | (g << 16) | (b << 32)
 }
 
-/// Fast 4-channel box/triangular blur for small thumbnails (`w * h <= 150 * 150`).
+// Android bitmap rows may include alignment padding; reject short rows before indexing.
 fn valid_thumbnail_layout(w: usize, h: usize, stride: usize, len: usize, bpp: usize) -> bool {
     let Some(pixels) = w.checked_mul(h) else { return false };
     let Some(row_bytes) = w.checked_mul(bpp) else { return false };
@@ -194,6 +199,7 @@ fn valid_thumbnail_layout(w: usize, h: usize, stride: usize, len: usize, bpp: us
     w != 0 && h != 0 && pixels <= 150 * 150 && stride >= row_bytes && len >= bytes
 }
 
+/// Fast 4-channel box/triangular blur for small thumbnails (`w * h <= 150 * 150`).
 pub(crate) fn fast_blur_rgba_impl(w: usize, h: usize, stride: usize, pix: &mut [u8], radius: i32, more: bool) {
     let shift: u32 = if more {
         6
@@ -481,6 +487,29 @@ pub(crate) fn need_invert_pixels(width: usize, height: usize, stride: usize, pix
 const PG_PHOTO_ENHANCE_HISTOGRAM_BINS: usize = 256;
 const PG_PHOTO_ENHANCE_SEGMENTS: usize = 4;
 
+struct CdtLayout {
+    hsv_bytes: usize,
+    out_bytes: usize,
+    calc_words: usize,
+    calc_bytes: usize,
+}
+
+fn calc_cdt_layout(width: usize, height: usize) -> Option<CdtLayout> {
+    if width == 0 || height == 0 {
+        return None;
+    }
+    // Check usize arithmetic on the executing ABI, including ARMv7.
+    let hsv_bytes = width.checked_mul(height)?.checked_mul(4)?;
+    if hsv_bytes > isize::MAX as usize {
+        return None;
+    }
+    let segments = PG_PHOTO_ENHANCE_SEGMENTS * PG_PHOTO_ENHANCE_SEGMENTS;
+    let out_bytes = segments * PG_PHOTO_ENHANCE_HISTOGRAM_BINS * 4;
+    let calc_words = segments * 2 + segments * PG_PHOTO_ENHANCE_HISTOGRAM_BINS * 2;
+    let calc_bytes = calc_words * std::mem::size_of::<u32>();
+    Some(CdtLayout { hsv_bytes, out_bytes, calc_words, calc_bytes })
+}
+
 /// Computes clipped-histogram adaptive CDF lookup tiles (CLAHE 4x4) for PhotoEnhance.
 pub(crate) fn calc_cdt_buffers(
     hsv_bytes: &[u8],
@@ -489,14 +518,14 @@ pub(crate) fn calc_cdt_buffers(
     out_rgba: &mut [u8],
     calc_u32: &mut [u32],
 ) {
-    if width == 0 || height == 0 {
+    let Some(layout) = calc_cdt_layout(width, height) else {
         return;
-    }
+    };
     let total_segments = PG_PHOTO_ENHANCE_SEGMENTS * PG_PHOTO_ENHANCE_SEGMENTS;
-    let required_hsv = width * height * 4;
-    let required_out = total_segments * PG_PHOTO_ENHANCE_HISTOGRAM_BINS * 4;
-    let required_calc = total_segments * 2 + total_segments * PG_PHOTO_ENHANCE_HISTOGRAM_BINS * 2;
-    if hsv_bytes.len() < required_hsv || out_rgba.len() < required_out || calc_u32.len() < required_calc {
+    if hsv_bytes.len() < layout.hsv_bytes
+        || out_rgba.len() < layout.out_bytes
+        || calc_u32.len() < layout.calc_words
+    {
         return;
     }
 
@@ -1587,7 +1616,7 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_blurBitmap(
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_messenger_Utilities_calcCDT<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     hsv_buffer: JByteBuffer<'local>,
     width: jint,
@@ -1598,33 +1627,39 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_calcCDT<'local>(
     if width <= 0 || height <= 0 {
         return;
     }
-    let Ok(hsv_ptr) = env.get_direct_buffer_address(&hsv_buffer) else {
+    let Some(layout) = calc_cdt_layout(width as usize, height as usize) else {
         return;
     };
-    let Ok(out_ptr) = env.get_direct_buffer_address(&buffer) else {
+    let Some((hsv_ptr, hsv_cap)) = readable_direct_buffer(&env, &hsv_buffer, 1) else {
         return;
     };
-    let Ok(calc_ptr) = env.get_direct_buffer_address(&calc_buffer) else {
+    let Some((out_ptr, out_cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return;
     };
-    let Ok(hsv_cap) = env.get_direct_buffer_capacity(&hsv_buffer) else {
+    let Some((calc_ptr, calc_cap)) = writable_direct_buffer(
+        &mut env, &calc_buffer, std::mem::align_of::<u32>(),
+    ) else {
         return;
     };
-    let Ok(out_cap) = env.get_direct_buffer_capacity(&buffer) else {
+    if hsv_cap < layout.hsv_bytes || out_cap < layout.out_bytes || calc_cap < layout.calc_bytes {
         return;
-    };
-    let Ok(calc_cap) = env.get_direct_buffer_capacity(&calc_buffer) else {
-        return;
-    };
-    if hsv_ptr.is_null() || out_ptr.is_null() || calc_ptr.is_null() || calc_cap < 4 {
+    }
+    let hsv_region = (hsv_ptr, layout.hsv_bytes);
+    let out_region = (out_ptr, layout.out_bytes);
+    let calc_region = (calc_ptr, layout.calc_bytes);
+    if !disjoint_regions(hsv_region, out_region)
+        || !disjoint_regions(hsv_region, calc_region)
+        || !disjoint_regions(out_region, calc_region)
+    {
         return;
     }
 
+    // All three used spans are valid, aligned where typed, and disjoint. The
+    // Java owners remain live for this synchronous call; unused tails are unborrowed.
     unsafe {
-        let hsv_slice = std::slice::from_raw_parts(hsv_ptr, hsv_cap);
-        let out_slice = std::slice::from_raw_parts_mut(out_ptr, out_cap);
-        let calc_u32_len = calc_cap / std::mem::size_of::<u32>();
-        let calc_slice = std::slice::from_raw_parts_mut(calc_ptr as *mut u32, calc_u32_len);
+        let hsv_slice = std::slice::from_raw_parts(hsv_ptr, layout.hsv_bytes);
+        let out_slice = std::slice::from_raw_parts_mut(out_ptr, layout.out_bytes);
+        let calc_slice = std::slice::from_raw_parts_mut(calc_ptr.cast::<u32>(), layout.calc_words);
         calc_cdt_buffers(hsv_slice, width as usize, height as usize, out_slice, calc_slice);
     }
 }
@@ -1748,6 +1783,10 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_generateQrBackdrop<
     if count < 1 || geom.is_null() || colors.is_null() {
         return;
     }
+    let waving = count > 1 && !wave.is_null();
+    if waving && !ring_bitmap.is_null() && env.is_same_object(&bitmap, &ring_bitmap).unwrap_or(true) {
+        return;
+    }
     unsafe {
         let Some(info) = LockedBitmap::get_info(&env, &bitmap) else {
             return;
@@ -1755,7 +1794,6 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_generateQrBackdrop<
         if info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width == 0 || info.height == 0 {
             return;
         }
-        let waving = count > 1 && !wave.is_null();
         let geom_len = env.get_array_length(&geom).unwrap_or(0);
         let colors_len = env.get_array_length(&colors).unwrap_or(0);
         let wave_len = if waving {
@@ -1801,6 +1839,18 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_generateQrBackdrop<
         } else {
             None
         };
+
+        let Some(main_region) = main_guard.pixel_region() else {
+            return;
+        };
+        if let Some(guard) = ring_guard.as_ref() {
+            let Some(ring_region) = guard.pixel_region() else {
+                return;
+            };
+            if !disjoint_regions(main_region, ring_region) {
+                return;
+            }
+        }
 
         let main_w = main_guard.info.width as usize;
         let main_h = main_guard.info.height as usize;
@@ -2030,6 +2080,9 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_nLibyuvARGBSaleBitm
     if input_bitmap.is_null() || output_bitmap.is_null() || !(0..=3).contains(&filter_mode) {
         return JNI_FALSE;
     }
+    if env.is_same_object(&input_bitmap, &output_bitmap).unwrap_or(true) {
+        return JNI_FALSE;
+    }
     unsafe {
         let Some(in_info) = LockedBitmap::get_info(&env, &input_bitmap) else {
             return JNI_FALSE;
@@ -2054,6 +2107,15 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_nLibyuvARGBSaleBitm
         let Some(mut out_guard) = LockedBitmap::lock(&env, &output_bitmap, out_info) else {
             return JNI_FALSE;
         };
+        let Some(in_region) = in_guard.pixel_region() else {
+            return JNI_FALSE;
+        };
+        let Some(out_region) = out_guard.pixel_region() else {
+            return JNI_FALSE;
+        };
+        if !disjoint_regions(in_region, out_region) {
+            return JNI_FALSE;
+        }
         let Some(in_px) = in_guard.as_slice() else {
             return JNI_FALSE;
         };
@@ -2285,6 +2347,28 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_drawReplyLinePatter
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cdt_rejects_invalid_dimensions_without_mutation() {
+        let mut out = vec![0xa5; 16 * 256 * 4];
+        let mut scratch = vec![0xa5a5_a5a5; 8224];
+        for (width, height) in [
+            (0, 4),
+            (4, 0),
+            (usize::MAX, 2),
+            (usize::MAX / 4 + 1, 1),
+            (isize::MAX as usize / 4 + 1, 1),
+            (65536, 16384),
+        ] {
+            calc_cdt_buffers(&[0], width, height, &mut out, &mut scratch);
+            assert!(out.iter().all(|&byte| byte == 0xa5));
+            assert!(scratch.iter().all(|&word| word == 0xa5a5_a5a5));
+        }
+        assert!(calc_cdt_layout(usize::MAX / 4 + 1, 1).is_none());
+        assert!(calc_cdt_layout(isize::MAX as usize / 4 + 1, 1).is_none());
+        #[cfg(target_pointer_width = "32")]
+        assert!(calc_cdt_layout(65536, 16384).is_none());
+    }
 
     #[test]
     fn thumbnail_blur_preserves_padding_and_matches_packed_pixels() {

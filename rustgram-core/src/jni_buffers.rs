@@ -3,6 +3,24 @@
 use jni::objects::JByteBuffer;
 use jni::JNIEnv;
 
+/// Read-only Java views are valid inputs; mutating users need a writable view.
+pub(crate) fn readable_direct_buffer(
+    env: &JNIEnv,
+    buffer: &JByteBuffer,
+    alignment: usize,
+) -> Option<(*mut u8, usize)> {
+    if buffer.is_null() || alignment == 0 {
+        return None;
+    }
+    let ptr = env.get_direct_buffer_address(buffer).ok()?;
+    let cap = env.get_direct_buffer_capacity(buffer).ok()?;
+    if ptr.is_null() || cap > isize::MAX as usize || (ptr as usize) % alignment != 0 {
+        return None;
+    }
+    (ptr as usize).checked_add(cap)?;
+    Some((ptr, cap))
+}
+
 pub(crate) fn writable_direct_buffer(
     env: &mut JNIEnv,
     buffer: &JByteBuffer,
@@ -13,13 +31,7 @@ pub(crate) fn writable_direct_buffer(
     {
         return None;
     }
-    let ptr = env.get_direct_buffer_address(buffer).ok()?;
-    let cap = env.get_direct_buffer_capacity(buffer).ok()?;
-    if ptr.is_null() || cap > isize::MAX as usize || (ptr as usize) % alignment != 0 {
-        return None;
-    }
-    (ptr as usize).checked_add(cap)?;
-    Some((ptr, cap))
+    readable_direct_buffer(env, buffer, alignment)
 }
 
 /// Distinct Java ByteBuffer objects can be slices of the same native allocation.
