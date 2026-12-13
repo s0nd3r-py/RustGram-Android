@@ -130,7 +130,7 @@ def main():
         sources = extracted_sources(root) + list(FIXTURES.rglob("*.java"))
         sources.append(Path(__file__).with_name("native_buffer_ownership") / "NativeBufferOwnershipTest.java")
         classes, library = build(root, sources)
-        for case in ("fresh-schema", "recover", "params-reopen", "corrupt-cache", "version", "missing-params",
+        for case in ("sync-path-type", "fresh-schema", "recover", "params-reopen", "corrupt-cache", "version", "missing-params",
                      "corrupt-source", "outer-install-failure", "outer-reopen-failure",
                      "invalid-stage", "invalid-stage-version", "invalid-stage-schema", "checkpoint-busy", "backup-copy-false", "backup-short-copy",
                      "restore-copy-false", "restore-short-copy"):

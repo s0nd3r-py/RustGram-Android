@@ -2,6 +2,23 @@
 
 ## Follow-up build scope (pending CI)
 
+Head `ecc533e781ab22292b56414cd522b95233baeffe` ran in
+[49051131535](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49051131535).
+All eight prerequisite jobs passed, including all four WAMR ABI validations and
+their `ndk-wamr-evidence-*` artifacts. APK compilation reached Java and failed at
+`DatabaseMigrationHelper.syncRecoveryPath`: `OsConstants.O_DIRECTORY` is absent
+from the public Android SDK. The host fixture had incorrectly exposed that
+constant and therefore missed this compatibility defect.
+
+The parent replaces it with public `O_RDONLY`, then validates the opened
+descriptor using `S_ISDIR(Os.fstat(fd).st_mode)` before directory `fsync`.
+The descriptor remains closed in `finally`, including type rejection. The host
+adapter removes the unavailable constant. A focused case checks regular-file
+rejection before sync, successful directory/file sync, preserved file contents
+and descriptor cleanup. Existing recovery interruption scenarios remain active.
+The SDK compile failure is observed RED; the new behavioral case's baseline is
+unrun and GREEN awaits CI. No local compilation or application tests were run.
+
 Follow-up head `51756c0e2c5b3ffcc945b03865c495a0db7b4fbe` ran in
 [49050462513](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49050462513).
 Its complete `verify` job passed: 158/158 Rust tests, locked checks and Clippy,
@@ -24,7 +41,7 @@ Actions checked out PR merge commit `bacff13db9f5ff204543e45bb50b803a9f991fb6`
 Its `verify` job passed 155 of 158 Rust tests, then stopped: two older vault
 fixtures failed their `vault_open` success assertions, and the secondary-DC 401
 fixture did not observe the expected queued authorization export. Root-cause
-investigation is assigned to CI-RUST-15; no passing follow-up is claimed.
+investigation was assigned to CI-RUST-15; its subsequent GREEN is recorded above.
 Both x86 WAMR archives built, then failed provenance validation on
 `cmake_version`; ARM64 and ARMv7 native linking also completed before the same
 validation failure. CI-WAMR-14 owns the tool-resolution diagnosis. Worker,
@@ -38,16 +55,17 @@ exact content, stale generations and account separation. The 401 test checks
 the immediate export across queued/running requests and decodes the primary
 writer's packet against fixed TL bytes, preserving no-duplicate callback checks.
 The original three failures are observed CI RED; the corrected and extended
-fixtures require a new CI run for GREEN.
+fixtures passed in run 49050462513 and again in run 49051131535.
 
 CI-WAMR-14 returned a read-only handoff because Python/shell edits exceed that
 profile's eligible build-input scope. The parent pins the expected Android SDK
 banner candidate `cmake version 3.22.1-g37088a8-dirty`, adds expected/actual
 diagnostics, and adds a synthetic provenance fixture covering cache-independent
 validation, altered archives/scripts, source/ABI/feature drift and other banners.
-The failed run did not print the recorded banner; this candidate still needs
-confirmation from all four actual archive builds. The new fixture's baseline
-reproduction is unrun; it is integrated with the fix and will execute only in CI.
+The initial failed run did not print the recorded banner; the candidate was
+subsequently rejected and corrected using all four archive-job logs, as recorded
+above. The new fixture's baseline reproduction was unrun; its integrated version
+passed in both subsequent CI runs.
 No local application compilation, tests or benchmarks were run.
 
 The same run's downloaded `rust-jnilibs` contains stripped Rust libraries of

@@ -32,12 +32,21 @@ public final class Os {
     }
 
     public static FileDescriptor open(String name, int flags, int mode) throws IOException {
+        if (flags != OsConstants.O_RDONLY) throw new IOException("unexpected recovery open flags");
         Path path = Path.of(name);
         if (!Files.exists(path)) throw new IOException("missing sync path " + path);
         FileDescriptor descriptor = new FileDescriptor();
         paths.put(descriptor, path);
         return descriptor;
     }
+
+    public static StructStat fstat(FileDescriptor descriptor) throws IOException {
+        Path path = paths.get(descriptor);
+        if (path == null) throw new IOException("closed descriptor");
+        return new StructStat(Files.isDirectory(path) ? 0040000 : 0100000);
+    }
+
+    public static int openDescriptorCount() { return paths.size(); }
 
     public static void fsync(FileDescriptor descriptor) throws IOException {
         Path path = paths.get(descriptor);

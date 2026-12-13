@@ -266,6 +266,31 @@ public final class DatabaseRecoveryTest {
         String directory = mode.replace("restore-resume-", "restore-crash-").replace("resume-", "crash-");
         Path root = Path.of(args[2]).resolve(directory);
         Files.createDirectories(root);
+        if (mode.equals("sync-path-type")) {
+            Path regular = root.resolve("regular");
+            Files.writeString(regular, "preserved");
+            Method sync = DatabaseMigrationHelper.class.getDeclaredMethod("syncRecoveryPath", File.class, boolean.class);
+            sync.setAccessible(true);
+            Os.reset();
+            int descriptors = Os.openDescriptorCount();
+            try {
+                sync.invoke(null, regular.toFile(), true);
+                throw new AssertionError("directory sync accepted a regular file");
+            } catch (InvocationTargetException expected) {
+                check(expected.getCause() instanceof java.io.IOException, "wrong directory rejection");
+            }
+            check(Os.events.isEmpty(), "rejected regular file was synced");
+            check(Os.openDescriptorCount() == descriptors, "directory rejection leaked descriptor");
+            sync.invoke(null, root.toFile(), true);
+            sync.invoke(null, regular.toFile(), false);
+            check(Os.events.equals(java.util.List.of(
+                    "before-sync:sync-path-type/", "after-sync:sync-path-type/",
+                    "before-sync:regular", "after-sync:regular")), "file/directory fsync boundaries changed");
+            check(Os.openDescriptorCount() == descriptors, "successful sync leaked descriptor");
+            check(Files.readString(regular).equals("preserved"), "sync modified file content");
+            System.out.println("PASS recovery directory type, fsync and descriptor cleanup");
+            return;
+        }
         if (mode.endsWith("trace") || mode.contains("crash-") || mode.contains("resume-")) {
             protocol(root, mode);
             return;

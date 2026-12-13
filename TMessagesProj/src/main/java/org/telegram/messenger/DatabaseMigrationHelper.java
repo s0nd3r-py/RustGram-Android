@@ -1972,8 +1972,13 @@ public class DatabaseMigrationHelper {
     }
 
     private static void syncRecoveryPath(File file, boolean directory) throws Exception {
-        FileDescriptor descriptor = Os.open(file.getAbsolutePath(), OsConstants.O_RDONLY | (directory ? OsConstants.O_DIRECTORY : 0), 0);
+        FileDescriptor descriptor = Os.open(file.getAbsolutePath(), OsConstants.O_RDONLY, 0);
         try {
+            // O_DIRECTORY is not part of the public Android SDK. Validate the
+            // opened descriptor so a replaced path cannot pass a pre-open check.
+            if (directory && !OsConstants.S_ISDIR(Os.fstat(descriptor).st_mode)) {
+                throw new IOException("recovery sync path is not a directory");
+            }
             Os.fsync(descriptor);
         } finally {
             Os.close(descriptor);
