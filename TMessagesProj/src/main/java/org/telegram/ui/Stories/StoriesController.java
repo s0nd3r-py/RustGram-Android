@@ -410,7 +410,7 @@ public class StoriesController {
             FileLog.d("StoriesController loaded stories from server state=" + req.state + " more=" + req.next + "  " + response);
             if (response instanceof TL_stories.TL_stories_allStories) {
                 TL_stories.TL_stories_allStories storiesResponse = (TL_stories.TL_stories_allStories) response;
-                MessagesStorage.getInstance(currentAccount).putUsersAndChats(storiesResponse.users, null, true, true);
+                MessagesStorage.getInstance(currentAccount).putUsersAndChats(storiesResponse.users, storiesResponse.chats, true, true);
                 if (!hidden) {
                     this.totalStoriesCount = ((TL_stories.TL_stories_allStories) response).count;
                     this.hasMore = ((TL_stories.TL_stories_allStories) response).has_more;
@@ -1546,6 +1546,57 @@ public class StoriesController {
         }
     }
 
+    // One-shot UI request. Cancellation can race a reply already posted to the UI thread.
+    static final class StoryLoadRequest implements Runnable {
+        private final ConnectionsManager network;
+        private RequestDelegate pending;
+        private int token;
+
+        StoryLoadRequest(int account) {
+            network = ConnectionsManager.getInstance(account);
+        }
+
+        void send(TLObject request, RequestDelegate callback) {
+            pending = callback;
+            try {
+                token = network.sendRequest(request, (response, error) ->
+                        AndroidUtilities.runOnUIThread(() -> complete(response, error)));
+            } catch (IllegalStateException e) {
+                FileLog.e(e);
+                complete(null, null);
+                return;
+            }
+            AndroidUtilities.runOnUIThread(this, 15_000);
+        }
+
+        private void complete(TLObject response, TLRPC.TL_error error) {
+            RequestDelegate callback = pending;
+            if (callback == null) {
+                return;
+            }
+            pending = null;
+            AndroidUtilities.cancelRunOnUIThread(this);
+            callback.run(response, error);
+        }
+
+        void cancel() {
+            if (pending != null) {
+                pending = null;
+                AndroidUtilities.cancelRunOnUIThread(this);
+                network.cancelRequest(token, false);
+            }
+        }
+
+        @Override
+        public void run() {
+            RequestDelegate callback = pending;
+            if (callback != null) {
+                cancel();
+                callback.run(null, null);
+            }
+        }
+    }
+
     HashSet<Long> loadingAllStories = new HashSet<>();
 
     void loadSkippedStories(long dialogId) {
@@ -1563,7 +1614,8 @@ public class StoriesController {
             return;
         }
         final long dialogId = DialogObject.getPeerDialogId(userStories.peer);
-        final long key = dialogId * (profile ? -1 : 1);
+        // User and channel ids already use opposite signs. Keep profile in a separate bit.
+        final long key = (dialogId << 1) | (profile ? 1L : 0L);
         if (loadingAllStories.contains(key)) {
             return;
         }
@@ -1585,28 +1637,54 @@ public class StoriesController {
                 TL_stories.TL_stories_getStoriesByID stories = new TL_stories.TL_stories_getStoriesByID();
                 stories.id = storyIdsToLoad;
                 stories.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
-                ConnectionsManager.getInstance(currentAccount).sendRequest(stories, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                new StoryLoadRequest(currentAccount).send(stories, (response, error) -> {
                     loadingAllStories.remove(key);
+                    if (error != null || !(response instanceof TL_stories.TL_stories_stories)) {
+                        return;
+                    }
                     TL_stories.PeerStories userStories2 = profile ? userStories : getStories(dialogId);
                     if (userStories2 == null) {
                         return;
                     }
-                    if (response instanceof TL_stories.TL_stories_stories) {
-                        TL_stories.TL_stories_stories res = (TL_stories.TL_stories_stories) response;
-                        for (int i = 0; i < res.stories.size(); i++) {
-                            for (int j = 0; j < userStories2.stories.size(); j++) {
-                                if (userStories2.stories.get(j).id == res.stories.get(i).id) {
-                                    userStories2.stories.set(j, res.stories.get(i));
-                                    preloadStory(dialogId, res.stories.get(i));
+                    TL_stories.TL_stories_stories res = (TL_stories.TL_stories_stories) response;
+                    boolean resolved = false;
+                    for (int i = 0; i < res.stories.size(); i++) {
+                        TL_stories.StoryItem item = res.stories.get(i);
+                        if (item instanceof TL_stories.TL_storyItemSkipped || !stories.id.contains(item.id)) {
+                            continue;
+                        }
+                        for (int j = 0; j < userStories2.stories.size(); j++) {
+                            TL_stories.StoryItem current = userStories2.stories.get(j);
+                            if (current.id == item.id && current instanceof TL_stories.TL_storyItemSkipped) {
+                                if (item instanceof TL_stories.TL_storyItemDeleted) {
+                                    userStories2.stories.remove(j);
+                                    if (!profile) {
+                                        storiesStorage.deleteStory(dialogId, item.id);
+                                    }
+                                } else {
+                                    userStories2.stories.set(j, item);
+                                    preloadStory(dialogId, item);
                                 }
+                                resolved = true;
+                                break;
                             }
                         }
-                        if (!profile) {
+                    }
+                    // PeerStoriesView requests the next skipped batch on storiesUpdated.
+                    if (!resolved) {
+                        return;
+                    }
+                    if (!profile) {
+                        if (userStories2.stories.isEmpty() && !hasUploadingStories(dialogId)) {
+                            dialogListStories.remove(userStories2);
+                            hiddenListStories.remove(userStories2);
+                            allStoriesMap.remove(dialogId);
+                        } else {
                             storiesStorage.updateStories(userStories2);
                         }
                     }
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.storiesUpdated);
-                }));
+                });
             }
         }
     }
