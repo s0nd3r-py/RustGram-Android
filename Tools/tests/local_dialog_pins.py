@@ -36,7 +36,7 @@ public final class LocalDialogPinsTest {
     restored.set(20, false);
     restored.apply(rows, 2, value -> value);
     check(rows.get(12) == 19 && rows.size() == 24, "unpin retains chat");
-    check(restored.page(10, 10).isEmpty(), "later pages use ordinary cache offsets");
+    check(restored.page(10, 10).contains("LIMIT 10,10"), "local pins keep later cache pages stable");
     System.out.println(new LocalDialogPins("1,2,21,-4,0,broken,2").page(0, 10));
   }
 }
@@ -54,6 +54,8 @@ db.executemany("INSERT INTO dialogs VALUES (?, 0, 0, ?)", [(i, i) for i in range
 db.execute("INSERT INTO dialogs VALUES (-4, 1, 1, 99)")
 db.execute("UPDATE dialogs SET pinned = 1 WHERE did = 8")
 page = [row[0] for row in db.execute("SELECT d.did FROM dialogs d WHERE " + query)]
-assert page == [8, *range(25, 16, -1), 2, 1], page
+assert page == [1, 2, 21, 8, 25, 24, 23, 22, 20, 19], page
+later = [row[0] for row in db.execute("SELECT d.did FROM dialogs d WHERE " + query.replace("LIMIT 0,10", "LIMIT 10,10"))]
+assert later == [18, 17, 16, 15, 14, 13, 12, 11, 10, 9], later
 db.close()
-print("Local pins passed: 19 pins, restart, reorder, unpin, folder exclusion and first cache page")
+print("Local pins passed: 19 pins, restart, reorder, unpin, folder exclusion and stable cache pages")

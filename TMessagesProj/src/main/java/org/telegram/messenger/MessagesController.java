@@ -10048,6 +10048,9 @@ public class MessagesController extends BaseController implements NotificationCe
         for (MessagesController controller : Instance) {
             if (controller != null && controller.getUserConfig().isClientActivated()) {
                 controller.sortDialogs(null);
+                if (RustChatEffectsConfig.localPremium()) {
+                    controller.loadDialogs(0, 0, 100, true);
+                }
                 controller.getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
             }
         }

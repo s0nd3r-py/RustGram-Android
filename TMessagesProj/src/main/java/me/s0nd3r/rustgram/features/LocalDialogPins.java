@@ -78,11 +78,15 @@ public final class LocalDialogPins {
         rows.addAll(header, pinned);
     }
 
-    /** Load all local pins alongside the first ordinary page. Keep subsequent offsets in server order. */
+    /** Keep local pins in a stable virtual order so cache offsets remain page-sized. */
     public String page(int offset, int count) {
-        if (order.isEmpty() || offset != 0) return "";
-        return "d.folder_id = 0 AND (d.did IN (SELECT did FROM dialogs WHERE folder_id = 0"
-                + " ORDER BY pinned DESC, date DESC LIMIT " + count + ") OR d.did IN (" + encode() + "))"
-                + " ORDER BY d.pinned DESC, d.date DESC";
+        if (order.isEmpty()) return "";
+        StringBuilder orderSql = new StringBuilder("CASE d.did");
+        for (int i = 0; i < order.size(); i++) {
+            orderSql.append(" WHEN ").append(order.get(i)).append(" THEN ").append(i);
+        }
+        orderSql.append(" ELSE ").append(order.size()).append(" END");
+        return "d.folder_id = 0 ORDER BY " + orderSql + ","
+                + " d.pinned DESC, d.date DESC LIMIT " + offset + "," + count;
     }
 }
