@@ -267,11 +267,22 @@ public class ImageLocation {
         TLRPC.InputPeer inputPeer;
         if (ChatObject.isChannel(chat)) {
             if (chat.access_hash == 0) {
-                return null;
+                final long dialogId = chat.fromMessageDialogId;
+                final int messageId = chat.fromMessageId;
+                // A channel can be a sender in another dialog. Its own dialog cannot resolve it.
+                if (chat.id <= 0 || messageId <= 0 || dialogId == -chat.id ||
+                        (!DialogObject.isChatDialog(dialogId) && !DialogObject.isUserDialog(dialogId))) {
+                    return null;
+                }
+                inputPeer = new TLRPC.TL_inputPeerChannelFromMessage();
+                inputPeer.channel_id = chat.id;
+                inputPeer.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
+                inputPeer.msg_id = messageId;
+            } else {
+                inputPeer = new TLRPC.TL_inputPeerChannel();
+                inputPeer.channel_id = chat.id;
+                inputPeer.access_hash = chat.access_hash;
             }
-            inputPeer = new TLRPC.TL_inputPeerChannel();
-            inputPeer.channel_id = chat.id;
-            inputPeer.access_hash = chat.access_hash;
         } else {
             inputPeer = new TLRPC.TL_inputPeerChat();
             inputPeer.chat_id = chat.id;
@@ -299,10 +310,17 @@ public class ImageLocation {
         if (stickerSet == null) {
             return null;
         }
-        ImageLocation imageLocation = getForPhoto(photoSize.location, photoSize.size, null, null, null, TYPE_SMALL, sticker.dc_id, stickerSet, photoSize.type);
-        if (photoSize.type.equalsIgnoreCase("a")) {
+        return getStickerThumb(photoSize, stickerSet, sticker.dc_id, thumbVersion);
+    }
+
+    private static ImageLocation getStickerThumb(TLRPC.PhotoSize photoSize, TLRPC.InputStickerSet stickerSet, int dcId, int thumbVersion) {
+        ImageLocation imageLocation = getForPhoto(photoSize.location, photoSize.size, null, null, null, TYPE_SMALL, dcId, stickerSet, photoSize.type);
+        if (imageLocation == null) {
+            return null;
+        }
+        if ("a".equalsIgnoreCase(photoSize.type)) {
             imageLocation.imageType = FileLoader.IMAGE_TYPE_LOTTIE;
-        } else if (photoSize.type.equalsIgnoreCase("v")) {
+        } else if ("v".equalsIgnoreCase(photoSize.type)) {
             imageLocation.imageType = FileLoader.IMAGE_TYPE_ANIMATION;
         }
         imageLocation.thumbVersion = thumbVersion;
@@ -360,8 +378,15 @@ public class ImageLocation {
 
     public static ImageLocation getForStickerSet(TLRPC.StickerSet set) {
         if (set == null) return null;
-        TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(set.thumbs, 90);
-        if (photoSize == null) return null;
+        TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(set.thumbs, 90, false, null, true);
+        if (photoSize == null) {
+            photoSize = FileLoader.getClosestPhotoSizeWithSize(set.thumbs, 90);
+            if (!(photoSize instanceof TLRPC.TL_photoStrippedSize)) return null;
+            ImageLocation preview = new ImageLocation();
+            preview.photoSize = photoSize;
+            return preview;
+        }
+        if (photoSize.location == null) return null;
         TLRPC.InputStickerSet inputStickerSet;
         if (set.access_hash != 0) {
             inputStickerSet = new TLRPC.TL_inputStickerSetID();
@@ -371,7 +396,9 @@ public class ImageLocation {
             inputStickerSet = new TLRPC.TL_inputStickerSetShortName();
             inputStickerSet.short_name = set.short_name;
         }
-        return getForPhoto(photoSize.location, photoSize.size, null, null, null, TYPE_SMALL, photoSize.location.dc_id, inputStickerSet, photoSize.type);
+        // Modern PhotoSize locations contain synthetic volume/local ids only.
+        int dcId = set.thumb_dc_id != 0 ? set.thumb_dc_id : photoSize.location.dc_id;
+        return getStickerThumb(photoSize, inputStickerSet, dcId, set.thumb_version);
     }
 
     private static ImageLocation getForPhoto(TLRPC.FileLocation location, int size, TLRPC.Photo photo, TLRPC.Document document, TLRPC.InputPeer photoPeer, int photoPeerType, int dc_id, TLRPC.InputStickerSet stickerSet, String thumbSize) {
@@ -461,7 +488,7 @@ public class ImageLocation {
         if (secureDocument != null) {
             return secureDocument.secureFile.dc_id + "_" + secureDocument.secureFile.id;
         } else if (photoSize instanceof TLRPC.TL_photoStrippedSize || photoSize instanceof TLRPC.TL_photoPathSize) {
-            if (photoSize.bytes.length > 0) {
+            if (photoSize.bytes != null && photoSize.bytes.length > 0) {
                 return getStrippedKey(parentObject, fullObject == null ? this : fullObject, photoSize);
             }
         } else if (location != null) {

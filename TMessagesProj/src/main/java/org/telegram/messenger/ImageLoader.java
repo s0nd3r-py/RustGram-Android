@@ -85,7 +85,6 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
@@ -152,7 +151,7 @@ public class ImageLoader {
     private String ignoreRemoval = null;
 
     private volatile long lastCacheOutTime = 0;
-    private int lastImageNum = 0;
+    private int lastImageNum = 1;
 
     private File telegramPath = null;
 
@@ -1927,10 +1926,15 @@ public class ImageLoader {
         protected ArrayList<Integer> types = new ArrayList<>();
 
         public void addImageReceiver(ImageReceiver imageReceiver, String key, String filter, int type, int guid) {
-            int index = imageReceiverArray.indexOf(imageReceiver);
-            if (index >= 0 && Objects.equals(imageReceiverArray.get(index).getImageKey(), key)) {
-                imageReceiverGuidsArray.set(index, guid);
-                return;
+            // A single file may supply both the preview and the main image. The
+            // receiver's current UI key does not identify either queued subscription.
+            for (int i = 0; i < imageReceiverArray.size(); i++) {
+                if (imageReceiverArray.get(i) == imageReceiver && types.get(i) == type) {
+                    imageReceiverGuidsArray.set(i, guid);
+                    keys.set(i, key);
+                    filters.set(i, filter);
+                    return;
+                }
             }
             imageReceiverArray.add(imageReceiver);
             imageReceiverGuidsArray.add(guid);
@@ -1940,44 +1944,17 @@ public class ImageLoader {
             imageLoadingByTag.put(imageReceiver.getTag(type), this);
         }
 
-        public void replaceImageReceiver(ImageReceiver imageReceiver, String key, String filter, int type, int guid) {
-            int index = imageReceiverArray.indexOf(imageReceiver);
-            if (index == -1) {
-                return;
-            }
-            if (types.get(index) != type) {
-                index = imageReceiverArray.subList(index + 1, imageReceiverArray.size()).indexOf(imageReceiver);
-                if (index == -1) {
-                    return;
-                }
-            }
-            imageReceiverGuidsArray.set(index, guid);
-            keys.set(index, key);
-            filters.set(index, filter);
-        }
-
-        public void setImageReceiverGuid(ImageReceiver imageReceiver, int guid) {
-            int index = imageReceiverArray.indexOf(imageReceiver);
-            if (index == -1) {
-                return;
-            }
-            imageReceiverGuidsArray.set(index, guid);
-        }
-
-        public void removeImageReceiver(ImageReceiver imageReceiver) {
-            int currentMediaType = type;
+        public void removeImageReceiver(ImageReceiver imageReceiver, int slot) {
             for (int a = 0; a < imageReceiverArray.size(); a++) {
                 ImageReceiver obj = imageReceiverArray.get(a);
-                if (obj == null || obj == imageReceiver) {
+                if (obj == imageReceiver && types.get(a) == slot) {
                     imageReceiverArray.remove(a);
                     imageReceiverGuidsArray.remove(a);
                     keys.remove(a);
                     filters.remove(a);
-                    currentMediaType = types.remove(a);
-                    if (obj != null) {
-                        imageLoadingByTag.remove(obj.getTag(currentMediaType));
-                    }
-                    a--;
+                    types.remove(a);
+                    imageLoadingByTag.remove(obj.getTag(slot));
+                    break;
                 }
             }
             if (imageReceiverArray.isEmpty()) {
@@ -1995,7 +1972,9 @@ public class ImageLoader {
                     }
                 }
                 if (cacheTask != null) {
-                    if (currentMediaType == ImageReceiver.TYPE_THUMB) {
+                    // The first subscriber selected the decode queue, even if a
+                    // different slot was the last one to detach.
+                    if (type == ImageReceiver.TYPE_THUMB) {
                         cacheThumbOutQueue.cancelRunnable(cacheTask);
                     } else {
                         cacheOutQueue.cancelRunnable(cacheTask);
@@ -2020,7 +1999,7 @@ public class ImageLoader {
                 if (url != null) {
                     imageLoadingByUrlPframe.remove(url);
                 }
-                if (key != null) {
+                if (key != null && imageLoadingByKeys.get(key) == this) {
                     imageLoadingByKeys.remove(key);
                     imageLoadingKeys.remove(cutFilter(key));
                 }
@@ -2059,7 +2038,7 @@ public class ImageLoader {
                         for (int a = 0; a < finalImageReceiverArray.size(); a++) {
                             ImageReceiver imgView = finalImageReceiverArray.get(a);
                             AnimatedFileDrawable toSet = (a == 0 ? fileDrawable : fileDrawable.makeCopy());
-                            if (imgView.setImageBitmapByKey(toSet, key, type, false, finalImageReceiverGuidsArray.get(a))) {
+                            if (imgView.setImageBitmapByKey(toSet, key, types.get(a), false, finalImageReceiverGuidsArray.get(a))) {
                                 if (toSet == fileDrawable) {
                                     imageSet = true;
                                 }
@@ -2086,7 +2065,8 @@ public class ImageLoader {
             for (int a = 0; a < imageReceiverArray.size(); a++) {
                 ImageReceiver imageReceiver = imageReceiverArray.get(a);
                 int receiverType = types.get(a);
-                if (image == null && receiverType == ImageReceiver.TYPE_IMAGE && imageLocation != null && imageLocation.photoPeer != null) {
+                if (image == null && receiverType == ImageReceiver.TYPE_IMAGE && imageLocation != null &&
+                        (url != null || imageLocation.photoPeer != null)) {
                     // One URL can have multiple filtered keys. Snapshot each subscriber
                     // before clearing the lists; the cell may be rebound before delivery.
                     String failedKey = keys.get(a);
@@ -2107,7 +2087,7 @@ public class ImageLoader {
             if (url != null) {
                 imageLoadingByUrlPframe.remove(url);
             }
-            if (key != null) {
+            if (key != null && imageLoadingByKeys.get(key) == this) {
                 imageLoadingByKeys.remove(key);
                 imageLoadingKeys.remove(cutFilter(key));
             }
@@ -2357,7 +2337,7 @@ public class ImageLoader {
                                 if (task.cacheImage.type == ImageReceiver.TYPE_THUMB) {
                                     cacheThumbOutQueue.postRunnable(task);
                                 } else {
-                                    cacheOutQueue.postRunnable(task, task.cacheImage.priority);
+                                    task.cacheImage.runningTask = cacheOutQueue.postRunnable(task, task.cacheImage.priority);
                                 }
                             }
                         });
@@ -2925,7 +2905,7 @@ public class ImageLoader {
                     }
                     CacheImage ei = imageLoadingByTag.get(TAG);
                     if (ei != null) {
-                        ei.removeImageReceiver(imageReceiver);
+                        ei.removeImageReceiver(imageReceiver, type);
                     }
                 }
             }
@@ -3040,7 +3020,7 @@ public class ImageLoader {
             imageReceiver.setTag(TAG = lastImageNum, type);
             lastImageNum++;
             if (lastImageNum == Integer.MAX_VALUE) {
-                lastImageNum = 0;
+                lastImageNum = 1;
             }
         }
 
@@ -3058,26 +3038,12 @@ public class ImageLoader {
                 CacheImage alreadyLoadingUrl = imageLoadingByUrl.get(url);
                 CacheImage alreadyLoadingCache = imageLoadingByKeys.get(key);
                 CacheImage alreadyLoadingImage = imageLoadingByTag.get(finalTag);
-                if (alreadyLoadingImage != null) {
-                    if (alreadyLoadingImage == alreadyLoadingCache) {
-                        alreadyLoadingImage.setImageReceiverGuid(imageReceiver, guid);
-                        added = true;
-                    } else if (alreadyLoadingImage == alreadyLoadingUrl) {
-                        if (alreadyLoadingCache == null) {
-                            alreadyLoadingImage.replaceImageReceiver(imageReceiver, key, filter, type, guid);
-                        }
-                        added = true;
-                    } else {
-                        alreadyLoadingImage.removeImageReceiver(imageReceiver);
-                    }
+                CacheImage target = alreadyLoadingCache != null ? alreadyLoadingCache : alreadyLoadingUrl;
+                if (alreadyLoadingImage != null && alreadyLoadingImage != target) {
+                    alreadyLoadingImage.removeImageReceiver(imageReceiver, type);
                 }
-
-                if (!added && alreadyLoadingCache != null) {
-                    alreadyLoadingCache.addImageReceiver(imageReceiver, key, filter, type, guid);
-                    added = true;
-                }
-                if (!added && alreadyLoadingUrl != null) {
-                    alreadyLoadingUrl.addImageReceiver(imageReceiver, key, filter, type, guid);
+                if (target != null) {
+                    target.addImageReceiver(imageReceiver, key, filter, type, guid);
                     added = true;
                 }
             }
@@ -3834,7 +3800,7 @@ public class ImageLoader {
                 if (task.cacheImage.type == ImageReceiver.TYPE_THUMB) {
                     cacheThumbOutQueue.postRunnable(task);
                 } else {
-                    cacheOutQueue.postRunnable(task, task.cacheImage.priority);
+                    task.cacheImage.runningTask = cacheOutQueue.postRunnable(task, task.cacheImage.priority);
                 }
             }
         });

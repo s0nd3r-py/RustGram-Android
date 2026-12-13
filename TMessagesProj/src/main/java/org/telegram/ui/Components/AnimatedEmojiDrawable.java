@@ -116,6 +116,8 @@ public class AnimatedEmojiDrawable extends Drawable {
         AnimatedEmojiDrawable drawable = cache.get(documentId);
         if (drawable == null) {
             cache.put(documentId, drawable = new AnimatedEmojiDrawable(cacheType, account, documentId, absolutePath));
+        } else {
+            drawable.requestDocument();
         }
         return drawable;
     }
@@ -133,6 +135,8 @@ public class AnimatedEmojiDrawable extends Drawable {
         AnimatedEmojiDrawable drawable = cache.get(document.id);
         if (drawable == null) {
             cache.put(document.id, drawable = new AnimatedEmojiDrawable(cacheType, account, document));
+        } else if (drawable.document == null && !(document instanceof TLRPC.TL_documentEmpty)) {
+            drawable.setupDocument(document);
         }
         return drawable;
     }
@@ -170,7 +174,7 @@ public class AnimatedEmojiDrawable extends Drawable {
 
     private static HashMap<Integer, EmojiDocumentFetcher> fetchers;
 
-    public static EmojiDocumentFetcher getDocumentFetcher(int account) {
+    public static synchronized EmojiDocumentFetcher getDocumentFetcher(int account) {
         if (fetchers == null) {
             fetchers = new HashMap<>();
         }
@@ -181,6 +185,16 @@ public class AnimatedEmojiDrawable extends Drawable {
         return fetcher;
     }
 
+    public static synchronized void clearDocumentFetcher(int account) {
+        // Transport cleanup may discard the old RPC without a completion.
+        EmojiDocumentFetcher fetcher = fetchers == null ? null : fetchers.remove(account);
+        if (fetcher != null) {
+            fetcher.disposed = true;
+            fetcher.uiDbCallback = null;
+            if (fetcher.loadingDocuments != null) fetcher.loadingDocuments.clear();
+        }
+    }
+
     public static class EmojiDocumentFetcher {
         private HashMap<Long, TLRPC.Document> emojiDocumentsCache;
         private HashMap<Long, ArrayList<ReceivedDocument>> loadingDocuments;
@@ -188,6 +202,7 @@ public class AnimatedEmojiDrawable extends Drawable {
         private Runnable fetchRunnable;
         private Runnable uiDbCallback;
         private final int currentAccount;
+        private volatile boolean disposed;
 
         public EmojiDocumentFetcher(int account) {
             currentAccount = account;
@@ -198,7 +213,7 @@ public class AnimatedEmojiDrawable extends Drawable {
         }
 
         public void fetchDocument(long id, ReceivedDocument onDone) {
-            if (id == 0) return;
+            if (id == 0 || disposed) return;
             synchronized (this) {
                 if (emojiDocumentsCache != null) {
                     TLRPC.Document cacheDocument = emojiDocumentsCache.get(id);
@@ -218,7 +233,9 @@ public class AnimatedEmojiDrawable extends Drawable {
             }
             ArrayList<ReceivedDocument> callbacks = loadingDocuments.get(id);
             if (callbacks != null) {
-                callbacks.add(onDone);
+                if (onDone != null && !callbacks.contains(onDone)) {
+                    callbacks.add(onDone);
+                }
                 return;
             }
             callbacks = new ArrayList<>(1);
@@ -233,10 +250,11 @@ public class AnimatedEmojiDrawable extends Drawable {
                 return;
             }
             AndroidUtilities.runOnUIThread(fetchRunnable = () -> {
+                if (disposed) return;
                 ArrayList<Long> emojiToLoad = new ArrayList<>(toFetchDocuments);
                 toFetchDocuments.clear();
-                loadFromDatabase(emojiToLoad, uiDbCallback == null);
                 fetchRunnable = null;
+                loadFromDatabase(emojiToLoad, uiDbCallback == null);
             });
         }
 
@@ -262,46 +280,48 @@ public class AnimatedEmojiDrawable extends Drawable {
         private void loadFromDatabase(ArrayList<Long> emojiToLoad) {
             MessagesStorage messagesStorage = MessagesStorage.getInstance(currentAccount);
             SQLiteDatabase database = messagesStorage.getDatabase();
-            if (database == null) {
-                return;
-            }
+            ArrayList<Object> documents = new ArrayList<>();
+            HashSet<Long> loadFromServerIds = new HashSet<>(emojiToLoad);
+            SQLiteCursor cursor = null;
             try {
+                if (database == null) {
+                    return;
+                }
                 String idsStr = TextUtils.join(",", emojiToLoad);
-                SQLiteCursor cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM animated_emoji WHERE document_id IN (%s)", idsStr));
-                ArrayList<Object> documents = new ArrayList<>();
-                HashSet<Long> loadFromServerIds = new HashSet<>(emojiToLoad);
+                cursor = database.queryFinalized(String.format(Locale.US, "SELECT data FROM animated_emoji WHERE document_id IN (%s)", idsStr));
                 while (cursor.next()) {
                     NativeByteBuffer byteBuffer = cursor.byteBufferValue(0);
+                    if (byteBuffer == null) continue;
                     try {
                         TLRPC.Document document = TLRPC.Document.TLdeserialize(byteBuffer, byteBuffer.readInt32(true), true);
-                        if (document != null && document.id != 0) {
+                        if (isUsable(document) && loadFromServerIds.remove(document.id)) {
                             documents.add(document);
-                            loadFromServerIds.remove(document.id);
                         }
                     } catch (Exception e) {
                         FileLog.e(e);
-                    }
-                    if (byteBuffer != null) {
+                    } finally {
                         byteBuffer.reuse();
                     }
                 }
-
-                processDatabaseResult(documents, loadFromServerIds);
-                cursor.dispose();
-
-                if (uiDbCallback != null) {
-                    uiDbCallback.run();
-                    uiDbCallback = null;
-                }
             } catch (SQLiteException e) {
                 messagesStorage.checkSQLException(e);
+            } finally {
+                if (cursor != null) cursor.dispose();
+                processDatabaseResult(documents, loadFromServerIds);
             }
         }
 
         private void processDocumentsAndLoadMore(ArrayList<Object> documents, HashSet<Long> loadFromServerIds) {
+            if (disposed) return;
             processDocuments(documents);
+            loadFromServerIds.retainAll(loadingDocuments.keySet());
             if (!loadFromServerIds.isEmpty()) {
-                loadFromServer(new ArrayList<>(loadFromServerIds));
+                loadFromServer(loadFromServerIds, true);
+            }
+            if (uiDbCallback != null) {
+                Runnable callback = uiDbCallback;
+                uiDbCallback = null;
+                callback.run();
             }
         }
 
@@ -309,36 +329,52 @@ public class AnimatedEmojiDrawable extends Drawable {
             if (Thread.currentThread() == Looper.getMainLooper().getThread()) {
                 processDocumentsAndLoadMore(documents, loadFromServerIds);
             } else {
-                NotificationCenter.getInstance(currentAccount).doOnIdle(() -> AndroidUtilities.runOnUIThread(() -> processDocumentsAndLoadMore(documents, loadFromServerIds)));
+                AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(currentAccount).doOnIdle(() -> processDocumentsAndLoadMore(documents, loadFromServerIds)));
             }
         }
 
-        private void loadFromServer(ArrayList<Long> loadFromServerIds) {
+        private static boolean isUsable(TLRPC.Document document) {
+            return document != null && document.id != 0 && !(document instanceof TLRPC.TL_documentEmpty);
+        }
+
+        private void loadFromServer(HashSet<Long> missing, boolean allowRetry) {
             final TLRPC.TL_messages_getCustomEmojiDocuments req = new TLRPC.TL_messages_getCustomEmojiDocuments();
-            req.document_id = loadFromServerIds;
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> NotificationCenter.getInstance(currentAccount).doOnIdle(() -> AndroidUtilities.runOnUIThread(() -> {
-                HashSet<Long> loadedFromServer = new HashSet<>(loadFromServerIds);
-                if (res instanceof Vector) {
-                    ArrayList<Object> objects = ((Vector) res).objects;
-                    putToStorage(objects);
-                    processDocuments(objects);
-                    for (int i = 0; i < objects.size(); i++) {
-                        if (objects.get(i) instanceof TLRPC.Document) {
-                            TLRPC.Document document = (TLRPC.Document) objects.get(i);
-                            loadedFromServer.remove(document.id);
+            req.document_id = new ArrayList<>(missing);
+            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(currentAccount).doOnIdle(() -> {
+                if (disposed) return;
+                // Another source (e.g. message history) may already have supplied some IDs.
+                missing.retainAll(loadingDocuments.keySet());
+                if (missing.isEmpty()) return;
+                ArrayList<Object> received = new ArrayList<>();
+                if (err == null && res instanceof Vector) {
+                    for (Object object : ((Vector) res).objects) {
+                        if (object instanceof TLRPC.Document) {
+                            TLRPC.Document document = (TLRPC.Document) object;
+                            if (isUsable(document) && missing.remove(document.id)) {
+                                received.add(document);
+                            }
                         }
                     }
-
-                    if (!loadedFromServer.isEmpty()) {
-                        loadFromServer(new ArrayList<>(loadedFromServer));
-                    }
                 }
+                if (!received.isEmpty()) {
+                    putToStorage(received);
+                    processDocuments(received);
+                }
+                // Only a partial success merits one follow-up. Callers expect a real
+                // document, so release failed subscribers without delivering null.
+                if (allowRetry && !received.isEmpty() && !missing.isEmpty()) {
+                    loadFromServer(new HashSet<>(missing), false);
+                } else {
+                    for (Long id : missing) loadingDocuments.remove(id);
+                }
+                missing.clear();
             })));
         }
 
         private void putToStorage(ArrayList<Object> objects) {
             MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
                 SQLiteDatabase database = MessagesStorage.getInstance(currentAccount).getDatabase();
+                if (disposed || database == null) return;
                 try {
                     SQLitePreparedStatement state = database.executeFast("REPLACE INTO animated_emoji VALUES(?, ?)");
                     for (int i = 0; i < objects.size(); i++) {
@@ -375,6 +411,7 @@ public class AnimatedEmojiDrawable extends Drawable {
             for (int i = 0; i < documents.size(); ++i) {
                 if (documents.get(i) instanceof TLRPC.Document) {
                     TLRPC.Document document = (TLRPC.Document) documents.get(i);
+                    if (!isUsable(document)) continue;
                     putDocument(document);
                     if (loadingDocuments != null) {
                         ArrayList<ReceivedDocument> loadingCallbacks = loadingDocuments.remove(document.id);
@@ -393,7 +430,7 @@ public class AnimatedEmojiDrawable extends Drawable {
         }
 
         public void putDocument(TLRPC.Document document) {
-            if (document == null) {
+            if (!isUsable(document)) {
                 return;
             }
             synchronized (this) {
@@ -412,7 +449,7 @@ public class AnimatedEmojiDrawable extends Drawable {
                     emojiDocumentsCache = new HashMap<>();
                 }
                 for (TLRPC.Document d : documents) {
-                    emojiDocumentsCache.put(d.id, d);
+                    if (isUsable(d)) emojiDocumentsCache.put(d.id, d);
                 }
             }
         }
@@ -461,14 +498,7 @@ public class AnimatedEmojiDrawable extends Drawable {
     private float alpha = 1f;
 
     public AnimatedEmojiDrawable(int cacheType, int currentAccount, long documentId) {
-        this.currentAccount = currentAccount;
-        this.cacheType = cacheType;
-        updateSize();
-        this.documentId = documentId;
-        getDocumentFetcher(currentAccount).fetchDocument(documentId, document -> {
-            this.document = document;
-            this.initDocument(false);
-        });
+        this(cacheType, currentAccount, documentId, null);
     }
 
     public AnimatedEmojiDrawable(int cacheType, int currentAccount, long documentId, String absolutePath) {
@@ -477,10 +507,21 @@ public class AnimatedEmojiDrawable extends Drawable {
         updateSize();
         this.documentId = documentId;
         this.absolutePath = absolutePath;
-        getDocumentFetcher(currentAccount).fetchDocument(documentId, document -> {
-            this.document = document;
-            this.initDocument(false);
-        });
+        requestDocument();
+    }
+
+    private ReceivedDocument documentCallback;
+
+    private void requestDocument() {
+        if (document != null || documentId == 0) return;
+        if (documentCallback == null) {
+            documentCallback = result -> {
+                if (document != null) return;
+                document = result;
+                initDocument(false);
+            };
+        }
+        getDocumentFetcher(currentAccount).fetchDocument(documentId, documentCallback);
     }
 
     public AnimatedEmojiDrawable(int cacheType, int currentAccount, @NonNull TLRPC.Document document) {
@@ -867,6 +908,7 @@ public class AnimatedEmojiDrawable extends Drawable {
         }
         if (!views.contains(callback)) {
             views.add(callback);
+            requestDocument();
         }
         updateAttachState();
     }
@@ -878,6 +920,7 @@ public class AnimatedEmojiDrawable extends Drawable {
         preloading = false;
         if (!holders.contains(holder)) {
             holders.add(holder);
+            requestDocument();
         }
         updateAttachState();
     }

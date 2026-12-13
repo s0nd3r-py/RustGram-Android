@@ -408,7 +408,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         }
     }
 
-    private final int currentAccount = UserConfig.selectedAccount;
+    private final int currentAccount;
     private int type;
 
     public FrameLayout contentView;
@@ -492,7 +492,12 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     }
 
     public SelectAnimatedEmojiDialog(BaseFragment baseFragment, Context context, boolean includeEmpty, Integer emojiX, int type, boolean shouldDrawBackground, Theme.ResourcesProvider resourcesProvider, int topPaddingDp, int accentColor) {
+        this(baseFragment, context, includeEmpty, emojiX, type, shouldDrawBackground, resourcesProvider, topPaddingDp, accentColor, UserConfig.selectedAccount);
+    }
+
+    public SelectAnimatedEmojiDialog(BaseFragment baseFragment, Context context, boolean includeEmpty, Integer emojiX, int type, boolean shouldDrawBackground, Theme.ResourcesProvider resourcesProvider, int topPaddingDp, int accentColor, int account) {
         super(context);
+        this.currentAccount = account;
         this.resourcesProvider = resourcesProvider;
         this.type = type;
         this.includeEmpty = includeEmpty;
@@ -1955,7 +1960,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                 } else {
                     final Utilities.Callback<Runnable> searchCategories = next -> {
                         if (queryFullyConsistsOfEmojis) {
-                            StickerCategoriesListView.search.fetch(UserConfig.selectedAccount, query, list -> {
+                            StickerCategoriesListView.search.fetch(currentAccount, query, list -> {
                                 if (list != null) {
                                     documentIds.addAll(list.document_id);
                                 }
@@ -3667,7 +3672,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         MediaDataController.getInstance(account).checkStickers(MediaDataController.TYPE_EMOJIPACKS);
         if (type == TYPE_EFFECTS) {
             MessagesController.getInstance(currentAccount).getAvailableEffects();
-        } else if (type == TYPE_REACTIONS || type == TYPE_TAGS || type == TYPE_SET_DEFAULT_REACTION || type == TYPE_CHAT_REACTIONS || type == TYPE_STICKER_SET_EMOJI) {
+        } else if (type == TYPE_REACTIONS || type == TYPE_EXPANDABLE_REACTIONS || type == TYPE_TAGS || type == TYPE_SET_DEFAULT_REACTION || type == TYPE_CHAT_REACTIONS || type == TYPE_STICKER_SET_EMOJI) {
             MediaDataController.getInstance(account).checkReactions();
         } else if (type == TYPE_EMOJI_STATUS_CHANNEL || type == TYPE_EMOJI_STATUS_CHANNEL_TOP) {
             if (MessagesController.getInstance(account).getMainSettings().getBoolean("resetemojipacks", true)) {
@@ -5704,6 +5709,15 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     public void setRecentReactions(List<ReactionsLayoutInBubble.VisibleReaction> reactions) {
         recentReactionsToSet = reactions;
         updateRows(false, true);
+    }
+
+    public void refreshReactionMetadata(List<ReactionsLayoutInBubble.VisibleReaction> reactions) {
+        recentReactionsToSet = reactions;
+        // Row hashes identify emoji, so a metadata-only change needs a full bind.
+        updateRows(false, false, false);
+        if (emojiSearchGridView.getVisibility() == VISIBLE) {
+            searchAdapter.notifyDataSetChanged();
+        }
     }
 
     public void resetBackgroundBitmaps() {

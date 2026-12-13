@@ -899,12 +899,14 @@ public class FileLoadOperation {
                 currentDownloadChunkSize = bigChunk ? downloadChunkSizeBig : downloadChunkSize;
                 currentMaxDownloadRequests = bigChunk ? maxDownloadRequestsBig : maxDownloadRequests;
                 updateDownloadByteBudget();
-                me.s0nd3r.rustgram.core.FileChunkPolicy rustPolicy = me.s0nd3r.rustgram.core.RustEventDispatcher.recommendFilePolicy(
-                        currentAccount, totalBytesCount, isStream, UserConfig.getInstance(currentAccount).isPremium(), forceSmallChunk
-                );
-                if (rustPolicy != null && rustPolicy.getChunkSize() > 0 && !useDownloadByteBudget && totalBytesCount >= bigFileSizeFrom) {
-                    currentDownloadChunkSize = Math.max(currentDownloadChunkSize, rustPolicy.getChunkSize());
-                    currentMaxDownloadRequests = Math.max(currentMaxDownloadRequests, rustPolicy.getMaxRequests());
+                if (bigChunk && !useDownloadByteBudget) {
+                    me.s0nd3r.rustgram.core.FileChunkPolicy rustPolicy = me.s0nd3r.rustgram.core.RustEventDispatcher.recommendFilePolicy(
+                            currentAccount, totalBytesCount, isStream, UserConfig.getInstance(currentAccount).isPremium(), forceSmallChunk
+                    );
+                    if (rustPolicy != null && rustPolicy.getChunkSize() > 0) {
+                        currentDownloadChunkSize = Math.max(currentDownloadChunkSize, rustPolicy.getChunkSize());
+                        currentMaxDownloadRequests = Math.max(currentMaxDownloadRequests, rustPolicy.getMaxRequests());
+                    }
                 }
             }
         }

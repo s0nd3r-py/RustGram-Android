@@ -34,6 +34,19 @@ class MessagesController {
     static MessagesController getInstance(int account) { return new MessagesController(); }
 }
 class DownloadSpeedEstimator { static boolean isFast() { return false; } }
+class UserConfig {
+    static UserConfig getInstance(int account) { return new UserConfig(); }
+    boolean isPremium() { return false; }
+}
+class Policy {
+    static int queries;
+    static Policy recommendFilePolicy(int account, long size, boolean stream, boolean premium, boolean small) {
+        queries++;
+        return new Policy();
+    }
+    int getChunkSize() { return 512 * 1024; }
+    int getMaxRequests() { return 8; }
+}
 class AndroidUtilities {
     static void runOnUIThread(Runnable r) { r.run(); }
     static boolean isFilNotFoundException(Exception e) { return e instanceof FileNotFoundException; }
@@ -142,6 +155,21 @@ class FileLoadOperation {
     }
     void ranged() { notLoadedBytesRanges = new ArrayList<>(); notRequestedBytesRanges = new ArrayList<>(); }
     static void check(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+    void policy(boolean useDownloadByteBudget, boolean bigChunk) {
+        boolean isStream = false;
+        currentDownloadChunkSize = CHUNK;
+        __POLICY__
+    }
+    static void policyChecks() {
+        FileLoadOperation op = new FileLoadOperation();
+        op.totalBytesCount = 12000;
+        op.policy(false, false);
+        op.totalBytesCount = 20L << 20;
+        op.policy(true, true);
+        check(Policy.queries == 0 && op.currentDownloadChunkSize == CHUNK, "unused Rust policy request");
+        op.policy(false, true);
+        check(Policy.queries == 1 && op.currentDownloadChunkSize == 512 * 1024 && op.currentMaxDownloadRequests == 8, "large file policy skipped");
+    }
     static void queue() {
         DispatchQueue2 worker = new DispatchQueue2();
         FileLoaderPriorityQueue q = new FileLoaderPriorityQueue(0, "small", 0, worker);
@@ -283,7 +311,7 @@ class FileLoadOperation {
         check(complete.finishes == 1 && complete.preloads == 0, "confirmed complete ranges were stranded");
     }
     public static void main(String[] args) throws Exception {
-        queue(); recovery(); lateStoryChunk(); completion(Path.of(args[0]));
+        policyChecks(); queue(); recovery(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
 }
@@ -292,6 +320,7 @@ class FileLoadOperation {
 parts_start = source.rindex('\n\n', 0, source.index('            if (fileNameParts != null)'))
 failure_end = source.index('\n    }\n', source.index('    protected void onFail(')) + len('\n    }\n')
 pieces = {
+    'POLICY': section('                updateDownloadByteBudget();', '\n            }', 'boolean bigChunk = totalBytesCount').replace('updateDownloadByteBudget();', '').replace('me.s0nd3r.rustgram.core.FileChunkPolicy', 'Policy').replace('me.s0nd3r.rustgram.core.RustEventDispatcher', 'Policy'),
     'TYPES': section('    protected static class RequestInfo', '    private static final Object lockObject'),
     'STATES': section('    private final static int stateIdle', '    private int downloadChunkSize ='),
     'RANGES': section('    private void removePart(', '    long totalTime;'),

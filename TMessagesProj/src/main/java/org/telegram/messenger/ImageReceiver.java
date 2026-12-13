@@ -233,6 +233,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     private Object currentParentObject;
     private boolean currentIsAvatar;
     private boolean crossfadeIsAvatar;
+    // Consumed by the next load. Also covers failed main-file transfers without a peer.
     private boolean avatarLoadFailed;
     private boolean canceledLoading;
     private static PorterDuffColorFilter selectedColorFilter = new PorterDuffColorFilter(0xffdddddd, PorterDuff.Mode.MULTIPLY);
@@ -493,6 +494,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
         } else {
             ImageLocation location;
             String filter;
+            if (strippedBitmap != null && (strippedBitmap.getBitmap() == null || strippedBitmap.getBitmap().isRecycled())) {
+                strippedBitmap = null;
+            }
             if (!big) {
                 location = ImageLocation.getForUserOrChat(currentAccount, object, ImageLocation.TYPE_SMALL);
                 filter = "50_50";
@@ -501,7 +505,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                 filter = "100_100";
             }
             if (videoLocation != null) {
-                setImage(videoLocation, "avatar", location, filter, null, null, strippedBitmap, 0, null, parentObject, 0, true);
+                setImage(videoLocation, "avatar", location, filter, null, null, strippedBitmap != null ? strippedBitmap : avatarDrawable, 0, null, parentObject, 0, true);
                 animatedFileDrawableRepeatMaxCount = 3;
             } else {
                 if (strippedBitmap != null) {
@@ -703,7 +707,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             imageKey += "@" + imageFilter;
         }
 
-        if (uniqKeyPrefix != null) {
+        if (uniqKeyPrefix != null && imageKey != null) {
             imageKey = uniqKeyPrefix + imageKey;
         }
 
@@ -715,7 +719,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             mediaKey += "@" + mediaFilter;
         }
 
-        if (uniqKeyPrefix != null) {
+        if (uniqKeyPrefix != null && mediaKey != null) {
             mediaKey = uniqKeyPrefix + mediaKey;
         }
 
@@ -725,10 +729,9 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
             }
             if (!canceledLoading) {
                 currentIsAvatar = isAvatarRequest(mediaLocation, mediaFilter, imageLocation, thumbLocation, thumb, parentObject, avatarIntent);
-                if (avatarLoadFailed && currentIsAvatar && currentImageDrawable == null && currentMediaDrawable == null &&
-                        imageKey != null && imageKey.equals(currentImageKey) && isAvatarLocation(imageLocation)) {
-                    // Keep the preview until the replacement arrives. A fresh peer
-                    // may have updated access information for the same photo.
+                if (avatarLoadFailed && currentImageDrawable == null && currentMediaDrawable == null &&
+                        imageLocation != null && imageKey != null && imageKey.equals(currentImageKey)) {
+                    // Keep the preview while retrying with updated peer or file references.
                     currentImageLocation = imageLocation;
                     currentParentObject = parentObject;
                     loadImage();
@@ -2540,8 +2543,8 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
     }
 
     void onAvatarLoadFailed(int account, String key, int guid) {
-        if (currentAccount == account && currentGuid == guid && currentIsAvatar &&
-                isAvatarLocation(currentImageLocation) && key != null && key.equals(currentImageKey) &&
+        if (currentAccount == account && currentGuid == guid && currentImageLocation != null &&
+                key != null && key.equals(currentImageKey) &&
                 currentImageDrawable == null && currentMediaDrawable == null) {
             avatarLoadFailed = true;
         }
@@ -2549,6 +2552,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
     public int getNewGuid() {
         avatarLoadFailed = false;
+        canceledLoading = false;
         return ++currentGuid;
     }
 

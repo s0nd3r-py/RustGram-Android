@@ -108,14 +108,16 @@ public class CustomEmojiReactionsWindow {
     float yTranslation;
     float keyboardHeight;
     private boolean wasFocused;
-    private int account;
+    private final int account;
     private boolean cascadeAnimation;
     private ValueAnimator valueAnimator;
+    private Runnable pendingEnter;
     private final int type;
 
     public CustomEmojiReactionsWindow(int type, BaseFragment baseFragment, List<ReactionsLayoutInBubble.VisibleReaction> reactions, HashSet<ReactionsLayoutInBubble.VisibleReaction> selectedReactions, ReactionsContainerLayout reactionsContainerLayout, Theme.ResourcesProvider resourcesProvider, boolean forceAttachToParent) {
         this.type = type;
         this.reactions = reactions;
+        this.account = reactionsContainerLayout.getCurrentAccount();
         this.baseFragment = baseFragment;
         this.resourcesProvider = resourcesProvider;
 //        Context context = baseFragment != null ? baseFragment.getContext() : reactionsContainerLayout.getContext();
@@ -171,6 +173,7 @@ public class CustomEmojiReactionsWindow {
             @Override
             protected void onDetachedFromWindow() {
                 super.onDetachedFromWindow();
+                cancelPendingEnter();
                 Bulletin.removeDelegate(this);
             }
 
@@ -188,7 +191,8 @@ public class CustomEmojiReactionsWindow {
 
         containerView = new ContainerView(context);
         final int dialogType = reactionsContainerLayout.getWindowType();
-        selectAnimatedEmojiDialog = new SelectAnimatedEmojiDialog(baseFragment, context, false, null, dialogType, type != TYPE_STORY, resourcesProvider, 16) {
+        selectAnimatedEmojiDialog = new SelectAnimatedEmojiDialog(baseFragment, context, false, null, dialogType, type != TYPE_STORY, resourcesProvider, 16,
+                Theme.getColor(Theme.key_windowBackgroundWhiteBlueIcon, resourcesProvider), account) {
 
             @Override
             public boolean prevWindowKeyboardVisible() {
@@ -236,7 +240,7 @@ public class CustomEmojiReactionsWindow {
                 }
                 if (documentId == null && document == null) return;
                 if (document != null) {
-                    AnimatedEmojiDrawable.getDocumentFetcher(UserConfig.selectedAccount).putDocument(document);
+                    AnimatedEmojiDrawable.getDocumentFetcher(account).putDocument(document);
                 }
                 reactionsContainerLayout.onReactionClicked(emojiView, ReactionsLayoutInBubble.VisibleReaction.fromCustomEmoji(documentId == null ? document.id : documentId), false);
                 AndroidUtilities.hideKeyboard(windowView);
@@ -321,9 +325,12 @@ public class CustomEmojiReactionsWindow {
         reactionsContainerLayout.setOnSwitchedToLoopView(() -> containerView.invalidate()); //fixed emoji freeze
         reactionsContainerLayout.prepareAnimation(true);
         AndroidUtilities.runOnUIThread(() -> {
+            reactionsContainerLayout.prepareAnimation(false);
+            if (dismissed || !windowView.isAttachedToWindow()) {
+                return;
+            }
             isShowing = true;
             containerView.invalidate();
-            reactionsContainerLayout.prepareAnimation(false);
             createTransition(true);
         }, 50);
         if (type != TYPE_MESSAGE_EFFECTS) {
@@ -393,7 +400,18 @@ public class CustomEmojiReactionsWindow {
     final AnimationNotificationsLocker notificationsLocker = new AnimationNotificationsLocker();
     public boolean transition;
 
+    private void cancelPendingEnter() {
+        if (pendingEnter == null) return;
+        HwEmojis.cancelPending(pendingEnter);
+        pendingEnter = null;
+        notificationsLocker.unlock();
+        switchLayerType(false);
+        selectAnimatedEmojiDialog.setEnterAnimationInProgress(false);
+        transition = false;
+    }
+
     private void createTransition(boolean enter) {
+        cancelPendingEnter();
         fromRect.set(reactionsContainerLayout.rect);
         fromRadius = reactionsContainerLayout.radius;
 
@@ -454,7 +472,6 @@ public class CustomEmojiReactionsWindow {
         updateContainersAlpha();
         selectAnimatedEmojiDialog.setEnterAnimationInProgress(true);
         selectAnimatedEmojiDialog.emojiTabs.showRecentTabStub(enter && cascadeAnimation);
-        account = UserConfig.selectedAccount;
         notificationsLocker.lock();
         if (valueAnimator != null) {
             valueAnimator.cancel();
@@ -552,7 +569,11 @@ public class CustomEmojiReactionsWindow {
         } else {
             reactionsContainerLayout.setCustomEmojiReactionsBackground(false);
             final ValueAnimator finalAnimator = valueAnimator;
-            HwEmojis.prepare(finalAnimator::start, cascadeAnimation);
+            pendingEnter = () -> {
+                pendingEnter = null;
+                finalAnimator.start();
+            };
+            HwEmojis.prepare(pendingEnter, cascadeAnimation);
         }
         HwEmojis.enableHw();
     }
@@ -1191,6 +1212,14 @@ public class CustomEmojiReactionsWindow {
 
     public void setRecentReactions(List<ReactionsLayoutInBubble.VisibleReaction> reactions) {
         selectAnimatedEmojiDialog.setRecentReactions(reactions);
+    }
+
+    public void refreshReactionMetadata(int account, List<ReactionsLayoutInBubble.VisibleReaction> reactions) {
+        if (dismissed || this.account != account) {
+            return;
+        }
+        this.reactions = reactions;
+        selectAnimatedEmojiDialog.refreshReactionMetadata(reactions);
     }
 
     public SelectAnimatedEmojiDialog getSelectAnimatedEmojiDialog() {
