@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Host regressions for banner positioning, remote replacement and decoder repeats.
 
-Compiles production layout/playback helpers and the settings greeting against Android lifecycle fakes.
+Compiles production layout/playback helpers against small Android lifecycle fakes.
 The decoder fake embeds checkRepeat() from production AnimatedFileDrawable, so
 losing its attached parent on the first wrap reproduces the original freeze.
 ProfileActivity's banner selection and loader run against queued media callbacks.
@@ -208,93 +208,6 @@ public final class AnimatedFileDrawable {
     public void start() { if (!parents.isEmpty()) running = true; }
     public void stop() { running = false; }
 """ + repeat_policy + "\n}\n",
-    "android/content/Context.java": "package android.content; public class Context {}",
-    "android/view/Gravity.java": "package android.view; public class Gravity { public static final int CENTER = 17; }",
-    "android/os/Build.java": "package android.os; public class Build { public static class VERSION { public static int SDK_INT = 34; } }",
-    "android/animation/ValueAnimator.java": """
-package android.animation;
-public class ValueAnimator {
-    public static boolean enabled = true;
-    public static boolean areAnimatorsEnabled() { return enabled; }
-}
-""",
-    "org/telegram/messenger/AndroidUtilities.java": "package org.telegram.messenger; public class AndroidUtilities { public static int dp(int v) { return v; } }",
-    "org/telegram/messenger/SharedConfig.java": """
-package org.telegram.messenger;
-public class SharedConfig {
-    public static boolean enabled = true;
-    public static boolean animationsEnabled() { return enabled; }
-}
-""",
-    "org/telegram/ui/Components/CubicBezierInterpolator.java": """
-package org.telegram.ui.Components;
-public class CubicBezierInterpolator { public static final Object EASE_OUT_QUINT = new Object(); }
-""",
-    "org/telegram/ui/Components/AnimatedTextView.java": """
-package org.telegram.ui.Components;
-public class AnimatedTextView {
-    protected static final int IMPORTANT_FOR_ACCESSIBILITY_NO = 2;
-    public final java.util.ArrayList<Runnable> pending = new java.util.ArrayList<>();
-    public String text;
-    public boolean animating;
-    public AnimatedTextView(android.content.Context context) {}
-    public void setImportantForAccessibility(int mode) {}
-    public void setGravity(int gravity) {}
-    public void setIgnoreRTL(boolean ignore) {}
-    public void setTextSize(float px) {}
-    public void setAnimationProperties(float amplitude, long delay, long duration, Object interpolator) {}
-    public void setAllowCancel(boolean allow) {}
-    public void setText(String value, boolean animated) { text = value; animating = animated; }
-    public void cancelAnimation() { animating = false; }
-    public void onVisibilityAggregated(boolean visible) {}
-    protected void onDetachedFromWindow() {}
-    public void postDelayed(Runnable r, long delay) { pending.add(r); }
-    public void removeCallbacks(Runnable r) { pending.removeIf(task -> task == r); }
-}
-""",
-    "uz/unnarsx/cherrygram/preferences/GreetingTest.java": """
-package uz.unnarsx.cherrygram.preferences;
-public class GreetingTest {
-    private static void stopped(RustGramSettingsBannerView view) {
-        if (!view.pending.isEmpty() || view.animating || view.text.isEmpty())
-            throw new AssertionError("Inactive greeting kept animating or disappeared");
-    }
-    public static void run() {
-        var view = new RustGramSettingsBannerView(new android.content.Context());
-        view.setActive(true);
-        stopped(view);
-        view.onVisibilityAggregated(true);
-        view.setActive(true);
-        String initial = view.text;
-        StringBuilder sequence = new StringBuilder();
-        do {
-            if (view.pending.size() != 1 || sequence.length() > 60) throw new AssertionError("Broken greeting loop");
-            sequence.append(view.text);
-            view.pending.remove(0).run();
-            if (!view.animating) throw new AssertionError("Missing text transition");
-        } while (!view.text.equals(initial));
-        if (!sequence.toString().equals("(^o^)<3:-):3:O:38-)")) throw new AssertionError(sequence);
-        view.onVisibilityAggregated(false);
-        stopped(view);
-        view.onVisibilityAggregated(true);
-        view.pending.remove(0).run();
-        view.setActive(false);
-        stopped(view);
-        org.telegram.messenger.SharedConfig.enabled = false;
-        view.setActive(true);
-        stopped(view);
-        org.telegram.messenger.SharedConfig.enabled = true;
-        android.animation.ValueAnimator.enabled = false;
-        view.setActive(true);
-        stopped(view);
-        android.animation.ValueAnimator.enabled = true;
-        view.setActive(true);
-        view.pending.remove(0).run();
-        view.onDetachedFromWindow();
-        stopped(view);
-    }
-}
-""",
     "BannerHeaderTest.java": """
 import android.view.View;
 import me.s0nd3r.rustgram.presence.RustBannerLayout;
@@ -368,8 +281,7 @@ public final class BannerHeaderTest {
         }
         require(RustBannerLayout.clampTop(-60, 420, 800) == -60, "Valid crop changed");
         me.s0nd3r.rustgram.presence.RemoteBannerTest.run();
-        uz.unnarsx.cherrygram.preferences.GreetingTest.run();
-        System.out.println("Banner regressions passed: 400 wraps, redraw, attach/hide/release, 80 layouts, remote replacement, greeting lifecycle");
+        System.out.println("Banner regressions passed: 400 wraps, redraw, attach/hide/release, 80 layouts, remote replacement");
     }
 }
 """,
@@ -384,6 +296,5 @@ with tempfile.TemporaryDirectory(prefix="rustgram-banner-", dir=os.getenv("TMPDI
         path.write_text(text)
         sources.append(str(path))
     sources.extend(str(PRESENCE / name) for name in ("RustBannerLayout.java", "RustBannerPlayback.java"))
-    sources.append(str(JAVA / "uz/unnarsx/cherrygram/preferences/RustGramSettingsBannerView.java"))
     subprocess.run(["javac", "-d", str(tmp / "classes"), *sources], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerHeaderTest"], check=True)

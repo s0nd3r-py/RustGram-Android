@@ -7,6 +7,15 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 source = root / "TMessagesProj/src/main/java/me/s0nd3r/rustgram/features/LocalDialogPins.java"
+controller = (root / "TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java").read_text()
+storage = (root / "TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java").read_text()
+dialogs = (root / "TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java").read_text()
+adapter = (root / "TMessagesProj/src/main/java/org/telegram/ui/Adapters/DialogsAdapter.java").read_text()
+assert "if (fid == 0 && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium())" in storage
+assert "new me.s0nd3r.rustgram.features.LocalDialogPins(saved).page(off, cnt)" in storage
+assert "localPins.apply(main, header, dialog -> dialog.id)" in controller
+assert "useLocalPins(null) && getMessagesController().setLocalPin(selectedDialog, pin)" in dialogs
+assert "isLocalPin(fromDialog)" in adapter
 harness = r'''
 package me.s0nd3r.rustgram.features;
 import java.util.*;

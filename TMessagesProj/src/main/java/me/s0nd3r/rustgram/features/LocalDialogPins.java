@@ -87,6 +87,6 @@ public final class LocalDialogPins {
         }
         orderSql.append(" ELSE ").append(order.size()).append(" END");
         return "d.folder_id = 0 ORDER BY " + orderSql + ","
-                + " d.pinned DESC, d.date DESC LIMIT " + offset + "," + count;
+                + " d.pinned DESC, d.date DESC, d.did DESC LIMIT " + offset + "," + count;
     }
 }

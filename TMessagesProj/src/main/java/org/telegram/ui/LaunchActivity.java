@@ -7524,6 +7524,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         super.onResume();
+        Utilities.globalQueue.postRunnable(() ->
+                me.s0nd3r.rustgram.features.GreetingNotification.show(ApplicationLoader.applicationContext));
         me.s0nd3r.rustgram.presence.RustPresenceManager.startPolling();
         instance = this;
         WidgetMedia.onAppPaused(false);

@@ -131,6 +131,8 @@ jobs:
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
       - name: Verify banner layout and looping lifecycle
         run: python3 Tools/tests/banner_header.py
+      - name: Verify the persistent app greeting notification
+        run: python3 Tools/tests/greeting_notification.py
       - name: Verify local dialog pins survive ordering and restart
         run: python3 Tools/tests/local_dialog_pins.py
       - name: Verify icon picker and deferred launcher changes

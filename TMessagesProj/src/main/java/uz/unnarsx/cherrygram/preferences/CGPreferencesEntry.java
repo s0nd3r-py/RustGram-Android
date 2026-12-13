@@ -46,8 +46,6 @@ import uz.unnarsx.cherrygram.preferences.helpers.TelegramSettingsHelper;
 
 public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
-    private RustGramSettingsBannerView settingsBannerView;
-
     private final int generalRow = 1;
     private final int appearanceRow = 2;
     private final int chatsRow = 3;
@@ -125,35 +123,11 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         otherItem.addColoredGap();
         otherItem.addSubItem(MENU_RESTART, R.drawable.msg_retry_solar, getString(R.string.CG_Restart));
 
-        settingsBannerView = new RustGramSettingsBannerView(context);
-        settingsBannerView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueHeader));
-        settingsBannerView.setActive(!isPaused());
         return super.createView(context);
     }
 
     @Override
-    public void onThemeColorsChanged() {
-        super.onThemeColorsChanged();
-        if (settingsBannerView != null) {
-            settingsBannerView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueHeader));
-        }
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (settingsBannerView != null) settingsBannerView.setActive(true);
-    }
-
-    @Override
-    public void onPause() {
-        if (settingsBannerView != null) settingsBannerView.setActive(false);
-        super.onPause();
-    }
-
-    @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asCustomShadow(settingsBannerView, 56).setEnabled(false));
         items.add(
                 category(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title), IconBackgroundColors.BLUE)
                 .slug("rg_control_center")

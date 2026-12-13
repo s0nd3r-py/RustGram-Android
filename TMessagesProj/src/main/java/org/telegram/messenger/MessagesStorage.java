@@ -17609,7 +17609,7 @@ public class MessagesStorage extends BaseController {
 
                     ArrayList<Pair<Long, Long>> dialogsToLoadGroupMessages = new ArrayList<>();
                     String page = "";
-                    if (fid == 0 && off == 0 && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
+                    if (fid == 0 && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) {
                         String saved = MessagesController.getMainSettings(currentAccount).getString("rg_pins_" + getUserConfig().getClientUserId(), "");
                         page = new me.s0nd3r.rustgram.features.LocalDialogPins(saved).page(off, cnt);
                     }

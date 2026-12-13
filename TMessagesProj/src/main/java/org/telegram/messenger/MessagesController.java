@@ -6481,6 +6481,8 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        localPins = null;
+        localPinsEnabled = false;
         getContactsController().cleanup();
         MediaController.getInstance().cleanup();
         getNotificationsController().cleanup();
@@ -17623,15 +17625,10 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    // Local UI actions go through setLocalPin. Updates and pending tasks describe cloud state only.
     public boolean pinDialog(long dialogId, boolean pin, TLRPC.InputPeer peer, long taskId) {
         TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
-        if (dialog == null) {
-            return false;
-        }
-        if (!dialog.pinned && isLocalPin(dialog)) {
-            return pin || setLocalPin(dialogId, false);
-        }
-        if (dialog.pinned == pin) {
+        if (dialog == null || dialog.pinned == pin) {
             return dialog != null;
         }
         int folderId = dialog.folder_id;
