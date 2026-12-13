@@ -6,6 +6,7 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
+import org.telegram.messenger.UserConfig
 import org.telegram.tgnet.ConnectionsManager
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -16,8 +17,6 @@ object RustEventDispatcher : RustCoreEventCallback {
 
     private val initialized = AtomicBoolean(false)
     private val nativeLoaded = AtomicBoolean(false)
-    private val storagePaths = ConcurrentHashMap<Int, String>()
-    private val deletedVaultCache = LruCache<String, Boolean>(4096)
     private val dialogSortBufferTL = object : ThreadLocal<ByteBuffer>() {
         override fun initialValue(): ByteBuffer {
             return ByteBuffer.allocateDirect(4096 * 24).order(ByteOrder.LITTLE_ENDIAN)
@@ -112,6 +111,11 @@ object RustEventDispatcher : RustCoreEventCallback {
                         event.arg0.toString(),
                         event.arg1
                     )
+                    1007 -> center.postNotificationName(
+                        NotificationCenter.fileLoadFailed,
+                        event.arg0.toString(),
+                        0
+                    )
                     else -> if (event.notificationId > 0) {
                         center.postNotificationName(event.notificationId, event.arg0, event.arg1, event.payload)
                     }
@@ -120,22 +124,197 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
-    @JvmStatic
-    fun openStorage(account: Int, dbPath: String) {
-        storagePaths[account] = dbPath
-        if (!ensureInitialized()) {
-            return
+    // BEGIN ACCOUNT STORAGE IDENTITY
+    private data class StorageSession(val identity: Long, val generation: ULong, val path: String)
+    private val storagePaths = ConcurrentHashMap<Int, String>()
+    private val storageSessions = ConcurrentHashMap<Int, StorageSession>()
+    private val storageLocks = ConcurrentHashMap<Int, Any>()
+    private val deletedVaultCache = LruCache<String, Boolean>(4096)
+    private val storageWorkGeneration = ThreadLocal<Map<Int, Long>>()
+    private data class PendingStorageOwner(val identity: Long, val token: Long, var generation: Long = 0L)
+    private val pendingStorageOwners = ConcurrentHashMap<Int, PendingStorageOwner>()
+    private val nextPendingStorageToken = java.util.concurrent.atomic.AtomicLong(-1L)
+
+    private fun storageLock(account: Int): Any = storageLocks.computeIfAbsent(account) { Any() }
+
+    private fun authenticatedIdentity(account: Int): Long {
+        if (account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT) return 0L
+        val config = UserConfig.getInstance(account)
+        return if (config.isClientActivated()) config.getClientUserId().coerceAtLeast(0L) else 0L
+    }
+
+    // Caller holds this slot's lock across native calls and cache publication.
+    private fun closeStorageSessionLocked(account: Int) {
+        storageSessions.remove(account)
+        pendingStorageOwners.remove(account)
+        for (key in deletedVaultCache.snapshot().keys) {
+            if (key.startsWith("$account:")) deletedVaultCache.remove(key)
         }
-        try {
-            openAccountStorage(account, dbPath)
-            val vaultPath = dbPath.removeSuffix(".db") + "_vault.db"
-            vaultOpen(account, vaultPath)
-            RustPluginController.ensureInitialized()
-        } catch (t: Throwable) {
-            FileLog.e(t)
+        if (initialized.get()) {
+            try {
+                closeAccountStorageChecked(account)
+            } catch (t: Throwable) {
+                FileLog.e(t)
+            }
         }
     }
 
+    private fun storageSessionLocked(account: Int, allowPendingOpen: Boolean = false): StorageSession? {
+        val path = storagePaths[account] ?: return null
+        val identity = authenticatedIdentity(account)
+        val current = storageSessions[account]
+        if (identity > 0L && current != null && current.identity == identity && current.path == path) return current
+        if (current != null) closeStorageSessionLocked(account)
+        if (identity <= 0L || !ensureInitialized()) return null
+        // Reads/prewarm wait for the successful primary open to resolve the epoch.
+        if (!allowPendingOpen && pendingStorageOwners[account]?.generation == 0L) return null
+        val pending = pendingStorageOwners[account]?.takeIf { it.identity == identity }
+            ?: PendingStorageOwner(identity, nextPendingStorageToken.getAndDecrement()).also { pendingStorageOwners[account] = it }
+        return try {
+            val generation = openAccountStorageForIdentity(account, path, identity)
+            check(generation != 0uL)
+            if (authenticatedIdentity(account) != identity) {
+                closeStorageSessionLocked(account)
+                null
+            } else {
+                val session = StorageSession(identity, generation, path)
+                storageSessions[account] = session
+                pending.generation = generation.toLong()
+                try {
+                    RustPluginController.ensureInitialized()
+                } catch (t: Throwable) {
+                    FileLog.e(t)
+                }
+                session
+            }
+        } catch (t: Throwable) {
+            closeStorageSessionLocked(account)
+            FileLog.e(t)
+            null
+        }
+    }
+
+    private fun <T> withStorageSession(account: Int, expectedGeneration: Long? = null, discard: (T) -> Unit = {}, action: (StorageSession) -> T): T? {
+        return synchronized(storageLock(account)) {
+            // A delayed producer may not open a new generation on its own.
+            val session = if (expectedGeneration != null) {
+                val current = storageSessions[account]
+                val generation = if (expectedGeneration < 0L) {
+                    val pending = pendingStorageOwners[account]
+                    if (pending == null || pending.token != expectedGeneration ||
+                        pending.identity != authenticatedIdentity(account)) return@synchronized null
+                    pending.generation
+                } else expectedGeneration
+                if (generation == 0L || current == null ||
+                    current.generation.toLong() != generation) return@synchronized null
+                if (current.identity != authenticatedIdentity(account) || current.path != storagePaths[account]) {
+                    closeStorageSessionLocked(account)
+                    return@synchronized null
+                }
+                current
+            } else {
+                storageSessionLocked(account) ?: return@synchronized null
+            }
+            try {
+                val result = action(session)
+                if (authenticatedIdentity(account) != session.identity) {
+                    try {
+                        discard(result)
+                    } finally {
+                        closeStorageSessionLocked(account)
+                    }
+                    null
+                } else {
+                    result
+                }
+            } catch (t: Throwable) {
+                FileLog.e(t)
+                null
+            }
+        }
+    }
+
+    @JvmStatic
+    fun openStorage(account: Int, dbPath: String) {
+        synchronized(storageLock(account)) {
+            storagePaths[account] = dbPath
+            storageSessionLocked(account, allowPendingOpen = true)
+        }
+    }
+
+    /** Positive: open generation; negative: authenticated pending epoch; zero: no owner. */
+    @JvmStatic
+    fun captureStorageGeneration(account: Int): Long {
+        storageWorkGeneration.get()?.get(account)?.let { return it }
+        return synchronized(storageLock(account)) {
+            val pending = pendingStorageOwners[account]
+            if (pending != null && pending.generation == 0L && pending.identity > 0L &&
+                pending.identity == authenticatedIdentity(account)) pending.token
+            else withStorageSession(account) { it.generation.toLong() } ?: 0L
+        }
+    }
+
+    /** Revoke old work, reserving a new authenticated epoch before queuing an open. */
+    @JvmStatic
+    fun beginStorageLifecycle(account: Int) {
+        synchronized(storageLock(account)) {
+            storagePaths.remove(account)
+            closeStorageSessionLocked(account)
+            val identity = authenticatedIdentity(account)
+            if (identity > 0L) {
+                pendingStorageOwners[account] = PendingStorageOwner(identity, nextPendingStorageToken.getAndDecrement())
+            }
+        }
+    }
+
+    /** Nested cleanup/open steps preserve only the still-pending epoch. */
+    @JvmStatic
+    fun prepareStorageOpen(account: Int) {
+        synchronized(storageLock(account)) {
+            val pending = pendingStorageOwners[account]
+            if (pending == null || pending.generation != 0L || pending.identity != authenticatedIdentity(account)) {
+                beginStorageLifecycle(account)
+            }
+        }
+    }
+
+    /** Carry the originating generation through a queue and nested sync helpers. */
+    @JvmStatic
+    fun bindStorageTask(account: Int, task: Runnable): Runnable {
+        val generation = captureStorageGeneration(account)
+        return Runnable { runStorageTask(account, generation, task) }
+    }
+
+    @JvmStatic
+    fun runStorageTask(account: Int, generation: Long, task: Runnable) {
+        callStorageTask(account, generation, java.util.concurrent.Callable { task.run() })
+    }
+
+    @JvmStatic
+    fun <T> callStorageTask(account: Int, generation: Long, task: java.util.concurrent.Callable<T>): T {
+        val previous = storageWorkGeneration.get()
+        storageWorkGeneration.set((previous ?: emptyMap()) + (account to generation))
+        try {
+            return task.call()
+        } finally {
+            if (previous == null) storageWorkGeneration.remove() else storageWorkGeneration.set(previous)
+        }
+    }
+
+    /** Revoke synchronously before logout clears UserConfig or queues DB cleanup. */
+    @JvmStatic
+    fun closeStorage(account: Int) {
+        synchronized(storageLock(account)) {
+            storagePaths.remove(account)
+            closeStorageSessionLocked(account)
+        }
+    }
+    // END ACCOUNT STORAGE IDENTITY
+
+    // BEGIN CACHE IDENTITY WRITES
+    // Java overloads without a generation remain link-compatible and decline
+    // writes. Producers must capture a generation before their queue/callback.
+    @JvmOverloads
     @JvmStatic
     fun cacheDialog(
         account: Int,
@@ -143,29 +322,23 @@ object RustEventDispatcher : RustCoreEventCallback {
         date: Int,
         unreadCount: Int,
         topMessage: Int,
-        rawTl: ByteArray
+        rawTl: ByteArray,
+        generation: Long = 0L
     ) {
-        if (!initialized.get()) {
-            return
-        }
-        try {
+        withStorageSession(account, generation) {
             putDialogCache(account, CachedDialog(dialogId, date, unreadCount, topMessage, rawTl))
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun cacheDialogsBatch(account: Int, dialogs: List<CachedDialog>) {
-        if (!initialized.get() || dialogs.isEmpty()) {
-            return
-        }
-        try {
+    fun cacheDialogsBatch(account: Int, dialogs: List<CachedDialog>, generation: Long = 0L) {
+        if (dialogs.isEmpty()) return
+        withStorageSession(account, generation) {
             putDialogsCache(account, dialogs)
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
+    // END CACHE IDENTITY WRITES
 
     @JvmStatic
     fun recommendFilePolicy(account: Int, totalBytes: Long, isStream: Boolean, isPremium: Boolean, forceSmall: Boolean): FileChunkPolicy? {
@@ -179,130 +352,85 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
+    // BEGIN CACHE IDENTITY ACCESS
     @JvmStatic
     fun getDialogsFromCache(account: Int, limit: Int, offset: Int): List<CachedDialog> {
-        if (!initialized.get()) {
-            return emptyList()
-        }
-        return try {
+        return withStorageSession(account) {
             getDialogsCache(account, limit.toUInt(), offset.toUInt())
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            emptyList()
-        }
+        } ?: emptyList()
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun cacheMessages(account: Int, messages: List<CachedMessage>) {
-        if (!initialized.get() || messages.isEmpty()) {
-            return
-        }
-        try {
+    fun cacheMessages(account: Int, messages: List<CachedMessage>, generation: Long = 0L) {
+        if (messages.isEmpty()) return
+        withStorageSession(account, generation) {
             putMessagesCache(account, messages)
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
 
     @JvmStatic
     fun getMessagesFromCache(account: Int, dialogId: Long, limit: Int, maxId: Int): List<CachedMessage> {
-        if (!initialized.get()) {
-            return emptyList()
-        }
-        return try {
+        return withStorageSession(account) {
             getMessagesCache(account, dialogId, limit.toUInt(), maxId)
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            emptyList()
-        }
+        } ?: emptyList()
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun cacheUser(account: Int, userId: Long, rawTl: ByteArray) {
-        if (!initialized.get()) {
-            return
-        }
-        try {
+    fun cacheUser(account: Int, userId: Long, rawTl: ByteArray, generation: Long = 0L) {
+        withStorageSession(account, generation) {
             putUserCache(account, CachedEntity(userId, rawTl))
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
 
     @JvmStatic
     fun getUserFromCache(account: Int, userId: Long): ByteArray? {
-        if (!initialized.get()) {
-            return null
-        }
-        return try {
+        return withStorageSession(account) {
             getUserCache(account, userId)
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            null
         }
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun cacheChat(account: Int, chatId: Long, rawTl: ByteArray) {
-        if (!initialized.get()) {
-            return
-        }
-        try {
+    fun cacheChat(account: Int, chatId: Long, rawTl: ByteArray, generation: Long = 0L) {
+        withStorageSession(account, generation) {
             putChatCache(account, CachedEntity(chatId, rawTl))
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
 
     @JvmStatic
     fun getChatFromCache(account: Int, chatId: Long): ByteArray? {
-        if (!initialized.get()) {
-            return null
-        }
-        return try {
+        return withStorageSession(account) {
             getChatCache(account, chatId)
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            null
         }
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun deleteMessageFromCache(account: Int, dialogId: Long, messageId: Int) {
-        if (!initialized.get()) {
-            return
-        }
-        try {
+    fun deleteMessageFromCache(account: Int, dialogId: Long, messageId: Int, generation: Long = 0L) {
+        withStorageSession(account, generation) {
             deleteMessageCache(account, dialogId, messageId)
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun indexMessageFts(account: Int, dialogId: Long, messageId: Int, date: Int, text: String) {
-        if (!initialized.get() || text.isEmpty()) {
-            return
-        }
-        try {
+    fun indexMessageFts(account: Int, dialogId: Long, messageId: Int, date: Int, text: String, generation: Long = 0L) {
+        if (text.isEmpty()) return
+        withStorageSession(account, generation) {
             me.s0nd3r.rustgram.core.indexMessageFts(account, dialogId, messageId, date, text)
-        } catch (t: Throwable) {
-            FileLog.e(t)
         }
     }
 
     @JvmStatic
     fun searchFts(account: Int, dialogId: Long?, query: String, limit: Int): List<FtsSearchHit> {
-        if (!initialized.get() || query.isBlank()) {
-            return emptyList()
-        }
-        return try {
+        if (query.isBlank()) return emptyList()
+        return withStorageSession(account) {
             searchMessagesFts(account, dialogId, query, limit.toUInt())
-        } catch (t: Throwable) {
-            FileLog.e(t)
-            emptyList()
-        }
+        } ?: emptyList()
     }
+    // END CACHE IDENTITY ACCESS
 
     @JvmStatic
     fun notifyNetworkChanged(account: Int, hasNetwork: Boolean) {
@@ -744,31 +872,24 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
+    // BEGIN STORAGE FLUSH
     @JvmStatic
     fun flushStorage(account: Int) {
-        if (!initialized.get()) {
-            return
-        }
-        try {
-            closeAccountStorage(account)
-            val path = storagePaths[account]
-            if (path != null) {
-                openAccountStorage(account, path)
-            }
-        } catch (t: Throwable) {
-            FileLog.e(t)
-        }
+        flushStorageChecked(account)
     }
+
+    /** Auxiliary cache persistence barrier; false includes any preceding writer failure. */
+    @JvmStatic
+    fun flushStorageChecked(account: Int): Boolean = withStorageSession(account) {
+        flushAccountStorage(account)
+        true
+    } ?: false
+    // END STORAGE FLUSH
 
     @JvmStatic
     fun getCachedStats(account: Int): StorageStats? {
-        if (!initialized.get()) {
-            return null
-        }
-        return try {
+        return withStorageSession(account) {
             getStorageStats(account)
-        } catch (t: Throwable) {
-            null
         }
     }
 
@@ -829,6 +950,11 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
+    // BEGIN VAULT IDENTITY
+    // An account slot alone cannot authenticate content delivered by a late callback.
+    // Retain these signatures for binary compatibility and fail closed until callers
+    // pass a generation captured when their work was accepted.
+    @Deprecated("Capture the storage generation before queueing and pass it to the overload")
     @JvmStatic
     fun recordDeletedMessage(
         account: Int,
@@ -839,81 +965,60 @@ object RustEventDispatcher : RustCoreEventCallback {
         text: String,
         mediaKind: String
     ) {
-        if (!ensureInitialized()) {
-            return
-        }
-        try {
-            val path = storagePaths[account]
-            if (path != null) {
-                vaultRecordDeleted(account, dialogId, msgId, senderId, msgDate.toLong(), text, mediaKind)
-                deletedVaultCache.put("$account:$dialogId:$msgId", true)
-            }
-        } catch (_: Throwable) {
+        // No identity/generation was supplied. Preserve existing retained data.
+    }
+
+    @JvmStatic
+    fun recordDeletedMessage(account: Int, generation: Long, dialogId: Long, msgId: Int, senderId: Long, msgDate: Int, text: String, mediaKind: String) {
+        withStorageSession(account, generation) { session ->
+            vaultRecordDeletedForGeneration(account, session.generation, dialogId, msgId, senderId, msgDate.toLong(), text, mediaKind)
+            deletedVaultCache.put("$account:${session.generation}:$dialogId:$msgId", true)
         }
     }
 
     @JvmStatic
     fun isMessageDeletedInVault(account: Int, dialogId: Long, msgId: Int): Boolean {
-        if (!initialized.get() || !storagePaths.containsKey(account)) {
-            return false
-        }
-        val key = "$account:$dialogId:$msgId"
-        deletedVaultCache.get(key)?.let { return it }
-        return try {
-            val deleted = vaultIsMessageDeleted(account, dialogId, msgId)
+        return withStorageSession(account) { session ->
+            val key = "$account:${session.generation}:$dialogId:$msgId"
+            deletedVaultCache.get(key)?.let { return@withStorageSession it }
+            val deleted = vaultIsMessageDeletedForGeneration(account, session.generation, dialogId, msgId)
             deletedVaultCache.put(key, deleted)
             deleted
-        } catch (_: Throwable) {
-            false
-        }
+        } ?: false
+    }
+
+    @Deprecated("Capture the storage generation before queueing and pass it to the overload")
+    @JvmStatic
+    fun recordMessageEdit(account: Int, dialogId: Long, msgId: Int, oldText: String, newText: String) {
+        // No identity/generation was supplied.
     }
 
     @JvmStatic
-    fun recordMessageEdit(account: Int, dialogId: Long, msgId: Int, oldText: String, newText: String) {
-        if (!ensureInitialized()) {
-            return
-        }
-        try {
-            vaultRecordEdit(account, dialogId, msgId, oldText, newText)
-        } catch (_: Throwable) {
+    fun recordMessageEdit(account: Int, generation: Long, dialogId: Long, msgId: Int, oldText: String, newText: String) {
+        withStorageSession(account, generation) { session ->
+            vaultRecordEditForGeneration(account, session.generation, dialogId, msgId, oldText, newText)
         }
     }
 
     @JvmStatic
     fun getDeletedMessages(account: Int, dialogId: Long, limit: Int): List<RustDeletedMessage> {
-        if (!ensureInitialized()) {
-            return emptyList()
-        }
-        return try {
-            vaultGetDeleted(account, dialogId, limit.toUInt())
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        return withStorageSession(account) { session ->
+            vaultGetDeletedForGeneration(account, session.generation, dialogId, limit.coerceIn(1, 500).toUInt())
+        } ?: emptyList()
     }
 
     @JvmStatic
     fun getMessageEdits(account: Int, dialogId: Long, msgId: Int): List<RustMessageEdit> {
-        if (!ensureInitialized()) {
-            return emptyList()
-        }
-        return try {
-            vaultGetEdits(account, dialogId, msgId)
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        return withStorageSession(account) { session ->
+            vaultGetEditsForGeneration(account, session.generation, dialogId, msgId)
+        } ?: emptyList()
     }
 
     @JvmStatic
     fun getVaultStats(account: Int): RustVaultStats? {
-        if (!ensureInitialized()) {
-            return null
-        }
-        return try {
-            vaultStats(account)
-        } catch (_: Throwable) {
-            null
-        }
+        return withStorageSession(account) { session -> vaultStatsForGeneration(account, session.generation) }
     }
+    // END VAULT IDENTITY
 
     @JvmStatic
     fun enhanceVoicePcm(pcm: ByteArray, profile: Int): ByteArray {
@@ -944,28 +1049,28 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
+    // BEGIN COLD START IDENTITY
     @JvmStatic
     fun prewarmColdStart(filesDir: String, account: Int) {
-        if (!ensureInitialized() || filesDir.isEmpty()) {
-            return
+        if (filesDir.isEmpty()) return
+        val base = if (account == 0) java.io.File(filesDir) else java.io.File(filesDir, "account$account")
+        synchronized(storageLock(account)) {
+            storagePaths.putIfAbsent(account, java.io.File(base, "rust_cache.db").absolutePath)
         }
-        try {
-            coldStartPrewarm(filesDir, account)
-        } catch (_: Throwable) {
+        val generation = captureStorageGeneration(account)
+        if (generation == 0L) return
+        org.telegram.messenger.Utilities.globalQueue.postRunnable {
+            withStorageSession(account, generation) { getDialogsCache(account, 30u, 0u) }
         }
     }
 
     @JvmStatic
     fun getPrewarmedDialogs(account: Int): List<CachedDialog> {
-        if (!initialized.get()) {
-            return emptyList()
-        }
-        return try {
-            coldStartGetDialogs(account)
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        // The process-wide legacy snapshot is keyed only by slot. Read the
+        // authenticated cache instead of adopting an unbound prewarm result.
+        return getDialogsFromCache(account, 30, 0)
     }
+    // END COLD START IDENTITY
 
     @JvmStatic
     fun getColdStartWarmupMs(): Long {
@@ -1027,62 +1132,53 @@ object RustEventDispatcher : RustCoreEventCallback {
     @JvmStatic
     external fun nativeResolveUsernamePeerId(account: Int, username: String): Long
 
+    // BEGIN DIRECT CACHE IDENTITY
+    @JvmOverloads
     @JvmStatic
-    fun cacheUserBuffer(account: Int, userId: Long, nbAddress: Long, statusExpires: Int) {
-        if (!initialized.get() || nbAddress == 0L) {
-            return
-        }
-        try {
+    fun cacheUserBuffer(account: Int, userId: Long, nbAddress: Long, statusExpires: Int, generation: Long = 0L) {
+        if (nbAddress == 0L) return
+        withStorageSession(account, generation) {
             nativeCacheUserBuffer(account, userId, nbAddress, statusExpires)
-        } catch (_: Throwable) {
         }
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun updateUserStatusL1(account: Int, userId: Long, statusExpires: Int) {
-        if (!initialized.get()) {
-            return
-        }
-        try {
+    fun updateUserStatusL1(account: Int, userId: Long, statusExpires: Int, generation: Long = 0L) {
+        withStorageSession(account, generation) {
             nativeUpdateUserStatus(account, userId, statusExpires)
-        } catch (_: Throwable) {
         }
     }
 
     @JvmStatic
     fun getCachedUserBuffer(account: Int, userId: Long, outStatus: IntArray): Long {
-        if (!initialized.get()) {
-            return 0L
-        }
-        return try {
+        val address = withStorageSession(account, discard = { address: Long ->
+            if (address != 0L) org.telegram.tgnet.NativeByteBuffer.wrap(address).reuse()
+        }) {
             nativeGetCachedUserBuffer(account, userId, outStatus)
-        } catch (_: Throwable) {
-            0L
-        }
+        } ?: 0L
+        if (address == 0L && outStatus.isNotEmpty()) outStatus[0] = 0
+        return address
     }
 
+    @JvmOverloads
     @JvmStatic
-    fun cacheChatBuffer(account: Int, chatId: Long, nbAddress: Long) {
-        if (!initialized.get() || nbAddress == 0L) {
-            return
-        }
-        try {
+    fun cacheChatBuffer(account: Int, chatId: Long, nbAddress: Long, generation: Long = 0L) {
+        if (nbAddress == 0L) return
+        withStorageSession(account, generation) {
             nativeCacheChatBuffer(account, chatId, nbAddress)
-        } catch (_: Throwable) {
         }
     }
 
     @JvmStatic
     fun getCachedChatBuffer(account: Int, chatId: Long): Long {
-        if (!initialized.get()) {
-            return 0L
-        }
-        return try {
+        return withStorageSession(account, discard = { address: Long ->
+            if (address != 0L) org.telegram.tgnet.NativeByteBuffer.wrap(address).reuse()
+        }) {
             nativeGetCachedChatBuffer(account, chatId)
-        } catch (_: Throwable) {
-            0L
-        }
+        } ?: 0L
     }
+    // END DIRECT CACHE IDENTITY
 
     @JvmStatic
     fun validateUpdateState(

@@ -1,5 +1,12 @@
 # Verification record
 
+## Media/native stabilization, 2026-12-13
+
+The current implementation and validation scope are recorded in
+[stabilization-2026-12-13.md](stabilization-2026-12-13.md). CI results for this
+revision are pending. The earlier entries below describe their own revisions;
+they do not imply that new tests or device checks have passed.
+
 ## Synchronization, Python and selected icons, 2026-12-12
 
 Source inspection found unconditional deletion of local sends in resetDialogs,

@@ -84,12 +84,30 @@ uniffi::setup_scaffolding!();
 
 static LOG_INIT: OnceLock<()> = OnceLock::new();
 static STORAGES: OnceLock<DashMap<i32, Arc<AccountStorage>>> = OnceLock::new();
+static STORAGE_LIFECYCLE: OnceLock<DashMap<i32, Arc<std::sync::Mutex<()>>>> = OnceLock::new();
 static MTPROTO_ENGINES: OnceLock<DashMap<i32, Arc<MtprotoEngine>>> = OnceLock::new();
 static UPDATE_RESOLVERS: OnceLock<DashMap<i32, Arc<UpdateGapResolver>>> = OnceLock::new();
 static FILE_LOADERS: OnceLock<DashMap<i32, Arc<ParallelFileLoader>>> = OnceLock::new();
 
 fn storages() -> &'static DashMap<i32, Arc<AccountStorage>> {
     STORAGES.get_or_init(DashMap::new)
+}
+
+fn storage_lifecycle(account: i32) -> Arc<std::sync::Mutex<()>> {
+    Arc::clone(
+        STORAGE_LIFECYCLE
+            .get_or_init(DashMap::new)
+            .entry(account)
+            .or_default()
+            .value(),
+    )
+}
+
+fn retire_storage(account: i32) -> RustResult<()> {
+    if let Some((_, storage)) = storages().remove(&account) {
+        storage.retire()?;
+    }
+    Ok(())
 }
 
 fn mtproto_engines() -> &'static DashMap<i32, Arc<MtprotoEngine>> {
@@ -181,15 +199,184 @@ pub fn set_ui_scrolling(is_scrolling: bool) {
 
 #[uniffi::export]
 pub fn open_account_storage(account: i32, db_path: String) -> RustResult<()> {
-    let storage = Arc::new(AccountStorage::open(account, &db_path)?);
-    storages().insert(account, storage);
-    Ok(())
+    let lifecycle = storage_lifecycle(account);
+    let _guard = lifecycle.lock().map_err(|_| RustGramError::Storage {
+        reason: "Storage lifecycle lock poisoned".into(),
+    })?;
+    vault::close_vault(account)?;
+    retire_storage(account)?;
+    // Legacy callers cannot assign retained cache content to an authenticated
+    // owner. Keep the export, revoke this slot, and leave its file untouched.
+    let _ = db_path;
+    Err(RustGramError::Storage {
+        reason: "Authenticated storage identity required".into(),
+    })
 }
 
 #[uniffi::export]
 pub fn close_account_storage(account: i32) {
-    if let Some((_, st)) = storages().remove(&account) {
-        let _ = st.flush();
+    if let Err(error) = close_account_storage_checked(account) {
+        log::warn!("Auxiliary storage close failed: {}", error);
+    }
+}
+
+#[uniffi::export]
+pub fn open_account_storage_for_identity(
+    account: i32,
+    db_path: String,
+    identity: i64,
+) -> RustResult<u64> {
+    let lifecycle = storage_lifecycle(account);
+    let _guard = lifecycle.lock().map_err(|_| RustGramError::Storage {
+        reason: "Storage lifecycle lock poisoned".into(),
+    })?;
+    vault::close_vault(account)?;
+    retire_storage(account)?;
+    let storage = Arc::new(AccountStorage::open_for_identity(account, &db_path, identity)?);
+    let base = std::path::Path::new(&db_path);
+    let stem = base.file_stem().ok_or_else(|| RustGramError::Storage {
+        reason: "Invalid storage path".into(),
+    })?;
+    let mut vault_name = stem.to_os_string();
+    vault_name.push("_vault.db");
+    let vault_path = base.with_file_name(vault_name);
+    let generation = vault::open_vault_for_identity(account, &vault_path.to_string_lossy(), identity)?;
+    storages().insert(account, storage);
+    Ok(generation)
+}
+
+#[uniffi::export]
+pub fn close_account_storage_checked(account: i32) -> RustResult<()> {
+    let lifecycle = storage_lifecycle(account);
+    let _guard = lifecycle.lock().map_err(|_| RustGramError::Storage {
+        reason: "Storage lifecycle lock poisoned".into(),
+    })?;
+    let vault_result = vault::close_vault(account);
+    let storage_result = retire_storage(account);
+    vault_result?;
+    storage_result
+}
+
+#[uniffi::export]
+pub fn flush_account_storage(account: i32) -> RustResult<()> {
+    get_storage(account)?.flush()
+}
+
+#[cfg(test)]
+mod storage_lifecycle_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicI32, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_ACCOUNT: AtomicI32 = AtomicI32::new(33000);
+
+    pub(super) struct Fixture {
+        pub(super) account: i32,
+        pub(super) dir: std::path::PathBuf,
+        path: String,
+    }
+
+    impl Fixture {
+        pub(super) fn new() -> Self {
+            let account = NEXT_ACCOUNT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "rustgram-storage-exports-{}-{}-{}",
+                std::process::id(),
+                account,
+                SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self {
+                account,
+                path: dir.join("rust_cache.db").to_string_lossy().into(),
+                dir,
+            }
+        }
+
+        pub(super) fn open(&self, identity: i64) -> u64 {
+            open_account_storage_for_identity(self.account, self.path.clone(), identity).unwrap()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = close_account_storage_checked(self.account);
+            std::fs::remove_dir_all(&self.dir).unwrap();
+        }
+    }
+
+    fn dialog(id: i64) -> CachedDialog {
+        CachedDialog {
+            dialog_id: id,
+            date: 123,
+            unread_count: 0,
+            top_message: 7,
+            raw_tl: vec![id as u8],
+        }
+    }
+
+    #[test]
+    fn exported_lifecycle_drains_old_handles_and_reopens_only_same_identity_content() {
+        let fixture = Fixture::new();
+        let a = fixture.open(101);
+        let retained = get_storage(fixture.account).unwrap();
+        retained.put_dialog(dialog(1)).unwrap();
+        vault_record_deleted_for_generation(
+            fixture.account, a, 42, 7, 11, 123, "synthetic A".into(), "text".into(),
+        ).unwrap();
+        close_account_storage_checked(fixture.account).unwrap();
+        let b = fixture.open(202);
+        assert!(retained.put_dialog(dialog(2)).is_err());
+        assert!(get_dialogs_cache(fixture.account, 40, 0).unwrap().is_empty());
+        assert!(vault_get_deleted_for_generation(fixture.account, b, 0, 40).unwrap().is_empty());
+        assert!(vault_get_deleted_for_generation(fixture.account, a, 0, 40).is_err());
+        let restarted = fixture.open(101);
+        assert_ne!(restarted, a);
+        assert_eq!(get_dialogs_cache(fixture.account, 40, 0).unwrap()[0].dialog_id, 1);
+        assert_eq!(vault_get_deleted_for_generation(fixture.account, restarted, 0, 40).unwrap()[0].text, "synthetic A");
+        assert!(vault_get_deleted_for_generation(fixture.account, a, 0, 40).is_err());
+    }
+
+    #[test]
+    fn exported_flush_and_close_report_failure_while_revoking_access() {
+        let fixture = Fixture::new();
+        let generation = fixture.open(101);
+        let conn = rusqlite::Connection::open(storage::identity_db_path(&fixture.path, 101).unwrap()).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_dialog BEFORE INSERT ON dialogs_cache BEGIN SELECT RAISE(ABORT, 'synthetic export failure'); END;").unwrap();
+        put_dialog_cache(fixture.account, dialog(42)).unwrap();
+        assert!(flush_account_storage(fixture.account).is_err());
+        assert!(get_dialogs_cache(fixture.account, 1, 0).unwrap().is_empty());
+        assert!(close_account_storage_checked(fixture.account).is_err());
+        assert!(get_storage(fixture.account).is_err());
+        assert!(vault_stats_for_generation(fixture.account, generation).is_err());
+    }
+
+    #[test]
+    fn failed_vault_open_never_publishes_new_cache_or_leaves_old_generation_readable() {
+        let fixture = Fixture::new();
+        let a = fixture.open(101);
+        let retained = get_storage(fixture.account).unwrap();
+        let unbound = fixture.dir.join("identities/202/rust_cache_vault.db");
+        std::fs::create_dir_all(unbound.parent().unwrap()).unwrap();
+        let conn = rusqlite::Connection::open(&unbound).unwrap();
+        conn.execute_batch("CREATE TABLE retained(text TEXT); INSERT INTO retained VALUES('unbound synthetic private data');").unwrap();
+        assert!(open_account_storage_for_identity(fixture.account, fixture.path.clone(), 202).is_err());
+        assert!(get_storage(fixture.account).is_err());
+        assert!(retained.put_dialog(dialog(2)).is_err());
+        assert!(vault_stats_for_generation(fixture.account, a).is_err());
+        assert_eq!(conn.query_row("SELECT text FROM retained", [], |row| row.get::<_, String>(0)).unwrap(), "unbound synthetic private data");
+    }
+
+    #[test]
+    fn identity_free_export_revokes_but_does_not_adopt_or_delete_legacy_cache() {
+        let fixture = Fixture::new();
+        let original = b"synthetic unbound legacy cache";
+        std::fs::write(&fixture.path, original).unwrap();
+        let a = fixture.open(101);
+        assert!(open_account_storage(fixture.account, fixture.path.clone()).is_err());
+        assert_eq!(std::fs::read(&fixture.path).unwrap(), original);
+        assert!(get_storage(fixture.account).is_err());
+        assert!(vault_stats_for_generation(fixture.account, a).is_err());
     }
 }
 
@@ -672,6 +859,36 @@ pub fn vault_stats(account: i32) -> RustResult<RustVaultStats> {
 }
 
 #[uniffi::export]
+pub fn vault_record_deleted_for_generation(account: i32, generation: u64, dialog_id: i64, msg_id: i32, sender_id: i64, msg_date: i64, text: String, media_kind: String) -> RustResult<()> {
+    vault::record_deleted_message_for_generation(account, generation, dialog_id, msg_id, sender_id, msg_date, &text, &media_kind)
+}
+
+#[uniffi::export]
+pub fn vault_is_message_deleted_for_generation(account: i32, generation: u64, dialog_id: i64, msg_id: i32) -> bool {
+    vault::is_message_deleted_for_generation(account, generation, dialog_id, msg_id)
+}
+
+#[uniffi::export]
+pub fn vault_record_edit_for_generation(account: i32, generation: u64, dialog_id: i64, msg_id: i32, old_text: String, new_text: String) -> RustResult<()> {
+    vault::record_message_edit_for_generation(account, generation, dialog_id, msg_id, &old_text, &new_text)
+}
+
+#[uniffi::export]
+pub fn vault_get_deleted_for_generation(account: i32, generation: u64, dialog_id: i64, limit: u32) -> RustResult<Vec<RustDeletedMessage>> {
+    vault::get_deleted_messages_for_generation(account, generation, dialog_id, limit)
+}
+
+#[uniffi::export]
+pub fn vault_get_edits_for_generation(account: i32, generation: u64, dialog_id: i64, msg_id: i32) -> RustResult<Vec<RustMessageEdit>> {
+    vault::get_message_edits_for_generation(account, generation, dialog_id, msg_id)
+}
+
+#[uniffi::export]
+pub fn vault_stats_for_generation(account: i32, generation: u64) -> RustResult<RustVaultStats> {
+    vault::get_vault_stats_for_generation(account, generation)
+}
+
+#[uniffi::export]
 pub fn plugin_engine_init(db_path: String) -> RustResult<()> {
     init_plugin_engine(&db_path)
 }
@@ -736,8 +953,12 @@ pub fn dsp_encode_waveform(pcm_i16_bytes: Vec<u8>) -> Vec<u8> {
     encode_telegram_waveform(&pcm_i16_bytes)
 }
 
+/// Initializes the native library when loaded by the VM.
+///
+/// # Safety
+/// `vm` must be the valid JavaVM pointer supplied by the JVM's JNI loader.
 #[no_mangle]
-pub extern "system" fn JNI_OnLoad(
+pub unsafe extern "system" fn JNI_OnLoad(
     vm: *mut jni::sys::JavaVM,
     _reserved: *mut std::ffi::c_void,
 ) -> jni::sys::jint {
@@ -951,13 +1172,31 @@ mod tests {
         let voice = dsp_enhance_voice(vec![0x00, 0x20, 0x00, 0x40], 1);
         assert_eq!(voice.len(), 4);
 
-        let temp_dir = std::env::temp_dir().join(format!("rg_v3_{}", std::process::id()));
-        let vault_db = temp_dir.join("vault.db");
-        let plugin_db = temp_dir.join("plugins.db");
-        assert!(vault_open(0, vault_db.to_string_lossy().to_string()).is_ok());
-        assert!(vault_record_deleted(0, 100, 55, 77, 1700000000, "secret msg".to_string(), "text".to_string()).is_ok());
-        assert!(vault_record_edit(0, 100, 55, "old".to_string(), "new".to_string()).is_ok());
-        assert_eq!(vault_stats(0).map(|s| s.deleted_count).unwrap_or(0), 1);
+        let fixture = storage_lifecycle_tests::Fixture::new();
+        let account = fixture.account;
+        let vault_db = fixture.dir.join("rust_cache_vault.db");
+        let plugin_db = fixture.dir.join("plugins.db");
+        let legacy = b"synthetic unbound vault sentinel";
+        std::fs::write(&vault_db, legacy).unwrap();
+        assert!(vault_open(account, vault_db.to_string_lossy().to_string()).is_err());
+        let generation = fixture.open(101);
+        vault_record_deleted_for_generation(account, generation, 100, 55, 77, 1700000000,
+            "synthetic msg".into(), "text".into()).unwrap();
+        vault_record_edit_for_generation(account, generation, 100, 55, "old".into(), "new".into()).unwrap();
+        assert!(vault_record_deleted(account, 100, 55, 77, 1700000000,
+            "legacy overwrite".into(), "text".into()).is_err());
+        assert!(vault_record_edit(account, 100, 55, "legacy".into(), "edit".into()).is_err());
+        assert!(vault_stats(account).is_err());
+        let stats = vault_stats_for_generation(account, generation).unwrap();
+        assert_eq!((stats.deleted_count, stats.edits_count), (1, 1));
+        let deleted = vault_get_deleted_for_generation(account, generation, 100, 10).unwrap();
+        assert_eq!(deleted.iter().map(|m| (m.dialog_id, m.msg_id, m.sender_id, m.msg_date,
+            m.text.as_str(), m.media_kind.as_str())).collect::<Vec<_>>(),
+            [(100, 55, 77, 1700000000, "synthetic msg", "text")]);
+        let edits = vault_get_edits_for_generation(account, generation, 100, 55).unwrap();
+        assert_eq!(edits.iter().map(|e| (e.dialog_id, e.msg_id, e.old_text.as_str(), e.new_text.as_str()))
+            .collect::<Vec<_>>(), [(100, 55, "old", "new")]);
+        assert_eq!(std::fs::read(&vault_db).unwrap(), legacy);
 
         assert!(plugin_engine_init(plugin_db.to_string_lossy().to_string()).is_ok());
         let src = r#"
@@ -987,7 +1226,6 @@ class ShrugPlugin(BasePlugin):
             assert!(res.modified);
             assert_eq!(res.text, "hello ¯\\_(ツ)_/¯");
         }
-        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]
@@ -1054,13 +1292,30 @@ class ShrugPlugin(BasePlugin):
         assert_eq!(policy.chunk_size, 512 * 1024);
         assert_eq!(policy.download_connections, 4);
 
-        let vdir = std::env::temp_dir().join(format!("rg_vault_idx_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&vdir);
-        let vdb = vdir.join("vault.db");
-        assert!(vault_open(99, vdb.to_string_lossy().to_string()).is_ok());
-        assert!(!vault_is_message_deleted(99, 1001, 55));
-        assert!(vault_record_deleted(99, 1001, 55, 7, 1700000000, "hi".to_string(), "text".to_string()).is_ok());
-        assert!(vault_is_message_deleted(99, 1001, 55));
-        let _ = std::fs::remove_dir_all(vdir);
+        let fixture = storage_lifecycle_tests::Fixture::new();
+        let generation = fixture.open(101);
+        let account = fixture.account;
+        assert!(!vault_is_message_deleted_for_generation(account, generation, 1001, 55));
+        vault_record_deleted_for_generation(account, generation, 1001, 55, 7, 1700000000,
+            "hi".into(), "text".into()).unwrap();
+        assert!(vault_is_message_deleted_for_generation(account, generation, 1001, 55));
+        assert!(!vault_is_message_deleted(account, 1001, 55));
+
+        let other = storage_lifecycle_tests::Fixture::new();
+        let other_generation = other.open(101);
+        assert!(!vault_is_message_deleted_for_generation(other.account, other_generation, 1001, 55));
+        assert!(vault_record_deleted_for_generation(other.account, generation, 1001, 55, 7, 1700000000,
+            "wrong account".into(), "text".into()).is_err());
+        assert_eq!(vault_stats_for_generation(other.account, other_generation).unwrap().deleted_count, 0);
+
+        let reopened = fixture.open(101);
+        assert_ne!(reopened, generation);
+        assert!(!vault_is_message_deleted_for_generation(account, generation, 1001, 55));
+        assert!(vault_record_deleted_for_generation(account, generation, 1001, 55, 7, 1700000000,
+            "stale overwrite".into(), "text".into()).is_err());
+        assert!(vault_is_message_deleted_for_generation(account, reopened, 1001, 55));
+        let deleted = vault_get_deleted_for_generation(account, reopened, 1001, 10).unwrap();
+        assert_eq!(deleted.iter().map(|m| (m.msg_id, m.text.as_str())).collect::<Vec<_>>(), [(55, "hi")]);
+        assert_eq!(vault_stats_for_generation(other.account, other_generation).unwrap().deleted_count, 0);
     }
 }

@@ -412,26 +412,51 @@ public class ConnectionsManager extends BaseController {
 
     public int sendRequestSync(final TLObject object, final RequestDelegate onComplete, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
         final int requestToken = lastRequestToken.getAndIncrement();
-        sendRequestInternal(object, onComplete, null, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken);
+        final RequestCallbacks callbacks = beginRequest(requestToken, flags);
+        sendRequestInternal(object, onComplete, null, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken, callbacks);
         return requestToken;
     }
 
     public int sendRequest(final TLObject object, final RequestDelegate onComplete, final RequestDelegateTimestamp onCompleteTimestamp, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
         final int requestToken = lastRequestToken.getAndIncrement();
-        Utilities.stageQueue.postRunnable(() -> {
-            sendRequestInternal(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken);
-        });
+        final RequestCallbacks callbacks = beginRequest(requestToken, flags);
+        try {
+            if (!Utilities.stageQueue.postRunnable(() -> {
+                sendRequestInternal(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate, requestToken, callbacks);
+            })) {
+                throw new IllegalStateException("Stage queue rejected request");
+            }
+        } catch (RuntimeException e) {
+            try {
+                object.freeResources();
+            } finally {
+                finishRequest(requestToken, callbacks);
+            }
+            throw e;
+        }
         return requestToken;
     }
 
-    private void sendRequestInternal(TLObject object, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken) {
+    private void sendRequestInternal(TLObject object, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken, RequestCallbacks callbacks) {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("send request " + object + " with token = " + requestToken);
         }
+        NativeByteBuffer buffer = null;
+        boolean objectReleased = false;
+        boolean submitted = false;
         try {
-            NativeByteBuffer buffer = new NativeByteBuffer(object.getObjectSize());
+            // Cleanup and submission share one boundary, including synchronous sends.
+            synchronized (requestCallbacks) {
+            if (requestCallbacks.get(requestToken) != callbacks || callbacks.cancelled || !isCurrentRequest(callbacks)) {
+                return;
+            }
+            buffer = new NativeByteBuffer(object.getObjectSize());
             object.serializeToStream(buffer);
+            objectReleased = true;
             object.freeResources();
+            if (callbacks.cancelled || !isCurrentRequest(callbacks)) {
+                return;
+            }
 
             long startRequestTime = 0;
             if (BuildVars.DEBUG_PRIVATE_VERSION && BuildVars.LOGS_ENABLED || (connectionType & ConnectionTypeDownload) != 0) {
@@ -439,8 +464,11 @@ public class ConnectionsManager extends BaseController {
             }
             long finalStartRequestTime = startRequestTime;
             listen(requestToken, (response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId) -> {
+                TLObject resp = null;
                 try {
-                    TLObject resp = null;
+                    if (!isCurrentRequest(callbacks)) {
+                        return;
+                    }
                     TLRPC.TL_error error = null;
                     int responseSize = 0;
                     if (response != 0) {
@@ -479,8 +507,13 @@ public class ConnectionsManager extends BaseController {
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("Cleanup keys for " + currentAccount + " because of CONNECTION_NOT_INITED");
                         }
-                        cleanup(true);
-                        sendRequest(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate);
+                        synchronized (requestCallbacks) {
+                            if (!isCurrentRequest(callbacks)) {
+                                return;
+                            }
+                            cleanup(true);
+                            sendRequest(object, onComplete, onCompleteTimestamp, onQuickAck, onWriteToSocket, flags, datacenterId, connectionType, immediate);
+                        }
                         return;
                     }
                     if (resp != null) {
@@ -492,21 +525,50 @@ public class ConnectionsManager extends BaseController {
                     }
                     final TLObject finalResponse = resp;
                     final TLRPC.TL_error finalError = error;
-                    Utilities.stageQueue.postRunnable(() -> {
-                        if (onComplete != null) {
-                            onComplete.run(finalResponse, finalError);
-                        } else if (onCompleteTimestamp != null) {
-                            onCompleteTimestamp.run(finalResponse, finalError, timestamp);
-                        } else if (finalResponse instanceof TLRPC.Updates) {
-                            KeepAliveJob.finishJob();
-                            AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates((TLRPC.Updates) finalResponse, false);
+                    synchronized (requestCallbacks) {
+                        callbacks.completionQueued = true;
+                    }
+                    try {
+                        if (!Utilities.stageQueue.postRunnable(() -> {
+                            try {
+                                synchronized (requestCallbacks) {
+                                    if (!isCurrentRequest(callbacks)) {
+                                        return;
+                                    }
+                                    if (onComplete != null) {
+                                        onComplete.run(finalResponse, finalError);
+                                    } else if (onCompleteTimestamp != null) {
+                                        onCompleteTimestamp.run(finalResponse, finalError, timestamp);
+                                    } else if (finalResponse instanceof TLRPC.Updates) {
+                                        KeepAliveJob.finishJob();
+                                        AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates((TLRPC.Updates) finalResponse, false);
+                                    }
+                                }
+                            } finally {
+                                try {
+                                    if (finalResponse != null) {
+                                        finalResponse.freeResources();
+                                    }
+                                } finally {
+                                    finishRequest(requestToken, callbacks);
+                                }
+                            }
+                        })) {
+                            throw new IllegalStateException("Stage queue rejected response");
                         }
-                        if (finalResponse != null) {
-                            finalResponse.freeResources();
+                        resp = null; // The queued delivery now owns the decoded object.
+                    } catch (RuntimeException e) {
+                        synchronized (requestCallbacks) {
+                            callbacks.completionQueued = false;
                         }
-                    });
+                        throw e;
+                    }
                 } catch (Exception e) {
                     FileLog.e(e);
+                } finally {
+                    if (resp != null) {
+                        resp.freeResources();
+                    }
                 }
             }, onQuickAck, onWriteToSocket);
             int downloadSize = 0;
@@ -520,14 +582,43 @@ public class ConnectionsManager extends BaseController {
                     downloadSize = ((TLRPC.TL_upload_getCdnFile) object).limit;
                 }
             }
-            native_sendRequest(currentAccount, buffer.address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
+            callbacks.submitted = true;
+            long address = buffer.detach();
+            buffer = null; // JNI consumes the detached buffer.
+            native_sendRequest(currentAccount, address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
+            submitted = true;
+            }
         } catch (Exception e) {
             FileLog.e(e);
+        } finally {
+            try {
+                try {
+                    if (!objectReleased) {
+                        object.freeResources();
+                    }
+                } finally {
+                    if (buffer != null) {
+                        buffer.reuse();
+                    }
+                }
+            } finally {
+                if (!submitted) {
+                    finishRequest(requestToken, callbacks);
+                }
+            }
         }
     }
 
     private final ConcurrentHashMap<Integer, RequestCallbacks> requestCallbacks = new ConcurrentHashMap<>();
+    // Guarded by requestCallbacks; login alone does not invalidate accepted work.
+    private long requestGeneration;
     private static class RequestCallbacks {
+        public long generation;
+        public int flags;
+        public boolean submitted;
+        public boolean cancelled;
+        public boolean terminal;
+        public boolean completionQueued;
         public RequestDelegateInternal onComplete;
         public QuickAckDelegate onQuickAck;
         public WriteToSocketDelegate onWriteToSocket;
@@ -539,49 +630,105 @@ public class ConnectionsManager extends BaseController {
         }
     }
 
+    private RequestCallbacks beginRequest(int requestToken, int flags) {
+        synchronized (requestCallbacks) {
+            RequestCallbacks callbacks = new RequestCallbacks(null, null, null);
+            callbacks.generation = requestGeneration;
+            callbacks.flags = flags;
+            requestCallbacks.put(requestToken, callbacks);
+            return callbacks;
+        }
+    }
+
+    private boolean isCurrentRequest(RequestCallbacks callbacks) {
+        synchronized (requestCallbacks) {
+            return callbacks.generation == requestGeneration || (callbacks.flags & RequestFlagWithoutLogin) != 0;
+        }
+    }
+
+    private void finishRequest(int requestToken, RequestCallbacks callbacks) {
+        Runnable onCancelled;
+        synchronized (requestCallbacks) {
+            if (!requestCallbacks.remove(requestToken, callbacks)) {
+                return;
+            }
+            onCancelled = callbacks.onCancelled;
+        }
+        if (onCancelled != null) {
+            onCancelled.run();
+        }
+    }
+
     private void listen(int requestToken, RequestDelegateInternal onComplete, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket) {
-        requestCallbacks.put(requestToken, new RequestCallbacks(onComplete, onQuickAck, onWriteToSocket));
+        synchronized (requestCallbacks) {
+            RequestCallbacks callbacks = requestCallbacks.get(requestToken);
+            if (callbacks != null) {
+                callbacks.onComplete = onComplete;
+                callbacks.onQuickAck = onQuickAck;
+                callbacks.onWriteToSocket = onWriteToSocket;
+            }
+        }
 //        FileLog.d("{rc} listen(" + currentAccount + ", " + requestToken + "): " + requestCallbacks.size() + " requests' callbacks");
     }
 
     private void listenCancel(int requestToken, Runnable onCancelled) {
-        RequestCallbacks callbacks = requestCallbacks.get(requestToken);
-        if (callbacks != null) {
-            callbacks.onCancelled = onCancelled;
-//            FileLog.d("{rc} listenCancel(" + currentAccount + ", " + requestToken + "): " + requestCallbacks.size() + " requests' callbacks");
-        } else {
-//            FileLog.d("{rc} listenCancel(" + currentAccount + ", " + requestToken + "): callback not found, " + requestCallbacks.size() + " requests' callbacks");
+        synchronized (requestCallbacks) {
+            RequestCallbacks callbacks = requestCallbacks.get(requestToken);
+            if (callbacks != null) {
+                Runnable previous = callbacks.onCancelled;
+                callbacks.onCancelled = previous == null ? onCancelled : () -> {
+                    try {
+                        previous.run();
+                    } finally {
+                        onCancelled.run();
+                    }
+                };
+                return;
+            }
         }
+        // Completion/clear can win before the stage queue registers the waiter.
+        onCancelled.run();
     }
 
     public static void onRequestClear(int currentAccount, int requestToken, boolean cancelled) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
-        RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
-        if (cancelled) {
-            if (callbacks != null) {
-                if (callbacks.onCancelled != null) {
-                    callbacks.onCancelled.run();
-                }
-                connectionsManager.requestCallbacks.remove(requestToken);
-//                FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): request to cancel is found " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
-            } else {
-//                FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): request to cancel is not found " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
+        RequestCallbacks callbacks;
+        synchronized (connectionsManager.requestCallbacks) {
+            callbacks = connectionsManager.requestCallbacks.get(requestToken);
+            // A winning completion owns its decoded response until stage delivery.
+            if (callbacks == null || callbacks.terminal) {
+                return;
             }
-        } else if (callbacks != null) {
-            connectionsManager.requestCallbacks.remove(requestToken);
-//            FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
+            callbacks.terminal = true;
         }
+        connectionsManager.finishRequest(requestToken, callbacks);
     }
 
     public static void onRequestComplete(int currentAccount, int requestToken, long response, int errorCode, String errorText, int networkType, long timestamp, long requestMsgId, int dcId) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
-        RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
-        connectionsManager.requestCallbacks.remove(requestToken);
+        RequestCallbacks callbacks;
+        synchronized (connectionsManager.requestCallbacks) {
+            callbacks = connectionsManager.requestCallbacks.get(requestToken);
+            if (callbacks == null || callbacks.terminal) {
+                return;
+            }
+            callbacks.terminal = true;
+        }
         if (callbacks != null) {
-            if (callbacks.onComplete != null) {
-                callbacks.onComplete.run(response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId);
+            try {
+                if (callbacks.onComplete != null) {
+                    callbacks.onComplete.run(response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId);
+                }
+            } finally {
+                boolean queued;
+                synchronized (connectionsManager.requestCallbacks) {
+                    queued = callbacks.completionQueued;
+                }
+                if (!queued) {
+                    connectionsManager.finishRequest(requestToken, callbacks);
+                }
             }
 //            FileLog.d("{rc} onRequestComplete(" + currentAccount + ", " + requestToken + "): found request " + requestToken + ", " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
         } else {
@@ -592,28 +739,22 @@ public class ConnectionsManager extends BaseController {
     public static void onRequestQuickAck(int currentAccount, int requestToken) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
-        RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
-        if (callbacks != null) {
-            if (callbacks.onQuickAck != null) {
+        synchronized (connectionsManager.requestCallbacks) {
+            RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
+            if (callbacks != null && !callbacks.terminal && connectionsManager.isCurrentRequest(callbacks) && callbacks.onQuickAck != null) {
                 callbacks.onQuickAck.run();
             }
-//            FileLog.d("{rc} onRequestQuickAck(" + currentAccount + ", " + requestToken + "): found request " + requestToken + ", " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
-        } else {
-//            FileLog.d("{rc} onRequestQuickAck(" + currentAccount + ", " + requestToken + "): not found request " + requestToken + "! " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
         }
     }
 
     public static void onRequestWriteToSocket(int currentAccount, int requestToken) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
-        RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
-        if (callbacks != null) {
-            if (callbacks.onWriteToSocket != null) {
+        synchronized (connectionsManager.requestCallbacks) {
+            RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
+            if (callbacks != null && !callbacks.terminal && connectionsManager.isCurrentRequest(callbacks) && callbacks.onWriteToSocket != null) {
                 callbacks.onWriteToSocket.run();
             }
-//            FileLog.d("{rc} onRequestWriteToSocket(" + currentAccount + ", " + requestToken + "): found request " + requestToken + ", " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
-        } else {
-//            FileLog.d("{rc} onRequestWriteToSocket(" + currentAccount + ", " + requestToken + "): not found request " + requestToken + "! " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
         }
     }
 
@@ -622,18 +763,47 @@ public class ConnectionsManager extends BaseController {
     }
 
     public void cancelRequest(int token, boolean notifyServer, Runnable onCancelled) {
-        Utilities.stageQueue.postRunnable(() -> {
+        final boolean cancelNative;
+        synchronized (requestCallbacks) {
+            RequestCallbacks callbacks = requestCallbacks.get(token);
+            cancelNative = callbacks != null && callbacks.submitted && !callbacks.terminal;
+            if (callbacks != null && !callbacks.submitted && !callbacks.terminal) {
+                callbacks.cancelled = true;
+            }
+        }
+        Runnable cancellation = () -> {
             if (onCancelled != null) {
                 listenCancel(token, () -> {
-                    Utilities.stageQueue.postRunnable(onCancelled);
+                    try {
+                        if (Utilities.stageQueue.postRunnable(onCancelled)) {
+                            return;
+                        }
+                    } catch (RuntimeException e) {
+                        FileLog.e(e);
+                    }
+                    onCancelled.run();
                 });
             }
-            native_cancelRequest(currentAccount, token, notifyServer);
-        });
+            // Queued sends cancelled before admission never created a native token.
+            if (cancelNative) {
+                native_cancelRequest(currentAccount, token, notifyServer);
+            }
+        };
+        try {
+            if (Utilities.stageQueue.postRunnable(cancellation)) {
+                return;
+            }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
+        cancellation.run();
     }
 
     public void cleanup(boolean resetKeys) {
-        native_cleanUp(currentAccount, resetKeys);
+        synchronized (requestCallbacks) {
+            requestGeneration++;
+            native_cleanUp(currentAccount, resetKeys);
+        }
     }
 
     public void cancelRequestsForGuid(int guid) {
@@ -840,6 +1010,7 @@ public class ConnectionsManager extends BaseController {
     @Keep
     public static void onUnparsedMessageReceived(long address, final int currentAccount, long messageId) {
         try {
+            final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
             NativeByteBuffer buff = NativeByteBuffer.wrap(address);
             buff.setDataSourceType(TLDataSourceType.NETWORK);
             buff.reused = true;
@@ -851,7 +1022,9 @@ public class ConnectionsManager extends BaseController {
                     FileLog.d("java received " + message);
                 }
                 KeepAliveJob.finishJob();
-                Utilities.stageQueue.postRunnable(() -> AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates((TLRPC.Updates) message, false));
+                Utilities.stageQueue.postRunnable(() -> me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(
+                        currentAccount, storageGeneration,
+                        () -> AccountInstance.getInstance(currentAccount).getMessagesController().processUpdates(message, false)));
             } else {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d(String.format("java received unknown constructor 0x%x", constructor));
@@ -867,7 +1040,10 @@ public class ConnectionsManager extends BaseController {
     }
 
     public static void onSessionCreated(final int currentAccount) {
-        Utilities.stageQueue.postRunnable(() -> AccountInstance.getInstance(currentAccount).getMessagesController().getDifference());
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
+        Utilities.stageQueue.postRunnable(() -> me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(
+                currentAccount, storageGeneration,
+                () -> AccountInstance.getInstance(currentAccount).getMessagesController().getDifference()));
     }
 
     public static void onConnectionStateChanged(final int state, final int currentAccount) {

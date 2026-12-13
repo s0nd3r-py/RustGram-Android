@@ -1799,19 +1799,9 @@ public class ImageLoader {
         return drawable;
     }
 
-    private static Bitmap strippedPhotoFallbackBitmap;
-
-    private static synchronized Bitmap getStrippedPhotoFallbackBitmap() {
-        if (strippedPhotoFallbackBitmap == null || strippedPhotoFallbackBitmap.isRecycled()) {
-            strippedPhotoFallbackBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
-            strippedPhotoFallbackBitmap.eraseColor(0xFF000000);
-        }
-        return strippedPhotoFallbackBitmap;
-    }
-
     public static Bitmap getStrippedPhotoBitmap(byte[] photoBytes, String filter) {
-        if (photoBytes == null || photoBytes.length < 3) {
-            return getStrippedPhotoFallbackBitmap();
+        if (photoBytes == null || photoBytes.length <= 3 || photoBytes[0] != 1 || photoBytes[1] == 0 || photoBytes[2] == 0) {
+            return null;
         }
 
         try {
@@ -1843,7 +1833,7 @@ public class ImageLoader {
             options.inPreferredConfig = SharedConfig.deviceIsHigh() || isRound ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
             Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, len, options);
             if (bitmap == null) {
-                return getStrippedPhotoFallbackBitmap();
+                return null;
             }
 
             if (isRound) {
@@ -1869,7 +1859,7 @@ public class ImageLoader {
             FileLog.e(e);
         }
 
-        return getStrippedPhotoFallbackBitmap();
+        return null;
     }
 
     private class CacheImage {

@@ -61,7 +61,13 @@ object RustAvatarShapeHelper {
     }
 
     @JvmStatic
-    fun drawShapedBitmapRect(canvas: Canvas, rect: RectF, radius: Float, paint: Paint) {
+    fun drawShapedBitmapRect(canvas: Canvas, rect: RectF, radius: Float, paint: Paint, isAvatar: Boolean) {
+        // Round geometry is shared by video notes, sticker icons and avatars.
+        // Require semantic intent from the receiver before reading the global setting.
+        if (!isAvatar) {
+            canvas.drawRoundRect(rect, radius, radius, paint)
+            return
+        }
         val shape = CherrygramAppearanceConfig.avatarShape
         if (shape == SHAPE_CIRCLE) {
             canvas.drawRoundRect(rect, radius, radius, paint)

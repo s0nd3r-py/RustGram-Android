@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::{oneshot, watch, Notify};
 
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct DcEndpoint {
@@ -37,6 +37,39 @@ struct QueuedRequest {
     priority: TaskPriority,
     payload: Vec<u8>,
     reply_tx: Arc<Mutex<Option<oneshot::Sender<RustResult<Vec<u8>>>>>>,
+    lifetime: Arc<RequestLifetime>,
+}
+
+#[derive(Debug)]
+struct RequestLifetime {
+    deadline: tokio::time::Instant,
+    canceled: watch::Sender<bool>,
+}
+
+impl RequestLifetime {
+    fn new() -> Self {
+        Self { deadline: tokio::time::Instant::now() + Duration::from_secs(15),
+            canceled: watch::channel(false).0 }
+    }
+
+    async fn run<F>(&self, request: F) -> RustResult<Vec<u8>>
+    where F: std::future::Future<Output = RustResult<Vec<u8>>> {
+        let mut canceled = self.canceled.subscribe();
+        if *canceled.borrow() {
+            return Err(RustGramError::Network { reason: "Request canceled".into() });
+        }
+        if tokio::time::Instant::now() >= self.deadline {
+            return Err(RustGramError::Network { reason: "MTProto request timed out".into() });
+        }
+        tokio::select! {
+            biased;
+            _ = canceled.changed() => Err(RustGramError::Network { reason: "Request canceled".into() }),
+            result = tokio::time::timeout_at(self.deadline, request) => result.map_err(|_|
+                RustGramError::Network { reason: "MTProto request timed out".into() })?,
+        }
+    }
+
+    fn cancel(&self) { self.canceled.send_replace(true); }
 }
 
 struct ReplayGuard {
@@ -493,6 +526,10 @@ pub struct MtprotoEngine {
 }
 
 impl MtprotoEngine {
+    pub(crate) fn account(&self) -> i32 {
+        self.account
+    }
+
     pub fn new(account: i32) -> Self {
         let endpoints = DashMap::new();
         let defaults = [
@@ -594,7 +631,8 @@ impl MtprotoEngine {
             })?;
             guard
                 .iter()
-                .filter(|r| r.priority == TaskPriority::Critical || r.priority == TaskPriority::High)
+                .filter(|r| (r.priority == TaskPriority::Critical || r.priority == TaskPriority::High)
+                    && !*r.lifetime.canceled.borrow() && tokio::time::Instant::now() < r.lifetime.deadline)
                 .cloned()
                 .collect()
         };
@@ -625,7 +663,7 @@ impl MtprotoEngine {
 
                 rt.spawn(async move {
                     if let Some(key) = auth_key {
-                        let res = execute_mtproto_tcp(
+                        let res = req.lifetime.run(execute_mtproto_tcp(
                             &host,
                             port,
                             &key,
@@ -638,7 +676,7 @@ impl MtprotoEngine {
                             my_gen,
                             notify_ref,
                             replay_guard,
-                        )
+                        ))
                         .await;
                         if let Ok(mut queue) = pending_ref.lock() {
                             queue.retain(|item| item.request_id != req.request_id);
@@ -664,6 +702,7 @@ impl MtprotoEngine {
         priority: TaskPriority,
         payload: Vec<u8>,
     ) -> RustResult<Vec<u8>> {
+        let rt = tokio_runtime()?;
         let ep = self.endpoints.get(&dc_id).ok_or_else(|| RustGramError::Network {
             reason: format!("Unknown DC endpoint {}", dc_id),
         })?;
@@ -690,6 +729,7 @@ impl MtprotoEngine {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed) as i64;
         let (tx, rx) = oneshot::channel();
         let reply_tx = Arc::new(Mutex::new(Some(tx)));
+        let lifetime = Arc::new(RequestLifetime::new());
 
         {
             let mut queue = self.pending_queue.lock().map_err(|_| RustGramError::Network {
@@ -701,19 +741,21 @@ impl MtprotoEngine {
                 priority,
                 payload: payload.clone(),
                 reply_tx: Arc::clone(&reply_tx),
+                lifetime: Arc::clone(&lifetime),
             });
         }
 
         let host = ep.host.clone();
         let port = ep.port;
+        drop(ep);
         let gen_ref = Arc::clone(&self.generation);
         let my_gen = gen_ref.load(Ordering::Relaxed);
         let notify_ref = Arc::clone(&self.reconnect_notify);
         let pending_ref = Arc::clone(&self.pending_queue);
 
-        let rt = tokio_runtime()?;
-        rt.spawn(async move {
-            let res = execute_mtproto_tcp(
+        let task_lifetime = Arc::clone(&lifetime);
+        let task = rt.spawn(async move {
+            let res = task_lifetime.run(execute_mtproto_tcp(
                 &host,
                 port,
                 &auth_key,
@@ -726,7 +768,7 @@ impl MtprotoEngine {
                 my_gen,
                 notify_ref,
                 replay_guard,
-            )
+            ))
             .await;
             if res.is_ok() {
                 if let Ok(mut queue) = pending_ref.lock() {
@@ -749,8 +791,8 @@ impl MtprotoEngine {
             }
         });
 
-        rt.block_on(async {
-            match tokio::time::timeout(Duration::from_secs(15), rx).await {
+        let result = rt.block_on(async {
+            match tokio::time::timeout_at(lifetime.deadline, rx).await {
                 Ok(Ok(inner)) => inner,
                 Ok(Err(_)) => Err(RustGramError::Network {
                     reason: "Request channel closed".to_string(),
@@ -759,7 +801,15 @@ impl MtprotoEngine {
                     reason: "MTProto request timed out".to_string(),
                 }),
             }
-        })
+        });
+        // Timed-out callers must not leave requests queued for a later network
+        // change, nor leave a socket task hanging on an incomplete frame.
+        lifetime.cancel();
+        task.abort();
+        if let Ok(mut queue) = self.pending_queue.lock() {
+            queue.retain(|item| item.request_id != request_id);
+        }
+        result
     }
 
     pub fn probe_dc_latency_ms(&self, dc_id: i32) -> RustResult<i64> {
@@ -795,6 +845,9 @@ async fn execute_mtproto_tcp(
     reconnect_notify: Arc<Notify>,
     replay_guard: Option<Arc<Mutex<ReplayGuard>>>,
 ) -> RustResult<Vec<u8>> {
+    // Bound the complete socket lifecycle, including writes and fragmented
+    // response bodies, by the existing request deadline.
+    let operation = async {
     let encrypted = MtprotoCrypto::encrypt_packet(auth_key, salt, session_id, msg_id, seq_no, payload)?;
     let addr = format!("{}:{}", host, port);
     let mut stream = tokio::select! {
@@ -841,10 +894,12 @@ async fn execute_mtproto_tcp(
     }
     let resp_words = if hdr[0] < 0x7F {
         usize::from(hdr[0])
-    } else {
+    } else if hdr[0] == 0x7F {
         let mut ext = [0u8; 3];
         stream.read_exact(&mut ext).await?;
         usize::from(ext[0]) | (usize::from(ext[1]) << 8) | (usize::from(ext[2]) << 16)
+    } else {
+        return Err(RustGramError::Protocol { reason: "Invalid abridged frame header".into() });
     };
     let byte_len = resp_words.saturating_mul(4);
     if byte_len == 0 || byte_len > 16 * 1024 * 1024 {
@@ -855,11 +910,114 @@ async fn execute_mtproto_tcp(
     let mut resp_buf = vec![0u8; byte_len];
     stream.read_exact(&mut resp_buf).await?;
 
-    let (_, _, resp_msg_id, _, inner) = MtprotoCrypto::decrypt_packet(auth_key, &resp_buf)?;
+    if generation.load(Ordering::SeqCst) != expected_gen {
+        return Err(RustGramError::Network { reason: "Stale socket generation".into() });
+    }
+    let (_, response_session, resp_msg_id, _, inner) = MtprotoCrypto::decrypt_packet(auth_key, &resp_buf)?;
+    if response_session != session_id {
+        return Err(RustGramError::Crypto { reason: "MTProto session_id mismatch".into() });
+    }
     if let Some(guard) = replay_guard {
-        if let Ok(mut g) = guard.lock() {
-            g.verify_and_record(resp_msg_id as u64)?;
-        }
+        let mut g = guard.lock().map_err(|_| RustGramError::Crypto { reason: "Replay guard lock poisoned".into() })?;
+        g.verify_and_record(resp_msg_id as u64)?;
     }
     Ok(inner)
+    };
+    tokio::time::timeout(Duration::from_secs(15), operation).await.map_err(|_| RustGramError::Network {
+        reason: "MTProto request timed out".into(),
+    })?
+}
+
+#[cfg(test)]
+mod network_regression_tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn original_and_replay_observe_shared_cancellation_and_deadline() {
+        let lifetime = Arc::new(RequestLifetime::new());
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..2 {
+            let lifetime = Arc::clone(&lifetime);
+            tasks.spawn(async move { lifetime.run(std::future::pending()).await });
+        }
+        lifetime.cancel();
+        while let Some(result) = tasks.join_next().await {
+            assert!(matches!(result.unwrap(), Err(RustGramError::Network { reason }) if reason.contains("canceled")));
+        }
+        let expired = RequestLifetime { deadline: tokio::time::Instant::now(), canceled: watch::channel(false).0 };
+        for _ in 0..2 {
+            assert!(matches!(expired.run(std::future::pending()).await,
+                Err(RustGramError::Network { reason }) if reason.contains("timed out")));
+        }
+    }
+
+    fn server_packet(key: &[u8], session: i64) -> Vec<u8> {
+        let mut plain = Vec::new();
+        plain.extend_from_slice(&0i64.to_le_bytes());
+        plain.extend_from_slice(&session.to_le_bytes());
+        plain.extend_from_slice(&5i64.to_le_bytes());
+        plain.extend_from_slice(&1i32.to_le_bytes());
+        plain.extend_from_slice(&4i32.to_le_bytes());
+        plain.extend_from_slice(b"data");
+        plain.resize(48, 0x55);
+        let mut hash = Sha256::new();
+        hash.update(&key[96..128]);
+        hash.update(&plain);
+        let hash = hash.finalize();
+        let msg_key = &hash[8..24];
+        let (aes_key, iv) = MtprotoCrypto::kdf_v2(key, msg_key, false).unwrap();
+        let mut packet = MtprotoCrypto::compute_auth_key_id(key).unwrap().to_le_bytes().to_vec();
+        packet.extend_from_slice(msg_key);
+        packet.extend_from_slice(&MtprotoCrypto::aes_ige_encrypt(&plain, &aes_key, &iv).unwrap());
+        packet
+    }
+
+    #[tokio::test]
+    async fn authenticated_packets_from_wrong_sessions_are_rejected() {
+        for session in [42, 43] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let key = vec![0x42; 256];
+            let packet = server_packet(&key, session);
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut header = [0u8; 2];
+                socket.read_exact(&mut header).await.unwrap();
+                assert_eq!(header[0], 0xef);
+                let mut request = vec![0; header[1] as usize * 4];
+                socket.read_exact(&mut request).await.unwrap();
+                socket.write_all(&[(packet.len() / 4) as u8]).await.unwrap();
+                socket.write_all(&packet).await.unwrap();
+            });
+            let result = execute_mtproto_tcp("127.0.0.1", port, &key, 0, 42, 4, 1, b"ping",
+                Arc::new(AtomicU64::new(1)), 1, Arc::new(Notify::new()),
+                Some(Arc::new(Mutex::new(ReplayGuard::new())))).await;
+            if session == 42 { assert_eq!(result.unwrap(), b"data"); }
+            else { assert!(matches!(result, Err(RustGramError::Crypto { reason }) if reason.contains("session_id"))); }
+            server.await.unwrap();
+        }
+    }
+
+    #[test]
+    fn failed_background_requests_do_not_remain_queued() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            use std::io::{Read, Write};
+            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut header = [0u8; 2];
+            socket.read_exact(&mut header).unwrap();
+            let mut request = vec![0; header[1] as usize * 4];
+            socket.read_exact(&mut request).unwrap();
+            socket.write_all(&[0]).unwrap(); // invalid zero-length frame
+        });
+        let engine = MtprotoEngine::new(1);
+        engine.set_dc_endpoint(DcEndpoint { dc_id: 2, host: "127.0.0.1".into(), port, is_media_only: false });
+        engine.set_dc_auth_key(2, vec![0x42; 256], 0).unwrap();
+        assert!(engine.send_encrypted_request(2, TaskPriority::Background, b"ping".to_vec()).is_err());
+        assert!(engine.pending_queue.lock().unwrap().is_empty());
+        server.join().unwrap();
+    }
 }

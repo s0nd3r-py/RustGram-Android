@@ -11,9 +11,13 @@ import java.util.LinkedList;
 public class NativeByteBuffer extends AbstractSerializedData {
 
     protected long address;
+    // Borrows native storage only until reuse() or a consuming native handoff.
+    // Retaining a duplicate/slice of this view does not extend that lifetime.
     public ByteBuffer buffer;
     private boolean justCalc;
     private int len;
+    // Finalizer policy only, not an ownership guard. Native callbacks borrow their
+    // owner's buffer and set this true while deserializing synchronously.
     public boolean reused = true;
 
     public long getAddress() {
@@ -651,10 +655,23 @@ public class NativeByteBuffer extends AbstractSerializedData {
         return 0;
     }
 
-    public void reuse() {
+    // Transfers one live address, independently of reused: allocating constructors
+    // leave reused=true, and callbacks set it to suppress finalizer reclamation.
+    // This synchronizes releases only; reading/writing a buffer still needs one owner.
+    synchronized long detach() {
+        long result = address;
         if (address != 0) {
-            addressWrappers.get().add(this);
+            address = 0;
+            buffer = null;
             reused = true;
+            addressWrappers.get().add(this);
+        }
+        return result;
+    }
+
+    public void reuse() {
+        long address = detach();
+        if (address != 0) {
             native_reuse(address);
         }
     }
@@ -672,6 +689,8 @@ public class NativeByteBuffer extends AbstractSerializedData {
         super.finalize();
     }
 
+    // Raw JNI entry points require a live, uniquely owned address. Neither these
+    // calls nor an escaped ByteBuffer view can validate an arbitrary stale pointer.
     public static native long native_getFreeBuffer(int length);
     public static native ByteBuffer native_getJavaByteBuffer(long address);
     public static native int native_limit(long address);

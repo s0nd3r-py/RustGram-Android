@@ -28,6 +28,7 @@ pub trait RustCoreEventCallback: Send + Sync {
 }
 
 static TOKIO_RUNTIME: OnceLock<Runtime> = OnceLock::new();
+static TOKIO_RUNTIME_INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static RAYON_POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
 static UI_SCROLLING: AtomicBool = AtomicBool::new(false);
 static SCROLL_WATCH: OnceLock<(watch::Sender<bool>, watch::Receiver<bool>)> = OnceLock::new();
@@ -36,7 +37,22 @@ static EVENT_QUEUE: OnceLock<Mutex<Vec<RustCoreEvent>>> = OnceLock::new();
 static FLUSH_SCHEDULED: AtomicBool = AtomicBool::new(false);
 
 pub fn tokio_runtime() -> RustResult<&'static Runtime> {
-    if let Some(rt) = TOKIO_RUNTIME.get() {
+    initialize_tokio_runtime(&TOKIO_RUNTIME, &TOKIO_RUNTIME_INIT)
+}
+
+fn initialize_tokio_runtime<'a>(
+    cell: &'a OnceLock<Runtime>,
+    init: &std::sync::Mutex<()>,
+) -> RustResult<&'a Runtime> {
+    if let Some(rt) = cell.get() {
+        return Ok(rt);
+    }
+    // Concurrent first callers must not build losing runtimes: dropping one
+    // inside an async caller panics while shutting down its blocking pool.
+    let _guard = init.lock().map_err(|_| RustGramError::Runtime {
+        reason: "Tokio initialization lock poisoned".to_string(),
+    })?;
+    if let Some(rt) = cell.get() {
         return Ok(rt);
     }
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -47,8 +63,11 @@ pub fn tokio_runtime() -> RustResult<&'static Runtime> {
         .map_err(|e| RustGramError::Runtime {
             reason: e.to_string(),
         })?;
-    let _ = TOKIO_RUNTIME.set(rt);
-    TOKIO_RUNTIME.get().ok_or_else(|| RustGramError::Runtime {
+    if let Err(unused) = cell.set(rt) {
+        // Keep this fallback safe even if another initializer is introduced.
+        unused.shutdown_background();
+    }
+    cell.get().ok_or_else(|| RustGramError::Runtime {
         reason: "Failed to initialize Tokio runtime".to_string(),
     })
 }
@@ -189,4 +208,36 @@ pub fn emit_notification(account: i32, notification_id: i32, arg0: i64, arg1: i6
         payload: Vec::new(),
         tag: tag.to_string(),
     });
+}
+
+#[cfg(test)]
+mod initialization_tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn concurrent_first_async_callers_share_one_runtime_without_dropping_a_loser() {
+        // A fresh cell exercises startup even when another test initialized the
+        // process runtime. Each caller enters its own async context first.
+        let cell = Arc::new(OnceLock::new());
+        let init = Arc::new(std::sync::Mutex::new(()));
+        let ready = Arc::new(Barrier::new(8));
+        let callers: Vec<_> = (0..8).map(|_| {
+            let cell = Arc::clone(&cell);
+            let init = Arc::clone(&init);
+            let ready = Arc::clone(&ready);
+            std::thread::spawn(move || {
+                let caller = tokio::runtime::Builder::new_current_thread().build().unwrap();
+                caller.block_on(async {
+                    ready.wait();
+                    initialize_tokio_runtime(&cell, &init).unwrap() as *const Runtime as usize
+                })
+            })
+        }).collect();
+        let addresses: Vec<_> = callers.into_iter().map(|t| t.join().unwrap()).collect();
+        assert!(addresses.iter().all(|address| *address == addresses[0]));
+        assert_eq!(addresses[0], cell.get().unwrap() as *const Runtime as usize);
+        // The sole runtime is dropped here, outside every async context.
+        drop(cell);
+    }
 }

@@ -2139,7 +2139,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     protected void processLoadedDialogFilters(ArrayList<DialogFilter> filters, TLRPC.messages_Dialogs pinnedDialogs, TLRPC.messages_Dialogs pinnedRemoteDialogs, ArrayList<TLRPC.User> users, ArrayList<TLRPC.Chat> chats, ArrayList<TLRPC.EncryptedChat> encryptedChats, int remote, Runnable onDone) {
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
 
             LongSparseArray<TLRPC.Dialog> new_dialogs_dict = new LongSparseArray<>();
             SparseArray<TLRPC.EncryptedChat> enc_chats_dict;
@@ -2278,7 +2278,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 getMessagesStorage().putDialogs(pinnedRemoteDialogs, 0);
             }
 
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 if (remote != 2) {
                     dialogFilters = filters;
                     dialogFiltersById.clear();
@@ -6135,7 +6135,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
                 req.file = file;
                 req.flags |= 1;
-                getConnectionsManager().sendRequest(req, (response, error) -> {
+                sendStorageRequest(req, (response, error) -> {
                     if (error == null) {
                         TLRPC.User user = getUser(getUserConfig().getClientUserId());
                         if (user == null) {
@@ -7192,7 +7192,7 @@ public class MessagesController extends BaseController implements NotificationCe
             });
         }
         if (oldChat != null && oldChat.collapsed_in_dialogs != chat.collapsed_in_dialogs) {
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 sortDialogs(null);
                 getNotificationCenter().postNotificationName(NotificationCenter.communitySwitchedCollapsed, chat.id, chat.collapsed_in_dialogs);
                 getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
@@ -7370,7 +7370,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 final TL_phone.getGroupCall req = new TL_phone.getGroupCall();
                 req.call = chatFull.call;
                 req.limit = 20;
-                getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
                     if (response != null) {
                         final TL_phone.groupCall groupCall = (TL_phone.groupCall) response;
                         putUsers(groupCall.users, false);
@@ -7448,7 +7448,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (req.peers.isEmpty()) {
             return;
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
                 ArrayList<TLRPC.Update> arrayList = new ArrayList<>();
@@ -7706,7 +7706,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 reloadDialogsReadValue(null, dialogId);
             }
         }
-        int reqId = getConnectionsManager().sendRequest(request, (response, error) -> {
+        int reqId = sendStorageRequest(request, (response, error) -> {
             if (error == null) {
                 TLRPC.TL_messages_chatFull res = (TLRPC.TL_messages_chatFull) response;
                 getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
@@ -7745,7 +7745,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                 }
 
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     TLRPC.ChatFull old = fullChats.get(chatId);
                     if (old != null) {
                         res.full_chat.inviterId = old.inviterId;
@@ -7829,7 +7829,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (dialogs_read_inbox_max.get(dialogId) == null || dialogs_read_outbox_max.get(dialogId) == null) {
             reloadDialogsReadValue(null, dialogId);
         }
-        int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+        int reqId = sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 TLRPC.TL_users_userFull res = (TLRPC.TL_users_userFull) response;
                 TLRPC.UserFull userFull = res.full_user;
@@ -7844,7 +7844,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     whenReceivedFullUser.run(userFull);
                 }
 
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     savePeerSettings(userFull.user.id, userFull.settings, false);
 
                     applyDialogNotificationsSettings(user.id, 0, userFull.notify_settings);
@@ -7950,7 +7950,7 @@ public class MessagesController extends BaseController implements NotificationCe
             reloadingMessages.put(dialogId, arrayList);
         }
         arrayList.addAll(result);
-        getConnectionsManager().sendRequest(request, (response, error) -> {
+        sendStorageRequest(request, (response, error) -> {
             if (error == null) {
                 TLRPC.messages_Messages messagesRes = (TLRPC.messages_Messages) response;
 
@@ -8228,7 +8228,7 @@ public class MessagesController extends BaseController implements NotificationCe
         } else {
             req.peer = getInputPeer(-currentChat.id);
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
             loadingPeerSettings.remove(dialogId);
             if (response != null) {
                 TLRPC.TL_messages_peerSettings res = (TLRPC.TL_messages_peerSettings) response;
@@ -8278,7 +8278,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     arrayList = new ArrayList<>();
                     updatesQueueChannels.put(channelId, arrayList);
                 }
-                arrayList.add(updates);
+                arrayList.add(bindQueuedStorageUpdates(updates));
             } else {
                 getChannelDifference(channelId);
             }
@@ -8307,7 +8307,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     UserActionUpdatesPts updates = new UserActionUpdatesPts();
                     updates.pts = pts;
                     updates.pts_count = pts_count;
-                    updatesQueuePts.add(updates);
+                    updatesQueuePts.add(bindQueuedStorageUpdates(updates));
                 } else {
                     getDifference();
                 }
@@ -8333,7 +8333,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     UserActionUpdatesSeq updates = new UserActionUpdatesSeq();
                     updates.seq = seq;
-                    updatesQueueSeq.add(updates);
+                    updatesQueueSeq.add(bindQueuedStorageUpdates(updates));
                 } else {
                     getDifference();
                 }
@@ -8370,7 +8370,7 @@ public class MessagesController extends BaseController implements NotificationCe
             currentDeleteTaskRunnable = null;
             LongSparseArray<ArrayList<Integer>> task = currentDeletingTaskMids != null ? currentDeletingTaskMids.clone() : null;
             LongSparseArray<ArrayList<Integer>> taskMedia = currentDeletingTaskMediaMids != null ? currentDeletingTaskMediaMids.clone() : null;
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 if (task != null) {
                     for (int a = 0, N = task.size(); a < N; a++) {
                         ArrayList<Integer> mids = task.valueAt(a);
@@ -8410,7 +8410,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void processLoadedDeleteTask(int taskTime, LongSparseArray<ArrayList<Integer>> task, LongSparseArray<ArrayList<Integer>> taskMedia) {
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
             gettingNewDeleteTask = false;
             if (task != null || taskMedia != null) {
                 currentDeletingTaskTime = taskTime;
@@ -8540,7 +8540,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.limit = count;
                 req.max_id = 0;
                 req.user_id = getInputUser(user);
-                reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+                reqId = sendStorageRequest(req, (response, error) -> {
                     if (error == null) {
                         final TLRPC.photos_Photos res = (TLRPC.photos_Photos) response;
                         getMessagesStorage().putUsersAndChats(res.users, null, true, true);
@@ -8558,11 +8558,11 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.offset_id = 0;
                 req.q = "";
                 req.peer = getInputPeer(dialogId);
-                reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+                reqId = sendStorageRequest(req, (response, error) -> {
                     if (error == null) {
                         TLRPC.messages_Messages messages = (TLRPC.messages_Messages) response;
                         getMessagesStorage().putUsersAndChats(messages.users, messages.chats, true, true);
-                        AndroidUtilities.runOnUIThread(() -> {
+                        runOnStorageUiThread(() -> {
                             putUsers(messages.users, false);
                             putChats(messages.chats, false);
                             TLRPC.photos_Photos res = new TLRPC.TL_photos_photos();
@@ -8844,10 +8844,10 @@ public class MessagesController extends BaseController implements NotificationCe
             req.participant = getInputPeer(chat);
         }
         req.banned_rights = rights;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 processUpdates((TLRPC.Updates) response, false);
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
                 if (whenDone != null) {
                     AndroidUtilities.runOnUIThread(whenDone);
                 }
@@ -8861,10 +8861,10 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_toggleSlowMode req = new TLRPC.TL_channels_toggleSlowMode();
         req.seconds = seconds;
         req.channel = getInputChannel(chatId);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 getMessagesController().processUpdates((TLRPC.Updates) response, false);
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
             }
         });
     }
@@ -8873,10 +8873,10 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_setBoostsToUnblockRestrictions req = new TLRPC.TL_channels_setBoostsToUnblockRestrictions();
         req.boosts = boosts;
         req.channel = getInputChannel(chatId);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 getMessagesController().processUpdates((TLRPC.Updates) response, false);
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
             }
         });
     }
@@ -8888,9 +8888,9 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_messages_editChatDefaultBannedRights req = new TLRPC.TL_messages_editChatDefaultBannedRights();
         req.peer = getInputPeer(-chatId);
         req.banned_rights = rights;
-        getConnectionsManager().sendRequestTypedAndProcessUpdates(req, AndroidUtilities::runOnUIThread, (response, error) -> {
+        sendStorageUpdatesRequest(req, (response, error) -> {
             if (error == null) {
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
             } else {
                 AlertsCreator.processError(currentAccount, error, parentFragment, req, isChannel);
             }
@@ -8916,10 +8916,10 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.flags |= 1;
                 req.rank = rank;
             }
-            RequestDelegate requestDelegate = (response, error) -> {
+            RequestDelegate requestDelegate = bindStorageRequest((response, error) -> {
                 if (error == null) {
                     processUpdates((TLRPC.Updates) response, false);
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         loadFullChat(chatId, 0, true);
                         if (onSuccess != null) {
                             onSuccess.run();
@@ -8945,7 +8945,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         AndroidUtilities.runOnUIThread(() -> onError.run(error));
                     }
                 }
-            };
+            });
             if (!user.bot && addingNew) {
                 addUserToChat(chatId, user, 0, botHash, parentFragment, true, () -> getConnectionsManager().sendRequest(req, requestDelegate), onError);
             } else {
@@ -8956,9 +8956,9 @@ public class MessagesController extends BaseController implements NotificationCe
             req.chat_id = chatId;
             req.user_id = getInputUser(user);
             req.is_admin = forceAdmin || rights.change_info || rights.delete_messages || rights.ban_users || rights.invite_users || rights.pin_messages || rights.add_admins || rights.manage_call;
-            RequestDelegate requestDelegate = (response, error) -> {
+            RequestDelegate requestDelegate = bindStorageRequest((response, error) -> {
                 if (error == null) {
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         loadFullChat(chatId, 0, true);
                         if (onSuccess != null) {
                             onSuccess.run();
@@ -8970,7 +8970,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         AndroidUtilities.runOnUIThread(() -> onError.run(error));
                     }
                 }
-            };
+            });
             if (req.is_admin || addingNew || !TextUtils.isEmpty(botHash)) {
                 addUserToChat(chatId, user, 0, botHash, parentFragment, true, () -> getConnectionsManager().sendRequest(req, requestDelegate), onError);
             } else {
@@ -9021,7 +9021,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_contacts_getBlocked req = new TLRPC.TL_contacts_getBlocked();
         req.offset = reset ? 0 : blockePeers.size();
         req.limit = reset ? 20 : 100;
-        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
             if (response != null) {
                 TLRPC.contacts_Blocked res = (TLRPC.contacts_Blocked) response;
                 putUsers(res.users, false);
@@ -9071,9 +9071,9 @@ public class MessagesController extends BaseController implements NotificationCe
             getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
             getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_ALL);
 
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         TLRPC.TL_photos_photo photos_photo = (TLRPC.TL_photos_photo) response;
                         TLRPC.User user1 = getUser(getUserConfig().getClientUserId());
                         if (user1 == null) {
@@ -9551,7 +9551,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 newTaskId = getMessagesStorage().createPendingTask(data);
             }
 
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.Updates updates = (TLRPC.Updates) response;
                     processUpdates(updates, false);
@@ -9583,7 +9583,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 newTaskId = getMessagesStorage().createPendingTask(data);
             }
 
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.Updates updates = (TLRPC.Updates) response;
                     processUpdates(updates, false);
@@ -9614,7 +9614,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 newTaskId = getMessagesStorage().createPendingTask(data);
             }
 
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                     processNewChannelDifferenceParams(res.pts, res.pts_count, channelId);
@@ -9648,7 +9648,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 newTaskId = getMessagesStorage().createPendingTask(data);
             }
 
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                     processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
@@ -9712,7 +9712,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         TLRPC.TL_messages_unpinAllMessages req = new TLRPC.TL_messages_unpinAllMessages();
         req.peer = getInputPeer(chat != null ? -chat.id : user.id);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.TL_messages_affectedHistory res = (TLRPC.TL_messages_affectedHistory) response;
                 if (ChatObject.isChannel(chat)) {
@@ -9736,7 +9736,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.unpin = unpin;
         req.silent = !notify;
         req.pm_oneside = oneSide;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 ArrayList<Integer> ids = new ArrayList<>();
                 ids.add(id);
@@ -9763,11 +9763,11 @@ public class MessagesController extends BaseController implements NotificationCe
         req.peer = getInputPeer(dialogId);
         req.participant = getInputPeer(fromId);
         req.msg_id = messageId;
-        getConnectionsManager().sendRequestTyped(req, AndroidUtilities::runOnUIThread, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
             if (response != null) {
-                processUpdates(response, false);
+                processUpdates((TLRPC.Updates) response, false);
             }
-        });
+        }));
     }
 
     public void deleteUserChannelAllReactions(TLRPC.Chat currentChat, TLRPC.User fromUser, TLRPC.Chat fromChat) {
@@ -9793,7 +9793,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_deleteParticipantHistory req = new TLRPC.TL_channels_deleteParticipantHistory();
         req.channel = getInputChannel(currentChat);
         req.participant = fromUser != null ? getInputPeer(fromUser) : getInputPeer(fromChat);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 TLRPC.TL_messages_affectedHistory res = (TLRPC.TL_messages_affectedHistory) response;
                 if (res.offset > 0) {
@@ -10156,7 +10156,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_messages_setHistoryTTL req = new TLRPC.TL_messages_setHistoryTTL();
         req.peer = getInputPeer(did);
         req.period = ttl;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.Updates updates = (TLRPC.Updates) response;
                 processUpdates(updates, false);
@@ -10415,7 +10415,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.channel.channel_id = peer.channel_id;
                 req.channel.access_hash = peer.access_hash;
                 req.max_id = max_id_delete > 0 ? max_id_delete : Integer.MAX_VALUE;
-                getConnectionsManager().sendRequest(req, (response, error) -> {
+                sendStorageRequest(req, (response, error) -> {
                     if (newTaskId != 0) {
                         getMessagesStorage().removePendingTask(newTaskId);
                     }
@@ -10431,7 +10431,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.revoke = revoke;
                 int max_id_delete_final = max_id_delete;
                 TLRPC.InputPeer peerFinal = peer;
-                getConnectionsManager().sendRequest(req, (response, error) -> {
+                sendStorageRequest(req, (response, error) -> {
                     if (newTaskId != 0) {
                         getMessagesStorage().removePendingTask(newTaskId);
                     }
@@ -10487,7 +10487,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 req.max_id = max_id[0] <= 0 ? Integer.MAX_VALUE : max_id[0];
             }
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.TL_messages_affectedHistory res = (TLRPC.TL_messages_affectedHistory) response;
                     if (res.offset > 0) {
@@ -10564,7 +10564,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.filter = new TLRPC.TL_channelParticipantsRecent();
         req.offset = 0;
         req.limit = count;
-        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
             if (error == null) {
                 TLRPC.TL_channels_channelParticipants res = (TLRPC.TL_channels_channelParticipants) response;
                 putUsers(res.users, false);
@@ -10586,7 +10586,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void processChatInfo(long chatId, TLRPC.ChatFull info, ArrayList<TLRPC.User> usersArr, ArrayList<TLRPC.Chat> chatsArr, boolean fromCache, boolean force, boolean byChannelUsers, ArrayList<Integer> pinnedMessages, HashMap<Integer, MessageObject> pinnedMessagesMap, int totalPinnedCount, boolean pinnedEndReached) {
-        AndroidUtilities.runOnUIThread(() -> {
+        runOnStorageUiThread(() -> {
             if (fromCache && chatId > 0 && !byChannelUsers) {
                 long lastLoadedTime = loadedFullChats.get(chatId, 0);
                 if (System.currentTimeMillis() - lastLoadedTime > 60 * 1000) {
@@ -10633,7 +10633,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void processUserInfo(TLRPC.User user, TLRPC.UserFull info, boolean fromCache, boolean force, int classGuid, ArrayList<Integer> pinnedMessages, HashMap<Integer, MessageObject> pinnedMessagesMap, int totalPinnedCount, boolean pinnedEndReached) {
-        AndroidUtilities.runOnUIThread(() -> {
+        runOnStorageUiThread(() -> {
             if (fromCache) {
                 long lastLoadedTime = loadedFullUsers.get(user.id, 0);
                 if (System.currentTimeMillis() - lastLoadedTime > 60 * 1000) {
@@ -10751,7 +10751,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     req.peer = getInputPeer(key);
                     req.id = channelViewsToSend.valueAt(a);
                     req.increment = a == 0;
-                    getConnectionsManager().sendRequest(req, (response, error) -> {
+                    sendStorageRequest(req, (response, error) -> {
                         if (response != null) {
                             TLRPC.TL_messages_messageViews res = (TLRPC.TL_messages_messageViews) response;
                             LongSparseArray<SparseIntArray> channelViews = new LongSparseArray<>();
@@ -10790,7 +10790,7 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                             getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
                             getMessagesStorage().putChannelViews(channelViews, channelForwards, channelReplies, false);
-                            AndroidUtilities.runOnUIThread(() -> {
+                            runOnStorageUiThread(() -> {
                                 putUsers(res.users, false);
                                 putChats(res.chats, false);
                                 getNotificationCenter().postNotificationName(NotificationCenter.didUpdateMessagesViews, channelViews, channelForwards, channelReplies, false);
@@ -10801,7 +10801,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 channelViewsToSend.clear();
             }
             if (pollsToCheckSize > 0) {
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     long time = SystemClock.elapsedRealtime();
                     int minExpireTime = Integer.MAX_VALUE;
                     for (int a = 0, N = pollsToCheck.size(); a < N; a++) {
@@ -10833,7 +10833,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 req.peer = getInputPeer(messageObject.getDialogId());
                                 req.msg_id = messageObject.getId();
                                 req.poll_hash = messageObject.getPollHash();
-                                getConnectionsManager().sendRequest(req, (response, error) -> {
+                                sendStorageRequest(req, (response, error) -> {
                                     if (error == null) {
                                         TLRPC.Updates updates = (TLRPC.Updates) response;
                                         if (expired) {
@@ -11005,7 +11005,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void checkPromoInfo(final boolean reset) {
-        Utilities.stageQueue.postRunnable(() -> checkPromoInfoInternal(reset));
+        postStorageStageTask(() -> checkPromoInfoInternal(reset));
     }
 
     private long lastCheckPromoInfoTime;
@@ -11034,7 +11034,7 @@ public class MessagesController extends BaseController implements NotificationCe
         checkingPromoInfo = true;
         int checkPromoId = lastCheckPromoId;
         TLRPC.TL_help_getPromoData req = new TLRPC.TL_help_getPromoData();
-        checkingPromoInfoRequestId = getConnectionsManager().sendRequest(req, (response, error) -> {
+        checkingPromoInfoRequestId = sendStorageRequest(req, (response, error) -> {
             if (checkPromoId != lastCheckPromoId) {
                 return;
             }
@@ -11107,7 +11107,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 editor.apply();
 
                 if (!noDialog) {
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         lastCheckPromoInfoTime = getConnectionsManager().getCurrentTime();
 
                         if (promoDialog != null && did != promoDialog.id) {
@@ -11181,7 +11181,7 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
 
                             req1.peers.add(peer);
-                            checkingPromoInfoRequestId = getConnectionsManager().sendRequest(req1, (response1, error1) -> {
+                            checkingPromoInfoRequestId = sendStorageRequest(req1, (response1, error1) -> {
                                 if (checkPromoId != lastCheckPromoId) {
                                     return;
                                 }
@@ -11195,7 +11195,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                     dialogs.dialogs = res2.dialogs;
                                     dialogs.messages = res2.messages;
                                     getMessagesStorage().putDialogs(dialogs, 2);
-                                    AndroidUtilities.runOnUIThread(() -> {
+                                    runOnStorageUiThread(() -> {
                                         putUsers(res.users, false);
                                         putChats(res.chats, false);
                                         putUsers(res2.users, false);
@@ -11259,7 +11259,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                         getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload, true);
                                     });
                                 } else {
-                                    AndroidUtilities.runOnUIThread(() -> {
+                                    runOnStorageUiThread(() -> {
                                         if (promoDialog != null) {
                                             if (promoDialog.id < 0) {
                                                 TLRPC.Chat chat = getChat(-promoDialog.id);
@@ -11901,7 +11901,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     inputDialogPeer.peer = inputPeer;
                     req.peers.add(inputDialogPeer);
 
-                    getConnectionsManager().sendRequest(req, (response, error) -> {
+                    sendStorageRequest(req, (response, error) -> {
                         if (response != null) {
                             TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
                             if (!res.dialogs.isEmpty()) {
@@ -12003,7 +12003,7 @@ public class MessagesController extends BaseController implements NotificationCe
             arrayList.addAll(messages);
             TL_account.getWebPagePreview req = new TL_account.getWebPagePreview();
             req.message = url;
-            getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
                 ArrayList<MessageObject> arrayList1 = map.remove(url);
                 if (arrayList1 == null) {
                     return;
@@ -12220,7 +12220,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
             final long finalHash = hash;
-            AndroidUtilities.runOnUIThread(() -> loadMessagesInternal(dialogId, mergeDialogId, false, count, load_type == LOAD_FROM_UNREAD && queryFromServer ? first_unread : max_id, offset_date, false, 0, classGuid, load_type, last_message_id, mode, threadMessageId, loadIndex, first_unread, unread_count, last_date, queryFromServer, mentionsCount, true, needProcess, isTopic, loaderLogger, finalHash));
+            runOnStorageUiThread(() -> loadMessagesInternal(dialogId, mergeDialogId, false, count, load_type == LOAD_FROM_UNREAD && queryFromServer ? first_unread : max_id, offset_date, false, 0, classGuid, load_type, last_message_id, mode, threadMessageId, loadIndex, first_unread, unread_count, last_date, queryFromServer, mentionsCount, true, needProcess, isTopic, loaderLogger, finalHash));
             if (messagesRes.messages.isEmpty()) {
                 return;
             }
@@ -12364,7 +12364,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
         Timer.done(t1);
         Timer.Task t2 = Timer.start(loaderLogger, "processLoadedMessages: runOnUIThread");
-        AndroidUtilities.runOnUIThread(() -> {
+        runOnStorageUiThread(() -> {
             Timer.done(t2);
             Timer.Task t3 = Timer.start(loaderLogger, "processLoadedMessages: post runOnUIThread");
             putUsers(messagesRes.users, isCache);
@@ -12435,9 +12435,9 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         TLRPC.TL_help_getRecentMeUrls req = new TLRPC.TL_help_getRecentMeUrls();
         req.referer = installReferer;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     /*installReferer = null;
                     mainPreferences.edit().remove("installReferer").apply();*/
 
@@ -12632,7 +12632,7 @@ public class MessagesController extends BaseController implements NotificationCe
             newTaskId = taskId;
         }
         if (!req.folder_peers.isEmpty()) {
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     processUpdates((TLRPC.Updates) response, false);
                 }
@@ -12734,7 +12734,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     req.offset_peer = new TLRPC.TL_inputPeerEmpty();
                 }
             }
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.messages_Dialogs dialogsRes = (TLRPC.messages_Dialogs) response;
                     processLoadedDialogs(dialogsRes, null, null, folderId, 0, count, 0, false, false, false);
@@ -12954,7 +12954,7 @@ public class MessagesController extends BaseController implements NotificationCe
             newTaskId = taskId;
         }
 
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
                 if (!res.dialogs.isEmpty()) {
@@ -13040,7 +13040,7 @@ public class MessagesController extends BaseController implements NotificationCe
             resetDialogsPinned = null;
             resetDialogsAll = null;
             TLRPC.TL_messages_getPinnedDialogs req = new TLRPC.TL_messages_getPinnedDialogs();
-            getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
                 if (!resetingDialogs || generation != dialogsResetGeneration) return;
                 if (response != null) {
                     resetDialogsPinned = (TLRPC.TL_messages_peerDialogs) response;
@@ -13057,7 +13057,7 @@ public class MessagesController extends BaseController implements NotificationCe
             req2.limit = 100;
             req2.exclude_pinned = true;
             req2.offset_peer = new TLRPC.TL_inputPeerEmpty();
-            getConnectionsManager().sendRequest(req2, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            sendStorageRequest(req2, (response, error) -> runOnStorageUiThread(() -> {
                 if (!resetingDialogs || generation != dialogsResetGeneration) return;
                 if (error == null) {
                     resetDialogsAll = (TLRPC.messages_Dialogs) response;
@@ -13208,14 +13208,14 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     protected void completeDialogsReset(final TLRPC.messages_Dialogs dialogsRes, int messagesCount, int seq, int newPts, int date, int qts, LongSparseArray<TLRPC.Dialog> new_dialogs_dict, LongSparseArray<ArrayList<MessageObject>> new_dialogMessage, TLRPC.Message lastMessage) {
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
             gettingDifference = false;
             getMessagesStorage().setLastPtsValue(newPts);
             getMessagesStorage().setLastDateValue(date);
             getMessagesStorage().setLastQtsValue(qts);
             getDifference();
 
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 resetingDialogs = false;
                 applyDialogsNotificationsSettings(dialogsRes.dialogs);
 
@@ -13348,7 +13348,7 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             req.offset_peer.access_hash = accessPeer;
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 TLRPC.messages_Dialogs dialogsRes = (TLRPC.messages_Dialogs) response;
                 getMessagesStorage().getStorageQueue().postRunnable(() -> {
@@ -13529,7 +13529,7 @@ public class MessagesController extends BaseController implements NotificationCe
     private int DIALOGS_LOAD_TYPE_UNKNOWN = 3;
 
     public void processLoadedDialogs(final TLRPC.messages_Dialogs dialogsRes, ArrayList<TLRPC.EncryptedChat> encChats, ArrayList<TLRPC.UserFull> fullUsers, int folderId, int offset, int count, int loadType, boolean resetEnd, boolean migrate, boolean fromCache) {
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
             if (!firstGettingTask) {
                 getNewDeleteTask(null, null);
                 firstGettingTask = true;
@@ -13540,7 +13540,7 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             long[] dialogsLoadOffset = getUserConfig().getDialogLoadOffsets(folderId);
             if (loadType == DIALOGS_LOAD_TYPE_CACHE && dialogsRes.dialogs.size() == 0) {
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     putUsers(dialogsRes.users, true);
                     if (fullUsers != null) {
                         for (int i = 0; i < fullUsers.size(); i++) {
@@ -13785,11 +13785,11 @@ public class MessagesController extends BaseController implements NotificationCe
             if (loadType == DIALOGS_LOAD_TYPE_CHANNEL) {
                 TLRPC.Chat chat = dialogsRes.chats.get(0);
                 getChannelDifference(chat.id);
-                AndroidUtilities.runOnUIThread(() -> checkChatInviter(chat.id, true));
+                runOnStorageUiThread(() -> checkChatInviter(chat.id, true));
             }
 
             TLRPC.Message lastMessageFinal = lastMessage;
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 if (lastMessageFinal != null) {
                     dialogsLoadedTillDate = Math.min(dialogsLoadedTillDate, lastMessageFinal.date);
                 } else {
@@ -14080,7 +14080,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void processDialogsUpdateRead(final LongSparseIntArray dialogsToUpdate, LongSparseIntArray dialogsMentionsToUpdate) {
-        AndroidUtilities.runOnUIThread(() -> {
+        runOnStorageUiThread(() -> {
             boolean filterDialogsChanged = false;
             if (dialogsToUpdate != null) {
                 for (int a = 0; a < dialogsToUpdate.size(); a++) {
@@ -14209,7 +14209,7 @@ public class MessagesController extends BaseController implements NotificationCe
             newTaskId = taskId;
         }
 
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
                 removeDeletedMessagesFromArray(dialog.id, res.messages);
@@ -14244,7 +14244,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     processDialogsUpdate(dialogs, null, false);
                     getMessagesStorage().putMessages(res.messages, true, true, false, getDownloadController().getAutodownloadMask(), true, 0, 0);
                 } else {
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("checkLastDialogMessage for " + dialog.id + " has not message");
                         }
@@ -14275,7 +14275,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void processDialogsUpdate(final TLRPC.messages_Dialogs dialogsRes, ArrayList<TLRPC.EncryptedChat> encChats, boolean fromCache) {
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
             LongSparseArray<TLRPC.Dialog> new_dialogs_dict = new LongSparseArray<>();
             LongSparseArray<ArrayList<MessageObject>> new_dialogMessage = new LongSparseArray<>();
             LongSparseArray<TLRPC.User> usersDict = new LongSparseArray<>(dialogsRes.users.size());
@@ -14372,7 +14372,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 dialogs_read_outbox_max.put(d.id, Math.max(value, d.read_outbox_max_id));
             }
 
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 putUsers(dialogsRes.users, true);
                 putChats(dialogsRes.chats, true);
 
@@ -14643,13 +14643,13 @@ public class MessagesController extends BaseController implements NotificationCe
                     return;
                 }
                 req.id.add(messageObject.getId());
-                getConnectionsManager().sendRequest(req, (response, error) -> {
+                sendStorageRequest(req, (response, error) -> {
 
                 });
             } else {
                 TLRPC.TL_messages_readMessageContents req = new TLRPC.TL_messages_readMessageContents();
                 req.id.add(messageObject.getId());
-                getConnectionsManager().sendRequest(req, (response, error) -> {
+                sendStorageRequest(req, (response, error) -> {
                     if (error == null) {
                         TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                         processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
@@ -14668,13 +14668,13 @@ public class MessagesController extends BaseController implements NotificationCe
                 return;
             }
             req.id.add(mid);
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
 
             });
         } else {
             TLRPC.TL_messages_readMessageContents req = new TLRPC.TL_messages_readMessageContents();
             req.id.add(mid);
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                     processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
@@ -14752,7 +14752,7 @@ public class MessagesController extends BaseController implements NotificationCe
         } else {
             TLRPC.TL_messages_readMessageContents req = new TLRPC.TL_messages_readMessageContents();
             req.id.add(mid);
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
                     processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
@@ -14819,7 +14819,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 request.max_id = task.maxId;
                 req = request;
             }
-            getConnectionsManager().sendRequest(req, (response, error) -> {
+            sendStorageRequest(req, (response, error) -> {
                 if (error == null) {
                     if (response instanceof TLRPC.TL_messages_affectedMessages) {
                         TLRPC.TL_messages_affectedMessages res = (TLRPC.TL_messages_affectedMessages) response;
@@ -14869,7 +14869,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markDialogAsReadNow(long dialogId, long replyId) {
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
             if (replyId != 0) {
                 String key = dialogId + "_" + replyId;
                 ReadTask currentReadTask = threadsReadTasksMap.get(key);
@@ -14923,7 +14923,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 dialogs_read_inbox_max.put(dialogId, Math.max(value, maxPositiveId));
 
                 getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
-                getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
+                getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(() -> {
                     TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
                     if (dialog != null) {
                         int prevCount = dialog.unread_count;
@@ -14977,7 +14977,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
                 TLRPC.EncryptedChat chat = getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
                 getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
-                getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
+                getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(() -> {
                     getNotificationsController().processReadMessages(null, dialogId, maxDate, 0, popup);
                     TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
                     if (dialog != null) {
@@ -15033,7 +15033,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         if (createReadTask) {
-            Utilities.stageQueue.postRunnable(() -> {
+            postStorageStageTask(() -> {
                 ReadTask currentReadTask;
                 if (threadId != 0) {
                     currentReadTask = threadsReadTasksMap.get(dialogId + "_" + threadId);
@@ -15271,7 +15271,7 @@ public class MessagesController extends BaseController implements NotificationCe
             getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
         }
 
-        return getConnectionsManager().sendRequestTypedAndProcessUpdates(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+        return sendStorageUpdatesRequest(req, (res, err) -> {
 
         });
     }
@@ -15281,7 +15281,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.title = title;
         req.peer = getInputPeer(dialogId);
         req.hidden = hidden;
-        return getConnectionsManager().sendRequestTypedAndProcessUpdates(req, AndroidUtilities::runOnUIThread, (res, err) -> {
+        return sendStorageUpdatesRequest(req, (res, err) -> {
             if (err != null) {
                 callback.run(null, err);
                 return;
@@ -15305,7 +15305,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 req.users.add(getInputUser(user));
             }
-            return getConnectionsManager().sendRequest(req, (response, error) -> {
+            return sendStorageRequest(req, (response, error) -> {
                 if (error != null) {
                     AndroidUtilities.runOnUIThread(() -> {
                         AlertsCreator.processError(currentAccount, error, fragment, req);
@@ -15316,7 +15316,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (response instanceof TLRPC.TL_messages_invitedUsers) {
                     TLRPC.TL_messages_invitedUsers res = (TLRPC.TL_messages_invitedUsers) response;
                     processUpdates(res.updates, false);
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         putUsers(res.updates.users, false);
                         putChats(res.updates.chats, false);
                         if (res.updates.chats != null && !res.updates.chats.isEmpty()) {
@@ -15346,7 +15346,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 req.address = locationAddress;
                 req.flags |= 4;
             }
-            return getConnectionsManager().sendRequest(req, (response, error) -> {
+            return sendStorageRequest(req, (response, error) -> {
                 if (error != null) {
                     AndroidUtilities.runOnUIThread(() -> {
                         AlertsCreator.processError(currentAccount, error, fragment, req);
@@ -15356,7 +15356,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 TLRPC.Updates updates = (TLRPC.Updates) response;
                 processUpdates(updates, false);
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     putUsers(updates.users, false);
                     putChats(updates.chats, false);
                     if (updates.chats != null && !updates.chats.isEmpty()) {
@@ -15378,7 +15378,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_messages_migrateChat req = new TLRPC.TL_messages_migrateChat();
         req.chat_id = chatId;
         AlertDialog progressDialog = context != null ? new AlertDialog(context, AlertDialog.ALERT_TYPE_SPINNER) : null;
-        int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+        int reqId = sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 if (context != null) {
                     AndroidUtilities.runOnUIThread(() -> {
@@ -15454,7 +15454,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_convertToGigagroup req = new TLRPC.TL_channels_convertToGigagroup();
         req.channel = getInputChannel(chat);
         AlertDialog progressDialog = context != null ? new AlertDialog(context, AlertDialog.ALERT_TYPE_SPINNER) : null;
-        int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+        int reqId = sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 if (context != null) {
                     AndroidUtilities.runOnUIThread(() -> {
@@ -15509,7 +15509,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_inviteToChannel req = new TLRPC.TL_channels_inviteToChannel();
         req.channel = getInputChannel(chatId);
         req.users = users;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error != null) {
                 AndroidUtilities.runOnUIThread(() -> AlertsCreator.processError(currentAccount, error, fragment, req, true));
                 return;
@@ -15517,7 +15517,7 @@ public class MessagesController extends BaseController implements NotificationCe
             if (response instanceof TLRPC.TL_messages_invitedUsers) {
                 TLRPC.TL_messages_invitedUsers res = (TLRPC.TL_messages_invitedUsers) response;
                 processUpdates(res.updates, false);
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     putUsers(res.updates.users, false);
                     putChats(res.updates.chats, false);
                     AlertsCreator.checkRestrictedInviteUsers(currentAccount, getChat(chatId), res);
@@ -15537,7 +15537,7 @@ public class MessagesController extends BaseController implements NotificationCe
         final TLRPC.TL_messages_saveDefaultSendAs req = new TLRPC.TL_messages_saveDefaultSendAs();
         req.peer = getInputPeer(chatId);
         req.send_as = getInputPeer(newPeer);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response instanceof TLRPC.TL_boolTrue) {
                 TLRPC.ChatFull full = getChatFull(-chatId);
                 if (full == null) loadFullChat(-chatId, 0, true);
@@ -15598,7 +15598,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_toggleJoinToSend req = new TLRPC.TL_channels_toggleJoinToSend();
         req.channel = getInputChannel(chatId);
         req.enabled = enabled;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_CHAT));
@@ -15629,9 +15629,9 @@ public class MessagesController extends BaseController implements NotificationCe
         if (applyGuardBot) {
             req.guard_bot = guardBotId != 0 ?
                 getInputUser(guardBotId) :
-                new TLRPC.TL_inputUserEmpty();
+            new TLRPC.TL_inputUserEmpty();
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> {
@@ -15673,7 +15673,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.channel = getInputChannel(chatId);
         req.signatures_enabled = signaturesEnabled;
         req.profiles_enabled = profilesEnabled;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_CHAT));
@@ -15689,7 +15689,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.enabled = enabled;
         req.tabs = tabsEnabled;
         req.sidebar = sidebarEnabled;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_CHAT));
@@ -15702,7 +15702,7 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_togglePreHistoryHidden req = new TLRPC.TL_channels_togglePreHistoryHidden();
         req.channel = getInputChannel(chatId);
         req.enabled = enabled;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 AndroidUtilities.runOnUIThread(() -> getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_CHAT));
@@ -15729,9 +15729,9 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_updateUsername req = new TLRPC.TL_channels_updateUsername();
         req.channel = getInputChannel(chatId);
         req.username = userName;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response instanceof TLRPC.TL_boolTrue || error != null && "USERNAME_NOT_MODIFIED".equals(error.text)) {
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     TLRPC.Chat chat = getChat(chatId);
                     boolean hasMain = false;
                     if (chat.usernames != null) {
@@ -15784,7 +15784,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.peer = getInputPeer(user.id);
         req.start_param = botHash;
         req.random_id = Utilities.random.nextLong();
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error != null) {
                 return;
             }
@@ -15923,7 +15923,7 @@ public class MessagesController extends BaseController implements NotificationCe
             request = req;
         }
 
-        getConnectionsManager().sendRequest(request, (response, error) -> {
+        sendStorageRequest(request, (response, error) -> {
             if (isChannel && inputUser instanceof TLRPC.TL_inputUserSelf) {
                 AndroidUtilities.runOnUIThread(() -> joiningToChannels.remove(chatId));
             }
@@ -16027,7 +16027,7 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             processUpdates(updates, false);
             if (invitedUsers != null && !invitedUsers.missing_invitees.isEmpty()) {
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     putUsers(updates.users, false);
                     putChats(updates.chats, false);
                     if (processInvitedUsers != null) {
@@ -16042,7 +16042,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (!hasJoinMessage && inputUser instanceof TLRPC.TL_inputUserSelf) {
                     generateJoinMessage(chatId, true);
                 }
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
             }
             if (isChannel && inputUser instanceof TLRPC.TL_inputUserSelf) {
                 getMessagesStorage().updateDialogsWithDeletedMessages(-chatId, chatId, new ArrayList<>(), null);
@@ -16130,14 +16130,14 @@ public class MessagesController extends BaseController implements NotificationCe
         if (self) {
             deleteDialog(-chatId, 0, revoke);
         }
-        getConnectionsManager().sendRequest(request, (response, error) -> {
+        sendStorageRequest(request, (response, error) -> {
             if (error != null) {
                 return;
             }
             TLRPC.Updates updates = (TLRPC.Updates) response;
             processUpdates(updates, false);
             if (isChannel && !self) {
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
             }
             if (whenDone != null) {
                 AndroidUtilities.runOnUIThread(whenDone);
@@ -16222,7 +16222,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (UserObject.isUserSelf(user)) {
             deleteDialog(-chatId, 0, revoke);
         }
-        getConnectionsManager().sendRequest(request, (response, error) -> {
+        sendStorageRequest(request, (response, error) -> {
             if (error != null) {
                 return;
             }
@@ -16231,7 +16231,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 processUpdates(updates, false);
             }
             if (isChannel && !UserObject.isUserSelf(user)) {
-                AndroidUtilities.runOnUIThread(() -> loadFullChat(chatId, 0, true), 1000);
+                runOnStorageUiThread(() -> loadFullChat(chatId, 0, true), 1000);
             }
         }, ConnectionsManager.RequestFlagInvokeAfter);
     }
@@ -16253,7 +16253,7 @@ public class MessagesController extends BaseController implements NotificationCe
             req.title = title;
             request = req;
         }
-        getConnectionsManager().sendRequest(request, (response, error) -> {
+        sendStorageRequest(request, (response, error) -> {
             if (error != null) {
                 return;
             }
@@ -16300,7 +16300,7 @@ public class MessagesController extends BaseController implements NotificationCe
             req.photo = inputChatPhoto;
             request = req;
         }
-        getConnectionsManager().sendRequest(request, (response, error) -> {
+        sendStorageRequest(request, (response, error) -> {
             if (error != null) {
                 return;
             }
@@ -16377,6 +16377,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void performLogout(int type) {
+        me.s0nd3r.rustgram.core.RustEventDispatcher.closeStorage(currentAccount);
         if (type == 1) {
             GramWalletStorage.wipeForUser(ApplicationLoader.applicationContext, currentAccount, getUserConfig().getClientUserId());
             unregistedPush();
@@ -16480,7 +16481,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         updatingState = true;
         TLRPC.TL_updates_getState req = new TLRPC.TL_updates_getState();
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             updatingState = false;
             if (error == null) {
                 TLRPC.TL_updates_state res = (TLRPC.TL_updates_state) response;
@@ -16600,7 +16601,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 updateState = 1;
             }
             if (updateState == 0) {
-                processUpdates(updates, true);
+                processQueuedStorageUpdates(updates);
                 anyProceed = true;
                 if (a >= updatesQueue.size()) break;
                 updatesQueue.remove(a);
@@ -16664,7 +16665,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 TLRPC.Updates updates = updatesQueue.get(a);
                 int updateState = isValidUpdate(updates, type);
                 if (updateState == 0) {
-                    processUpdates(updates, true);
+                    processQueuedStorageUpdates(updates);
                     anyProceed = true;
                     updatesQueue.remove(a);
                     a--;
@@ -16741,7 +16742,7 @@ public class MessagesController extends BaseController implements NotificationCe
         } else {
             newTaskId = taskId;
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
                 if (!res.dialogs.isEmpty() && !res.chats.isEmpty()) {
@@ -16768,7 +16769,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (chat == null) {
             return;
         }
-        Utilities.stageQueue.postRunnable(() -> {
+        postStorageStageTask(() -> {
             ArrayList<Integer> guids = needShortPollChannels.get(chat.id);
             ArrayList<Integer> onlineGuids = needShortPollOnlines.get(chat.id);
             if (stop) {
@@ -16936,7 +16937,7 @@ public class MessagesController extends BaseController implements NotificationCe
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d("start getChannelDifference with pts = " + channelPts + " channelId = " + channelId);
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.updates_ChannelDifference res = (TLRPC.updates_ChannelDifference) response;
 
@@ -16968,7 +16969,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
 
                 getMessagesStorage().putUsersAndChats(res.users, res.chats, true, true);
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     putUsers(res.users, false);
                     putChats(res.chats, false);
                 });
@@ -16996,7 +16997,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
 
-                    Utilities.stageQueue.postRunnable(() -> {
+                    postStorageStageTask(() -> {
                         boolean notifyAbountDifference = true;
                         if (res instanceof TLRPC.TL_updates_channelDifference || res instanceof TLRPC.TL_updates_channelDifferenceEmpty) {
                             if (!res.new_messages.isEmpty()) {
@@ -17039,7 +17040,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                     arr.add(obj);
                                 }
 
-                                AndroidUtilities.runOnUIThread(() -> {
+                                runOnStorageUiThread(() -> {
                                     for (int a = 0; a < messages.size(); a++) {
                                         long key = messages.keyAt(a);
                                         ArrayList<MessageObject> value = messages.valueAt(a);
@@ -17171,11 +17172,11 @@ public class MessagesController extends BaseController implements NotificationCe
             FileLog.d("getDifference: isUpdating = true");
         }
         getConnectionsManager().setIsUpdating(true);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 TLRPC.updates_Difference res = (TLRPC.updates_Difference) response;
                 if (res instanceof TLRPC.TL_updates_differenceTooLong) {
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         loadedFullUsers.clear();
                         loadedFullChats.clear();
                         resetDialogs(true, getMessagesStorage().getLastSeqValue(), res.pts, date, qts);
@@ -17222,7 +17223,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                     }
 
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         loadedFullUsers.clear();
                         loadedFullChats.clear();
                         putUsers(res.users, false);
@@ -17254,7 +17255,7 @@ public class MessagesController extends BaseController implements NotificationCe
                             }
                         }
 
-                        Utilities.stageQueue.postRunnable(() -> {
+                        postStorageStageTask(() -> {
                             if (!res.new_messages.isEmpty() || !res.new_encrypted_messages.isEmpty()) {
                                 LongSparseArray<ArrayList<MessageObject>> messages = new LongSparseArray<>();
                                 for (int b = 0; b < res.new_encrypted_messages.size(); b++) {
@@ -17318,7 +17319,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                     arr.add(obj);
                                 }
                                 // This somehow fixed unread messages
-                                AndroidUtilities.runOnUIThread(() -> {
+                                runOnStorageUiThread(() -> {
                                     for (int a = 0; a < messages.size(); a++) {
                                         long key = messages.keyAt(a);
                                         ArrayList<MessageObject> value = messages.valueAt(a);
@@ -17336,12 +17337,12 @@ public class MessagesController extends BaseController implements NotificationCe
                                     for (int a = 0; a < messages.size(); a++) {
                                         long dialogId = messages.keyAt(a);
                                         ArrayList<MessageObject> arr = messages.valueAt(a);
-                                        getMediaDataController().loadReplyMessagesForMessages(arr, dialogId, 0, 0, () -> {
-                                            AndroidUtilities.runOnUIThread(() -> {
+                                        getMediaDataController().loadReplyMessagesForMessages(arr, dialogId, 0, 0, me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount, () -> {
+                                            runOnStorageUiThread(() -> {
                                                 updateInterfaceWithMessages(dialogId, arr, 0);
                                                 getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
                                             });
-                                        }, 0, null);
+                                        }), 0, null);
                                     }
                                 });
 
@@ -17637,7 +17638,7 @@ public class MessagesController extends BaseController implements NotificationCe
         loadingPinnedDialogs.put(folderId, 1);
         TLRPC.TL_messages_getPinnedDialogs req = new TLRPC.TL_messages_getPinnedDialogs();
         req.folder_id = folderId;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 TLRPC.TL_messages_peerDialogs res = (TLRPC.TL_messages_peerDialogs) response;
                 ArrayList<TLRPC.Dialog> newPinnedDialogs = new ArrayList<>(res.dialogs);
@@ -17731,7 +17732,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     dialogs_read_outbox_max.put(d.id, Math.max(value, d.read_outbox_max_id));
                 }
 
-                getMessagesStorage().getStorageQueue().postRunnable(() -> AndroidUtilities.runOnUIThread(() -> {
+                getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(() -> {
                     loadingPinnedDialogs.delete(folderId);
                     applyDialogsNotificationsSettings(newPinnedDialogs);
                     boolean changed = false;
@@ -17868,7 +17869,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
         getMessagesStorage().putMessages(messagesArr, true, true, false, 0, 0, 0);
 
-        AndroidUtilities.runOnUIThread(() -> {
+        runOnStorageUiThread(() -> {
             updateInterfaceWithMessages(-chatId, pushMessages, 0);
             getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
         });
@@ -17920,14 +17921,14 @@ public class MessagesController extends BaseController implements NotificationCe
         TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
         req.channel = getInputChannel(chatId);
         req.participant = getInputPeer(getUserConfig().getClientUserId());
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             TLRPC.TL_channels_channelParticipant res = (TLRPC.TL_channels_channelParticipant) response;
             if (res != null && res.participant instanceof TLRPC.TL_channelParticipantSelf) {
                 TLRPC.TL_channelParticipantSelf selfParticipant = (TLRPC.TL_channelParticipantSelf) res.participant;
                 if (chat.megagroup && getMessagesStorage().isMigratedChat(chat.id)) {
                     return;
                 }
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     putUsers(res.users, false);
                     putChats(res.chats, false);
                 });
@@ -17977,7 +17978,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
                 getMessagesStorage().saveChatInviter(chatId, res.participant.inviter_id);
 
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     gettingChatInviters.delete(chatId);
                     if (pushMessages != null) {
                         updateInterfaceWithMessages(-chatId, pushMessages, 0);
@@ -18154,8 +18155,71 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
+    // BEGIN UPDATE CALLBACK IDENTITY
+    private final Map<TLRPC.Updates, Long> queuedStorageGenerations = Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    private TLRPC.Updates bindQueuedStorageUpdates(TLRPC.Updates updates) {
+        queuedStorageGenerations.put(updates,
+                me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount));
+        return updates;
+    }
+
+    private void processQueuedStorageUpdates(TLRPC.Updates updates) {
+        final Long generation = queuedStorageGenerations.get(updates);
+        // All insertions bind ownership; a missing token cannot adopt a new user.
+        me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(currentAccount,
+                generation != null ? generation : 0L, () -> processUpdates(updates, true));
+    }
+
+    private RequestDelegate bindStorageRequest(RequestDelegate callback) {
+        final long generation = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
+        return (response, error) -> me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(
+                currentAccount, generation, () -> callback.run(response, error));
+    }
+
+    private int sendStorageRequest(TLObject request, RequestDelegate callback) {
+        return getConnectionsManager().sendRequest(request, bindStorageRequest(callback));
+    }
+
+    private int sendStorageRequest(TLObject request, RequestDelegate callback, int flags) {
+        return getConnectionsManager().sendRequest(request, bindStorageRequest(callback), flags);
+    }
+
+    private int sendStorageUpdatesRequest(TLMethod<TLRPC.Updates> request, Utilities.Callback2<TLRPC.Updates, TLRPC.TL_error> callback) {
+        // Binding only the UI executor would leave update processing unowned.
+        return sendStorageRequest(request, (response, error) -> {
+            final TLRPC.Updates updates = (TLRPC.Updates) response;
+            if (updates != null) processUpdates(updates, false);
+            runOnStorageUiThread(() -> callback.run(updates, error));
+        });
+    }
+
+    private void runOnStorageUiThread(Runnable task) {
+        AndroidUtilities.runOnUIThread(me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount, task));
+    }
+
+    private void runOnStorageUiThread(Runnable task, long delay) {
+        AndroidUtilities.runOnUIThread(me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount, task), delay);
+    }
+
+    private boolean postStorageStageTask(Runnable task) {
+        return Utilities.stageQueue.postRunnable(me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount, task));
+    }
+
+    private void deferUpdatesAfterMessageId(TLRPC.Updates updates, boolean fromQueue) {
+        getMessagesStorage().getStorageQueue().postRunnable(() ->
+                postStorageStageTask(() -> processUpdates(updates, fromQueue)));
+    }
+    // END UPDATE CALLBACK IDENTITY
+
     // must be run from Utilities.stageQueue
     public void processUpdates(final TLRPC.Updates updates, boolean fromQueue) {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
+        me.s0nd3r.rustgram.core.RustEventDispatcher.runStorageTask(currentAccount, storageGeneration,
+                () -> processUpdatesForGeneration(updates, fromQueue, storageGeneration));
+    }
+
+    private void processUpdatesForGeneration(final TLRPC.Updates updates, boolean fromQueue, long storageGeneration) {
         if (updates instanceof TLRPC.TL_updates || updates instanceof TLRPC.TL_updatesCombined) {
             boolean hasMessageIdUpdates = false;
             for (int i = 0; i < updates.updates.size(); i++) {
@@ -18170,8 +18234,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 // Like getDifference, remap local IDs before processing accompanying messages.
                 // Otherwise pts sorting delivers updateNewMessage first, and the later ID
                 // notification removes the local row instead of updating it in place.
-                getMessagesStorage().getStorageQueue().postRunnable(() ->
-                        Utilities.stageQueue.postRunnable(() -> processUpdates(updates, fromQueue)));
+                deferUpdatesAfterMessageId(updates, fromQueue);
                 return;
             }
         }
@@ -18336,7 +18399,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (printUpdate) {
                             updatePrintingStrings();
                         }
-                        AndroidUtilities.runOnUIThread(() -> {
+                        runOnStorageUiThread(() -> {
                             if (printUpdate) {
                                 getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_USER_PRINT);
                             }
@@ -18348,7 +18411,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (printUpdate) {
                             updatePrintingStrings();
                         }
-                        AndroidUtilities.runOnUIThread(() -> {
+                        runOnStorageUiThread(() -> {
                             if (printUpdate) {
                                 getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_USER_PRINT);
                             }
@@ -18372,7 +18435,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("add to queue");
                         }
-                        updatesQueuePts.add(updates);
+                        updatesQueuePts.add(bindQueuedStorageUpdates(updates));
                     } else {
                         needGetDiff = true;
                     }
@@ -18469,7 +18532,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 if (BuildVars.LOGS_ENABLED) {
                                     FileLog.d("add to queue");
                                 }
-                                updatesQueuePts.add(updatesNew);
+                                updatesQueuePts.add(bindQueuedStorageUpdates(updatesNew));
                             } else {
                                 needGetDiff = true;
                             }
@@ -18505,7 +18568,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 if (BuildVars.LOGS_ENABLED) {
                                     FileLog.d("add to queue");
                                 }
-                                updatesQueueQts.add(updatesNew);
+                                updatesQueueQts.add(bindQueuedStorageUpdates(updatesNew));
                             } else {
                                 needGetDiff = true;
                             }
@@ -18580,7 +18643,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                         arrayList = new ArrayList<>();
                                         updatesQueueChannels.put(channelId, arrayList);
                                     }
-                                    arrayList.add(updatesNew);
+                                    arrayList.add(bindQueuedStorageUpdates(updatesNew));
                                 } else {
                                     if (needGetChannelsDiff == null) {
                                         needGetChannelsDiff = new ArrayList<>();
@@ -18634,7 +18697,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (BuildVars.LOGS_ENABLED) {
                             FileLog.d("add TL_updates/Combined to queue");
                         }
-                        updatesQueueSeq.add(updates);
+                        updatesQueueSeq.add(bindQueuedStorageUpdates(updates));
                     } else {
                         needGetDiff = true;
                     }
@@ -18713,9 +18776,15 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean processUpdateArray(ArrayList<TLRPC.Update> updates, ArrayList<TLRPC.User> usersArr, ArrayList<TLRPC.Chat> chatsArr, boolean fromGetDifference, int date) {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
+        return me.s0nd3r.rustgram.core.RustEventDispatcher.callStorageTask(currentAccount, storageGeneration,
+                () -> processUpdateArrayForGeneration(updates, usersArr, chatsArr, fromGetDifference, date, storageGeneration));
+    }
+
+    private boolean processUpdateArrayForGeneration(ArrayList<TLRPC.Update> updates, ArrayList<TLRPC.User> usersArr, ArrayList<TLRPC.Chat> chatsArr, boolean fromGetDifference, int date, long storageGeneration) {
         if (updates.isEmpty()) {
             if (usersArr != null || chatsArr != null) {
-                AndroidUtilities.runOnUIThread(() -> {
+                runOnStorageUiThread(() -> {
                     if (usersArr != null) putUsers(usersArr, false);
                     if (chatsArr != null) putChats(chatsArr, false);
                 });
@@ -18786,7 +18855,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         if (usersArr != null || chatsArr != null) {
-            AndroidUtilities.runOnUIThread(() -> {
+            runOnStorageUiThread(() -> {
                 putUsers(usersArr, false);
                 putChats(chatsArr, false);
             });
@@ -19011,7 +19080,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         final TLRPC.TL_messageActionChangeCommunity action = (TLRPC.TL_messageActionChangeCommunity) message.action;
                         final long communityId = action.community_id;
                         if (communityId != 0) {
-                            AndroidUtilities.runOnUIThread(() -> {
+                            runOnStorageUiThread(() -> {
                                 loadFullChat(communityId, 0, true);
                             });
                         }
@@ -19813,6 +19882,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (!oldText.equals(newText) && (!oldText.isEmpty() || !newText.isEmpty())) {
                         me.s0nd3r.rustgram.core.RustEventDispatcher.recordMessageEdit(
                                 currentAccount,
+                                storageGeneration,
                                 message.dialog_id,
                                 message.id,
                                 oldText,
@@ -20237,7 +20307,7 @@ public class MessagesController extends BaseController implements NotificationCe
         ArrayList<TLRPC.Message> finalMessageActionNoForwardsToggles = messageActionNoForwardsToggles;
         ArrayList<Long> finalGuestBotCalledByUser = guestBotCalledByUser;
 
-        AndroidUtilities.runOnUIThread(() -> {
+        runOnStorageUiThread(() -> {
             int updateMask = interfaceUpdateMaskFinal;
             boolean forceDialogsUpdate = false;
             int updateDialogFiltersFlags = 0;
@@ -20619,7 +20689,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         TLRPC.Chat chat = getChat(update.channel_id);
                         if (chat != null) {
                             if (dialog == null && chat instanceof TLRPC.TL_channel && !chat.left) {
-                                Utilities.stageQueue.postRunnable(() -> getChannelDifference(update.channel_id, 1, 0, null));
+                                postStorageStageTask(() -> getChannelDifference(update.channel_id, 1, 0, null));
                             } else if (ChatObject.isNotInChat(chat) && dialog != null && (promoDialog == null || promoDialog.id != dialog.id)) {
                                 deleteDialog(dialog.id, 0);
                             }
@@ -20863,7 +20933,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 req.peer.id = call.id;
                                 req.reason = new TLRPC.TL_phoneCallDiscardReasonBusy();
                                 FileLog.e("discardCall " + req.reason);
-                                getConnectionsManager().sendRequest(req, (response, error) -> {
+                                sendStorageRequest(req, (response, error) -> {
                                     if (response != null) {
                                         TLRPC.Updates updates1 = (TLRPC.Updates) response;
                                         processUpdates(updates1, false);
@@ -22023,7 +22093,7 @@ public class MessagesController extends BaseController implements NotificationCe
         SponsoredMessagesInfo infoFinal = info;
         TLRPC.TL_messages_getSponsoredMessages req = new TLRPC.TL_messages_getSponsoredMessages();
         req.peer = getInputPeer(dialogId);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             ArrayList<MessageObject> result;
             Integer posts_between;
             if (response instanceof TLRPC.messages_SponsoredMessages) {
@@ -22038,7 +22108,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         posts_between = null;
                     }
                     result = new ArrayList<>();
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         putUsers(res.users, false);
                         putChats(res.chats, false);
                     });
@@ -22136,7 +22206,7 @@ public class MessagesController extends BaseController implements NotificationCe
         final TLRPC.TL_channels_getSendAs req = new TLRPC.TL_channels_getSendAs();
         req.peer = getInputPeer(dialogId);
         req.for_live_stories = live_stories;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             TLRPC.TL_channels_sendAsPeers result;
             if (response != null) {
                 TLRPC.TL_channels_sendAsPeers res = (TLRPC.TL_channels_sendAsPeers) response;
@@ -22144,7 +22214,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     result = null;
                 } else {
                     result = res;
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         putUsers(res.users, false);
                         putChats(res.chats, false);
                     });
@@ -23226,9 +23296,9 @@ public class MessagesController extends BaseController implements NotificationCe
                     request.id.add(originalMessage.getId());
                     req = request;
                 }
-                int reqId = getConnectionsManager().sendRequest(req, (response, error) -> {
+                int reqId = sendStorageRequest(req, (response, error) -> {
                     if (response != null) {
-                        AndroidUtilities.runOnUIThread(() -> {
+                        runOnStorageUiThread(() -> {
                             try {
                                 if (progressDialog != null) {
                                     progressDialog.dismiss();
@@ -23439,7 +23509,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 messagesStorage.getStorageQueue().postRunnable(() -> {
                     if (cancelled[0]) return;
                     TLRPC.Chat chat = messagesStorage.getChat(chatId);
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         if (cancelled[0]) return;
                         if (chat != null) {
                             getMessagesController().putChat(chat, true);
@@ -23528,7 +23598,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.max_date = maxDate;
         req.revoke = forAll;
 
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (error == null) {
                 TLRPC.TL_messages_affectedHistory res = (TLRPC.TL_messages_affectedHistory) response;
                 processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
@@ -23536,7 +23606,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     ArrayList<Integer> dbMessages = getMessagesStorage().getCachedMessagesInRange(dialogId, minDate, maxDate);
                     getMessagesStorage().markMessagesAsDeleted(dialogId, dbMessages, false, true, 0, 0);
                     getMessagesStorage().updateDialogsWithDeletedMessages(dialogId, 0, dbMessages, null);
-                    AndroidUtilities.runOnUIThread(() -> {
+                    runOnStorageUiThread(() -> {
                         getNotificationCenter().postNotificationName(NotificationCenter.messagesDeleted, dbMessages, channelId, false);
                         if (res.offset > 0) {
                             deleteMessagesRange(dialogId, channelId, minDate, maxDate, forAll, callback);
@@ -23571,7 +23641,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         req.flags |= 1;
         req.reactions_limit = reactionsCount;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 TLRPC.ChatFull full = getChatFull(chatId);
@@ -23631,7 +23701,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 someReactions.reactions.add(emojiReaction);
             }
         }
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        sendStorageRequest(req, (response, error) -> {
             if (response != null) {
                 processUpdates((TLRPC.Updates) response, false);
                 TLRPC.ChatFull full = getChatFull(chatId);
@@ -23962,7 +24032,7 @@ public class MessagesController extends BaseController implements NotificationCe
             TL_chatlists.TL_chatlists_getChatlistUpdates req = new TL_chatlists.TL_chatlists_getChatlistUpdates();
             req.chatlist = new TL_chatlists.TL_inputChatlistDialogFilter();
             req.chatlist.filter_id = filterId;
-            getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            sendStorageRequest(req, (res, err) -> runOnStorageUiThread(() -> {
                 if (res instanceof TL_chatlists.TL_chatlists_chatlistUpdates) {
                     TL_chatlists.TL_chatlists_chatlistUpdates updates = (TL_chatlists.TL_chatlists_chatlistUpdates) res;
                     putChats(updates.chats, false);
@@ -24211,7 +24281,7 @@ public class MessagesController extends BaseController implements NotificationCe
             req = r;
         }
         cachedChannelRecommendations.put(dialogId, null);
-        getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+        sendStorageRequest(req, (res, err) -> runOnStorageUiThread(() -> {
             if (res instanceof TLRPC.messages_Chats) {
                 ArrayList<TLRPC.Chat> chats = ((TLRPC.messages_Chats) res).chats;
                 putChats(chats, false);
@@ -25390,7 +25460,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         sendingSuggestedMessageApprovalMap.put(dialogId + "_" + messageId, !reject);
-        getConnectionsManager().sendRequest(request, (response, err) -> {
+        sendStorageRequest(request, (response, err) -> {
             sendingSuggestedMessageApprovalMap.remove(dialogId + "_" + messageId);
 
             if (err != null) {

@@ -1,0 +1,17 @@
+[package]
+name = "rustgram-jni-writable-test"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = { version = "=0.21.1", default-features = false }
+aes = "=0.8.4"
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+codegen-units = 4
+panic = "abort"

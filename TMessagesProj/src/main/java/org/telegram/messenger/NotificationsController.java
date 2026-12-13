@@ -414,7 +414,7 @@ public class NotificationsController extends BaseController implements Notificat
                 PendingIntent contentIntent = PendingIntent.getActivity(ApplicationLoader.applicationContext,
                         currentAccount, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 NotificationCompat.Builder builder = new NotificationCompat.Builder(ApplicationLoader.applicationContext, channelId)
-                        .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+                        .setSmallIcon(CGResourcesHelper.getNotificationSmallIcon())
                         .setColor(CGResourcesHelper.getNotificationAccentColor())
                         .setContentTitle(LocaleController.getString(R.string.CG_AppName))
                         .setContentText(message)
@@ -4767,7 +4767,7 @@ public class NotificationsController extends BaseController implements Notificat
             PendingIntent contentIntent = PendingIntent.getActivity(ApplicationLoader.applicationContext, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_ONE_SHOT);
 
             mBuilder.setContentTitle(name)
-                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+                    .setSmallIcon(CGResourcesHelper.getNotificationSmallIcon())
                     .setLargeIcon(CGResourcesHelper.getNotificationLauncherBitmap())
                     .setAutoCancel(true)
                     .setNumber(total_unread_count)
@@ -5817,7 +5817,7 @@ public class NotificationsController extends BaseController implements Notificat
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ApplicationLoader.applicationContext)
                     .setContentTitle(name)
-                    .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
+                    .setSmallIcon(CGResourcesHelper.getNotificationSmallIcon())
                     .setContentText(text.toString())
                     .setAutoCancel(true)
                     .setNumber(dialogKey.story ? storyPushMessages.size() : messageObjects.size())

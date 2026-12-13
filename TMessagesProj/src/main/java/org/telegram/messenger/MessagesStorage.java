@@ -59,10 +59,12 @@ import org.telegram.ui.EditWidgetActivity;
 import org.telegram.ui.Stories.StoriesController;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,6 +83,70 @@ import me.vkryl.core.BitwiseUtils;
 public class MessagesStorage extends BaseController {
 
     private DispatchQueue2 storageQueue;
+    // BEGIN STORAGE QUEUE IDENTITY
+    // Capture at posting, including posts made through getStorageQueue(). Nested
+    // synchronous helpers inherit that token rather than consulting the new user.
+    private final class IdentityStorageQueue extends DispatchQueue2 {
+        private final IdentityHashMap<Runnable, ArrayList<Runnable>> queued = new IdentityHashMap<>();
+
+        IdentityStorageQueue(String name) {
+            super(name, false);
+        }
+
+        private Runnable bind(Runnable task) {
+            final Runnable bound = me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount, task);
+            Runnable wrapper = new Runnable() {
+                @Override
+                public void run() {
+                    synchronized (queued) {
+                        ArrayList<Runnable> entries = queued.get(task);
+                        if (entries != null) {
+                            entries.remove(this);
+                            if (entries.isEmpty()) queued.remove(task);
+                        }
+                    }
+                    bound.run();
+                }
+            };
+            synchronized (queued) {
+                queued.computeIfAbsent(task, ignored -> new ArrayList<>()).add(wrapper);
+            }
+            return wrapper;
+        }
+
+        @Override
+        public boolean postRunnable(Runnable task, long delay) {
+            return super.postRunnable(bind(task), delay);
+        }
+
+        @Override
+        public boolean postToFrontRunnable(Runnable task) {
+            return super.postToFrontRunnable(bind(task));
+        }
+
+        @Override
+        public void cancelRunnable(Runnable task) {
+            ArrayList<Runnable> entries;
+            synchronized (queued) {
+                entries = queued.remove(task);
+            }
+            if (entries != null) for (Runnable entry : entries) super.cancelRunnable(entry);
+            super.cancelRunnable(task);
+        }
+
+        @Override
+        public void cleanupQueue() {
+            super.cleanupQueue();
+            synchronized (queued) {
+                queued.clear();
+            }
+        }
+    }
+    // END STORAGE QUEUE IDENTITY
+    private boolean postStorageStageTask(Runnable task) {
+        return Utilities.stageQueue.postRunnable(me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount, task));
+    }
+
     private SQLiteDatabase database;
     private File cacheFile;
     private File walCacheFile;
@@ -236,8 +302,10 @@ public class MessagesStorage extends BaseController {
 
     public MessagesStorage(int instance) {
         super(instance);
-        storageQueue = new DispatchQueue2("storageQueue_" + instance);
+        storageQueue = new IdentityStorageQueue("storageQueue_" + instance);
         storageQueue.setPriority(8);
+        me.s0nd3r.rustgram.core.RustEventDispatcher.beginStorageLifecycle(currentAccount);
+        storageQueue.start();
         storageQueue.postRunnable(() -> openDatabase(1));
     }
 
@@ -298,6 +366,7 @@ public class MessagesStorage extends BaseController {
     }
 
     public void openDatabase(int openTries) {
+        me.s0nd3r.rustgram.core.RustEventDispatcher.prepareStorageOpen(currentAccount);
         if (!NativeLoader.loaded()) {
             int tryCount = 0;
             while (!NativeLoader.loaded()) {
@@ -320,15 +389,17 @@ public class MessagesStorage extends BaseController {
         cacheFile = new File(filesDir, "cache4.db");
         walCacheFile = new File(filesDir, "cache4.db-wal");
         shmCacheFile = new File(filesDir, "cache4.db-shm");
-        me.s0nd3r.rustgram.core.RustEventDispatcher.openStorage(currentAccount, new File(filesDir, "rust_cache.db").getAbsolutePath());
 
         boolean createTable = false;
 
         databaseCreated = false;
-        if (!cacheFile.exists()) {
-            createTable = true;
-        }
         try {
+            // Resolve interrupted replacement before SQLite can create a missing
+            // main file or attach a WAL from another generation.
+            if (!DatabaseMigrationHelper.restoreDatabaseBackup(cacheFile)) {
+                throw new IOException("database recovery backup could not be restored");
+            }
+            createTable = !cacheFile.exists();
             database = new SQLiteDatabase(cacheFile.getPath());
             database.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
             database.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
@@ -352,24 +423,7 @@ public class MessagesStorage extends BaseController {
                     throw new Exception("malformed");
                 }
                 try {
-                    SQLiteCursor cursor = database.queryFinalized("SELECT seq, pts, date, qts, lsv, sg, pbytes FROM params WHERE id = 1");
-                    if (cursor.next()) {
-                        lastSeqValue = cursor.intValue(0);
-                        lastPtsValue = cursor.intValue(1);
-                        lastDateValue = cursor.intValue(2);
-                        lastQtsValue = cursor.intValue(3);
-                        lastSecretVersion = cursor.intValue(4);
-                        secretG = cursor.intValue(5);
-                        if (cursor.isNull(6)) {
-                            secretPBytes = null;
-                        } else {
-                            secretPBytes = cursor.byteArrayValue(6);
-                            if (secretPBytes != null && secretPBytes.length == 1) {
-                                secretPBytes = null;
-                            }
-                        }
-                    }
-                    cursor.dispose();
+                    reloadDatabaseParams();
                 } catch (Exception e) {
                     FileLog.e(e);
                     if (e.getMessage() != null && e.getMessage().contains("malformed")) {
@@ -404,14 +458,13 @@ public class MessagesStorage extends BaseController {
         } catch (Exception e) {
             FileLog.e(e);
             if (openTries < 3 && e.getMessage() != null && e.getMessage().contains("malformed")) {
-                if (openTries == 2) {
-                    cleanupInternal(true);
-                    clearLoadingDialogsOffsets();
-                } else {
-                    cleanupInternal(false);
+                recoverDatabase(false);
+            }
+            if (!databaseCreated && database != null) {
+                database.close();
+                if (database.getSQLiteHandle() == 0) {
+                    database = null;
                 }
-                openDatabase(openTries == 1 ? 2 : 3);
-                return;
             }
         }
 
@@ -421,9 +474,12 @@ public class MessagesStorage extends BaseController {
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.onDatabaseMigration, false);
             }
         });
-        loadDialogFilters();
-        loadUnreadMessages();
-        loadPendingTasks();
+        if (databaseCreated) {
+            openAuxiliaryStorage();
+            loadDialogFilters();
+            loadUnreadMessages();
+            loadPendingTasks();
+        }
         try {
             openSync.countDown();
         } catch (Throwable ignore) {
@@ -446,41 +502,133 @@ public class MessagesStorage extends BaseController {
     }
 
     private boolean recoverDatabase() {
-        database.close();
+        return recoverDatabase(true);
+    }
+
+    private boolean recoverDatabase(boolean reopenAuxiliary) {
+        me.s0nd3r.rustgram.core.RustEventDispatcher.beginStorageLifecycle(currentAccount);
+        databaseCreated = false;
+        if (database != null) {
+            database.close();
+            if (database.getSQLiteHandle() != 0) {
+                FileLog.e("cannot recover an open database");
+                return false;
+            }
+            database = null;
+        }
         boolean restored = DatabaseMigrationHelper.recoverDatabase(cacheFile, walCacheFile, shmCacheFile, currentAccount);
         FileLog.e("Database restored = " + restored);
         if (restored) {
             try {
-                database = new SQLiteDatabase(cacheFile.getPath());
-                database.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
-                database.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
-                database.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
-                database.executeFast("PRAGMA journal_size_limit = 10485760").stepThis().dispose();
-                database.executeFast("PRAGMA synchronous = NORMAL").stepThis().dispose();
-                database.executeFast("PRAGMA cache_size = -16384").stepThis().dispose();
-                database.executeFast("PRAGMA mmap_size = 67108864").stepThis().dispose();
-            } catch (SQLiteException e) {
-                FileLog.e(new Exception(e));
+                openDatabaseAfterRecovery();
+                DatabaseMigrationHelper.completeDatabaseRecovery(cacheFile);
+            } catch (Exception e) {
+                FileLog.e(e);
                 restored = false;
             }
         }
         if (!restored) {
-            cleanupInternal(true);
-            openDatabase(1);
-            restored = databaseCreated;
-            FileLog.e("Try create new database = " + restored);
+            if (database != null) {
+                database.close();
+                if (database.getSQLiteHandle() != 0) {
+                    return false;
+                }
+                database = null;
+            }
+            databaseCreated = false;
+            // Keep the original snapshot even when restoration or reopening fails.
+            // An unavailable database is retryable; an empty replacement loses work.
+            if (DatabaseMigrationHelper.restoreDatabaseBackup(cacheFile) && cacheFile.isFile()) {
+                try {
+                    openDatabaseAfterRecovery();
+                    databaseCreated = true;
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    if (database != null) {
+                        database.close();
+                        if (database.getSQLiteHandle() == 0) {
+                            database = null;
+                        }
+                    }
+                }
+            }
         }
         if (restored) {
+            databaseCreated = true;
             reset();
+            try {
+                // reset() clears the in-memory sync/DH state. The recovered
+                // params row retains DH fields and the selected refetch cursors.
+                reloadDatabaseParams();
+            } catch (Exception e) {
+                FileLog.e(e);
+                databaseCreated = false;
+                restored = false;
+            }
         }
-        return restored;
+        if (databaseCreated && reopenAuxiliary) {
+            openAuxiliaryStorage();
+        }
+        // Both a recovered candidate and the validated original backup leave a
+        // usable primary DB. Only candidate success above resets loaded state.
+        return databaseCreated;
+    }
+
+    private void openAuxiliaryStorage() {
+        if (database != null && databaseCreated && cacheFile != null) {
+            me.s0nd3r.rustgram.core.RustEventDispatcher.openStorage(currentAccount,
+                    new File(cacheFile.getParentFile(), "rust_cache.db").getAbsolutePath());
+        }
+    }
+
+    private void reloadDatabaseParams() throws SQLiteException {
+        SQLiteCursor cursor = database.queryFinalized("SELECT seq, pts, date, qts, lsv, sg, pbytes FROM params WHERE id = 1");
+        try {
+            if (!cursor.next()) {
+                throw new SQLiteException("missing database params");
+            }
+            lastSeqValue = cursor.intValue(0);
+            lastPtsValue = cursor.intValue(1);
+            lastDateValue = cursor.intValue(2);
+            lastQtsValue = cursor.intValue(3);
+            lastSecretVersion = cursor.intValue(4);
+            secretG = cursor.intValue(5);
+            secretPBytes = cursor.isNull(6) ? null : cursor.byteArrayValue(6);
+            if (secretPBytes != null && secretPBytes.length == 1) {
+                secretPBytes = null;
+            }
+        } finally {
+            cursor.dispose();
+        }
+    }
+
+    private void openDatabaseAfterRecovery() throws Exception {
+        if (!cacheFile.isFile()) {
+            throw new IOException("missing database after recovery");
+        }
+        database = new SQLiteDatabase(cacheFile.getPath());
+        DatabaseMigrationHelper.validateRecoveredDatabase(database);
+        for (String pragma : new String[]{"PRAGMA secure_delete = ON", "PRAGMA temp_store = MEMORY",
+                "PRAGMA journal_mode = WAL", "PRAGMA journal_size_limit = 10485760",
+                "PRAGMA synchronous = NORMAL", "PRAGMA cache_size = -16384", "PRAGMA mmap_size = 67108864"}) {
+            SQLitePreparedStatement statement = database.executeFast(pragma);
+            try {
+                if (statement.step() == -1) {
+                    throw new IOException("database recovery configuration busy");
+                }
+            } finally {
+                statement.dispose();
+            }
+        }
+        reloadDatabaseParams();
     }
 
     public final static String[] DATABASE_TABLES = new String[] {
             "messages_holes",
             "media_holes_v2",
             "scheduled_messages_v2",
-            "quick_replies",
+            "quick_replies_messages",
+            "business_replies",
             "messages_v2",
             "download_queue",
             "user_contacts_v7",
@@ -515,7 +663,7 @@ public class MessagesStorage extends BaseController {
             "stickers_v2",
             "stickers_featured",
             "stickers_dice",
-            "stickersets",
+            "stickersets2",
             "hashtag_recent_v2",
             "webpage_pending_v2",
             "sent_files_v2",
@@ -822,6 +970,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void cleanupInternal(boolean deleteFiles) {
+        me.s0nd3r.rustgram.core.RustEventDispatcher.prepareStorageOpen(currentAccount);
         if (deleteFiles) {
             reset();
         } else {
@@ -833,6 +982,7 @@ public class MessagesStorage extends BaseController {
         }
         if (deleteFiles) {
             if (cacheFile != null) {
+                removeRecoveryArtifacts(cacheFile);
                 cacheFile.delete();
                 cacheFile = null;
             }
@@ -845,6 +995,25 @@ public class MessagesStorage extends BaseController {
                 shmCacheFile = null;
             }
 
+        }
+    }
+
+    // Explicit delete/reset only. Recovery failures retain every candidate and
+    // backup; remove known siblings here so the next open cannot resurrect them.
+    private static void removeRecoveryArtifacts(File databaseFile) {
+        for (String stage : new String[]{".recover", ".recovery-restore"}) {
+            for (String suffix : new String[]{"", "-wal", "-shm"}) {
+                File file = new File(databaseFile.getPath() + stage + suffix);
+                if (file.exists() && !file.delete()) FileLog.e("cannot delete " + file.getName());
+            }
+        }
+        for (String suffix : new String[]{"", ".tmp", ".done"}) {
+            File directory = new File(databaseFile.getPath() + ".recovery-backup" + suffix);
+            for (String sidecar : new String[]{"", "-wal", "-shm"}) {
+                File file = new File(directory, databaseFile.getName() + sidecar);
+                if (file.exists() && !file.delete()) FileLog.e("cannot delete recovery " + file.getName());
+            }
+            if (directory.exists() && !directory.delete()) FileLog.e("cannot delete " + directory.getName());
         }
     }
 
@@ -872,11 +1041,12 @@ public class MessagesStorage extends BaseController {
     }
 
     public void cleanup(boolean isLogin) {
+        me.s0nd3r.rustgram.core.RustEventDispatcher.beginStorageLifecycle(currentAccount);
         storageQueue.postRunnable(() -> {
             cleanupInternal(true);
             openDatabase(1);
             if (isLogin) {
-                Utilities.stageQueue.postRunnable(() -> getMessagesController().getDifference());
+                postStorageStageTask(() -> getMessagesController().getDifference());
             }
         });
     }
@@ -2384,6 +2554,7 @@ public class MessagesStorage extends BaseController {
     }
 
     public void fullReset() {
+        me.s0nd3r.rustgram.core.RustEventDispatcher.beginStorageLifecycle(currentAccount);
         storageQueue.postRunnable(() -> {
             cleanupInternal(true);
             clearLoadingDialogsOffsets();
@@ -10276,7 +10447,7 @@ public class MessagesStorage extends BaseController {
             Runnable processMessagesRunnable = getMessagesInternal(dialogId, mergeDialogId, count, max_id, offset_date, minDate, classGuid, load_type, mode, replyMessageId, loadIndex, processMessages, isTopic, loaderLogger);
             Timer.done(t2);
             Timer.Task t3 = Timer.start(loaderLogger, "MessagesStorage.getMessages: stageQueue.postRunnable");
-            Utilities.stageQueue.postRunnable(() -> {
+            postStorageStageTask(() -> {
                 Timer.done(t3);
                 processMessagesRunnable.run();
             });
@@ -11018,6 +11189,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putUsersInternal(List<TLRPC.User> users) throws Exception {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         if (users == null || users.isEmpty()) {
             return;
         }
@@ -11080,7 +11252,8 @@ public class MessagesStorage extends BaseController {
             }
             state.bindByteBuffer(4, data);
             state.step();
-            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheUserBuffer(currentAccount, user.id, data.getAddress(), statusExpires);
+            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheUserBuffer(currentAccount, user.id, data.getAddress(), statusExpires,
+                    storageGeneration);
             data.reuse();
 
             isForumCacheInvalidate(user.id);
@@ -11137,6 +11310,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putChatsInternal(List<TLRPC.Chat> chats) throws Exception {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         if (chats == null || chats.isEmpty()) {
             return;
         }
@@ -11213,7 +11387,8 @@ public class MessagesStorage extends BaseController {
             }
             state.bindByteBuffer(3, data);
             state.step();
-            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheChatBuffer(currentAccount, chat.id, data.getAddress());
+            me.s0nd3r.rustgram.core.RustEventDispatcher.cacheChatBuffer(currentAccount, chat.id, data.getAddress(),
+                    storageGeneration);
             data.reuse();
 
             isForumCacheInvalidate(-chat.id);
@@ -12231,6 +12406,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putMessagesInternal(ArrayList<TLRPC.Message> messages, boolean withTransaction, boolean doNotUpdateDialogDate, int downloadMask, boolean ifNoLastMessage, int mode, long threadMessageId) {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         if (messages != null) {
             ArrayList<TL_ephemeral.EphemeralMessage> ephemeralMessages = null;
             for (TLRPC.Message message : messages) {
@@ -12248,6 +12424,8 @@ public class MessagesStorage extends BaseController {
         }
 
         boolean databaseInTransaction = false;
+        final SQLiteDatabase transactionDatabase = database;
+        Exception transactionException = null;
         SQLitePreparedStatement state_messages = null;
         SQLitePreparedStatement state_messages_topic = null;
         SQLitePreparedStatement state_messages_tags = null;
@@ -12301,7 +12479,10 @@ public class MessagesStorage extends BaseController {
             final long selfId = getUserConfig().getClientUserId();
             if (welcomeMessages) {
                 if (withTransaction) {
-                    database.beginTransaction();
+                    if (transactionDatabase.isInTransaction()) {
+                        throw new SQLiteException("putMessagesInternal cannot own an existing transaction");
+                    }
+                    transactionDatabase.beginTransaction();
                     databaseInTransaction = true;
                 }
 
@@ -12328,7 +12509,7 @@ public class MessagesStorage extends BaseController {
                     long dialogId = MessageObject.getDialogId(message);
 
                     if (dialogId != 0) {
-                        database.executeFast(String.format(Locale.ENGLISH, "DELETE FROM welcome_messages WHERE mid = %d AND dialog_id = %d", messageId, dialogId)).stepThis().dispose();
+                        executeMessageStatement(database, String.format(Locale.ENGLISH, "DELETE FROM welcome_messages WHERE mid = %d AND dialog_id = %d", messageId, dialogId));
                     }
 
                     long did = MessageObject.getDialogId(message);
@@ -12338,7 +12519,7 @@ public class MessagesStorage extends BaseController {
                     state_messages.bindInteger(4, message.date);
                     state_messages.bindByteBuffer(5, data);
                     state_messages.bindInteger(6, message.ttl);
-                    state_messages.step();
+                    stepMessageStatement(state_messages);
 
 //                    if (message.random_id != 0) {
 //                        state_randoms.requery();
@@ -12360,12 +12541,15 @@ public class MessagesStorage extends BaseController {
 //                state_randoms = null;
 
                 if (withTransaction) {
-                    database.commitTransaction();
+                    transactionDatabase.commitTransaction();
                     databaseInTransaction = false;
                 }
             } else if (scheduled) {
                 if (withTransaction) {
-                    database.beginTransaction();
+                    if (transactionDatabase.isInTransaction()) {
+                        throw new SQLiteException("putMessagesInternal cannot own an existing transaction");
+                    }
+                    transactionDatabase.beginTransaction();
                     databaseInTransaction = true;
                 }
 
@@ -12396,14 +12580,14 @@ public class MessagesStorage extends BaseController {
                     state_messages.bindInteger(4, message.date);
                     state_messages.bindByteBuffer(5, data);
                     state_messages.bindInteger(6, message.ttl);
-                    state_messages.step();
+                    stepMessageStatement(state_messages);
 
                     if (message.random_id != 0) {
                         state_randoms.requery();
                         state_randoms.bindLong(1, message.random_id);
                         state_randoms.bindInteger(2, messageId);
                         state_randoms.bindLong(3, message.dialog_id);
-                        state_randoms.step();
+                        stepMessageStatement(state_randoms);
                     }
 
                     data.reuse();
@@ -12418,7 +12602,7 @@ public class MessagesStorage extends BaseController {
                 state_randoms = null;
 
                 if (withTransaction) {
-                    database.commitTransaction();
+                    transactionDatabase.commitTransaction();
                     databaseInTransaction = false;
                 }
                 for (int a = 0, N = dialogsToUpdate.size(); a < N; a++) {
@@ -12426,7 +12610,10 @@ public class MessagesStorage extends BaseController {
                 }
             } else if (quickReplies) {
                 if (withTransaction) {
-                    database.beginTransaction();
+                    if (transactionDatabase.isInTransaction()) {
+                        throw new SQLiteException("putMessagesInternal cannot own an existing transaction");
+                    }
+                    transactionDatabase.beginTransaction();
                     databaseInTransaction = true;
                 }
 
@@ -12453,7 +12640,7 @@ public class MessagesStorage extends BaseController {
                     long topicId = MessageObject.getQuickReplyId(currentAccount, message);
 
                     if (topicId != 0) {
-                        database.executeFast(String.format(Locale.ENGLISH, "DELETE FROM quick_replies_messages WHERE mid = %d AND topic_id = %d", messageId, topicId)).stepThis().dispose();
+                        executeMessageStatement(database, String.format(Locale.ENGLISH, "DELETE FROM quick_replies_messages WHERE mid = %d AND topic_id = %d", messageId, topicId));
                     }
 
                     long did = MessageObject.getDialogId(message);
@@ -12463,7 +12650,7 @@ public class MessagesStorage extends BaseController {
                     state_messages.bindInteger(4, message.date);
                     state_messages.bindByteBuffer(5, data);
                     state_messages.bindInteger(6, message.ttl);
-                    state_messages.step();
+                    stepMessageStatement(state_messages);
 
 //                    if (message.random_id != 0) {
 //                        state_randoms.requery();
@@ -12485,7 +12672,7 @@ public class MessagesStorage extends BaseController {
 //                state_randoms = null;
 
                 if (withTransaction) {
-                    database.commitTransaction();
+                    transactionDatabase.commitTransaction();
                     databaseInTransaction = false;
                 }
                 for (int a = 0, N = dialogsToUpdate.size(); a < N; a++) {
@@ -12509,8 +12696,11 @@ public class MessagesStorage extends BaseController {
                     }
                 }
                 if (withTransaction) {
-                    database.beginTransaction();
-                    databaseInTransaction = false;
+                    if (transactionDatabase.isInTransaction()) {
+                        throw new SQLiteException("putMessagesInternal cannot own an existing transaction");
+                    }
+                    transactionDatabase.beginTransaction();
+                    databaseInTransaction = true;
                 }
                 LongSparseArray<TLRPC.Message> messagesMap = new LongSparseArray<>();
                 LongSparseIntArray messagesCounts = new LongSparseIntArray();
@@ -12560,7 +12750,8 @@ public class MessagesStorage extends BaseController {
                             && me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()
                             && message.message != null
                             && !message.message.isEmpty()) {
-                        me.s0nd3r.rustgram.core.RustEventDispatcher.indexMessageFts(currentAccount, message.dialog_id, messageId, message.date, message.message);
+                        me.s0nd3r.rustgram.core.RustEventDispatcher.indexMessageFts(currentAccount, message.dialog_id, messageId, message.date, message.message,
+                                storageGeneration);
                     }
                     long topicId = MessageObject.getTopicId(currentAccount, message, getForumTypeFlags(message.dialog_id));
 
@@ -12944,8 +13135,8 @@ public class MessagesStorage extends BaseController {
                             }
                             messagesString.append(mid);
                         }
-                        database.executeFast(String.format(Locale.US, "DELETE FROM media_v4 WHERE mid IN(%s) AND uid = %d", messagesString.toString(), dialogId)).stepThis().dispose();
-                        database.executeFast(String.format(Locale.US, "DELETE FROM media_topics WHERE mid IN(%s) AND uid = %d", messagesString.toString(), dialogId)).stepThis().dispose();
+                        executeMessageStatement(database, String.format(Locale.US, "DELETE FROM media_v4 WHERE mid IN(%s) AND uid = %d", messagesString.toString(), dialogId));
+                        executeMessageStatement(database, String.format(Locale.US, "DELETE FROM media_topics WHERE mid IN(%s) AND uid = %d", messagesString.toString(), dialogId));
                     }
                 }
 
@@ -13098,7 +13289,7 @@ public class MessagesStorage extends BaseController {
                         } else {
                             statement.bindInteger(pointer++, 0);
                         }
-                        statement.step();
+                        stepMessageStatement(statement);
 
                         if (repliesData != null) {
                             repliesData.reuse();
@@ -13111,13 +13302,13 @@ public class MessagesStorage extends BaseController {
                         }
 
                         if (dialogId == selfId) {
-                            database.executeFast(String.format(Locale.US, "DELETE FROM tag_message_id WHERE mid = %d", message.id)).stepThis().dispose();
+                            executeMessageStatement(database, String.format(Locale.US, "DELETE FROM tag_message_id WHERE mid = %d", message.id));
                             if (state_messages_tags == null) {
                                 state_messages_tags = database.executeFast("REPLACE INTO tag_message_id VALUES(?, ?, ?, ?)");
                             }
                             state_messages_tags.requery();
                             bindMessageTags(state_messages_tags, message);
-                            state_messages_tags.step();
+                            stepMessageStatement(state_messages_tags);
                         }
                     }
 
@@ -13126,7 +13317,7 @@ public class MessagesStorage extends BaseController {
                         state_randoms.bindLong(1, message.random_id);
                         state_randoms.bindInteger(2, messageId);
                         state_randoms.bindLong(3, message.dialog_id);
-                        state_randoms.step();
+                        stepMessageStatement(state_randoms);
                     }
 
                     if (MediaDataController.canAddMessageToMedia(message) && !MessageObject.isEphemeral(message)) {
@@ -13139,7 +13330,7 @@ public class MessagesStorage extends BaseController {
                         state_media.bindInteger(3, message.date);
                         state_media.bindInteger(4, MediaDataController.getMediaType(message));
                         state_media.bindByteBuffer(5, data);
-                        state_media.step();
+                        stepMessageStatement(state_media);
                         state_media = null;
 
                         if (topicId != 0) {
@@ -13153,7 +13344,7 @@ public class MessagesStorage extends BaseController {
                             state_media_topics.bindInteger(4, message.date);
                             state_media_topics.bindInteger(5, MediaDataController.getMediaType(message));
                             state_media_topics.bindByteBuffer(6, data);
-                            state_media_topics.step();
+                            stepMessageStatement(state_media_topics);
                         }
                     }
 
@@ -13166,7 +13357,7 @@ public class MessagesStorage extends BaseController {
                         state_tasks.bindLong(2, message.dialog_id);
                         state_tasks.bindInteger(3, message.date + message.ttl_period);
                         state_tasks.bindInteger(4, 0);
-                        state_tasks.step();
+                        stepMessageStatement(state_tasks);
                         minDeleteTime = Math.min(minDeleteTime, message.date + message.ttl_period);
                     }
 
@@ -13179,13 +13370,13 @@ public class MessagesStorage extends BaseController {
                         state_polls.bindInteger(1, messageId);
                         state_polls.bindLong(2, message.dialog_id);
                         state_polls.bindLong(3, mediaPoll.poll.id);
-                        state_polls.step();
+                        stepMessageStatement(state_polls);
                     } else if (message.media instanceof TLRPC.TL_messageMediaWebPage) {
                         state_webpage.requery();
                         state_webpage.bindLong(1, message.media.webpage.id);
                         state_webpage.bindInteger(2, messageId);
                         state_webpage.bindLong(3, message.dialog_id);
-                        state_webpage.step();
+                        stepMessageStatement(state_webpage);
                     }
                     data.reuse();
 
@@ -13256,7 +13447,7 @@ public class MessagesStorage extends BaseController {
                                 state_download.bindInteger(3, message.date);
                                 state_download.bindByteBuffer(4, data);
                                 state_download.bindString(5, "sent_" + (message.peer_id != null ? message.peer_id.channel_id : 0) + "_" + message.id + "_" + DialogObject.getPeerDialogId(message.peer_id) + "_" + messageObject.type + "_" + messageObject.getSize());
-                                state_download.step();
+                                stepMessageStatement(state_download);
                                 data.reuse();
                             }
                         }
@@ -13372,13 +13563,13 @@ public class MessagesStorage extends BaseController {
                             }
                             state_dialogs_update.bindInteger(5, old_mentions_count + mentions_count);
                             state_dialogs_update.bindLong(6, key);
-                            state_dialogs_update.step();
+                            stepMessageStatement(state_dialogs_update);
                         } else {
                             state_dialogs_update_without_message.requery();
                             state_dialogs_update_without_message.bindInteger(1, old_unread_count + unread_count);
                             state_dialogs_update_without_message.bindInteger(2, old_mentions_count + mentions_count);
                             state_dialogs_update_without_message.bindLong(3, key);
-                            state_dialogs_update_without_message.step();
+                            stepMessageStatement(state_dialogs_update_without_message);
                         }
                     } else {
                         state_dialogs_replace.requery();
@@ -13404,7 +13595,7 @@ public class MessagesStorage extends BaseController {
                         }
                         state_dialogs_replace.bindInteger(17, 0);
                         state_dialogs_replace.bindInteger(18, 0);
-                        state_dialogs_replace.step();
+                        stepMessageStatement(state_dialogs_replace);
                         unknownDialogsIds.put(key, true);
                     }
                 }
@@ -13491,7 +13682,7 @@ public class MessagesStorage extends BaseController {
                     state_topics_update.bindInteger(4, newTotalMessagesCount);
                     state_topics_update.bindLong(5, topicKey.dialogId);
                     state_topics_update.bindLong(6, topicKey.topicId);
-                    state_topics_update.step();
+                    stepMessageStatement(state_topics_update);
 
                     if (isForum(topicKey.dialogId, FORUM_TYPE_CHAT | FORUM_TYPE_BOT | FORUM_TYPE_DIRECT)) {
                         if (oldUnreadCount == 0 && newUnreadCount != 0) {
@@ -13545,7 +13736,7 @@ public class MessagesStorage extends BaseController {
                                 state_randoms.bindInteger(2, type);
                                 state_randoms.bindInteger(3, Math.max(0, count));
                                 state_randoms.bindInteger(4, old);
-                                state_randoms.step();
+                                stepMessageStatement(state_randoms);
                             }
                         }
                     }
@@ -13578,7 +13769,7 @@ public class MessagesStorage extends BaseController {
                                 state_randoms.bindInteger(3, type);
                                 state_randoms.bindInteger(4, Math.max(0, count));
                                 state_randoms.bindInteger(5, old);
-                                state_randoms.step();
+                                stepMessageStatement(state_randoms);
                             }
 
                             if (BuildVars.DEBUG_PRIVATE_VERSION) {
@@ -13592,7 +13783,7 @@ public class MessagesStorage extends BaseController {
                 }
 
                 if (withTransaction) {
-                    database.commitTransaction();
+                    transactionDatabase.commitTransaction();
                     databaseInTransaction = false;
                 }
                 updateFiltersReadCounter(newMessagesCounts, newMentionsCounts, false);
@@ -13615,11 +13806,20 @@ public class MessagesStorage extends BaseController {
                 }
             }
         } catch (Exception e) {
-            checkSQLException(e);
+            // Recovery may replace database, so hand the error off only after
+            // this connection's rollback and all statement/cursor cleanup.
+            transactionException = e;
         } finally {
             if (databaseInTransaction) {
-                if (database != null) {
-                    database.commitTransaction();
+                try {
+                    transactionDatabase.rollbackTransaction();
+                    databaseInTransaction = false;
+                } catch (Exception e) {
+                    if (transactionException == null) {
+                        transactionException = e;
+                    } else {
+                        transactionException.addSuppressed(e);
+                    }
                 }
             }
             if (state_messages != null) {
@@ -13665,9 +13865,12 @@ public class MessagesStorage extends BaseController {
                 state_topics_update.dispose();
             }
             if (cursor != null) {
-                cursor = null;
+                cursor.dispose();
             }
-            if (reportMessagesDelivery != null) {
+            if (transactionException != null) {
+                checkSQLException(transactionException);
+            }
+            if (transactionException == null && reportMessagesDelivery != null) {
                 final ArrayList<Pair<Long, Integer>> finalReportMessagesDelivery = reportMessagesDelivery;
                 AndroidUtilities.runOnUIThread(() -> {
                     for (Pair<Long, Integer> p : finalReportMessagesDelivery) {
@@ -13675,6 +13878,21 @@ public class MessagesStorage extends BaseController {
                     }
                 });
             }
+        }
+    }
+
+    private static void stepMessageStatement(SQLitePreparedStatement statement) throws SQLiteException {
+        if (statement.step() == -1) {
+            throw new SQLiteException("message batch statement busy");
+        }
+    }
+
+    private static void executeMessageStatement(SQLiteDatabase database, String sql) throws SQLiteException {
+        SQLitePreparedStatement statement = database.executeFast(sql);
+        try {
+            stepMessageStatement(statement);
+        } finally {
+            statement.dispose();
         }
     }
 
@@ -14247,7 +14465,8 @@ public class MessagesStorage extends BaseController {
             }
             TLRPC.TL_updates updates = new TLRPC.TL_updates();
             updates.updates.add(update);
-            Utilities.stageQueue.postRunnable(() -> getMessagesController().processUpdates(updates, false));
+            Utilities.stageQueue.postRunnable(me.s0nd3r.rustgram.core.RustEventDispatcher.bindStorageTask(currentAccount,
+                    () -> getMessagesController().processUpdates(updates, false)));
             try {
                 database.executeFast(String.format(Locale.US, "DELETE FROM randoms_v2 WHERE random_id = %d AND mid = %d AND uid = %d", randomId, _oldId, dialogId)).stepThis().dispose();
             } catch (Exception e) {
@@ -14548,6 +14767,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void updateUsersInternal(ArrayList<TLRPC.User> users, boolean onlyStatus, boolean withTransaction) {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         SQLitePreparedStatement state = null;
         try {
             if (onlyStatus) {
@@ -14562,7 +14782,8 @@ public class MessagesStorage extends BaseController {
                     state.bindInteger(1, st);
                     state.bindLong(2, user.id);
                     state.step();
-                    me.s0nd3r.rustgram.core.RustEventDispatcher.updateUserStatusL1(currentAccount, user.id, st);
+                    me.s0nd3r.rustgram.core.RustEventDispatcher.updateUserStatusL1(currentAccount, user.id, st,
+                            storageGeneration);
                 }
                 state.dispose();
                 state = null;
@@ -14893,6 +15114,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private ArrayList<Long> markMessagesAsDeletedInternal(long dialogId, ArrayList<Integer> messages, boolean deleteFiles, int mode, int threadMessageId, boolean fromRemote) {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         final boolean preserveRemote = fromRemote && mode == 0 && uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages();
         SQLiteCursor cursor = null;
         SQLitePreparedStatement state = null;
@@ -15020,7 +15242,8 @@ public class MessagesStorage extends BaseController {
                                         String mText = snapMsg.message != null ? snapMsg.message : "";
                                         String mediaKind = snapMsg.media != null ? snapMsg.media.getClass().getSimpleName() : "text";
                                         me.s0nd3r.rustgram.core.RustEventDispatcher.recordDeletedMessage(
-                                                currentAccount, did, mid, senderId, snapMsg.date, mText, mediaKind
+                                                currentAccount, storageGeneration,
+                                                did, mid, senderId, snapMsg.date, mText, mediaKind
                                         );
                                     }
                                 } catch (Throwable ignored) {
@@ -17737,6 +17960,7 @@ public class MessagesStorage extends BaseController {
     }
 
     private void putDialogsInternal(TLRPC.messages_Dialogs dialogs, int check) {
+        final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
         SQLitePreparedStatement state_messages = null;
         SQLitePreparedStatement state_dialogs = null;
         SQLitePreparedStatement state_media = null;
@@ -17998,7 +18222,8 @@ public class MessagesStorage extends BaseController {
                     int date = msg != null ? msg.date : (d instanceof TLRPC.TL_dialogCommunity ? d.last_message_date : 0);
                     batch.add(new me.s0nd3r.rustgram.core.CachedDialog(d.id, date, d.unread_count, d.top_message, new byte[0]));
                 }
-                me.s0nd3r.rustgram.core.RustEventDispatcher.cacheDialogsBatch(currentAccount, batch);
+                me.s0nd3r.rustgram.core.RustEventDispatcher.cacheDialogsBatch(currentAccount, batch,
+                        storageGeneration);
             }
         } catch (Exception e) {
             checkSQLException(e);

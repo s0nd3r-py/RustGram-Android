@@ -15,6 +15,8 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 #[cfg(target_os = "android")]
+use crate::jni_buffers::writable_direct_buffer;
+#[cfg(target_os = "android")]
 use jni::objects::{JByteArray, JByteBuffer, JClass, JShortArray, JString};
 #[cfg(target_os = "android")]
 use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring, JNI_FALSE};
@@ -448,7 +450,7 @@ pub(crate) fn get_waveform2_impl(pcm: &[i16]) -> Vec<u8> {
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_messenger_Utilities_aesIgeEncryption<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     buffer: JByteBuffer<'local>,
     key: JByteArray<'local>,
@@ -460,10 +462,7 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_aesIgeEncryption<'l
     if buffer.is_null() || key.is_null() || iv.is_null() || offset < 0 || length <= 0 {
         return;
     }
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return;
     };
     let start = offset as usize;
@@ -570,7 +569,7 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_pbkdf2<'local>(
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_messenger_Utilities_aesCtrDecryption<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     buffer: JByteBuffer<'local>,
     key: JByteArray<'local>,
@@ -581,10 +580,7 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_aesCtrDecryption<'l
     if buffer.is_null() || key.is_null() || iv.is_null() || offset < 0 || length <= 0 {
         return;
     }
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return;
     };
     let start = offset as usize;
@@ -696,7 +692,7 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_aesCbcEncryptionByt
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_messenger_Utilities_aesCbcEncryption<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     buffer: JByteBuffer<'local>,
     key: JByteArray<'local>,
@@ -708,10 +704,7 @@ pub extern "system" fn Java_org_telegram_messenger_Utilities_aesCbcEncryption<'l
     if buffer.is_null() || key.is_null() || iv.is_null() || offset < 0 || length <= 0 {
         return;
     }
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = writable_direct_buffer(&mut env, &buffer, 1) else {
         return;
     };
     let start = offset as usize;

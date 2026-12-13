@@ -3,15 +3,23 @@ package uz.unnarsx.cherrygram.preferences;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.view.View;
-import android.widget.TextView;
+import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.R;
+import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Cells.ChatMessageCell;
+import org.telegram.ui.Components.EditTextCaption;
+import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.SelectAnimatedEmojiDialog;
@@ -29,6 +37,7 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
     private Runnable previewTick;
     private RustTypingEffect previewTyping;
     private AlertDialog previewDialog;
+    private SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow statusPicker;
 
     @Override protected CharSequence getTitle() { return getString(R.string.RG_ChatEffects); }
 
@@ -37,16 +46,16 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(1, getString(R.string.RG_LocalPremium), getString(R.string.RG_LocalPremiumInfo))
                 .setChecked(RustChatEffectsConfig.localPremium()));
         if (RustChatEffectsConfig.localPremium()) {
-            items.add(UItem.asButton(2, getString(R.string.RG_LocalStatus), getString(R.string.RG_LocalOnly)));
+            items.add(SettingsHelper.asTextDetail(2, 0, getString(R.string.RG_LocalStatus), getString(R.string.RG_LocalOnly)));
             items.add(UItem.asButton(3, getString(R.string.RG_ClearLocalStatus)));
         }
         items.add(UItem.asShadow(getString(R.string.RG_PremiumLimits)));
         items.add(UItem.asHeader(getString(R.string.RG_TypingAnimation)));
-        items.add(UItem.asButton(4, getString(R.string.RG_TypingAnimation), typingNames()[RustChatEffectsConfig.typingStyle()]));
+        items.add(SettingsHelper.asTextDetail(4, 0, getString(R.string.RG_TypingAnimation), typingNames()[RustChatEffectsConfig.typingStyle()]));
         items.add(UItem.asButton(5, getString(R.string.RG_TypingPreview)));
         items.add(UItem.asShadow(getString(R.string.RG_TypingInfo)));
         items.add(UItem.asHeader(getString(R.string.RG_SendAnimation)));
-        items.add(UItem.asButton(6, getString(R.string.RG_SendAnimation), sendNames()[RustChatEffectsConfig.sendStyle()]));
+        items.add(SettingsHelper.asTextDetail(6, 0, getString(R.string.RG_SendAnimation), sendNames()[RustChatEffectsConfig.sendStyle()]));
         items.add(UItem.asButton(7, getString(R.string.RG_SendPreview)));
         items.add(UItem.asShadow(getString(R.string.RG_SendAnimationInfo)));
     }
@@ -56,21 +65,29 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
             RustChatEffectsConfig.setLocalPremium(!RustChatEffectsConfig.localPremium());
             refresh();
         } else if (item.id == 2) {
+            if (statusPicker != null) return;
+            View anchor = getHeader();
+            if (anchor == null || !anchor.isAttachedToWindow()) return;
             SelectAnimatedEmojiDialog picker = new SelectAnimatedEmojiDialog(this, getContext(), true, null,
                     SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS, resourcesProvider) {
                 @Override protected void onEmojiSelected(View v, Long id, org.telegram.tgnet.TLRPC.Document document,
                         org.telegram.tgnet.tl.TL_stars.TL_starGiftUnique gift, Integer until) {
                     if (gift != null) return;
                     RustChatEffectsConfig.setLocalStatus(RustChatEffectsEntry.this.currentAccount, id == null ? 0 : id);
-                    dismissCurrentDialog();
+                    if (statusPicker != null) statusPicker.dismiss();
                     refresh();
                 }
             };
             picker.includeHint = false;
-            picker.preload(SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS, currentAccount);
-            showDialog(new AlertDialog.Builder(getParentActivity(), resourcesProvider)
-                    .setTitle(getString(R.string.RG_LocalStatus)).setView(picker)
-                    .setPositiveButton(getString(R.string.Close), null).create());
+            long selected = RustChatEffectsConfig.localStatus(currentAccount);
+            picker.setSelected(selected == 0 ? null : selected);
+            statusPicker = new SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow(picker,
+                    LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT);
+            statusPicker.setOnDismissListener(() -> statusPicker = null);
+            // The built-in window sizes the grid and calls onShow/onDismiss. Embedding
+            // this animated picker in AlertDialog leaves its cells at zero scale.
+            statusPicker.showAsDropDown(anchor, AndroidUtilities.dp(8), 0, Gravity.TOP);
+            statusPicker.dimBehind();
         } else if (item.id == 3) {
             RustChatEffectsConfig.setLocalStatus(currentAccount, 0);
             refresh();
@@ -100,60 +117,97 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
         stopPreview();
         LinearLayout content = new LinearLayout(getContext());
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = AndroidUtilities.dp(24);
-        content.setPadding(pad, 0, pad, pad);
-        TextView label = new TextView(getContext());
-        label.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        label.setTextSize(18);
-        label.setPadding(0, pad, 0, pad);
-        content.addView(label);
+        int pad = AndroidUtilities.dp(8);
+        content.setPadding(pad, pad, pad, pad);
+        final EditTextCaption editor;
         if (typing) {
-            EditTextBoldCursor editor = new EditTextBoldCursor(getContext()) {
+            FrameLayout composer = new FrameLayout(getContext());
+            composer.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(22),
+                    getThemedColor(Theme.key_chat_messagePanelBackground)));
+            ImageView emoji = new ImageView(getContext());
+            emoji.setImageResource(R.drawable.input_smile);
+            emoji.setColorFilter(getThemedColor(Theme.key_chat_messagePanelIcons));
+            emoji.setScaleType(ImageView.ScaleType.CENTER);
+            emoji.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            composer.addView(emoji, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.BOTTOM));
+            editor = new EditTextCaption(getContext(), resourcesProvider) {
                 @Override protected void onDraw(android.graphics.Canvas canvas) {
                     if (previewTyping != null) previewTyping.draw(canvas, () -> super.onDraw(canvas));
                     else super.onDraw(canvas);
                 }
             };
-            editor.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-            editor.setHintTextColor(getThemedColor(Theme.key_windowBackgroundWhiteHintText));
+            editor.setTextColor(getThemedColor(Theme.key_chat_messagePanelText));
+            editor.setHintTextColor(getThemedColor(Theme.key_chat_messagePanelHint));
+            editor.setCursorColor(getThemedColor(Theme.key_chat_messagePanelCursor));
             editor.setTextSize(18);
+            editor.setBackground(null);
+            editor.setIncludeFontPadding(false);
+            editor.setSingleLine(false);
+            editor.setMaxLines(6);
+            editor.setGravity(Gravity.BOTTOM);
+            editor.setPadding(0, AndroidUtilities.dp(9), 0, AndroidUtilities.dp(10));
+            editor.setInputType(editor.getInputType() | EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES | EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE);
+            editor.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
             editor.setHint(getString(R.string.RG_TypeHere));
             previewTyping = new RustTypingEffect(editor);
             editor.addTextChangedListener(new android.text.TextWatcher() {
-                public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                    if (previewTyping != null) previewTyping.beforeChanged(s, start, count, after);
+                }
                 public void onTextChanged(CharSequence s, int start, int before, int count) {
                     if (previewTyping != null) previewTyping.inserted(start, before, count);
                 }
                 public void afterTextChanged(android.text.Editable s) {}
             });
-            content.addView(editor);
-            label.setText(typingNames()[RustChatEffectsConfig.typingStyle()]);
+            composer.addView(editor, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.BOTTOM, 48, 0, 16, 0));
+            content.addView(composer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         } else {
+            editor = null;
+            ChatMessageCell bubble = new ChatMessageCell(getContext(), currentAccount, false, null, resourcesProvider) {
+                @Override public int getParentWidth() {
+                    return getMeasuredWidth() > 0 ? getMeasuredWidth() : super.getParentWidth();
+                }
+            };
+            content.addView(bubble, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             final int style = RustChatEffectsConfig.sendStyle();
             previewTick = new Runnable() {
                 int frame;
                 public void run() {
-                    label.setText(RustTextFrames.frame(getString(R.string.RG_EffectSample), style, frame++));
-                    if (frame <= RustTextFrames.TRANSIENT_FRAMES && RustTypingEffect.motionAllowed(getContext())) {
+                    boolean animate = style != 0 && RustTypingEffect.motionAllowed(getContext());
+                    TLRPC.TL_message sample = new TLRPC.TL_message();
+                    sample.id = 1;
+                    sample.out = true;
+                    sample.flags = 257;
+                    sample.date = (int) (System.currentTimeMillis() / 1000);
+                    sample.from_id = new TLRPC.TL_peerUser();
+                    sample.from_id.user_id = UserConfig.getInstance(currentAccount).getClientUserId();
+                    sample.peer_id = sample.from_id;
+                    sample.media = new TLRPC.TL_messageMediaEmpty();
+                    sample.message = RustTextFrames.frame(getString(R.string.RG_EffectSample), style,
+                            animate ? frame++ : RustTextFrames.TRANSIENT_FRAMES);
+                    bubble.setMessageObject(new MessageObject(currentAccount, sample, true, false), null, false, false, false);
+                    if (animate && frame <= RustTextFrames.TRANSIENT_FRAMES) {
                         AndroidUtilities.runOnUIThread(this, 2000);
                     }
                 }
             };
-            if (RustTypingEffect.motionAllowed(getContext())) previewTick.run();
-            else label.setText(getString(R.string.RG_EffectSample));
+            previewTick.run();
         }
         previewDialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider)
                 .setTitle(getString(typing ? R.string.RG_TypingPreview : R.string.RG_SendPreview))
                 .setView(content).setPositiveButton(getString(R.string.Close), null).create();
+        previewDialog.setFocusable(typing);
         if (showDialog(previewDialog, dialog -> stopPreview()) == null) stopPreview();
+        else if (editor != null) editor.setWindowView(previewDialog.getWindow().getDecorView());
     }
 
     private void stopPreview() {
         if (previewTick != null) { AndroidUtilities.cancelRunOnUIThread(previewTick); previewTick = null; }
         if (previewTyping != null) { previewTyping.stop(); previewTyping = null; }
     }
-    @Override public void onPause() { super.onPause(); stopPreview(); if (previewDialog != null) previewDialog.dismiss(); }
-    @Override public void onFragmentDestroy() { stopPreview(); super.onFragmentDestroy(); }
+    @Override public void onPause() { super.onPause(); stopPreview(); if (previewDialog != null) previewDialog.dismiss(); if (statusPicker != null) statusPicker.dismiss(); }
+    @Override public void onFragmentDestroy() { stopPreview(); if (statusPicker != null) statusPicker.dismiss(); super.onFragmentDestroy(); }
 
     private String[] typingNames() {
         return new String[]{getString(R.string.RG_EffectOff), getString(R.string.RG_TypeSoftFade),

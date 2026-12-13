@@ -1186,9 +1186,15 @@ mod regression_tests {
 
     #[tokio::test]
     async fn reply_is_received_while_large_upload_is_backpressured() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // Restrict the peer's receive window rather than relying on a platform's
+        // default socket buffers to backpressure eight queued megabyte packets.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(1024).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(1).unwrap();
         let address = listener.local_addr().unwrap();
         let (release_tx, release_rx) = oneshot::channel::<()>();
+        let (ready_tx, ready_rx) = oneshot::channel::<()>();
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut init = [0; 64];
@@ -1201,12 +1207,14 @@ mod regression_tests {
             let mut reply = [1, b'P', b'O', b'N', b'G'];
             cipher.apply_keystream(&mut reply);
             socket.write_all(&reply).await.unwrap();
+            let _ = ready_tx.send(());
             // Stop reading: the upload cannot finish until the reply is dispatched.
             let _ = release_rx.await;
         });
         let params = ConnectParams {
             dc_id: 2,
-            connection_type: ConnectionType::Generic,
+            // Media sockets use a bounded 256 KiB send buffer, below the packet.
+            connection_type: ConnectionType::Download,
             connection_num: 0,
             generation: 1,
             target_ip: "127.0.0.1".into(),
@@ -1220,16 +1228,14 @@ mod regression_tests {
         };
         let (events_tx, mut events_rx) = mpsc::channel(64);
         let (packets_tx, packets_rx) = mpsc::channel(16);
-        for _ in 0..8 {
-            packets_tx
-                .send(OutboundPacket {
-                    data: make_packet_buffer(&vec![0; 1024 * 1024]),
-                    report_ack: false,
-                    encrypted_mtproto: true,
-                })
-                .await
-                .unwrap();
-        }
+        packets_tx
+            .send(OutboundPacket {
+                data: make_packet_buffer(&vec![0; 1024 * 1024]),
+                report_ack: false,
+                encrypted_mtproto: true,
+            })
+            .await
+            .unwrap();
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let task = tokio::spawn(run_connection_task(
             params,
@@ -1237,20 +1243,32 @@ mod regression_tests {
             packets_rx,
             cancel_rx,
         ));
-        let received = tokio::time::timeout(Duration::from_secs(5), async {
-            while let Some(event) = events_rx.recv().await {
-                if let ConnectionEvent::Packet { buffer, .. } = event {
-                    assert_eq!(buffer.as_bytes(), b"PONG");
-                    return true;
+        // Start the latency deadline after the first encryption/connect work.
+        // There is only one batch, so debug AES on a single-thread Android host
+        // cannot consume this deadline while encoding additional queued uploads.
+        let setup = tokio::time::timeout(Duration::from_secs(30), ready_rx).await;
+        let received = if matches!(setup, Ok(Ok(()))) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(event) = events_rx.recv().await {
+                    if let ConnectionEvent::Packet { buffer, .. } = event {
+                        assert_eq!(buffer.as_bytes(), b"PONG");
+                        return true;
+                    }
                 }
-            }
-            false
-        })
-        .await;
+                false
+            })
+            .await
+        } else {
+            // Release and join both tasks on setup failure as well.
+            Ok(false)
+        };
         let _ = cancel_tx.send(true);
         let _ = release_tx.send(());
-        task.await.unwrap();
-        server.await.unwrap();
+        task.abort();
+        server.abort();
+        let _ = task.await;
+        let _ = server.await;
+        assert!(matches!(setup, Ok(Ok(()))), "upload test setup did not reach the reply handshake");
         assert!(received.expect("upload must not block reading the reply"));
     }
 }

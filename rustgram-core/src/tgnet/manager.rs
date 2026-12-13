@@ -6,8 +6,8 @@
 //! `getCurrentDatacenterId`, `getCurrentAuthKeyId`, `isTestBackend`) read lock-free atomics.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rand::RngCore;
@@ -163,6 +163,7 @@ enum ManagerCmd {
     SetDelegate(Arc<dyn ConnectionsManagerDelegate>),
     Init(InitParams),
     SendJavaRequest {
+        request_generation: u64,
         object_bytes: Vec<u8>,
         flags: u32,
         datacenter_id: u32,
@@ -178,6 +179,7 @@ enum ManagerCmd {
     CleanUp {
         reset_keys: bool,
         datacenter_id: i32,
+        request_generation: Option<u64>,
     },
     CancelRequestsForGuid(i32),
     BindRequestToGuid {
@@ -254,12 +256,21 @@ type TaggedSocketEvent = TaggedConnectionEvent;
 const ACTOR_CMD_CAPACITY: usize = 1024;
 const ACTOR_SOCK_CAPACITY: usize = 1024;
 
+#[derive(Default)]
+struct CommandAdmission {
+    overflow: VecDeque<ManagerCmd>,
+    draining: bool,
+    pending_sends: HashSet<i32>,
+}
+
 /// Public thread-safe handle to a per-account async `ConnectionsManager` actor.
 pub struct ConnectionsManagerHandle {
     pub instance_num: i32,
     pub snapshot: Arc<AtomicManagerSnapshot>,
     last_request_token: AtomicI32,
     last_ping_proxy_id: AtomicI32,
+    request_generation: Arc<AtomicU64>,
+    admission: Arc<Mutex<CommandAdmission>>,
     cmd_tx: mpsc::Sender<ManagerCmd>,
 }
 
@@ -283,9 +294,14 @@ impl ConnectionsManagerHandle {
         let (cmd_tx, cmd_rx) = mpsc::channel(ACTOR_CMD_CAPACITY);
         let (sock_tx, sock_rx) = mpsc::channel(ACTOR_SOCK_CAPACITY);
         let actor_snap = Arc::clone(&snapshot);
+        let request_generation = Arc::new(AtomicU64::new(0));
+        let actor_request_generation = Arc::clone(&request_generation);
+        let admission = Arc::new(Mutex::new(CommandAdmission::default()));
+        let actor_admission = Arc::clone(&admission);
 
         tgnet_runtime().spawn(async move {
-            let mut actor = ConnectionsManagerActor::new(instance_num, actor_snap, sock_tx);
+            let mut actor = ConnectionsManagerActor::new(
+                instance_num, actor_snap, sock_tx, actor_request_generation, actor_admission);
             actor.run(cmd_rx, sock_rx).await;
         });
 
@@ -294,18 +310,62 @@ impl ConnectionsManagerHandle {
             snapshot,
             last_request_token: AtomicI32::new(50_000_000),
             last_ping_proxy_id: AtomicI32::new(2_000_000),
+            request_generation,
+            admission,
             cmd_tx,
         })
     }
 
     #[inline]
     fn send_cmd(&self, cmd: ManagerCmd) {
-        if let Err(mpsc::error::TrySendError::Full(cmd)) = self.cmd_tx.try_send(cmd) {
-            let tx = self.cmd_tx.clone();
-            tgnet_runtime().spawn(async move {
-                let _ = tx.send(cmd).await;
-            });
+        let mut admission = self.admission.lock().unwrap();
+        self.send_cmd_locked(cmd, &mut admission);
+    }
+
+    fn send_cmd_locked(&self, cmd: ManagerCmd, admission: &mut CommandAdmission) {
+        let cmd = if admission.draining {
+            cmd
+        } else {
+            match self.cmd_tx.try_send(cmd) {
+                Ok(()) => return,
+                Err(mpsc::error::TrySendError::Full(cmd)) => cmd,
+                Err(mpsc::error::TrySendError::Closed(cmd)) => {
+                    if let ManagerCmd::SendJavaRequest { request_token, .. } = cmd {
+                        admission.pending_sends.remove(&request_token);
+                    }
+                    return;
+                }
+            }
+        };
+        admission.overflow.push_back(cmd);
+        if admission.draining {
+            return;
         }
+        admission.draining = true;
+        let tx = self.cmd_tx.clone();
+        let shared = Arc::clone(&self.admission);
+        // One FIFO drain preserves lifecycle order through channel saturation.
+        tgnet_runtime().spawn(async move {
+            loop {
+                let cmd = {
+                    let mut state = shared.lock().unwrap();
+                    match state.overflow.pop_front() {
+                        Some(cmd) => cmd,
+                        None => {
+                            state.draining = false;
+                            break;
+                        }
+                    }
+                };
+                if tx.send(cmd).await.is_err() {
+                    let mut state = shared.lock().unwrap();
+                    state.overflow.clear();
+                    state.pending_sends.clear();
+                    state.draining = false;
+                    break;
+                }
+            }
+        });
     }
 
     pub fn current_time_millis(&self) -> i64 {
@@ -369,7 +429,10 @@ impl ConnectionsManagerHandle {
         if request_token == 0 {
             request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
         }
-        self.send_cmd(ManagerCmd::SendJavaRequest {
+        let mut admission = self.admission.lock().unwrap();
+        admission.pending_sends.insert(request_token);
+        self.send_cmd_locked(ManagerCmd::SendJavaRequest {
+            request_generation: self.request_generation.load(Ordering::Acquire),
             object_bytes,
             flags,
             datacenter_id,
@@ -377,7 +440,7 @@ impl ConnectionsManagerHandle {
             immediate,
             request_token,
             download_size,
-        });
+        }, &mut admission);
         request_token
     }
 
@@ -391,10 +454,15 @@ impl ConnectionsManagerHandle {
     }
 
     pub fn clean_up(&self, reset_keys: bool, datacenter_id: i32) {
-        self.send_cmd(ManagerCmd::CleanUp {
+        let mut admission = self.admission.lock().unwrap();
+        // Reserve the boundary before returning to Java or accepting a fresh send.
+        let request_generation = (datacenter_id == -1).then(||
+            self.request_generation.fetch_add(1, Ordering::AcqRel).wrapping_add(1));
+        self.send_cmd_locked(ManagerCmd::CleanUp {
             reset_keys,
             datacenter_id,
-        });
+            request_generation,
+        }, &mut admission);
     }
 
     pub fn cancel_requests_for_guid(&self, guid: i32) {
@@ -561,6 +629,9 @@ impl ConnectionsManagerHandle {
 struct ConnectionsManagerActor {
     instance_num: i32,
     snapshot: Arc<AtomicManagerSnapshot>,
+    request_generation: Arc<AtomicU64>,
+    active_request_generation: u64,
+    admission: Arc<Mutex<CommandAdmission>>,
     sock_tx: mpsc::Sender<TaggedSocketEvent>,
     delegate: Option<Arc<dyn ConnectionsManagerDelegate>>,
 
@@ -664,10 +735,15 @@ impl ConnectionsManagerActor {
         instance_num: i32,
         snapshot: Arc<AtomicManagerSnapshot>,
         sock_tx: mpsc::Sender<TaggedSocketEvent>,
+        request_generation: Arc<AtomicU64>,
+        admission: Arc<Mutex<CommandAdmission>>,
     ) -> Self {
         Self {
             instance_num,
             snapshot,
+            request_generation,
+            active_request_generation: 0,
+            admission,
             sock_tx,
             delegate: None,
             initialized: false,
@@ -883,6 +959,7 @@ impl ConnectionsManagerActor {
             ManagerCmd::SetDelegate(d) => self.delegate = Some(d),
             ManagerCmd::Init(p) => self.init(p),
             ManagerCmd::SendJavaRequest {
+                request_generation,
                 object_bytes,
                 flags,
                 datacenter_id,
@@ -891,6 +968,26 @@ impl ConnectionsManagerActor {
                 request_token,
                 download_size,
             } => {
+                self.admission.lock().unwrap().pending_sends.remove(&request_token);
+                if self.tokens_to_be_cancelled.remove(&request_token) {
+                    self.remove_request_from_guid(request_token);
+                    if let Some(ref d) = self.delegate {
+                        d.on_request_clear(self.instance_num, request_token, true);
+                    }
+                    return;
+                }
+                // Overflow delivery may cross a full cleanup. Complete old
+                // login-required commands instead of admitting them to a new user.
+                if request_generation != self.active_request_generation
+                    && (flags & request_flag::WITHOUT_LOGIN) == 0
+                {
+                    self.remove_request_from_guid(request_token);
+                    if let Some(ref d) = self.delegate {
+                        d.on_request_complete(self.instance_num, request_token, None,
+                            -1000, Some(""), 0, 0, 0, self.resolve_dc_id(datacenter_id) as i32);
+                    }
+                    return;
+                }
                 self.enqueue_request(
                     RpcPayload::ApiRaw(object_bytes),
                     RequestCallback::Java {
@@ -916,7 +1013,8 @@ impl ConnectionsManagerActor {
             ManagerCmd::CleanUp {
                 reset_keys,
                 datacenter_id,
-            } => self.clean_up(reset_keys, datacenter_id),
+                request_generation,
+            } => self.clean_up_generation(reset_keys, datacenter_id, request_generation),
             ManagerCmd::CancelRequestsForGuid(guid) => self.cancel_requests_for_guid(guid),
             ManagerCmd::BindRequestToGuid {
                 request_token,
@@ -1356,6 +1454,9 @@ impl ConnectionsManagerActor {
 
     fn on_periodic_tick(&mut self) {
         let now = self.now_monotonic_millis();
+        // Retention ends even while paused or without a usable current-DC key,
+        // when the normal request-queue drain is skipped below.
+        self.expire_cancelled_requests((now / 1000) as i32);
 
         // Check reconnect timers & handshake resends across DCs.
         let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
@@ -3200,7 +3301,24 @@ impl ConnectionsManagerActor {
                 }
             }
 
-            if !discard_response {
+            if !discard_response && code == 401
+                && !err_text.contains("SESSION_PASSWORD_NEEDED")
+                && dc_id != self.current_datacenter_id
+                && dc_id != self.moving_to_datacenter_id
+            {
+                // Authorization recovery retains the original Java callback.
+                // Classify it before any terminal completion is delivered.
+                discard_response = true;
+                req.retry_count = 0;
+                if (req.connection_type_raw & (ConnectionType::Download as u32 | ConnectionType::Upload as u32)) != 0 {
+                    retry_requests_from_dc = Some((req.connection_type_raw, dc_id));
+                }
+                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
+                    dc.authorized = false;
+                    dc.exporting_authorization = false;
+                }
+                self.save_config();
+            } else if !discard_response {
                 if let Some(ref kind) = req_internal_kind {
                     match kind {
                         InternalRequestKind::AuthExportAuthorization(target_dc_id) => {
@@ -3257,17 +3375,6 @@ impl ConnectionsManagerActor {
                             need_logout = true;
                             cleanup_target = Some((false, -1));
                         }
-                    } else {
-                        discard_response = true;
-                        req.retry_count = 0;
-                        if (req.connection_type_raw & (ConnectionType::Download as u32 | ConnectionType::Upload as u32)) != 0 {
-                            retry_requests_from_dc = Some((req.connection_type_raw, dc_id));
-                        }
-                        if let Some(dc) = self.datacenters.get_mut(&dc_id) {
-                            dc.authorized = false;
-                            dc.exporting_authorization = false;
-                        }
-                        self.save_config();
                     }
                 } else if self.current_user_id == 0 && code == 406 && err_text.contains("AUTH_KEY_DUPLICATED") {
                     cleanup_target = Some((true, dc_id as i32));
@@ -3586,6 +3693,12 @@ impl ConnectionsManagerActor {
         _on_cancel: Option<()>,
     ) {
         if self.tokens_to_be_cancelled.remove(&request_token) {
+            self.remove_request_from_guid(request_token);
+            if matches!(callback, RequestCallback::Java { .. }) {
+                if let Some(ref d) = self.delegate {
+                    d.on_request_clear(self.instance_num, request_token, true);
+                }
+            }
             return;
         }
         let mut req = Request::new(
@@ -4063,6 +4176,8 @@ impl ConnectionsManagerActor {
             let item = self.running_requests.remove(idx);
             if do_requeue {
                 self.requests_queue.push(item);
+            } else if item.cancelled {
+                self.clear_cancelled_request(item);
             }
         }
 
@@ -4083,6 +4198,7 @@ impl ConnectionsManagerActor {
         let old_queue = std::mem::take(&mut self.requests_queue);
         for mut req in old_queue {
             if req.cancelled {
+                self.clear_cancelled_request(req);
                 continue;
             }
             if has_invoke_wait_message
@@ -4992,28 +5108,21 @@ impl ConnectionsManagerActor {
         notify_server: bool,
         remove_guid: bool,
     ) -> bool {
-        if !self.tokens_to_be_cancelled.is_empty()
-            && (self.connection_state != ConnectionState::WaitingForNetwork
-                || self.tokens_to_be_cancelled.len() > 5000)
-        {
-            self.tokens_to_be_cancelled.clear();
-        }
+        let now = (self.now_monotonic_millis() / 1000) as i32;
         if let Some(pos) = self.requests_queue.iter().position(|r| {
             (token != 0 && r.request_token == token) || (msg_id != 0 && r.responds_to_message_id(msg_id))
         }) {
-            self.requests_queue.remove(pos);
-            if remove_guid {
-                self.remove_request_from_guid(token);
-            }
+            let mut request = self.requests_queue.remove(pos);
+            request.mark_cancelled(now);
+            self.clear_cancelled_request(request);
             return true;
         }
         if let Some(pos) = self.waiting_login_requests.iter().position(|r| {
             (token != 0 && r.request_token == token) || (msg_id != 0 && r.responds_to_message_id(msg_id))
         }) {
-            self.waiting_login_requests.remove(pos);
-            if remove_guid {
-                self.remove_request_from_guid(token);
-            }
+            let mut request = self.waiting_login_requests.remove(pos);
+            request.mark_cancelled(now);
+            self.clear_cancelled_request(request);
             return true;
         }
         if let Some(pos) = self.running_requests.iter().position(|r| {
@@ -5023,9 +5132,10 @@ impl ConnectionsManagerActor {
             let req_mid = self.running_requests[pos].message_id;
             let req_dc = self.running_requests[pos].datacenter_id;
             let req_ct = self.running_requests[pos].connection_type_raw;
-            self.running_requests[pos].cancelled = true;
+            self.running_requests[pos].mark_cancelled(now);
             if !listen_after {
-                self.running_requests.remove(pos);
+                let request = self.running_requests.remove(pos);
+                self.clear_cancelled_request(request);
             }
             if notify_server {
                 let tok = self.alloc_internal_token();
@@ -5049,10 +5159,41 @@ impl ConnectionsManagerActor {
             }
             return true;
         }
-        if token != 0 && self.connection_state == ConnectionState::WaitingForNetwork {
+        if token != 0 && self.admission.lock().unwrap().pending_sends.contains(&token) {
+            // A saturated channel may delay admission even while connected.
+            // Retain only tokens with an actual outstanding send command.
             self.tokens_to_be_cancelled.insert(token);
         }
         false
+    }
+
+    fn clear_cancelled_request(&mut self, mut request: Request) {
+        let token = request.request_token;
+        self.remove_request_from_guid(token);
+        self.quick_ack_to_req_ids.retain(|_, tokens| {
+            tokens.retain(|&pending| pending != token);
+            !tokens.is_empty()
+        });
+        if !request.completed_sent && !request.disable_clear_callback
+            && matches!(&request.callback, RequestCallback::Java { .. })
+        {
+            if let Some(ref d) = self.delegate {
+                d.on_request_clear(self.instance_num, token, true);
+            }
+        }
+        if let Some(on_cancel_done) = request.on_cancel_done.take() {
+            on_cancel_done();
+        }
+    }
+
+    fn expire_cancelled_requests(&mut self, now: i32) {
+        for idx in (0..self.running_requests.len()).rev() {
+            let request = &self.running_requests[idx];
+            if request.cancelled && request.do_not_clear_on_drop && now > request.clear_after {
+                let request = self.running_requests.remove(idx);
+                self.clear_cancelled_request(request);
+            }
+        }
     }
 
     fn fail_not_running_request(&mut self, token: i32) {
@@ -5079,11 +5220,24 @@ impl ConnectionsManagerActor {
     }
 
     fn clean_up(&mut self, reset_keys: bool, target_dc_id: i32) {
+        self.clean_up_generation(reset_keys, target_dc_id, None);
+    }
+
+    fn clean_up_generation(&mut self, reset_keys: bool, target_dc_id: i32, generation: Option<u64>) {
+        if target_dc_id == -1 {
+            let admission = self.admission.lock().unwrap();
+            // Handle cleanup carries its reserved epoch; RPC-triggered cleanup
+            // reserves one here. An older queued cleanup cannot rewind it.
+            let generation = generation.unwrap_or_else(||
+                self.request_generation.fetch_add(1, Ordering::AcqRel).wrapping_add(1));
+            self.active_request_generation = self.active_request_generation.max(generation);
+            self.tokens_to_be_cancelled.retain(|token| admission.pending_sends.contains(token));
+        }
         let mut fail_list = Vec::new();
         let cur_dc = self.current_datacenter_id;
-        for queue in [&mut self.requests_queue, &mut self.running_requests] {
+        for queue in [&mut self.waiting_login_requests, &mut self.requests_queue, &mut self.running_requests] {
             let drained = std::mem::take(queue);
-            for mut r in drained {
+            for r in drained {
                 let dc_id = if r.datacenter_id == DEFAULT_DATACENTER_ID {
                     cur_dc
                 } else {
@@ -5094,23 +5248,27 @@ impl ConnectionsManagerActor {
                 {
                     queue.push(r);
                 } else {
-                    r.completed_sent = true;
-                    fail_list.push((r.request_token, r.message_id, dc_id as i32, r.callback));
+                    fail_list.push((r, dc_id as i32));
                 }
             }
         }
-        for (tok, mid, dc_id, cb) in fail_list {
-            if let RequestCallback::Java { on_complete: true, .. } = cb {
+        for (r, dc_id) in fail_list {
+            self.remove_request_from_guid(r.request_token);
+            if r.cancelled {
+                self.clear_cancelled_request(r);
+                continue;
+            }
+            if !r.completed_sent && matches!(&r.callback, RequestCallback::Java { on_complete: true, .. }) {
                 if let Some(ref d) = self.delegate {
                     d.on_request_complete(
                         self.instance_num,
-                        tok,
+                        r.request_token,
                         None,
                         -1000,
                         Some(""),
                         0,
                         0,
-                        mid,
+                        r.message_id,
                         dc_id,
                     );
                 }
@@ -5578,6 +5736,551 @@ mod container_tests {
 }
 
 #[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    use super::super::connection::OutboundPacket;
+    use super::super::mtproto_scheme::TlRpcError;
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    struct Completion {
+        token: i32,
+        code: i32,
+        dc: i32,
+        response: Option<Vec<u8>>,
+    }
+
+    #[derive(Default)]
+    struct RecordingDelegate {
+        completions: Mutex<Vec<Completion>>,
+        clears: Mutex<Vec<(i32, bool)>>,
+        logouts: AtomicI32,
+    }
+
+    impl ConnectionsManagerDelegate for RecordingDelegate {
+        fn on_update(&self, _: i32) {}
+        fn on_session_created(&self, _: i32) {}
+        fn on_connection_state_changed(&self, _: ConnectionState, _: i32) {}
+        fn on_unparsed_message_received(&self, _: i64, _: PooledBuffer, _: u32, _: i32) {}
+        fn on_logout(&self, _: i32) { self.logouts.fetch_add(1, Ordering::Relaxed); }
+        fn on_update_config(&self, _: &TlConfig, _: i32) {}
+        fn on_internal_push_received(&self, _: i32) {}
+        fn on_bytes_sent(&self, _: i32, _: i32, _: i32) {}
+        fn on_bytes_received(&self, _: i32, _: i32, _: i32) {}
+        fn on_request_new_server_ip_and_port(&self, _: i32, _: i32) {}
+        fn on_proxy_error(&self, _: i32) {}
+        fn get_host_by_name(&self, _: &str, _: i32, _: i64) {}
+        fn get_init_flags(&self, _: i32) -> i32 { 0 }
+        fn on_premium_flood_wait(&self, _: i32, _: i32, _: bool) {}
+        fn on_integrity_check_classic(&self, _: i32, _: i32, _: &str, _: &str) {}
+        fn on_captcha_check(&self, _: i32, _: i32, _: i32, _: &str, _: &str) {}
+        fn on_request_complete(&self, _: i32, token: i32, response: Option<PooledBuffer>,
+            code: i32, _: Option<&str>, _: i32, _: i64, _: i64, dc: i32) {
+            self.completions.lock().unwrap().push(Completion {
+                token, code, dc, response: response.map(|b| b.as_bytes().to_vec()),
+            });
+        }
+        fn on_request_quick_ack(&self, _: i32, _: i32) {}
+        fn on_request_write_to_socket(&self, _: i32, _: i32) {}
+        fn on_request_clear(&self, _: i32, token: i32, cancelled: bool) {
+            self.clears.lock().unwrap().push((token, cancelled));
+        }
+        fn on_proxy_check_result(&self, _: u64, _: i64) {}
+    }
+
+    struct Fixture {
+        actor: ConnectionsManagerActor,
+        delegate: Arc<RecordingDelegate>,
+        handle: ConnectionsManagerHandle,
+        commands: mpsc::Receiver<ManagerCmd>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let snapshot = Arc::new(AtomicManagerSnapshot::default());
+            let request_generation = Arc::new(AtomicU64::new(0));
+            let admission = Arc::new(Mutex::new(CommandAdmission::default()));
+            let (socket_tx, _) = mpsc::channel(16);
+            let (cmd_tx, commands) = mpsc::channel(16);
+            let mut actor = ConnectionsManagerActor::new(0, Arc::clone(&snapshot), socket_tx,
+                Arc::clone(&request_generation), Arc::clone(&admission));
+            let delegate = Arc::new(RecordingDelegate::default());
+            actor.delegate = Some(delegate.clone());
+            actor.current_datacenter_id = 2;
+            // No actor task, configured addresses, persistence, or real sockets.
+            actor.network_available = false;
+            actor.push_connection_enabled = false;
+            actor.updating_dc_settings = true;
+            Self {
+                actor, delegate, commands,
+                handle: ConnectionsManagerHandle {
+                    instance_num: 0, snapshot, request_generation, admission,
+                    last_request_token: AtomicI32::new(50_000_000),
+                    last_ping_proxy_id: AtomicI32::new(2_000_000), cmd_tx,
+                },
+            }
+        }
+
+        fn command(&mut self, token: i32, flags: u32, dc: u32) -> ManagerCmd {
+            self.handle.send_java_request(TlBool::TRUE_CONSTRUCTOR.to_le_bytes().to_vec(),
+                flags, dc, ConnectionType::Generic as u32, false, token, 0);
+            self.commands.try_recv().unwrap()
+        }
+
+        fn admit(&mut self, token: i32, flags: u32, dc: u32) {
+            let command = self.command(token, flags, dc);
+            self.actor.handle_cmd(command);
+        }
+
+        fn bind(&mut self, token: i32) {
+            self.actor.handle_cmd(ManagerCmd::BindRequestToGuid { request_token: token, guid: 99 });
+        }
+
+        fn completions(&self) -> Vec<Completion> {
+            self.delegate.completions.lock().unwrap().clone()
+        }
+    }
+
+    fn running_request(token: i32, flags: u32, dc: u32) -> Request {
+        let mut request = Request::new(0, token, ConnectionType::Generic as u32, flags, dc, 0,
+            RpcPayload::ApiRaw(TlBool::TRUE_CONSTRUCTOR.to_le_bytes().to_vec()),
+            RequestCallback::Java { on_complete: true, on_quick_ack: false, on_write_to_socket: false });
+        request.message_id = 101;
+        request.connection_token = 42;
+        request
+    }
+
+    fn ready_dc(actor: &mut ConnectionsManagerActor, id: u32, ct: ConnectionType) -> mpsc::Receiver<OutboundPacket> {
+        let mut dc = Datacenter::new(0, id, "");
+        dc.auth_key_temp = Some(vec![0x5a; 256]);
+        dc.auth_key_temp_id = 123;
+        dc.authorized = true;
+        dc.last_init_version = actor.current_version;
+        let conn = dc.connections.get_or_create(id, ct, 0).unwrap();
+        conn.state = TcpConnectionState::Connected;
+        conn.connection_token = 42;
+        let receiver = conn.test_outbound_queue(16);
+        actor.datacenters.insert(id, dc);
+        receiver
+    }
+
+    fn rpc_error(text: &str) -> NativeByteBuffer {
+        let mut buffer = NativeByteBuffer::new(128);
+        buffer.write_uint32(TlRpcError::CONSTRUCTOR).unwrap();
+        buffer.write_int32(401).unwrap();
+        buffer.write_string(text).unwrap();
+        buffer.flip();
+        buffer
+    }
+
+    fn outbound_rpc(mut packet: OutboundPacket) -> (i64, Vec<u8>) {
+        assert!(packet.encrypted_mtproto);
+        let len = packet.data.limit();
+        packet.data.set_position(0);
+        assert_eq!(packet.data.read_int64().unwrap(), 123);
+        let msg_key: [u8; 16] = packet.data.as_bytes()[8..24].try_into().unwrap();
+        let (key, mut iv) = super::super::datacenter::generate_message_key(&[0x5a; 256], &msg_key, false, 2);
+        assert!(crate::jni_utilities::aes_ige_in_place(
+            &mut packet.data.as_full_bytes_mut()[24..len], &key, &mut iv, false));
+        packet.data.set_position(40);
+        let message_id = packet.data.read_int64().unwrap();
+        let _seq_no = packet.data.read_int32().unwrap();
+        let body_len = usize::try_from(packet.data.read_int32().unwrap()).unwrap();
+        let bytes = packet.data.read_bytes_vec(body_len).unwrap();
+        let mut body = NativeByteBuffer::from_slice(&bytes);
+        // A delayed frame may wrap its sole RPC in an MTProto msg_container.
+        if body.read_uint32().unwrap() == 0x73f1_f8dc {
+            assert_eq!(body.read_int32().unwrap(), 1);
+            let inner_id = body.read_int64().unwrap();
+            let _inner_seq_no = body.read_int32().unwrap();
+            let inner_len = usize::try_from(body.read_int32().unwrap()).unwrap();
+            let inner = body.read_bytes_vec(inner_len).unwrap();
+            assert_eq!(body.remaining(), 0);
+            (inner_id, inner)
+        } else {
+            (message_id, bytes)
+        }
+    }
+
+    #[test]
+    fn accepted_prelogin_requests_are_released_by_initial_login() {
+        let mut f = Fixture::new();
+        f.admit(11, 0, DEFAULT_DATACENTER_ID);
+        assert_eq!(f.actor.waiting_login_requests[0].request_token, 11);
+        f.actor.handle_cmd(ManagerCmd::SetUserId(7));
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(f.actor.requests_queue.iter().any(|r| r.request_token == 11));
+        assert!(f.completions().is_empty());
+        assert_eq!(f.handle.request_generation.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn full_cleanup_fails_prelogin_queued_and_running_requests_without_relogin_replay() {
+        let mut f = Fixture::new();
+        f.admit(11, 0, DEFAULT_DATACENTER_ID);
+        f.actor.requests_queue.push(running_request(12, 0, 3));
+        f.actor.running_requests.push(running_request(13, 0, 2));
+        f.admit(14, request_flag::WITHOUT_LOGIN, 2);
+        for token in [11, 12, 13, 14] { f.bind(token); }
+        f.actor.handle_cmd(ManagerCmd::CleanUp { reset_keys: false, datacenter_id: -1, request_generation: None });
+        let mut completed = f.completions();
+        completed.sort_by_key(|c| c.token);
+        assert_eq!(completed.iter().map(|c| (c.token, c.code, c.dc)).collect::<Vec<_>>(),
+            [(11, -1000, 2), (12, -1000, 3), (13, -1000, 2)]);
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(f.actor.running_requests.is_empty());
+        assert_eq!(f.actor.requests_queue.iter().map(|r| r.request_token).collect::<Vec<_>>(), [14]);
+        assert_eq!(f.actor.requests_by_guids[&99], [14]);
+        assert_eq!(f.actor.guids_by_requests.len(), 1);
+        f.actor.handle_cmd(ManagerCmd::SetUserId(8));
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert_eq!(f.actor.requests_queue.iter().map(|r| r.request_token).collect::<Vec<_>>(), [14]);
+        assert_eq!(f.completions().len(), 3);
+    }
+
+    #[test]
+    fn cleanup_rejects_delayed_old_generation_commands_but_accepts_new_and_without_login_work() {
+        let mut f = Fixture::new();
+        // Hold real handle commands to model overflow delivery after cleanup.
+        let stale = f.command(11, 0, 2);
+        let allowed = f.command(12, request_flag::WITHOUT_LOGIN, 2);
+        f.bind(11);
+        f.handle.clean_up(false, -1);
+        let cleanup = f.commands.try_recv().unwrap();
+        f.actor.handle_cmd(cleanup);
+        f.actor.handle_cmd(allowed);
+        // New-generation work may wait for the next login normally.
+        f.admit(13, 0, 2);
+        assert_eq!(f.actor.waiting_login_requests[0].request_token, 13);
+        f.actor.handle_cmd(ManagerCmd::SetUserId(8));
+        f.actor.handle_cmd(stale);
+        f.admit(14, 0, 2);
+        assert_eq!(f.completions(), [Completion { token: 11, code: -1000, dc: 2, response: None }]);
+        assert_eq!(f.actor.requests_queue.iter().map(|r| r.request_token).collect::<Vec<_>>(), [12, 13, 14]);
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(!f.actor.guids_by_requests.contains_key(&11));
+    }
+
+    #[test]
+    fn handle_cleanup_reserves_the_epoch_before_fresh_sends_without_actor_drain() {
+        let mut f = Fixture::new();
+        let stale = f.command(11, 0, 2);
+        let allowed = f.command(12, request_flag::WITHOUT_LOGIN, 2);
+        f.handle.clean_up(false, -1);
+        f.handle.send_java_request(vec![1, 2, 3, 4], 0, 2,
+            ConnectionType::Generic as u32, false, 13, 0);
+        // Both commands are selected before the actor sees cleanup.
+        let cleanup = f.commands.try_recv().unwrap();
+        let fresh = f.commands.try_recv().unwrap();
+        f.actor.handle_cmd(cleanup);
+        f.actor.handle_cmd(fresh);
+        f.actor.handle_cmd(stale);
+        f.actor.handle_cmd(allowed);
+        assert_eq!(f.actor.waiting_login_requests.iter().map(|r| r.request_token).collect::<Vec<_>>(), [13]);
+        f.actor.handle_cmd(ManagerCmd::SetUserId(8));
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert_eq!(f.actor.requests_queue.iter().map(|r| r.request_token).collect::<Vec<_>>(), [12, 13]);
+        assert_eq!(f.completions(), [Completion { token: 11, code: -1000, dc: 2, response: None }]);
+    }
+
+    #[test]
+    fn saturated_handle_keeps_cleanup_before_its_fresh_send() {
+        tgnet_runtime().block_on(async {
+            let mut f = Fixture::new();
+            // Match the fixture's actual bounded channel capacity.
+            for _ in 0..16 {
+                f.handle.send_cmd(ManagerCmd::PauseNetwork);
+            }
+            f.handle.clean_up(false, -1);
+            f.handle.send_java_request(vec![1, 2, 3, 4], 0, 2,
+                ConnectionType::Generic as u32, false, 13, 0);
+            for _ in 0..16 {
+                assert!(matches!(f.commands.recv().await.unwrap(), ManagerCmd::PauseNetwork));
+            }
+            let cleanup = tokio::time::timeout(Duration::from_secs(10), f.commands.recv())
+                .await.unwrap().unwrap();
+            assert!(matches!(&cleanup, ManagerCmd::CleanUp { .. }));
+            f.actor.handle_cmd(cleanup);
+            let fresh = tokio::time::timeout(Duration::from_secs(10), f.commands.recv())
+                .await.unwrap().unwrap();
+            assert!(matches!(&fresh, ManagerCmd::SendJavaRequest { request_token: 13, .. }));
+            f.actor.handle_cmd(fresh);
+            f.actor.handle_cmd(ManagerCmd::SetUserId(8));
+            assert!(f.completions().is_empty());
+            assert_eq!(f.actor.requests_queue[0].request_token, 13);
+        });
+    }
+
+    #[test]
+    fn actor_cleanup_cannot_be_rewound_by_an_older_reserved_handle_epoch() {
+        let mut f = Fixture::new();
+        f.handle.clean_up(false, -1);
+        let reserved_cleanup = f.commands.try_recv().unwrap();
+        let stale = f.command(11, 0, 2);
+        // An RPC-triggered cleanup wins while the handle cleanup is still queued.
+        f.actor.clean_up(false, -1);
+        let fresh = f.command(12, 0, 2);
+        f.actor.handle_cmd(reserved_cleanup);
+        f.actor.handle_cmd(stale);
+        f.actor.handle_cmd(fresh);
+        f.actor.handle_cmd(ManagerCmd::SetUserId(8));
+        assert_eq!(f.actor.active_request_generation, 2);
+        assert_eq!(f.completions(), [Completion { token: 11, code: -1000, dc: 2, response: None }]);
+        assert_eq!(f.actor.requests_queue[0].request_token, 12);
+    }
+
+    #[test]
+    fn targeted_cleanup_only_fails_matching_prelogin_requests() {
+        let mut f = Fixture::new();
+        f.admit(11, 0, DEFAULT_DATACENTER_ID);
+        f.admit(12, 0, 3);
+        f.admit(13, request_flag::WITHOUT_LOGIN, 2);
+        for token in [11, 12, 13] { f.bind(token); }
+        f.actor.handle_cmd(ManagerCmd::CleanUp { reset_keys: false, datacenter_id: 2, request_generation: None });
+        assert_eq!(f.completions(), [Completion { token: 11, code: -1000, dc: 2, response: None }]);
+        assert_eq!(f.actor.waiting_login_requests.iter().map(|r| r.request_token).collect::<Vec<_>>(), [12]);
+        assert_eq!(f.actor.requests_queue[0].request_token, 13);
+        assert_eq!(f.actor.requests_by_guids[&99], [12, 13]);
+        assert_eq!(f.handle.request_generation.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn cancellation_clears_prelogin_queued_running_and_guid_requests_once() {
+        let mut f = Fixture::new();
+        f.admit(11, 0, 2);
+        f.actor.requests_queue.push(running_request(12, 0, 2));
+        f.actor.running_requests.push(running_request(13, 0, 2));
+        f.admit(14, 0, 2);
+        f.actor.quick_ack_to_req_ids.insert(101, vec![11, 12, 13, 14]);
+        for token in [11, 12, 13, 14] { f.bind(token); }
+        for token in [11, 12, 13] {
+            f.actor.handle_cmd(ManagerCmd::CancelRequest { token, notify_server: false });
+            f.actor.handle_cmd(ManagerCmd::CancelRequest { token, notify_server: false });
+        }
+        f.actor.handle_cmd(ManagerCmd::CancelRequestsForGuid(99));
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true), (12, true), (13, true), (14, true)]);
+        assert!(f.completions().is_empty());
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(f.actor.requests_queue.is_empty());
+        assert!(f.actor.running_requests.is_empty());
+        assert!(f.actor.guids_by_requests.is_empty());
+        assert!(f.actor.requests_by_guids.is_empty());
+        assert!(f.actor.quick_ack_to_req_ids.is_empty());
+    }
+
+    #[test]
+    fn admission_consuming_a_cancellation_tombstone_clears_the_java_token() {
+        let mut f = Fixture::new();
+        let deferred = f.command(11, 0, 2);
+        f.actor.connection_state = ConnectionState::WaitingForNetwork;
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+        f.actor.handle_cmd(deferred);
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(!f.actor.tokens_to_be_cancelled.contains(&11));
+    }
+
+    #[test]
+    fn connected_cancel_before_deferred_admission_clears_once_without_dispatch() {
+        let mut f = Fixture::new();
+        f.actor.connection_state = ConnectionState::Connected;
+        f.actor.current_user_id = 7;
+        f.actor.network_available = true;
+        let mut outbound = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        // Hold a real handle command, modeling a send awaiting overflow admission.
+        let deferred = f.command(11, request_flag::LISTEN_AFTER_CANCEL, 2);
+        f.bind(11);
+        f.handle.cancel_request(11, true);
+        let cancellation = f.commands.try_recv().unwrap();
+        f.actor.handle_cmd(cancellation);
+        // Unknown terminal tokens must not erase another pending cancellation.
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 99, notify_server: false });
+        f.actor.handle_cmd(deferred);
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: true });
+        f.actor.process_request_queue(0, 0, None);
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+        assert!(f.completions().is_empty());
+        assert!(f.actor.requests_queue.is_empty());
+        assert!(f.actor.running_requests.is_empty());
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(f.actor.tokens_to_be_cancelled.is_empty());
+        assert!(!f.actor.guids_by_requests.contains_key(&11));
+        assert!(outbound.try_recv().is_err());
+    }
+
+    #[test]
+    fn cancelled_late_listener_expires_without_a_server_answer() {
+        let mut f = Fixture::new();
+        f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+        f.bind(11);
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+        let deadline = f.actor.running_requests[0].clear_after;
+        assert!(deadline > (f.actor.now_monotonic_millis() / 1000) as i32);
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+        assert_eq!(f.actor.running_requests[0].clear_after, deadline);
+        f.actor.process_request_queue(0, 0, None);
+        assert_eq!(f.actor.running_requests.len(), 1);
+        assert!(f.delegate.clears.lock().unwrap().is_empty());
+        f.actor.running_requests[0].clear_after = (f.actor.now_monotonic_millis() / 1000) as i32 - 1;
+        f.actor.process_request_queue(0, 0, None);
+        f.actor.process_request_queue(0, 0, None);
+        assert!(f.actor.running_requests.is_empty());
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+        assert!(f.actor.guids_by_requests.is_empty());
+    }
+
+    #[test]
+    fn cancelled_late_listener_can_complete_once_before_expiry() {
+        let mut f = Fixture::new();
+        f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+        let bytes = TlBool::TRUE_CONSTRUCTOR.to_le_bytes();
+        for _ in 0..2 {
+            f.actor.handle_rpc_result(2, ConnectionType::Generic, 101, 0,
+                &mut NativeByteBuffer::from_slice(&bytes));
+        }
+        f.actor.process_request_queue(0, 0, None);
+        assert_eq!(f.completions(), [Completion { token: 11, code: 0, dc: 2, response: Some(bytes.to_vec()) }]);
+        assert!(f.actor.running_requests.is_empty());
+        assert!(f.delegate.clears.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn periodic_tick_expires_cancelled_listeners_without_keys_or_while_paused() {
+        for paused in [false, true] {
+            let mut f = Fixture::new();
+            f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+            f.bind(11);
+            f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+            f.actor.running_requests[0].clear_after = -1;
+            if paused {
+                f.actor.last_pause_time = -100_000;
+                f.actor.next_sleep_timeout = 0;
+            }
+            f.actor.on_periodic_tick();
+            f.actor.on_periodic_tick();
+            assert!(f.actor.running_requests.is_empty());
+            assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+            assert!(f.actor.guids_by_requests.is_empty());
+            assert!(f.completions().is_empty());
+            assert_eq!(f.actor.network_paused, paused);
+        }
+    }
+
+    #[test]
+    fn cleanup_clears_cancelled_listeners_without_terminal_completion_or_relogin_replay() {
+        let mut f = Fixture::new();
+        f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+        f.bind(11);
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+        f.actor.handle_cmd(ManagerCmd::CleanUp { reset_keys: false, datacenter_id: -1, request_generation: None });
+        f.actor.handle_cmd(ManagerCmd::CleanUp { reset_keys: false, datacenter_id: -1, request_generation: None });
+        f.actor.handle_cmd(ManagerCmd::SetUserId(8));
+        assert!(f.actor.running_requests.is_empty());
+        assert!(f.actor.requests_queue.is_empty());
+        assert!(f.actor.waiting_login_requests.is_empty());
+        assert!(f.actor.guids_by_requests.is_empty());
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+        assert!(f.completions().is_empty());
+    }
+
+    #[test]
+    fn secondary_dc_401_retries_before_delivering_one_final_callback() {
+        for (ct, final_error) in [
+            (ConnectionType::Generic, false), (ConnectionType::Download, false),
+            (ConnectionType::Generic, true), (ConnectionType::Download, true),
+        ] {
+            let mut f = Fixture::new();
+            let mut primary_writes = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+            let mut secondary_writes = ready_dc(&mut f.actor, 3, ct);
+            f.actor.current_user_id = 7;
+            let mut request = running_request(11, 0, 3);
+            request.connection_type_raw = ct as u32;
+            request.retry_count = 4;
+            f.actor.running_requests.push(request);
+            f.bind(11);
+            f.actor.handle_rpc_result(3, ct, 101, 0, &mut rpc_error("AUTH_KEY_UNREGISTERED"));
+            assert!(f.completions().is_empty(), "authorization recovery is not terminal");
+            let request = f.actor.running_requests.iter().find(|r| r.request_token == 11).unwrap();
+            assert!(!request.completed_sent);
+            assert_eq!(request.connection_token, 0);
+            assert_eq!(request.retry_count, 0);
+            assert!(!f.actor.datacenters[&3].authorized);
+            assert_eq!(f.actor.current_user_id, 7);
+            assert_eq!(f.actor.guids_by_requests[&11], 99);
+            // The connected primary writer dispatches the immediate export in
+            // the same drain. It need not remain in requests_queue.
+            assert_eq!(f.actor.requests_queue.iter().chain(&f.actor.running_requests).filter(|r| {
+                r.internal_kind == Some(InternalRequestKind::AuthExportAuthorization(3))
+            }).count(), 1, "authorization recovery must be scheduled");
+            assert!(f.actor.datacenters[&3].exporting_authorization);
+            let export = f.actor.running_requests.iter().find(|r| {
+                r.internal_kind == Some(InternalRequestKind::AuthExportAuthorization(3))
+            }).unwrap();
+            assert_eq!(f.actor.resolve_dc_id(export.datacenter_id), 2);
+            assert_eq!(outbound_rpc(primary_writes.try_recv().unwrap()),
+                (export.message_id, vec![0xcd, 0xff, 0xbf, 0xe5, 3, 0, 0, 0]));
+            f.actor.process_request_queue(0, 0, None);
+            assert!(primary_writes.try_recv().is_err(), "a pending export must not be duplicated");
+            assert!(secondary_writes.try_recv().is_err());
+            assert!(f.completions().is_empty());
+            assert!(f.actor.datacenters[&2].authorized);
+            assert_eq!(f.actor.datacenters[&2].auth_key_temp.as_deref(), Some([0x5a; 256].as_slice()));
+            assert_eq!(f.handle.request_generation.load(Ordering::Acquire), 0);
+
+            // Model completed DC authorization; dispatch still uses an in-memory writer.
+            f.actor.datacenters.get_mut(&3).unwrap().authorized = true;
+            f.actor.network_available = true;
+            f.actor.process_request_queue(0, 0, None);
+            let request = f.actor.running_requests.iter().find(|r| r.request_token == 11).unwrap();
+            let message_id = request.message_id;
+            assert_ne!(message_id, 0);
+            assert_eq!(request.connection_token, 42);
+            assert!(secondary_writes.try_recv().is_ok());
+            assert!(f.completions().is_empty());
+            let bytes = TlBool::TRUE_CONSTRUCTOR.to_le_bytes();
+            for _ in 0..2 {
+                let mut result = if final_error {
+                    rpc_error("SESSION_PASSWORD_NEEDED")
+                } else {
+                    NativeByteBuffer::from_slice(&bytes)
+                };
+                f.actor.handle_rpc_result(3, ct, message_id, 0, &mut result);
+            }
+            assert_eq!(f.completions(), [Completion {
+                token: 11, code: if final_error { 401 } else { 0 }, dc: 3,
+                response: if final_error { None } else { Some(bytes.to_vec()) },
+            }]);
+            assert!(f.actor.running_requests.iter().all(|r| r.request_token != 11));
+            assert!(!f.actor.guids_by_requests.contains_key(&11));
+            assert!(f.delegate.clears.lock().unwrap().is_empty());
+            assert_eq!(f.delegate.logouts.load(Ordering::Relaxed), 0);
+        }
+    }
+
+    #[test]
+    fn terminal_401_password_primary_and_moving_dc_keep_existing_logout_policy() {
+        for (dc, moving, flags, text, logout) in [
+            (2, DEFAULT_DATACENTER_ID, 0, "AUTH_KEY_UNREGISTERED", true),
+            (3, 3, 0, "AUTH_KEY_UNREGISTERED", true),
+            (3, DEFAULT_DATACENTER_ID, 0, "SESSION_PASSWORD_NEEDED", false),
+            (2, DEFAULT_DATACENTER_ID, request_flag::ENABLE_UNAUTHORIZED, "AUTH_KEY_UNREGISTERED", false),
+        ] {
+            let mut f = Fixture::new();
+            f.actor.current_user_id = 7;
+            f.actor.moving_to_datacenter_id = moving;
+            f.actor.running_requests.push(running_request(11, flags, dc));
+            for _ in 0..2 {
+                f.actor.handle_rpc_result(dc, ConnectionType::Generic, 101, 0, &mut rpc_error(text));
+            }
+            assert_eq!(f.completions(), [Completion { token: 11, code: 401, dc: dc as i32, response: None }]);
+            assert!(f.actor.running_requests.is_empty());
+            assert_eq!(f.delegate.logouts.load(Ordering::Relaxed), i32::from(logout));
+            assert_eq!(f.actor.current_user_id, if logout { 0 } else { 7 });
+        }
+    }
+}
+
+#[cfg(test)]
 mod acknowledgement_tests {
     use super::*;
     use super::super::connection::{make_packet_buffer, OutboundPacket};
@@ -5586,7 +6289,8 @@ mod acknowledgement_tests {
     fn actor_with_acks() -> ConnectionsManagerActor {
         let (socket_tx, _) = mpsc::channel(16);
         let mut actor = ConnectionsManagerActor::new(0,
-            Arc::new(AtomicManagerSnapshot::default()), socket_tx);
+            Arc::new(AtomicManagerSnapshot::default()), socket_tx, Arc::new(AtomicU64::new(0)),
+            Arc::new(Mutex::new(CommandAdmission::default())));
         let mut dc = Datacenter::new(0, 2, "");
         dc.auth_key_temp = Some(vec![0x5a; 256]);
         dc.auth_key_temp_id = 123;

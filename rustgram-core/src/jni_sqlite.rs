@@ -3,6 +3,18 @@
 //! Uses `rusqlite::ffi` (bundled SQLite) and shares `tgnet::buffers::BuffersStorage`
 //! so `SQLiteCursor.columnByteBufferValue` allocates pooled `NativeByteBuffer`s directly
 //! without extra JNI copies or dual `libsqlite` static archives.
+//!
+//! Handles are implementation pointers, not independently validated capabilities.
+//! Java wrappers guard their lifetimes and serialize database/statement/cursor use
+//! on the storage queue; raw callers must uphold the same contract, including close.
+//!
+//! Text bindings retain GetStringUTFChars modified UTF-8, as the C++ writer did.
+//! Reads accept both that legacy encoding (including isolated UTF-16 surrogates)
+//! and standard SQLite UTF-8, also within a single value. The extra modified UTF-8
+//! encodings (C0 80 and three-byte surrogates) cannot denote valid standard UTF-8,
+//! so no encoding guess or database rewrite is needed. SQLite byte lengths preserve
+//! literal NUL. Other malformed bytes each decode to U+FFFD, without passing invalid
+//! modified UTF-8 to the JVM. SQL NULL remains distinct from an empty string.
 
 #![allow(non_snake_case)]
 
@@ -11,8 +23,8 @@ use std::os::raw::{c_char, c_void};
 use std::ptr;
 use std::sync::Mutex;
 
-use jni::objects::{JByteBuffer, JObject, JString};
-use jni::sys::{jbyteArray, jdouble, jint, jlong, jstring};
+use jni::objects::{JByteBuffer, JObject, JString, JThrowable, JValue};
+use jni::sys::{jboolean, jbyteArray, jdouble, jint, jlong, jstring};
 use jni::JNIEnv;
 use rusqlite::ffi;
 
@@ -20,8 +32,8 @@ use crate::tgnet::buffers::BuffersStorage;
 
 static TEMP_DIR_CACHE: Mutex<String> = Mutex::new(String::new());
 
-fn throw_sqlite3_exception(env: &mut JNIEnv<'_>, handle: *mut ffi::sqlite3) {
-    let msg = if handle.is_null() {
+fn sqlite3_error_message(handle: *mut ffi::sqlite3) -> String {
+    if handle.is_null() {
         "SQLite error".to_string()
     } else {
         unsafe {
@@ -32,8 +44,47 @@ fn throw_sqlite3_exception(env: &mut JNIEnv<'_>, handle: *mut ffi::sqlite3) {
                 CStr::from_ptr(err_ptr).to_string_lossy().into_owned()
             }
         }
+    }
+}
+
+fn throw_sqlite3_exception(env: &mut JNIEnv<'_>, handle: *mut ffi::sqlite3) {
+    let _ = env.throw_new("org/telegram/SQLite/SQLiteException", sqlite3_error_message(handle));
+}
+
+fn throw_transaction_exception(env: &mut JNIEnv<'_>, handle: *mut ffi::sqlite3, code: jint) {
+    // Transaction callers need the actual result (e.g. BUSY for an explicit
+    // commit retry), not only a message or the String constructor's default 0.
+    let message = sqlite3_error_message(handle);
+    let _ = (|| {
+        let text = env.new_string(message)?;
+        let error = env.new_object(
+            "org/telegram/SQLite/SQLiteException",
+            "(ILjava/lang/String;)V",
+            &[JValue::Int(code), JValue::Object(text.as_ref())],
+        )?;
+        env.throw(JThrowable::from(error))
+    })();
+}
+
+fn execute_transaction(env: &mut JNIEnv<'_>, sqlite_handle: jlong, sql: &[u8]) {
+    let handle = sqlite_handle as usize as *mut ffi::sqlite3;
+    if handle.is_null() {
+        throw_transaction_exception(env, handle, ffi::SQLITE_MISUSE);
+        return;
+    }
+    // All callers provide a static NUL-terminated transaction command.
+    let code = unsafe {
+        ffi::sqlite3_exec(
+            handle,
+            sql.as_ptr() as *const c_char,
+            None,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
     };
-    let _ = env.throw_new("org/telegram/SQLite/SQLiteException", msg);
+    if code != ffi::SQLITE_OK {
+        throw_transaction_exception(env, handle, code);
+    }
 }
 
 fn jstring_to_cstring(env: &mut JNIEnv<'_>, s: &JString<'_>) -> Option<CString> {
@@ -43,6 +94,58 @@ fn jstring_to_cstring(env: &mut JNIEnv<'_>, s: &JString<'_>) -> Option<CString> 
     let jstr = env.get_string(s).ok()?;
     let bytes = jstr.to_bytes();
     CString::new(bytes).ok()
+}
+
+fn sqlite_text_utf16(bytes: &[u8]) -> Vec<u16> {
+    let mut units = Vec::with_capacity(bytes.len());
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let first = bytes[offset];
+        if first < 0x80 {
+            units.push(u16::from(first));
+            offset += 1;
+            continue;
+        }
+        if first == 0xc0 && bytes.get(offset + 1) == Some(&0x80) {
+            units.push(0);
+            offset += 2;
+            continue;
+        }
+        let (width, minimum, mut scalar) = match first {
+            0xc2..=0xdf => (2, 0x80, u32::from(first & 0x1f)),
+            0xe0..=0xef => (3, 0x800, u32::from(first & 0x0f)),
+            0xf0..=0xf4 => (4, 0x10000, u32::from(first & 0x07)),
+            _ => (1, 0, 0),
+        };
+        let Some(sequence) = bytes.get(offset..offset + width) else {
+            units.push(0xfffd);
+            offset += 1;
+            continue;
+        };
+        if width == 1 || !sequence[1..].iter().all(|b| b & 0xc0 == 0x80) {
+            units.push(0xfffd);
+            offset += 1;
+            continue;
+        }
+        for byte in &sequence[1..] {
+            scalar = (scalar << 6) | u32::from(byte & 0x3f);
+        }
+        if scalar < minimum || scalar > 0x10ffff {
+            units.push(0xfffd);
+            offset += 1;
+            continue;
+        }
+        if scalar <= 0xffff {
+            // Deliberately retain surrogate code units from JNI's CESU-8 encoding.
+            units.push(scalar as u16);
+        } else {
+            let supplementary = scalar - 0x10000;
+            units.push(0xd800 | (supplementary >> 10) as u16);
+            units.push(0xdc00 | (supplementary & 0x3ff) as u16);
+        }
+        offset += width;
+    }
+    units
 }
 
 #[no_mangle]
@@ -78,6 +181,10 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLitePreparedStatement_prepare(
     sql: JString<'_>,
 ) -> jlong {
     let handle = sqlite_handle as usize as *mut ffi::sqlite3;
+    if handle.is_null() {
+        throw_sqlite3_exception(&mut env, ptr::null_mut());
+        return 0;
+    }
     let Some(sql_cstr) = jstring_to_cstring(&mut env, &sql) else {
         throw_sqlite3_exception(&mut env, handle);
         return 0;
@@ -144,6 +251,27 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLitePreparedStatement_bindByte
         return;
     }
     let jbb = JByteBuffer::from(value);
+    if length < 0 {
+        let _ = env.throw_new("org/telegram/SQLite/SQLiteException", "Negative blob length");
+        return;
+    }
+    let capacity = match env.get_direct_buffer_capacity(&jbb) {
+        Ok(capacity) => capacity,
+        Err(_) => {
+            let db = unsafe { ffi::sqlite3_db_handle(handle) };
+            throw_sqlite3_exception(&mut env, db);
+            return;
+        }
+    };
+    // JNI exposes the buffer's base and capacity, independently of position/limit.
+    // Validate before SQLITE_TRANSIENT copies length bytes from that base.
+    if length as usize > capacity {
+        let _ = env.throw_new(
+            "org/telegram/SQLite/SQLiteException",
+            "Blob length exceeds direct buffer capacity",
+        );
+        return;
+    }
     let buf_ptr = match env.get_direct_buffer_address(&jbb) {
         Ok(p) => p,
         Err(_) => {
@@ -292,44 +420,43 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLiteDatabase_closedb(
 
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_SQLite_SQLiteDatabase_beginTransaction(
-    _env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _object: JObject<'_>,
     sqlite_handle: jlong,
 ) {
-    let handle = sqlite_handle as usize as *mut ffi::sqlite3;
-    if handle.is_null() {
-        return;
-    }
-    unsafe {
-        ffi::sqlite3_exec(
-            handle,
-            b"BEGIN\0".as_ptr() as *const c_char,
-            None,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
-    }
+    execute_transaction(&mut env, sqlite_handle, b"BEGIN\0");
 }
 
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_SQLite_SQLiteDatabase_commitTransaction(
-    _env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _object: JObject<'_>,
     sqlite_handle: jlong,
 ) {
+    execute_transaction(&mut env, sqlite_handle, b"COMMIT\0");
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_SQLite_SQLiteDatabase_rollbackTransaction(
+    mut env: JNIEnv<'_>,
+    _object: JObject<'_>,
+    sqlite_handle: jlong,
+) {
+    execute_transaction(&mut env, sqlite_handle, b"ROLLBACK\0");
+}
+
+#[no_mangle]
+pub extern "system" fn Java_org_telegram_SQLite_SQLiteDatabase_isTransactionActive(
+    mut env: JNIEnv<'_>,
+    _object: JObject<'_>,
+    sqlite_handle: jlong,
+) -> jboolean {
     let handle = sqlite_handle as usize as *mut ffi::sqlite3;
     if handle.is_null() {
-        return;
+        throw_transaction_exception(&mut env, handle, ffi::SQLITE_MISUSE);
+        return 0;
     }
-    unsafe {
-        ffi::sqlite3_exec(
-            handle,
-            b"COMMIT\0".as_ptr() as *const c_char,
-            None,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
-    }
+    (unsafe { ffi::sqlite3_get_autocommit(handle) } == 0) as jboolean
 }
 
 #[no_mangle]
@@ -470,7 +597,7 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLiteCursor_columnDoubleValue(
 
 #[no_mangle]
 pub extern "system" fn Java_org_telegram_SQLite_SQLiteCursor_columnStringValue(
-    env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _object: JObject<'_>,
     statement_handle: jlong,
     column_index: jint,
@@ -483,10 +610,27 @@ pub extern "system" fn Java_org_telegram_SQLite_SQLiteCursor_columnStringValue(
     if text_ptr.is_null() {
         return ptr::null_mut();
     }
-    let s = unsafe { CStr::from_ptr(text_ptr as *const c_char) }.to_string_lossy();
-    env.new_string(s.as_ref())
-        .map(|js| js.into_raw())
-        .unwrap_or(ptr::null_mut())
+    // Call column_text before column_bytes: the pointer then names exactly this
+    // UTF-8 representation until another conversion/reset/step on the statement.
+    let length = unsafe { ffi::sqlite3_column_bytes(handle, column_index) };
+    let bytes = unsafe { std::slice::from_raw_parts(text_ptr, length as usize) };
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return env
+            .new_string(text)
+            .map(|js| js.into_raw())
+            .unwrap_or(ptr::null_mut());
+    }
+    let units = sqlite_text_utf16(bytes);
+    // A safe JNI String(char[]) call preserves unpaired UTF-16 surrogates too;
+    // converting through a Rust String or unchecked NewStringUTF would lose them.
+    // units.len() <= SQLite's nonnegative jint byte length.
+    let result = (|| {
+        let chars = env.new_char_array(units.len() as jint)?;
+        env.set_char_array_region(&chars, 0, &units)?;
+        env.new_object("java/lang/String", "([C)V", &[JValue::Object(chars.as_ref())])
+            .map(|object| JString::from(object).into_raw())
+    })();
+    result.unwrap_or(ptr::null_mut())
 }
 
 #[no_mangle]
