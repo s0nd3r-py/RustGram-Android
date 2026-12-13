@@ -146,10 +146,20 @@ class RustBannerHeaderRenderer {
         bannerOffsetX = CherrygramAppearanceConfig.bannerOffsetX
         bannerOffsetY = CherrygramAppearanceConfig.bannerOffsetY
         bannerVisible = true
+        // The first bind can happen before the RecyclerView has laid out its
+        // header. Request another frame so the banner is not lost when the
+        // initial draw happened with a zero-height header.
+        host.invalidate()
+        host.post {
+            if (bindingGeneration == generation && hostView === host) {
+                host.invalidate()
+            }
+        }
 
         if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
             val localPath = CherrygramAppearanceConfig.bannerLocalCachePath
             if (localPath.isNotEmpty() && (localPath != loadedLocalPath || (bannerBitmap == null && bannerMovie == null && bannerVideoDrawable == null))) {
+                remoteMediaGeneration++
                 loadedLocalPath = localPath
                 Utilities.globalQueue.postRunnable {
                     val f = File(localPath)
@@ -188,6 +198,14 @@ class RustBannerHeaderRenderer {
     }
 
     private fun applyRemoteProfile(data: RemoteProfileData, account: Int, host: View) {
+        // A self-authored banner is stored locally before the profile upload is
+        // visible to the profile endpoint. Keep that local source authoritative
+        // so a cached `off`/older response cannot make the settings header blink.
+        if (hasUsableLocalCustomBanner()) {
+            host.invalidate()
+            onUpdated?.run()
+            return
+        }
         val banner = data.banner ?: return
         val generation = bindingGeneration
         // A newer profile response can replace a cached custom banner while
@@ -208,7 +226,8 @@ class RustBannerHeaderRenderer {
         if (banner.bannerType == "custom") {
             RustPresenceSync.loadBannerMedia(account, banner) { media ->
                 if (media != null && bindingGeneration == generation && remoteMediaGeneration == mediaGeneration &&
-                    hostView === host && boundAccount == account && boundUid == banner.userId) {
+                    hostView === host && boundAccount == account && boundUid == banner.userId &&
+                    !hasUsableLocalCustomBanner()) {
                     setMedia(media.bitmap, media.gifFile, media.videoFile, account)
                     host.invalidate()
                     onUpdated?.run()
@@ -553,6 +572,14 @@ class RustBannerHeaderRenderer {
         }
         options.inJustDecodeBounds = false
         return BitmapFactory.decodeFile(path, options)
+    }
+
+    private fun hasUsableLocalCustomBanner(): Boolean {
+        if (CherrygramAppearanceConfig.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+            return false
+        }
+        val path = CherrygramAppearanceConfig.bannerLocalCachePath
+        return path.isNotEmpty() && File(path).isFile
     }
 
     private fun parseHexColor(hex: String?, fallback: Int): Int {
