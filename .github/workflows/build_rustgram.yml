@@ -114,6 +114,8 @@ jobs:
         run: python3 Tools/tests/database_recovery.py
       - name: Verify request completion and cancellation ownership
         run: python3 Tools/tests/request_callbacks.py
+      - name: Verify download retries, sparse file recovery and queue progress
+        run: python3 Tools/tests/download_recovery.py
       - name: Verify stable game-send pending-task replay
         run: python3 Tools/tests/game_send_replay.py
       - name: Verify dispatcher account identity and cache flush boundaries

@@ -66,6 +66,8 @@ public class FileLoaderPriorityQueue {
         }
         if (allOperations.remove(operation)) {
             operation.cancel();
+            // The later failure callback cannot remove this operation a second time.
+            checkLoadingOperations();
         }
     }
 

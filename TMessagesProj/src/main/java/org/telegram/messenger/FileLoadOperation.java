@@ -628,7 +628,11 @@ public class FileLoadOperation {
         }
         if (save) {
             if (modified) {
-                ArrayList<FileLoadOperation.Range> rangesFinal = new ArrayList<>(ranges);
+                // The next chunk may mutate a range before filesQueue serializes it.
+                ArrayList<Range> rangesFinal = new ArrayList<>(ranges.size());
+                for (Range pending : ranges) {
+                    rangesFinal.add(new Range(pending.start, pending.end));
+                }
                 if (fileWriteRunnable != null) {
                     filesQueue.cancelRunnable(fileWriteRunnable);
                 }
@@ -1193,6 +1197,7 @@ public class FileLoadOperation {
                 }
             }
 
+            boolean completeParts = false;
             if (fileNameParts != null) {
                 cacheFileParts = new File(tempPath, fileNameParts);
                 if (!cacheFileTemp.exists()) {
@@ -1201,19 +1206,37 @@ public class FileLoadOperation {
                 try {
                     filePartsStream = new RandomAccessFile(cacheFileParts, "rws");
                     long len = filePartsStream.length();
-                    if (len % 8 == 4) {
-                        len -= 4;
+                    if (len >= 4 && (len - 4) % 16 == 0) {
                         int count = filePartsStream.readInt();
-                        if (count <= len / 2) {
+                        completeParts = count == 0;
+                        // Older writers left unused trailing records. Each live record is two longs.
+                        if (count > 0 && count <= (len - 4) / 16) {
                             for (int a = 0; a < count; a++) {
                                 long start = filePartsStream.readLong();
                                 long end = filePartsStream.readLong();
+                                if (start < 0 || start >= end || end > totalBytesCount) {
+                                    throw new java.io.IOException("Invalid download range");
+                                }
                                 notLoadedBytesRanges.add(new Range(start, end));
-                                notRequestedBytesRanges.add(new Range(start, end));
+                            }
+                            Collections.sort(notLoadedBytesRanges, (a, b) -> Long.compare(a.start, b.start));
+                            long previousEnd = 0;
+                            long tempLength = cacheFileTemp.length();
+                            for (Range range : notLoadedBytesRanges) {
+                                if (range.start < previousEnd || (range.start > previousEnd && range.start > tempLength)) {
+                                    throw new java.io.IOException("Inconsistent download range map");
+                                }
+                                notRequestedBytesRanges.add(new Range(range.start, range.end));
+                                previousEnd = range.end;
+                            }
+                            if (previousEnd < totalBytesCount && tempLength < totalBytesCount) {
+                                throw new java.io.IOException("Missing download tail");
                             }
                         }
                     }
                 } catch (Exception e) {
+                    notLoadedBytesRanges.clear();
+                    notRequestedBytesRanges.clear();
                     FileLog.e(e, !AndroidUtilities.isFilNotFoundException(e));
                 }
             }
@@ -1227,6 +1250,12 @@ public class FileLoadOperation {
             if (cacheFileTemp.exists()) {
                 if (newKeyGenerated) {
                     cacheFileTemp.delete();
+                    if (notLoadedBytesRanges != null) {
+                        notLoadedBytesRanges.clear();
+                        notRequestedBytesRanges.clear();
+                        notLoadedBytesRanges.add(new Range(0, totalBytesCount));
+                        notRequestedBytesRanges.add(new Range(0, totalBytesCount));
+                    }
                 } else {
                     long totalDownloadedLen = cacheFileTemp.length();
                     if (fileNameIv != null && (totalDownloadedLen % currentDownloadChunkSize) != 0) {
@@ -1235,8 +1264,12 @@ public class FileLoadOperation {
                         requestedBytesCount = downloadedBytes = floorDiv(cacheFileTemp.length(), currentDownloadChunkSize) * currentDownloadChunkSize;
                     }
                     if (notLoadedBytesRanges != null && notLoadedBytesRanges.isEmpty()) {
-                        notLoadedBytesRanges.add(new Range(downloadedBytes, totalBytesCount));
-                        notRequestedBytesRanges.add(new Range(downloadedBytes, totalBytesCount));
+                        // Even a partial sparse file can have holes before its last write.
+                        downloadedBytes = completeParts && totalDownloadedLen == totalBytesCount ? totalBytesCount : 0;
+                        if (downloadedBytes < totalBytesCount) {
+                            notLoadedBytesRanges.add(new Range(downloadedBytes, totalBytesCount));
+                            notRequestedBytesRanges.add(new Range(downloadedBytes, totalBytesCount));
+                        }
                     }
                 }
             } else if (notLoadedBytesRanges != null && notLoadedBytesRanges.isEmpty()) {
@@ -1319,7 +1352,12 @@ public class FileLoadOperation {
                 boolean preloadedByPrefixSize = preloadPrefixSize > 0 && downloadedBytes >= preloadPrefixSize && canFinishPreload();
                 if (totalBytesCount != 0 && (videoPreloaded || downloadedBytes == totalBytesCount || preloadedByPrefixSize)) {
                     try {
-                        onFinishLoadingFile(false, FINISH_CODE_FILE_ALREADY_EXIST, true);
+                        boolean preloadOnly = isPreloadVideoOperation || downloadedBytes < totalBytesCount;
+                        if (!preloadOnly && cacheFileTemp.length() != totalBytesCount) {
+                            onFail(false, 0);
+                            return;
+                        }
+                        onFinishLoadingFile(false, FINISH_CODE_FILE_ALREADY_EXIST, preloadOnly);
                     } catch (Exception e) {
                         onFail(true, 0);
                     }
@@ -2121,7 +2159,10 @@ public class FileLoadOperation {
                 if (requestInfo.whenCancelled != null) {
                     requestInfo.whenCancelled.run();
                 }
-                removePart(notRequestedBytesRanges, requestInfo.offset, requestInfo.offset + requestInfo.chunkSize);
+                if (state != stateDownloading) {
+                    return false;
+                }
+                restoreFailedRequest(requestInfo);
                 if (!forceSmallChunk) {
                     forceSmallChunk = true;
                     currentDownloadChunkSize =  1024 * 32;
@@ -2205,6 +2246,27 @@ public class FileLoadOperation {
                 delegate.didFailedLoadingFile(FileLoadOperation.this, reason);
             }
             notifyStreamListeners();
+        }
+    }
+
+    // Called on stageQueue after removing the failed request from the active list.
+    private void restoreFailedRequest(RequestInfo info) {
+        if (isPreloadVideoOperation) {
+            requestedPreloadedBytesRanges.remove(info.offset);
+            preloadNotRequestedBytesCount += info.chunkSize;
+            requestedBytesCount -= info.chunkSize;
+        } else if (notRequestedBytesRanges != null) {
+            removePart(notRequestedBytesRanges, info.offset, Math.min(totalBytesCount, info.offset + info.chunkSize));
+            requestedBytesCount -= info.chunkSize;
+        } else {
+            // Sequential writes cannot skip a hole. Discard speculative chunks and
+            // restart at the committed cursor, even if the failed request was first.
+            long committed = downloadedBytes;
+            if (!requestInfos.isEmpty() || !delayedRequestInfos.isEmpty()) {
+                clearOperation(null, false, false);
+                priorityRequestInfo = null;
+            }
+            requestedBytesCount = downloadedBytes = committed;
         }
     }
 
@@ -2547,6 +2609,13 @@ public class FileLoadOperation {
                     FileLog.e("received cancelled chunk after cancelRequests! offset=" + requestInfo.offset + " size=" + requestInfo.chunkSize + " token=" + requestInfo.requestToken);
                 }
                 if (!requestInfos.contains(requestInfo)) {
+                    // Only a late successful chunk can satisfy a newer request for the same offset.
+                    if (error != null || state != stateDownloading) {
+                        if (requestInfo.whenCancelled != null) {
+                            requestInfo.whenCancelled.run();
+                        }
+                        return;
+                    }
                     if (!cancelledRequestInfos.contains(requestInfo)) {
                         return;
                     }
@@ -2556,6 +2625,10 @@ public class FileLoadOperation {
                         RequestInfo r = requestInfos.get(i);
                         if (r != null && r != requestInfo && r.offset == requestInfo.offset && r.chunkSize == requestInfo.chunkSize) {
                             FileLog.e("received cancelled chunk faster than new one! received=" + requestInfo.requestToken + " new=" + r.requestToken);
+                            AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) r.requestToken));
+                            if (priorityRequestInfo == r) {
+                                priorityRequestInfo = null;
+                            }
                             if (!replaced) {
                                 requestInfos.set(i, requestInfo);
                                 replaced = true;
@@ -2564,6 +2637,14 @@ public class FileLoadOperation {
                                 i--;
                             }
                         }
+                    }
+                    // clearOperation already queued this range again. Without a new
+                    // reservation, accepting the old response would count it twice.
+                    if (!replaced) {
+                        if (requestInfo.whenCancelled != null) {
+                            requestInfo.whenCancelled.run();
+                        }
+                        return;
                     }
                 }
                 for (int i = 0; i < cancelledRequestInfos.size(); ++i) {
@@ -2589,9 +2670,15 @@ public class FileLoadOperation {
                         requestInfo.whenCancelled.run();
                     }
                     if (error.code == -2000) {
-                        requestInfos.remove(requestInfo);
-                        requestedBytesCount -= requestInfo.chunkSize;
-                        removePart(notRequestedBytesRanges, requestInfo.offset, requestInfo.offset + requestInfo.chunkSize);
+                        if (state != stateDownloading || !requestInfos.remove(requestInfo)) {
+                            return;
+                        }
+                        AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) requestInfo.requestToken));
+                        restoreFailedRequest(requestInfo);
+                        // Resume may already have run while this request still occupied its slot.
+                        if (!paused) {
+                            startDownloadRequest(-1);
+                        }
                         return;
                     } else if (FileRefController.isFileRefError(error.text)) {
                         requestReference(requestInfo);
