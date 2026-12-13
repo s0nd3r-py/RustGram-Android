@@ -743,7 +743,7 @@ mod tests {
 
     #[test]
     fn matches_java_golden_corpus() {
-        let corpus = include_str!("../../Tools/tests/stage7_mosaic_golden.tsv");
+        let corpus = include_str!("stage7_mosaic_golden.tsv");
         let mut cases = 0;
         for line in corpus.lines() {
             let f: Vec<&str> = line.split('\t').collect();
