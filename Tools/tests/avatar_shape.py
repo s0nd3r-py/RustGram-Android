@@ -5,8 +5,8 @@ Run: python3 Tools/tests/avatar_shape.py (JDK 17+).
 Compiles the actual classification methods with minimal type-only Android/Telegram
 stubs. Expected outcomes are hand-written independently of the implementation.
 Source guards cover integration points that the small host harness cannot execute.
-This does not rasterize Canvas, decode media, or exercise Android lifecycle/thread
-scheduling. APK and device checks remain necessary for those coverage limits.
+The cache fixture uses host ImageIO. Android decoding, Canvas and lifecycle/thread
+scheduling still require device checks.
 """
 
 from pathlib import Path
@@ -308,50 +308,94 @@ with tempfile.TemporaryDirectory(prefix="rustgram-avatar-retry-") as directory:
 # A failed filtered peer-photo decode must evict an app-owned corrupt file.
 # Otherwise a same-key bind will select the existing file again and never
 # restart FileLoader, despite AvatarRetryTest observing the failure and rebinding.
-if "private static boolean shouldDeleteFailedImageFile(" not in loader:
-    raise AssertionError("filtered peer-photo decode failures must evict corrupt cache files")
-
-delete_policy = method(loader, "private static boolean shouldDeleteFailedImageFile(")
-cache_out_start = loader.index("private class CacheOutTask")
-assert "shouldDeleteFailedImageFile(cacheFileFinal, canDeleteFile, cacheImage.filter," in loader[cache_out_start:]
-assert "cacheFileFinal.delete();" in loader[
-    loader.index("shouldDeleteFailedImageFile(cacheFileFinal", cache_out_start):
-]
+# Exercise the actual main-image null branch on both the original and fixed loader.
+decode = method(loader, "private void runInternal()")
+failed = method(decode[decode.index("if (image == null && (secureDocumentKey"):], "if (image == null) {")
+helpers = loader[loader.index(decode) + len(decode):loader.index("private Bitmap applyWallpaperSetting(")]
 
 cache_failure = r"""
 import java.io.*;
+import java.nio.file.Files;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
 public class AvatarCacheFailureTest {
-    // PRODUCTION_DELETE_POLICY
-    static void check(String name, boolean expected, boolean actual) {
-        if (actual != expected) throw new AssertionError(name + ": expected " + expected + ", got " + actual);
+    static class FileLoader {
+        static final int MEDIA_DIR_CACHE = 0;
+        static File cache;
+        static File checkDirectory(int type) { return cache; }
     }
-    public static void main(String[] args) throws Exception {
-        File corrupt = File.createTempFile("rustgram-avatar-cache-", ".jpg");
-        File empty = File.createTempFile("rustgram-avatar-empty-cache-", ".jpg");
-        try {
-            try (FileOutputStream output = new FileOutputStream(corrupt)) { output.write(new byte[]{1, 2, 3}); }
-            check("filtered peer-photo cache is invalidated", true,
-                    shouldDeleteFailedImageFile(corrupt, true, "50_50", true));
-            check("ordinary filtered cache keeps existing policy", false,
-                    shouldDeleteFailedImageFile(corrupt, true, "50_50", false));
-            check("caller-owned peer-photo source is preserved", false,
-                    shouldDeleteFailedImageFile(corrupt, false, "50_50", true));
-            check("empty owned cache remains removable", true,
-                    shouldDeleteFailedImageFile(empty, true, "50_50", false));
-            check("unfiltered owned cache remains removable", true,
-                    shouldDeleteFailedImageFile(corrupt, true, null, false));
-            check("missing path is not deletable", false,
-                    shouldDeleteFailedImageFile(null, true, "50_50", true));
-            System.out.println("Avatar cache failure: filtered peer-photo eviction policy passed");
-        } finally {
-            corrupt.delete();
-            empty.delete();
+    static class ImageReceiver { static final int TYPE_IMAGE = 0; }
+    static class Location { long volume_id = 42; int local_id = 9; }
+    static class ImageLocation {
+        static final int TYPE_BIG = 0, TYPE_SMALL = 1;
+        int photoPeerType = TYPE_SMALL;
+        Object photoPeer = new Object(); String path;
+        Location location = new Location();
+        boolean isEncrypted() { return false; }
+    }
+    static class CacheImage {
+        String filter = "50_50";
+        int type = ImageReceiver.TYPE_IMAGE;
+        ImageLocation imageLocation = new ImageLocation();
+        File encryptionKeyPath;
+    }
+    static class BitmapFactory {
+        static class Options { boolean inJustDecodeBounds; int outWidth = -1, outHeight = -1; }
+        static void decodeStream(InputStream stream, Object padding, Options opts) throws IOException {
+            if (!opts.inJustDecodeBounds) throw new AssertionError("unnecessary full decode");
+            BufferedImage bitmap = ImageIO.read(stream);
+            if (bitmap != null) { opts.outWidth = bitmap.getWidth(); opts.outHeight = bitmap.getHeight(); }
         }
     }
+    final CacheImage cacheImage = new CacheImage();
+    final Object sync = new Object();
+    boolean isCancelled;
+    // HELPERS
+    void check(File cacheFileFinal, boolean canDeleteFile, boolean keep, String name) throws Exception {
+        byte[] original = Files.readAllBytes(cacheFileFinal.toPath());
+        Object image = null;
+        // FAILED_DECODE
+        if (cacheFileFinal.exists() != keep) throw new AssertionError(name);
+        if (keep && !java.util.Arrays.equals(original, Files.readAllBytes(cacheFileFinal.toPath())))
+            throw new AssertionError(name + " changed contents");
+    }
+    public static void main(String[] args) throws Exception {
+        FileLoader.cache = Files.createDirectory(new File(args[0], "cache").toPath()).toFile();
+        File file = new File(FileLoader.cache, "42_9.jpg");
+        byte[] invalid = {1, 2, 3};
+        Files.write(file.toPath(), invalid);
+        if (ImageIO.read(file) != null) throw new AssertionError("bad fixture");
+        AvatarCacheFailureTest task = new AvatarCacheFailureTest();
+        task.check(file, false, true, "caller-owned source deleted");
+        task.isCancelled = true;
+        task.check(file, true, true, "cancelled decode evicted photo");
+        task.isCancelled = false;
+        task.cacheImage.imageLocation.photoPeer = null;
+        task.check(file, true, true, "ordinary filtered photo deleted");
+        task.cacheImage.imageLocation.photoPeer = new Object();
+        task.cacheImage.encryptionKeyPath = new File(args[0], "key");
+        task.check(file, true, true, "encrypted cache deleted");
+        task.cacheImage.encryptionKeyPath = null;
+        File other = new File(FileLoader.cache, "42_10.jpg");
+        Files.write(other.toPath(), invalid);
+        task.check(other, true, true, "other photo deleted");
+        File outside = new File(args[0], file.getName());
+        Files.write(outside.toPath(), invalid);
+        task.check(outside, true, true, "file outside cache deleted");
+        for (int type : new int[]{ImageLocation.TYPE_SMALL, ImageLocation.TYPE_BIG}) {
+            task.cacheImage.imageLocation.photoPeerType = type;
+            task.cacheImage.filter = type == ImageLocation.TYPE_SMALL ? "50_50" : "100_100";
+            Files.write(file.toPath(), invalid);
+            task.check(file, true, false, "corrupt filtered peer photo still blocks download");
+            ImageIO.write(new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "jpg", file);
+            task.check(file, true, true, "valid replacement deleted after stale failure");
+        }
+        System.out.println("Avatar cache failure recovery and file preservation passed");
+    }
 }
-""".replace("// PRODUCTION_DELETE_POLICY", delete_policy)
+""".replace("// HELPERS", helpers).replace("// FAILED_DECODE", failed)
 with tempfile.TemporaryDirectory(prefix="rustgram-avatar-cache-failure-") as directory:
     source = Path(directory) / "AvatarCacheFailureTest.java"
     source.write_text(cache_failure)
     subprocess.run(["javac", "-d", directory, str(source)], check=True)
-    subprocess.run(["java", "-cp", directory, "AvatarCacheFailureTest"], check=True)
+    subprocess.run(["java", "-cp", directory, "AvatarCacheFailureTest", directory], check=True)
