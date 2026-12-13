@@ -1,7 +1,7 @@
 ---
 description: Review assigned RustGram diffs for concrete caller-reachable defects and behavioral test gaps without changing files
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

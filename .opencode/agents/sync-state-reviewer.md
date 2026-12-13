@@ -1,7 +1,7 @@
 ---
 description: Audit RustGram dialog reload, draft and pending-send preservation, effect recovery and account-scoped state transitions
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

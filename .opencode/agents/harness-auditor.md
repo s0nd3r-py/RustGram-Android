@@ -1,7 +1,7 @@
 ---
 description: Audit native OpenCode V2 project agents, commands, permissions and skill overlap or draft sanitized reusable guidance
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

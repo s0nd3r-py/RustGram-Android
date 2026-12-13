@@ -1,7 +1,7 @@
 ---
 description: Review concrete RustGram view defects while preserving Telegram iOS design, intentional glass, themes and existing components
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

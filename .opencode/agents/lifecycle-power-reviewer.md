@@ -1,7 +1,7 @@
 ---
 description: Audit RustGram animation, capture, pet and presence lifecycle work for hidden callbacks, leaks and bounded power claims
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

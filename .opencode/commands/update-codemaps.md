@@ -1,7 +1,7 @@
 ---
 description: Update only assigned RustGram architecture documentation from real callers
 agent: codemap-writer
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

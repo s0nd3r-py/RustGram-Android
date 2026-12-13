@@ -1,7 +1,7 @@
 ---
 description: Review RustGram Kotlin lifecycle, API ownership, cancellation, Flow delivery and Java/JNI interop without Compose migration
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

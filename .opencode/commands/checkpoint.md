@@ -1,7 +1,7 @@
 ---
 description: Record or compare a non-mutating source and verification checkpoint
 agent: ci-verifier
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

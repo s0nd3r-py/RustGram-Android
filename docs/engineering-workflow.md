@@ -10,7 +10,7 @@ The governing policy is
 [the project config](../.opencode/opencode.json) alongside [AGENTS.md](../AGENTS.md).
 The user's current task boundaries and authorizations win over imported workflow
 examples. All specialized profiles and project commands select
-`xingchi/gpt-6.1-sol`; this config sets no default model, provider, primary agent,
+`xingchi/gpt-6.3-astra`; this config sets no default model, provider, primary agent,
 plugin, hook, global setting or third-party skill source.
 
 ## Native layout and portability

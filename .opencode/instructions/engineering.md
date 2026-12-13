@@ -13,7 +13,7 @@ an incidental setup step.
   completed agents. Record actual child session IDs, assignments, reports and
   reviewed revisions before counting executions. Do not estimate the parent's
   active count from a handoff or repeat an uncertain count as fact.
-- All specialized profiles use `xingchi/gpt-6.1-sol`. Do not import upstream model
+- All specialized profiles use `xingchi/gpt-6.3-astra`. Do not import upstream model
   tiers, fallback models, Claude tools, hooks, or provider configuration. Project
   profiles do not change the primary session's selected model or global default.
 - Only the parent dispatches work. Each child works inline within its assignment

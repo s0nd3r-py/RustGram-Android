@@ -1,7 +1,7 @@
 ---
 description: Audit RustGram Android, JNI, runtime loading and Worker trust boundaries using concrete redacted source evidence
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

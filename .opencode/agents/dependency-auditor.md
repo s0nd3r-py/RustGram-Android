@@ -1,7 +1,7 @@
 ---
 description: Audit RustGram dependency advisories and native vendor provenance while separating locks, compiled artifacts and release reachability
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

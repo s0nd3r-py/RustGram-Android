@@ -1,7 +1,7 @@
 ---
 description: Review Telegram Java controller and queue behavior for stale callbacks, account isolation, data preservation and JNI ownership
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

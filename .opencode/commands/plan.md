@@ -1,7 +1,7 @@
 ---
 description: Produce a source-grounded RustGram plan with ownership and acceptance evidence
 agent: planner
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

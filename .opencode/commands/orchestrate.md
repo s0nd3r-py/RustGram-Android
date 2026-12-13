@@ -1,7 +1,7 @@
 ---
 description: Coordinate native specialist waves in the parent with a factual task ledger
 agent: build
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: false
 ---
 

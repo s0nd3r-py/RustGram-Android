@@ -1,7 +1,7 @@
 ---
 description: Audit RustGram optional Python and Gecko payload metadata, R8 retention, class loading and native ABI packaging
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

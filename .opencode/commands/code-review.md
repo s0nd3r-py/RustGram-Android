@@ -1,7 +1,7 @@
 ---
 description: Review assigned changes or inspect measured coverage without publishing a review
 agent: code-reviewer
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

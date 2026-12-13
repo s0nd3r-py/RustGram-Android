@@ -1,7 +1,7 @@
 ---
 description: Repair an assigned CI build failure with a minimal scoped patch
 agent: build-error-resolver
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

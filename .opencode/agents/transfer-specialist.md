@@ -1,7 +1,7 @@
 ---
 description: Audit real RustGram download and upload integrity, cancellation, retry, queue bounds and per-account accounting
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

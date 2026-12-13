@@ -1,7 +1,7 @@
 ---
 description: Review RustGram Rust ownership, panic behavior, unsafe boundaries, concurrency and ARM32/64 correctness
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

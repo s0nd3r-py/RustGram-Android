@@ -1,7 +1,7 @@
 ---
 description: Review active RustGram MTProto framing, session, handshake, reconnect and callback state against real app callers
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

@@ -1,7 +1,7 @@
 ---
 description: Inspect exact-revision CI evidence or audit native OpenCode assets statically
 agent: ci-verifier
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

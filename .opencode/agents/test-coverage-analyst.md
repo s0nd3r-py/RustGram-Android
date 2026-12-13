@@ -1,7 +1,7 @@
 ---
 description: Map RustGram changed functions and failure paths to meaningful tests and measured CI coverage without inventing percentages
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

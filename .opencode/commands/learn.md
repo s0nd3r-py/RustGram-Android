@@ -1,7 +1,7 @@
 ---
 description: Draft evidence-backed project guidance or a deduplicated native skill candidate
 agent: harness-auditor
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

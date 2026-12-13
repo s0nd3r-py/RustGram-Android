@@ -1,7 +1,7 @@
 ---
 description: Add focused regressions first and hand CI RED/GREEN validation to the parent
 agent: tdd-guide
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

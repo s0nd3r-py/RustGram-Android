@@ -1,7 +1,7 @@
 ---
 description: Assess real RustGram Android to Rust and runtime-module boundaries with ownership, compatibility and measured cost
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }

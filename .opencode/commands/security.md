@@ -1,7 +1,7 @@
 ---
 description: Review RustGram trust boundaries using concrete source and caller evidence
 agent: security-reviewer
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 subagent: true
 ---
 

@@ -1,7 +1,7 @@
 ---
 description: Evaluate RustGram benchmark and device performance evidence with matched workload, raw data, variability and bounded conclusions
 mode: subagent
-model: xingchi/gpt-6.1-sol
+model: xingchi/gpt-6.3-astra
 permissions:
   - { action: '*', resource: '*', effect: deny }
   - { action: read, resource: '*', effect: allow }
