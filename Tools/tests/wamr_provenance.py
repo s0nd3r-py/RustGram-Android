@@ -28,7 +28,7 @@ class WamrProvenanceTest(unittest.TestCase):
             "wamr_target": "X86_64", "cmake_generator": "Ninja",
             "build_type": "Release", "android_stl": "c++_static",
             "ndk_version": "27.2.12479018",
-            "cmake_version": "cmake version 3.22.1-g37088a8-dirty",
+            "cmake_version": "cmake version 3.22.1-g37088a8",
             "build_script_sha256": verifier.sha256(ROOT / "TMessagesProj/jni/prebuild/build_wamr.sh"),
             "common_script_sha256": verifier.sha256(ROOT / "TMessagesProj/jni/prebuild/common.sh"),
             "archive_sha256": verifier.sha256(self.directory / "libiwasm.a"),
@@ -65,6 +65,7 @@ class WamrProvenanceTest(unittest.TestCase):
         for key, value in [
             ("cmake_version", "cmake version 3.22.1"),
             ("cmake_version", "cmake version 3.22.1-other"),
+            ("cmake_version", "cmake version 3.22.1-g37088a8-dirty"),
             ("cmake_version", "cmake version 3.23.0"),
             ("abi", "x86"), ("wamr_revision", "0" * 40),
             ("build_script_sha256", "0" * 64), ("common_script_sha256", "0" * 64),

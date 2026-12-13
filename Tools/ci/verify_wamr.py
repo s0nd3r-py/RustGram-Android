@@ -40,7 +40,7 @@ def main():
         # Android SDK cmake;3.22.1 includes this revision in its full banner.
         # Compare recorded data even when a cache-hit runner has no CMake.
         "ndk_version": "27.2.12479018",
-        "cmake_version": "cmake version 3.22.1-g37088a8-dirty",
+        "cmake_version": "cmake version 3.22.1-g37088a8",
         "build_script_sha256": sha256("TMessagesProj/jni/prebuild/build_wamr.sh"),
         "common_script_sha256": sha256("TMessagesProj/jni/prebuild/common.sh"),
         "archive_sha256": sha256(evidence / "libiwasm.a"),

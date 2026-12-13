@@ -2,6 +2,21 @@
 
 ## Follow-up build scope (pending CI)
 
+Follow-up head `51756c0e2c5b3ffcc945b03865c495a0db7b4fbe` ran in
+[49050462513](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49050462513).
+Its complete `verify` job passed: 158/158 Rust tests, locked checks and Clippy,
+blur equivalence/host measurements, JNI buffers/ownership/writability, SQLite
+lifecycle and recovery, Java callbacks and inbound generations, game replay,
+Kotlin identity/flush, uploads, effects/typing, Python linkage, JPEG decoding
+and 293 avatar cases. Worker, wallet and Android Rust output also passed.
+Four WAMR gates still failed, now printing the actual Linux SDK banner:
+`cmake version 3.22.1-g37088a8`. The earlier `-dirty` candidate came from a
+different host and was incorrect for these jobs. The parent updates the strict
+expected banner and fixture to the observed value, rejecting the `-dirty`
+variant explicitly. The synthetic fixture passed in that run but could not
+establish the actual SDK banner; only the archive jobs supplied that evidence.
+APK assembly/publication were skipped. Coverage remains **not measured**.
+
 Full integration `983c4ced8b8a4d3a14d011289a5c97964ded9d80` was pushed and
 tested in [49049271134](https://github.com/s0nd3r-py/RustGram-Android/actions/runs/49049271134).
 Actions checked out PR merge commit `bacff13db9f5ff204543e45bb50b803a9f991fb6`
