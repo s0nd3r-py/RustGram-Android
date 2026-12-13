@@ -174,7 +174,8 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         navigation.addView(next, LayoutHelper.createLinear(48, 48));
         controls.addView(navigation, LayoutHelper.createLinear(WRAP_CONTENT, 48));
 
-        apply = new ButtonWithCounterView(context, getResourceProvider()).setRound();
+        apply = new ButtonWithCounterView(context, false, true, getResourceProvider()).setRound();
+        apply.text.setTypeface(AndroidUtilities.bold());
         apply.setText(getString(R.string.Apply));
         apply.setOnClickListener(v -> applySelection());
         controls.addView(apply, LayoutHelper.createLinear(MATCH_PARENT, 48));

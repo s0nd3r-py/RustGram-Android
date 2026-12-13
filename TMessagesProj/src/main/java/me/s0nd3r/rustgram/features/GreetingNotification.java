@@ -18,7 +18,9 @@ import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
 
 public final class GreetingNotification {
     private static final String CHANNEL = "rustgram_greeting";
-    private static final String TEXT = "(^o^)<3:-):3:O:38-)";
+    private static final String CHANNEL_NAME = "RustGram";
+    private static final String LEGACY_CHANNEL_NAME = "(^o^)<3:-):3:O:38-)";
+    private static final String TEXT = "🙂";
     private static final int ID = 4902;
     public static final String ACTION_DISMISSED = "me.s0nd3r.rustgram.GREETING_DISMISSED";
 
@@ -33,11 +35,14 @@ public final class GreetingNotification {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
                 if (channel == null) {
-                    channel = new NotificationChannel(CHANNEL, TEXT, NotificationManager.IMPORTANCE_LOW);
+                    channel = new NotificationChannel(CHANNEL, CHANNEL_NAME, NotificationManager.IMPORTANCE_LOW);
                     channel.setShowBadge(false);
                     manager.createNotificationChannel(channel);
                 } else if (channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
                     return;
+                } else if (LEGACY_CHANNEL_NAME.contentEquals(channel.getName())) {
+                    channel.setName(CHANNEL_NAME);
+                    manager.createNotificationChannel(channel);
                 }
             }
 
