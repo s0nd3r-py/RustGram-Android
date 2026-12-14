@@ -5,7 +5,13 @@
 -keep class org.telegram.ui.ActionBar.BaseFragment { boolean finishFragment(boolean); *** getFragmentView(); }
 -keep interface org.telegram.ui.ActionBar.INavigationLayout
 -keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider
+-keep class org.telegram.ui.ActionBar.Theme$ThemeInfo
 -keep class org.telegram.ui.ActionBar.Theme { public static void createChatResources(android.content.Context, boolean);
+    public static *** getActiveTheme();
+    public static *** getCurrentNightTheme();
+    public static *** getTheme(java.lang.String);
+    public static void applyTheme(org.telegram.ui.ActionBar.Theme$ThemeInfo,boolean,boolean);
+    public static boolean isCurrentThemeDark();
     public static int getCurrentColor(int);
     public static int getColor(int);
     public static int key_windowBackgroundWhite;
@@ -28,13 +34,13 @@
 -keep class org.telegram.ui.Cells.ChatMessageCell { *** getMessageObject(); }
 -keep class uz.unnarsx.cherrygram.preferences.cells.ChatInputPreviewView { <init>(...); }
 -keep class org.telegram.ui.Components.ChatActivityEnterView { void setFieldText(...); *** getFieldText(); *** getEditField(); void onDestroy(); }
--keep class me.s0nd3r.rustgram.design.InterfaceStyle { public static int current(); }
+-keep class me.s0nd3r.rustgram.design.InterfaceStyle { public static int current(); public static boolean choices(android.content.Context,java.lang.String,java.util.List,java.util.List,int,boolean,java.util.function.IntConsumer); }
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig { public static *** INSTANCE; public boolean getCenterChatTitle(); public boolean getIOSMessageInputField(); public boolean getUnreadBadgeOnBackButton(); public boolean getUnreadBadgeOnBackButton_iOS(); }
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { public static *** INSTANCE; public int getNavigationAnimation(); }
 -keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); boolean updateInterfaceWithMessages(long,java.util.ArrayList,int); }
 -keep class org.telegram.messenger.MessagesStorage { *** getInstance(int); void putMessages(java.util.ArrayList,boolean,boolean,boolean,int,int,long); }
 -keep class org.telegram.messenger.MessageObject { <init>(int,org.telegram.tgnet.TLRPC$Message,boolean,boolean); long getDialogId(); }
--keep class org.telegram.tgnet.TLRPC$Message { int id; int flags; int date; long dialog_id; *** from_id; *** peer_id; java.lang.String message; }
+-keep class org.telegram.tgnet.TLRPC$Message { int id; int flags; boolean out; boolean unread; boolean media_unread; int send_state; int date; long dialog_id; *** from_id; *** peer_id; java.lang.String message; }
 -keep class org.telegram.tgnet.TLRPC$TL_message { <init>(); }
 -keep class org.telegram.tgnet.TLRPC$Peer { long user_id; }
 -keep class org.telegram.tgnet.TLRPC$TL_peerUser { <init>(); }
