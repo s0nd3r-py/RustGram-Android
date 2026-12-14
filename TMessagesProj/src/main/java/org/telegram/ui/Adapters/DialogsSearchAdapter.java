@@ -1130,17 +1130,16 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         if (!TextUtils.equals(sponsoredQuery, query)) {
             sponsoredQuery = query;
             sponsoredPeers.clear();
-            if (sponsoredReqId != 0) {
-                ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
-                sponsoredReqId = 0;
-            }
-            if (query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
+            cancelSponsoredRequest();
+            if (query == null || query.length() < 4 || MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
                 sponsoredQuery = null;
             } else {
                 final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
                 req.q = sponsoredQuery = query;
                 sponsoredReqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (!TextUtils.equals(req.q, sponsoredQuery)) return;
                     sponsoredReqId = 0;
+                    if (MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
                     if (res instanceof TLRPC.TL_contacts_sponsoredPeersEmpty) {
                         if (!sponsoredPeers.isEmpty()) {
                             sponsoredPeers.clear();
@@ -2523,6 +2522,24 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         int visibleAfter = sponsoredPeers.size() + (globalSearchCollapsed ? Math.min(3, globalSearchSize) : globalSearchSize);
         if (visibleAfter <= 0) {
             notifyItemRemoved(globalSearchPosition);
+        }
+    }
+
+    private void cancelSponsoredRequest() {
+        if (sponsoredReqId != 0) {
+            ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
+            sponsoredReqId = 0;
+        }
+    }
+
+    public void clearDisabledAds() {
+        if (sponsoredQuery == null && sponsoredPeers.isEmpty()) return;
+        if (!MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
+        sponsoredQuery = null;
+        cancelSponsoredRequest();
+        if (!sponsoredPeers.isEmpty()) {
+            sponsoredPeers.clear();
+            notifyDataSetChanged();
         }
     }
 

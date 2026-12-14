@@ -60,7 +60,7 @@ public class RustChatEffectsEntry extends BaseCGPreferencesEntry {
     @Override protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == 1) {
             RustChatEffectsConfig.setLocalPremium(!RustChatEffectsConfig.localPremium());
-            org.telegram.messenger.MessagesController.refreshLocalPins();
+            org.telegram.messenger.MessagesController.refreshLocalPremium();
             refresh();
         } else if (item.id == 2) {
             if (statusPicker != null) return;

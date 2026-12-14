@@ -1,0 +1,58 @@
+// Adapted from Kyant0/AndroidLiquidGlass, Shaders.kt (28df770f7a7b).
+// Copyright 2025 Kyant. Licensed under Apache-2.0, see assets/AndroidLiquidGlass-LICENSE.txt.
+// RustGram uses node coordinates, bounded displacement, and a single tinted sample.
+uniform shader img;
+uniform float2 center;
+uniform float2 size; // half extents
+uniform float4 radius; // BR, TR, BL, TL
+uniform float thickness;
+uniform float displacement;
+uniform float2 highlights;
+uniform float4 foreground_color_premultiplied;
+
+float cornerRadius(float2 p) {
+    float2 pair = p.x > 0.0 ? radius.xy : radius.zw;
+    return p.y > 0.0 ? pair.x : pair.y;
+}
+
+float rectDistance(float2 p, float2 extent, float r) {
+    float2 q = abs(p) - extent + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float2 unitVector(float2 v) {
+    return v * inversesqrt(max(dot(v, v), 0.000001));
+}
+
+// Use a slightly wider optical corner to round the transition to a flat side.
+float2 rectNormal(float2 p, float r) {
+    float2 q = abs(p) - size + min(r * 1.5, min(size.x, size.y));
+    float2 outside = max(q, 0.0);
+    if (dot(outside, outside) < 0.000001) {
+        outside = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    }
+    return sign(p) * unitVector(outside);
+}
+
+half4 glass(float2 coord, float2 normal, float sd, float2 tip) {
+    float4 tint = foreground_color_premultiplied;
+    float shine = 0.0;
+    if (sd > -thickness) {
+        // Kyant's circular lens profile. Continue it through the last downsampled texel.
+        float edge = clamp(1.0 + sd / thickness, 0.0, 1.0);
+        float bend = 1.0 - sqrt(max(0.0, 1.0 - edge * edge));
+        float2 radial = unitVector(coord - center);
+        coord -= unitVector(normal + 0.32 * radial) * (bend * displacement);
+
+        // A soft reflection inside the existing, full-resolution rim.
+        float light = dot(normal, float2(-0.6, -0.8));
+        float glint = light * light * edge * edge;
+        shine = glint * glint * (light > 0.0 ? highlights.x : highlights.y);
+        tint *= 1.0 - 0.32 * bend;
+    }
+    float2 safeSize = max(size - 0.5, 0.0);
+    coord = clamp(coord, center - safeSize + min(tip, 0.0), center + safeSize + max(tip, 0.0));
+    float4 color = tint + img.eval(coord) * (1.0 - tint.a);
+    color.rgb += (color.a - color.rgb) * shine;
+    return half4(color);
+}

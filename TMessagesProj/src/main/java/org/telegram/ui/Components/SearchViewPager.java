@@ -804,6 +804,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
 
     public void onResume() {
         if (dialogsSearchAdapter != null) {
+            dialogsSearchAdapter.clearDisabledAds();
             dialogsSearchAdapter.notifyDataSetChanged();
         }
     }

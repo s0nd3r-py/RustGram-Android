@@ -8,6 +8,7 @@ import android.graphics.RuntimeShader;
 import androidx.annotation.RequiresApi;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.R;
 
 import java.util.Arrays;
@@ -17,7 +18,7 @@ public class LiquidGlassEffect {
 
     private final RenderNode node;
     // the arrow costs the shader a lot: a shape without it keeps the plain one
-    private final RuntimeShader plainShader;
+    private RuntimeShader plainShader;
     private RuntimeShader arrowShader;
     private RuntimeShader shader;
     private RenderEffect effect;
@@ -29,9 +30,24 @@ public class LiquidGlassEffect {
 
     public LiquidGlassEffect(RenderNode node) {
         this.node = node;
-        final String code = AndroidUtilities.readRes(R.raw.liquid_glass_shader);
-        shader = plainShader = new RuntimeShader(code);
-        node.setRenderEffect(effect = RenderEffect.createRuntimeShaderEffect(shader, "img"));
+    }
+
+    // Cache immutable source only. Uniforms belong to an individual drawable.
+    private static final class Sources {
+        static final String OPTICS = AndroidUtilities.readRes(R.raw.liquid_glass_optics) + "\n";
+        static final String PLAIN = OPTICS + AndroidUtilities.readRes(R.raw.liquid_glass_shader);
+        static final String ARROW = OPTICS + AndroidUtilities.readRes(R.raw.liquid_glass_arrow_shader);
+    }
+
+    private static volatile boolean plainUnsupported, arrowUnsupported;
+
+    private RuntimeShader getShader(boolean arrow) {
+        if (arrow) {
+            if (arrowShader == null) arrowShader = new RuntimeShader(Sources.ARROW);
+            return arrowShader;
+        }
+        if (plainShader == null) plainShader = new RuntimeShader(Sources.PLAIN);
+        return plainShader;
     }
 
     private int downsample;
@@ -42,7 +58,7 @@ public class LiquidGlassEffect {
     private float radiusLeftBottom;
     private float thickness;
     private float intensity;
-    private float index;
+    private boolean highlightTop, highlightBottom;
     private int foregroundColor;
 
     private float arrowHeight, arrowTipRadius, arrowFilletRadius, arrowStripe;
@@ -78,32 +94,46 @@ public class LiquidGlassEffect {
      * The node may be downsampled: {@code downsample} pixels of the screen in a pixel of it, its origin {@code nodeOffset}
      * away from the shape's. The shader works in the pixels of the node.
      */
-    public void update(
+    public boolean update(
         float width, float height,
         float bodyX, float bodyY,
         float radiusLeftTop, float radiusRightTop, float radiusRightBottom, float radiusLeftBottom,
 
         float thickness,
         float intensity,
-        float index,
+        boolean highlightTop, boolean highlightBottom,
         int foregroundColor,
 
         float nodeOffsetX, float nodeOffsetY,
         int downsample
     ) {
-        if (radiusLeftTop + radiusLeftBottom > height) {
-            float a = radiusLeftTop / (radiusLeftTop + radiusLeftBottom);
-            radiusLeftTop = height * a;
-            radiusLeftBottom = height * (1.0f - a);
+        final boolean arrow = arrowHeight > 0;
+        if (width > 0 && height > 0 && thickness > 0 && intensity > 0 && !(arrow ? arrowUnsupported : plainUnsupported)) {
+            try {
+                apply(getShader(arrow), width, height, bodyX, bodyY,
+                    radiusLeftTop, radiusRightTop, radiusRightBottom, radiusLeftBottom,
+                    thickness, intensity, highlightTop, highlightBottom, foregroundColor,
+                    nodeOffsetX, nodeOffsetY, downsample);
+                return true;
+            } catch (RuntimeException e) {
+                // A device can reject the program when binding uniforms or constructing the effect too.
+                if (arrow) arrowUnsupported = true;
+                else plainUnsupported = true;
+                FileLog.e(e);
+            }
         }
-        if (radiusRightTop + radiusRightBottom > height) {
-            float a = radiusRightTop / (radiusRightTop + radiusRightBottom);
-            radiusRightTop = height * a;
-            radiusRightBottom = height * (1.0f - a);
-        }
+        if (effect != null) node.setRenderEffect(null);
+        shader = null;
+        effect = null;
+        return false;
+    }
 
+    private void apply(RuntimeShader next, float width, float height, float bodyX, float bodyY,
+                       float radiusLeftTop, float radiusRightTop, float radiusRightBottom, float radiusLeftBottom,
+                       float thickness, float intensity, boolean highlightTop, boolean highlightBottom,
+                       int foregroundColor, float nodeOffsetX, float nodeOffsetY, int downsample) {
         if (
-            this.downsample != downsample ||
+            shader != next || this.downsample != downsample ||
             Math.abs(this.width - width) > 0.1f ||
             Math.abs(this.height - height) > 0.1f ||
             Math.abs(this.radiusLeftTop - radiusLeftTop) > 0.1f ||
@@ -111,20 +141,13 @@ public class LiquidGlassEffect {
             Math.abs(this.radiusRightBottom - radiusRightBottom) > 0.1f ||
             Math.abs(this.radiusLeftBottom - radiusLeftBottom) > 0.1f ||
             Math.abs(this.thickness - thickness) > 0.1f ||
-            Math.abs(this.intensity - intensity) > 0.1f ||
-            Math.abs(this.index - index) > 0.1f ||
+            this.intensity != intensity ||
+            this.highlightTop != highlightTop || this.highlightBottom != highlightBottom ||
             this.foregroundColor != foregroundColor ||
             arrowChanged
         ) {
             arrowChanged = false;
-            if (arrowHeight > 0) {
-                if (arrowShader == null) {
-                    arrowShader = new RuntimeShader(AndroidUtilities.readRes(R.raw.liquid_glass_arrow_shader));
-                }
-                shader = arrowShader;
-            } else {
-                shader = plainShader;
-            }
+            shader = next;
             this.foregroundColor = foregroundColor;
 
             final float a = Color.alpha(foregroundColor) / 255f;
@@ -141,12 +164,16 @@ public class LiquidGlassEffect {
             this.radiusLeftBottom = radiusLeftBottom;
             this.radiusLeftTop = radiusLeftTop;
             this.thickness = thickness;
+            this.intensity = intensity;
+            this.highlightTop = highlightTop;
+            this.highlightBottom = highlightBottom;
 
             shader.setFloatUniform("size", width / 2 * scale, height / 2 * scale);
             shader.setFloatUniform("radius", radiusRightBottom * scale, radiusRightTop * scale, radiusLeftBottom * scale, radiusLeftTop * scale);
             shader.setFloatUniform("thickness", thickness * scale);
-            shader.setFloatUniform("refract_intensity", this.intensity = intensity);
-            shader.setFloatUniform("refract_index", this.index = index);
+            final float amount = Math.min(2f * thickness * Math.max(0f, intensity), Math.min(width, height) * 0.4f);
+            shader.setFloatUniform("displacement", amount * scale);
+            shader.setFloatUniform("highlights", highlightTop ? 0.24f : 0f, highlightBottom ? 0.14f : 0f);
             shader.setFloatUniform("foreground_color_premultiplied", r, g, b, a);
             if (shader == arrowShader) {
                 shader.setFloatUniform("arrow", arrowHeight * scale, arrowTipRadius * scale, arrowFilletRadius * scale, arrowStripe * scale);

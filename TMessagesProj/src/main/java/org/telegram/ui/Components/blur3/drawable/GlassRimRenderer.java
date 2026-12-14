@@ -229,7 +229,7 @@ public final class GlassRimRenderer {
     }
 
     /** Radii scaled down together where a side is shorter than its two corners, as a path's round rect does. */
-    private static void fitRadii(float[] in, float w, float h, float[] out) {
+    static void fitRadii(float[] in, float w, float h, float[] out) {
         float scale = 1f;
         scale = fit(scale, w, in[0] + in[2]);
         scale = fit(scale, w, in[6] + in[4]);

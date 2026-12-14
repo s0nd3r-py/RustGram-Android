@@ -10184,9 +10184,10 @@ public class MessagesController extends BaseController implements NotificationCe
         return true;
     }
 
-    public static void refreshLocalPins() {
+    public static void refreshLocalPremium() {
         for (MessagesController controller : Instance) {
             if (controller != null && controller.getUserConfig().isClientActivated()) {
+                controller.getNotificationCenter().postNotificationName(NotificationCenter.localPremiumChanged);
                 controller.sortDialogs(null);
                 if (RustChatEffectsConfig.localPremium()) {
                     controller.loadDialogs(0, 0, 100, true);
@@ -25038,6 +25039,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean isSponsoredDisabled() {
+        // Local Premium is a display preference. Never persist it in the account's sponsored_enabled flag.
+        if (RustChatEffectsConfig.localPremium()) return true;
+        if (!getUserConfig().isPremium()) return false;
         TLRPC.UserFull userFull = getUserFull(getUserConfig().getClientUserId());
         if (userFull == null) return false;
         return !userFull.sponsored_enabled;
@@ -26329,6 +26333,10 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void requestAdsGramAd(long dialogId, SponsoredMessagesInfo infoFinal, String ip, boolean isRetryWithRu) {
+        if (RustChatEffectsConfig.localPremium()) {
+            AndroidUtilities.runOnUIThread(() -> sponsoredMessagesForADSgram.remove(dialogId));
+            return;
+        }
         new AdsGramApi(ApplicationLoader.applicationContext).loadAd(
                 AdsScreen.large_banner_in_chats_id,
                 getUserConfig().clientUserId,
@@ -26351,6 +26359,10 @@ public class MessagesController extends BaseController implements NotificationCe
                         Integer posts_between = null;
 
                         try (response) {
+                            if (RustChatEffectsConfig.localPremium()) {
+                                AndroidUtilities.runOnUIThread(() -> sponsoredMessagesForADSgram.remove(dialogId));
+                                return;
+                            }
                             if (!response.isSuccessful() || response.body() == null) {
                                 int code = response.code();
                                 result = null;
