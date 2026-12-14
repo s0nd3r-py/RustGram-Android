@@ -9,6 +9,11 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -94,7 +99,7 @@ internal data class Destination(val label: String, val icon: ImageVector)
 
 @Composable
 internal fun DestinationBar(style: Int, entries: List<Destination>, selected: Int, badges: Map<Int, String>,
-                            click: (Int) -> Unit, hold: (Int) -> Unit) {
+                            click: (Int) -> Unit, hold: (Int) -> Unit, menuLabel: String? = null) {
     if (style == 1) {
         val colors = MiuixTheme.colorScheme
         MiNavigationBar(modifier = Modifier.fillMaxSize(), defaultWindowInsetsPadding = false, color = colors.surfaceContainer) {
@@ -117,7 +122,28 @@ internal fun DestinationBar(style: Int, entries: List<Destination>, selected: In
             }
         }
     } else {
+        val useDrawer = menuLabel != null && (entries.size > 5 || LocalConfiguration.current.screenWidthDp >= 600)
+        var drawer by remember { mutableStateOf(false) }
+        if (drawer && useDrawer) {
+            Dialog(onDismissRequest = { drawer = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                val state = rememberDrawerState(DrawerValue.Open)
+                LaunchedEffect(state.currentValue) { if (state.isClosed) drawer = false }
+                ModalNavigationDrawer(drawerState = state, drawerContent = {
+                    ModalDrawerSheet {
+                        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                            Text("RustGram", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+                            entries.forEachIndexed { i, entry ->
+                                NavigationDrawerItem(label = { Text(entry.label) }, icon = { Icon(entry.icon, null) },
+                                    selected = i == selected, badge = { badges[i]?.let { Text(it) } },
+                                    onClick = { drawer = false; click(i) })
+                            }
+                        }
+                    }
+                }) { Spacer(Modifier.fillMaxSize()) }
+            }
+        }
         NavigationBar(Modifier.fillMaxSize(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+            if (useDrawer) IconButton(onClick = { drawer = true }) { Icon(Icons.Default.Menu, menuLabel) }
             entries.forEachIndexed { index, item ->
                 NavigationBarItem(selected = selected == index, onClick = { click(index) },
                     modifier = Modifier.semantics { onLongClick { hold(index); true } }
@@ -165,7 +191,7 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
     if (style == 1) {
         SuperSwitch(checked = checked, onCheckedChange = change ?: {}, title = title, summary = summary, enabled = enabled)
     } else {
-        ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, change),
+        ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, onValueChange = change),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
             trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = null) })
@@ -198,8 +224,17 @@ internal fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Str
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, labels: List<String>,
-                     descriptions: List<String>?, selected: Int, dismiss: () -> Unit, choose: (Int) -> Unit) {
-    val choices: @Composable () -> Unit = { ChoiceList(style, labels, descriptions, selected, choose) }
+                     descriptions: List<String>?, selected: Int, dismiss: () -> Unit, searchHint: String, choose: (Int) -> Unit) {
+    val choices: @Composable () -> Unit = {
+        if (labels.size < 8) ChoiceList(style, labels, descriptions, selected, choose)
+        else Column {
+            var query by remember { mutableStateOf("") }
+            StyleSearch(style, query, searchHint) { query = it }
+            val matches = remember(query, labels) { labels.indices.filter { labels[it].contains(query.trim(), true) } }
+            ChoiceList(style, matches.map(labels::get), descriptions?.let { notes -> matches.map { notes.getOrNull(it).orEmpty() } },
+                matches.indexOf(selected)) { choose(matches[it]) }
+        }
+    }
     if (style == 1) {
         if (sheet) WindowBottomSheet(show = true, title = title, onDismissRequest = dismiss) {
             MiCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { choices() }

@@ -53,6 +53,35 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
     private final Theme.ResourcesProvider resourcesProvider;
     private ArrayList<View> additionalContentViews;
     private final boolean isSubButton;
+    private View composeAction;
+    private boolean preview;
+
+    public void useMessageAction() {
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
+            boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+            if (modern == (composeAction != null)) return;
+            if (modern) {
+                composeAction = me.s0nd3r.rustgram.design.InterfaceStyle.messageAction(this);
+                addView(composeAction, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+                setBackground(null);
+            } else {
+                removeView(composeAction);
+                composeAction = null;
+                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                updateColors();
+            }
+            getLayoutParams().width = getLayoutParams().height = dp(modern ? 56 : SIZE);
+            requestLayout();
+            setPreviewMode(preview);
+        });
+    }
+
+    public void setPreviewMode(boolean value) {
+        preview = value;
+        imageView.setVisibility(preview || composeAction != null ? INVISIBLE : VISIBLE);
+        if (composeAction != null) composeAction.setVisibility(preview ? INVISIBLE : VISIBLE);
+    }
 
     public FragmentFloatingButton(@NonNull Context context, Theme.ResourcesProvider resourcesProvider) {
         this(context, resourcesProvider, false);
@@ -132,7 +161,7 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
             setAdditionalTranslationY(dp(isSubButton ? 64 : 40) * (1f - factor));
         } else if (id == ANIMATOR_ID_PROGRESS_VISIBLE) {
             setAnimatedVisibility(progressView, factor);
-            setAnimatedVisibility(imageView, 1f - factor);
+            setAnimatedVisibility(composeAction != null ? composeAction : imageView, 1f - factor);
             if (additionalContentViews != null) {
                 for (View v : additionalContentViews) {
                     setAnimatedVisibility(v, 1f - factor);
@@ -160,6 +189,7 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
 
     @Override
     public void updateColors() {
+        if (composeAction != null) return;
         if (imageView == null || progressView == null) {
             return;
         }

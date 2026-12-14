@@ -7,6 +7,9 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -40,6 +43,39 @@ object InterfaceStyle {
         return Appearance.uiStyle.also { active = it }
     }
     @JvmStatic fun isModern() = current() == 1 || current() == 3
+
+    @JvmStatic fun messageAction(owner: View): View = ComposeView(owner.context).apply {
+        setContent {
+            RustDesign {
+                ComposeAction(current(), getString(R.string.NewMessageTitle)) {
+                    if (owner.isEnabled && owner.isClickable && owner.isShown) owner.performClick()
+                }
+            }
+        }
+    }
+
+    @JvmStatic fun linkMenu(row: View, action: Runnable): Boolean {
+        if (current() != 3 || !row.isAttachedToWindow) return false
+        val parent = AndroidUtilities.findActivity(row.context)?.findViewById<ViewGroup>(android.R.id.content) ?: return false
+        val origin = IntArray(2).also(parent::getLocationInWindow)
+        val position = IntArray(2).also(row::getLocationInWindow)
+        val host = ComposeView(parent.context)
+        host.x = (position[0] - origin[0]).toFloat()
+        host.y = (position[1] - origin[1] + row.height).toFloat()
+        fun close() { parent.removeView(host) }
+        host.setContent {
+            RustDesign {
+                DropdownMenu(expanded = true, onDismissRequest = ::close) {
+                    DropdownMenuItem(text = { Text(getString(R.string.CopyLink)) }, onClick = {
+                        close()
+                        action.run()
+                    })
+                }
+            }
+        }
+        parent.addView(host, row.width, 1)
+        return true
+    }
 
     private val themeObserver = NotificationCenter.NotificationCenterDelegate { _, _, _ -> refresh() }
     private fun refresh() {
@@ -141,7 +177,7 @@ object InterfaceStyle {
         host.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         host.setContent {
             RustDesign {
-                Choices(current(), sheet, title.orEmpty(), getString(R.string.Cancel), labels, descriptions, selected, ::close) {
+                Choices(current(), sheet, title.orEmpty(), getString(R.string.Cancel), labels, descriptions, selected, ::close, getString(R.string.Search)) {
                     if (host.parent === parent) { close(); choose.accept(it) }
                 }
             }
@@ -185,7 +221,8 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
                         TabType.SEARCH -> Destination(getString(R.string.Search), Icons.Default.Search)
                     }
                 }
-                DestinationBar(InterfaceStyle.current(), entries, selected, badges, click::accept, longPress::accept)
+                DestinationBar(InterfaceStyle.current(), entries, selected, badges, click::accept, longPress::accept,
+                    getString(R.string.AccDescrOpenMenu))
             }
         }
     }

@@ -130,16 +130,18 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         var slug = item.slug;
         var key = getKey();
         if (key != null && item.enabled && !TextUtils.isEmpty(slug)) {
+            Runnable copyLink = () -> {
+                if (isDeepLinkSectionSlug(slug)) {
+                    AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s", getMessagesController().linkPrefix, slug));
+                } else {
+                    AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
+                }
+                BulletinFactory.of(this).createCopyLinkBulletin(fragmentView);
+            };
+            if (me.s0nd3r.rustgram.design.InterfaceStyle.linkMenu(view, copyLink)) return true;
             ItemOptions.makeOptions(this, view)
                     .setScrimViewBackground(list.getClipBackground(view))
-                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), () -> {
-                        if (isDeepLinkSectionSlug(slug)) {
-                            AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s", getMessagesController().linkPrefix, slug));
-                        } else {
-                            AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
-                        }
-                        BulletinFactory.of(this).createCopyLinkBulletin().show();
-                    })
+                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), copyLink)
                     .setMinWidth(190)
                     .show();
             return true;
