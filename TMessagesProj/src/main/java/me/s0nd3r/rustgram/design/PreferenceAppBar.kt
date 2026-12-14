@@ -24,10 +24,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.ActionBar
+import org.telegram.ui.ActionBar.ActionBarMenu
 import org.telegram.ui.ActionBar.SimpleActionBar
+import org.telegram.ui.ActionBar.SimpleActionBarMenu
+import org.telegram.ui.ActionBar.Theme
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiIconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -37,6 +41,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 object PreferenceAppBar {
     @JvmStatic fun bind(container: FrameLayout, header: View) {
+        if (header.parent !== container || header.visibility != View.VISIBLE) return
         val back = when (header) {
             is ActionBar -> header.backButton
             is SimpleActionBar -> header.backButton
@@ -58,11 +63,20 @@ object PreferenceAppBar {
                 return
             }
             title = label
-            val rowHeight = ActionBar.getCurrentActionBarHeight()
+            val occupiesStatusBar = when (header) {
+                is ActionBar -> header.occupyStatusBar
+                is SimpleActionBar -> header.occupyStatusBar
+                else -> false
+            }
+            val inset = if (occupiesStatusBar) AndroidUtilities.statusBarHeight else 0
+            val barHeight = inset + ActionBar.getCurrentActionBarHeight()
+            val backgroundColor = Theme.getColor(Theme.key_actionBarDefault)
             val current = host
             if (current != null) {
-                if (current.layoutParams.height != rowHeight) {
-                    current.layoutParams = current.layoutParams.apply { height = rowHeight }
+                current.setBackgroundColor(backgroundColor)
+                current.setPadding(0, inset, 0, 0)
+                if (current.layoutParams.height != barHeight) {
+                    current.layoutParams = current.layoutParams.apply { height = barHeight }
                 }
                 return
             }
@@ -70,6 +84,8 @@ object PreferenceAppBar {
             // removes both its hit targets and its accessibility subtree while Compose owns Back.
             header.visibility = View.INVISIBLE
             val view = ComposeView(container.context).apply {
+                setBackgroundColor(backgroundColor)
+                setPadding(0, inset, 0, 0)
                 setContent {
                     RustDesign {
                         val description = back.contentDescription?.toString()
@@ -81,20 +97,30 @@ object PreferenceAppBar {
                 }
             }
             host = view
-            container.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, rowHeight, Gravity.BOTTOM))
+            container.addView(view, container.indexOfChild(header) + 1,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, barHeight, Gravity.TOP))
         }
         InterfaceStyle.observe(container) { update() }
         header.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
     }
 
-    // A menu owns its popup anchors and search transitions even when currently collapsed.
+    // getMenuView() can also return a custom avatar. Only known empty menu shells are safe.
+    private fun emptyMenu(menu: View?): Boolean = when (menu) {
+        null -> true
+        is ActionBarMenu -> menu.childCount == 0
+        is SimpleActionBarMenu -> menu.childCount == 0
+        else -> false
+    }
+
+    // The standard glass gap sits below the row, outside the Compose host.
     private fun plainTitle(header: View): String? = when (header) {
-        is ActionBar -> if (header.menuView == null && header.actionMode == null &&
-            !header.isSearchFieldVisible() && header.subtitle.isNullOrEmpty() && header.extraHeight == 0
+        is ActionBar -> if (emptyMenu(header.menuView) && header.actionMode == null &&
+            !header.isSearchFieldVisible() && header.subtitle.isNullOrEmpty() &&
+            (header.extraHeight == 0 || header.extraHeight == AndroidUtilities.dp(6f))
         ) header.title else null
-        is SimpleActionBar -> if (header.menuView == null && header.actionMode == null &&
+        is SimpleActionBar -> if (emptyMenu(header.menuView) && header.actionMode == null &&
             header.doneButton == null && !header.isSearchFieldVisible() &&
-            header.subtitle.isNullOrEmpty() && header.extraHeight == 0
+            header.subtitle.isNullOrEmpty() && (header.extraHeight == 0 || header.extraHeight == AndroidUtilities.dp(6f))
         ) header.title else null
         else -> null
     }

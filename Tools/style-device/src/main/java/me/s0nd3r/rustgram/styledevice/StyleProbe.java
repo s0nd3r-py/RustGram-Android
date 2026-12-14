@@ -354,12 +354,14 @@ public final class StyleProbe extends Instrumentation {
                 }
                 present(page[0]);
             });
+            boolean ready = !chat || awaitHistory(page[0]);
+            // Always save the diagnostic frame, even if history arrives during capture's settle().
             capture(id + (chat ? "-chat" : "-dialogs"), page[0]);
+            if (!ready) throw new java.util.concurrent.TimeoutException();
             main(() -> {
                 View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
                 require(root != null && root.hasWindowFocus());
-                Class<?> cell = type(UI + "Cells." + (chat ? "ChatMessageCell" : "DialogCell"));
-                require(hasAdaRow(root, cell, chat));
+                require(hasAdaRows(root, chat));
                 if (chat) bounds("input", find(root, type(UI + "Components.ChatActivityEnterView")));
             });
         } finally {
@@ -373,15 +375,39 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
-    private boolean hasAdaRow(View view, Class<?> cell, boolean chat) throws Exception {
+    private boolean awaitHistory(Object page) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + 12_000;
+        boolean[] ready = new boolean[1];
+        while (SystemClock.uptimeMillis() < deadline) {
+            main(() -> {
+                View root = (View) base.getMethod("getFragmentView").invoke(page);
+                ready[0] = root != null && root.hasWindowFocus() && hasAdaRows(root, true);
+            });
+            if (ready[0]) return true;
+            SystemClock.sleep(200); // Instrumentation thread only.
+        }
+        return false;
+    }
+
+    private boolean hasAdaRows(View root, boolean chat) throws Exception {
+        Class<?> cell = type(UI + "Cells." + (chat ? "ChatMessageCell" : "DialogCell"));
+        Map<Integer, Boolean> directions = new HashMap<>();
+        return scanAdaRows(root, cell, chat, directions);
+    }
+
+    private boolean scanAdaRows(View view, Class<?> cell, boolean chat, Map<Integer, Boolean> directions) throws Exception {
         if (!view.isShown() || view.getAlpha() == 0) return false;
         if (cell.isInstance(view) && view.getGlobalVisibleRect(new Rect())) {
             Object item = chat ? cell.getMethod("getMessageObject").invoke(view) : view;
-            return item != null && (Long) item.getClass().getMethod("getDialogId").invoke(item) == ADA;
+            if (item == null || (Long) item.getClass().getMethod("getDialogId").invoke(item) != ADA) return false;
+            if (!chat) return true;
+            int id = (Integer) item.getClass().getMethod("getId").invoke(item);
+            if (id > 0) directions.put(id, (Boolean) item.getClass().getMethod("isOutOwner").invoke(item));
+            return directions.size() >= 3 && directions.containsValue(true) && directions.containsValue(false);
         }
         if (view instanceof ViewGroup group) {
             for (int i = 0; i < group.getChildCount(); i++) {
-                if (hasAdaRow(group.getChildAt(i), cell, chat)) return true;
+                if (scanAdaRows(group.getChildAt(i), cell, chat, directions)) return true;
             }
         }
         return false;
@@ -475,6 +501,7 @@ public final class StyleProbe extends Instrumentation {
             present(page[0]);
         });
         try {
+            if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             capture(id + "-" + name, page[0]);
             if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
             mark(id + "-return-" + name);

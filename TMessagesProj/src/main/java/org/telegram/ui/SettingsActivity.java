@@ -1665,17 +1665,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             boolean styled = ordinaryRow && InterfaceStyle.isModern()
                     && !(titleView.getText() instanceof Spanned) && !(subtitleView.getText() instanceof Spanned);
             if (styled && styledRow == null) {
-                styledRow = new SettingsRow(getContext());
-                addView(styledRow, indexOfChild(textLayout), LayoutHelper.createLinear(
+                int index = indexOfChild(textLayout);
+                LinearLayout.LayoutParams margins = (LinearLayout.LayoutParams) textLayout.getLayoutParams();
+                removeViewAt(index);
+                styledRow = new SettingsRow(getContext(), textLayout, margins);
+                addView(styledRow, index, LayoutHelper.createLinear(
                         0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
             }
-            textLayout.setVisibility(styled ? GONE : VISIBLE);
             if (styledRow != null) {
-                styledRow.setVisibility(styled ? VISIBLE : GONE);
-                if (styled) {
-                    styledRow.bind(titleView.getText(), subtitleView.getText(),
-                            iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE);
-                }
+                // Baseline alignment probes weighted children with UNSPECIFIED width before
+                // distributing space. Compose list items require a finite width on every pass.
+                setBaselineAligned(!styled);
+                styledRow.bind(styled, titleView.getText(), subtitleView.getText(),
+                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE);
             }
         }
 
@@ -1684,10 +1686,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             // Let the weighted text column wrap at its real width, after icons and badges.
             super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            if (styledRow != null && styledRow.getVisibility() == VISIBLE) {
-                setMeasuredDimension(getMeasuredWidth(), resolveSize(getMeasuredHeight(), heightMeasureSpec));
-                return;
-            }
             int lines = subtitleView.getVisibility() == View.VISIBLE ? subtitleView.getLineCount() : 0;
             int minHeight = cgSettings ? (lines >= 2 ? 74 : lines == 1 ? 62 : 52)
                     : (mini ? 44 : lines > 0 ? 60 : 50);

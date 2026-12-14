@@ -6320,7 +6320,7 @@ public class Theme {
         applyCalculatedTableColors(currentColorsNoAccent, colors, currentTheme.isDark());
         applyCalculatedArticleCodeColors(currentColorsNoAccent, colors, currentTheme.isDark());
         shouldDrawGradientIcons = gradientIcons;
-        final SparseIntArray styled = currentTheme == defaultTheme && me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+        final SparseIntArray styled = me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
                 ? new StyleColors(colors) : colors;
         me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(styled);
         currentColors = styled;
@@ -9802,8 +9802,18 @@ public class Theme {
             int gradientToColor2 = currentColors.get(key_chat_wallpaper_gradient_to2);
             int gradientToColor1 = currentColors.get(key_chat_wallpaper_gradient_to1);
 
+            // Built-in accent files are white pattern masks. Without a gradient they
+            // would be decoded as full-strength images over a solid style canvas.
+            boolean skipPattern = overrideWallpaper == null && currentTheme.currentAccentId < 100
+                    && currentTheme.assetName != null && wallpaperDocument == null
+                    && hasStyleRole(currentColors, key_chat_wallpaper) && backgroundColor != 0
+                    && gradientToColor1 == 0;
+            if (skipPattern) {
+                settings.isWallpaperMotion = false;
+                settings.isPatternWallpaper = false;
+            }
             boolean bitmapCreated = false;
-            if (wallpaperFile != null && wallpaperFile.exists()) {
+            if (!skipPattern && wallpaperFile != null && wallpaperFile.exists()) {
                 bitmapCreated = true;
                 try {
                     if (backgroundColor != 0 && gradientToColor1 != 0 && gradientToColor2 != 0) {
