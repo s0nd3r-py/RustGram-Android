@@ -729,9 +729,6 @@ public class ChatActivity extends BaseFragment implements
     private int hintMessageType;
     private MessageObject hint2MessageObject;
     private MessageObject hint3MessageObject;
-    private ImageReceiver scrimSenderAvatarReceiver;
-    private AvatarDrawable scrimSenderAvatarDrawable;
-    private long scrimSenderAvatarLastId;
 
     private ChatActivitySearchContainer messagesSearchListContainer;
     public RecyclerListView messagesSearchListView;
@@ -19461,51 +19458,17 @@ public class ChatActivity extends BaseFragment implements
                                 cell.drawCompactScrimBackground(canvas, scrimViewProgress);
                             }
                             child.draw(canvas);
-                            if (cell != null) {
+                            // Only the list cell knows whether this message reserves an avatar gutter.
+                            if (cell != null && !cell.isCompactMode()) {
                                 ImageReceiver cellAvatar = cell.getAvatarImage();
                                 if (cellAvatar != null && cellAvatar.hasBitmapImage() && cellAvatar.getVisible()) {
                                     canvas.save();
                                     canvas.translate(-child.getX(), -child.getY());
+                                    float previousAlpha = cellAvatar.getAlpha();
                                     cellAvatar.setAlpha(scrimViewProgress);
                                     cellAvatar.draw(canvas);
+                                    cellAvatar.setAlpha(previousAlpha);
                                     canvas.restore();
-                                } else if (cell.getMessageObject() != null && !cell.getMessageObject().isOutOwner()) {
-                                    MessageObject scrimMsg = cell.getMessageObject();
-                                    long senderId = scrimMsg.getFromChatId();
-                                    if (senderId == 0 && dialog_id > 0) {
-                                        senderId = dialog_id;
-                                    }
-                                    if (senderId != 0) {
-                                        if (scrimSenderAvatarReceiver == null) {
-                                            scrimSenderAvatarReceiver = new ImageReceiver(contentView);
-                                            scrimSenderAvatarReceiver.setRoundRadius(dp(15));
-                                            scrimSenderAvatarDrawable = new AvatarDrawable();
-                                        }
-                                        if (scrimSenderAvatarLastId != senderId) {
-                                            scrimSenderAvatarLastId = senderId;
-                                            if (senderId > 0) {
-                                                TLRPC.User su = getMessagesController().getUser(senderId);
-                                                if (su != null) {
-                                                    scrimSenderAvatarDrawable.setInfo(currentAccount, su);
-                                                    scrimSenderAvatarReceiver.setForUserOrChat(su, scrimSenderAvatarDrawable);
-                                                }
-                                            } else {
-                                                TLRPC.Chat sc = getMessagesController().getChat(-senderId);
-                                                if (sc != null) {
-                                                    scrimSenderAvatarDrawable.setInfo(currentAccount, sc);
-                                                    scrimSenderAvatarReceiver.setForUserOrChat(sc, scrimSenderAvatarDrawable);
-                                                }
-                                            }
-                                        }
-                                        int avSize = dp(28);
-                                        float ax = Math.max(dp(10), cell.getBackgroundDrawableLeft() + dp(4));
-                                        float ay = cell.getBackgroundDrawableTop() >= avSize + dp(8)
-                                                ? cell.getBackgroundDrawableTop() - avSize - dp(4)
-                                                : Math.max(dp(4), child.getMeasuredHeight() - avSize - dp(4));
-                                        scrimSenderAvatarReceiver.setImageCoords(ax, ay, avSize, avSize);
-                                        scrimSenderAvatarReceiver.setAlpha(scrimViewProgress);
-                                        scrimSenderAvatarReceiver.draw(canvas);
-                                    }
                                 }
                             }
                             if (cell != null && cell.hasOutboundsContent()) {

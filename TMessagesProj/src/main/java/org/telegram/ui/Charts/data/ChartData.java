@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.telegram.messenger.SegmentTree;
+import me.s0nd3r.rustgram.core.RustLayoutChartsBridge;
 import org.telegram.ui.ActionBar.ThemeColors;
 import org.telegram.ui.Stars.StarsController;
 
@@ -27,6 +28,11 @@ public class ChartData {
     public ArrayList<Line> lines = new ArrayList<>();
     public long maxValue = 0;
     public long minValue = Long.MAX_VALUE;
+
+    /** Optional native numeric results; null selects the unchanged Java path. */
+    protected long[] nativeYSum;
+    protected long[][] nativeSimplifiedY;
+    protected int nativeSimplifiedSize;
 
     public float oneDayPercentage = 0f;
 
@@ -48,9 +54,10 @@ public class ChartData {
         JSONArray columns = jsonObject.getJSONArray("columns");
 
         int n = columns.length();
-        for (int i = 0; i < columns.length(); i++) {
+        for (int i = 0; i < n; i++) {
             JSONArray a = columns.getJSONArray(i);
-            if (a.getString(0).equals("x")) {
+            boolean isX = a.getString(0).equals("x");
+            if (isX) {
                 int len = a.length() - 1;
                 x = new long[len];
                 for (int j = 0; j < len; j++) {
@@ -67,13 +74,18 @@ public class ChartData {
                     if (l.y[j] > l.maxValue) l.maxValue = l.y[j];
                     if (l.y[j] < l.minValue) l.minValue = l.y[j];
                 }
+                if (x == null) {
+                    throw new NullPointerException();
+                }
             }
 
-            if (x.length > 1) {
-                timeStep = x[1] - x[0];
-            } else {
-                timeStep = 86400000L;
-            }
+        }
+
+        if (x != null) {
+            // The old implementation measured after every column. Valid chart JSON has x first;
+            // defer the virtual override until all raw columns are present, preserving the final
+            // values while avoiding repeated segment-tree/date-label work.
+            timeStep = x.length > 1 ? x[1] - x[0] : 86400000L;
             measure();
         }
 
@@ -127,12 +139,32 @@ public class ChartData {
         long start = x[0];
         long end = x[n - 1];
 
-        xPercentage = new float[n];
-        if (n == 1) {
-            xPercentage[0] = 1;
+        nativeYSum = null;
+        nativeSimplifiedY = null;
+        nativeSimplifiedSize = 0;
+        long[][] lineValues = new long[lines.size()][];
+        boolean canUseNative = true;
+        for (int i = 0; i < lines.size(); i++) {
+            lineValues[i] = lines.get(i).y;
+            if (lineValues[i] == null || lineValues[i].length != n) {
+                canUseNative = false;
+            }
+        }
+        RustLayoutChartsBridge.ChartNumericResult nativeResult = canUseNative
+                ? RustLayoutChartsBridge.measureChartNumeric(x, lineValues) : null;
+        if (nativeResult != null) {
+            xPercentage = nativeResult.xPercentage;
+            nativeYSum = nativeResult.ySum;
+            nativeSimplifiedY = nativeResult.simplifiedY;
+            nativeSimplifiedSize = nativeResult.simplifiedSize;
         } else {
-            for (int i = 0; i < n; i++) {
-                xPercentage[i] = (float) (x[i] - start) / (float) (end - start);
+            xPercentage = new float[n];
+            if (n == 1) {
+                xPercentage[0] = 1;
+            } else {
+                for (int i = 0; i < n; i++) {
+                    xPercentage[i] = (float) (x[i] - start) / (float) (end - start);
+                }
             }
         }
 

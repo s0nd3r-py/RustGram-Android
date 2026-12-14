@@ -43,6 +43,7 @@ import android.util.SparseArray;
 
 import androidx.core.graphics.ColorUtils;
 
+import me.s0nd3r.rustgram.core.RustFormatsStage8;
 import org.telegram.messenger.wallpaper.WallpaperGiftPatternPosition;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.DrawingInBackgroundThreadDrawable;
@@ -56,6 +57,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -2221,6 +2223,10 @@ public class SvgHelper {
 
     public static String decompress(byte[] encoded) {
         try {
+            byte[] nativePath = RustFormatsStage8.decompressSvgPath(encoded);
+            if (nativePath != null) {
+                return new String(nativePath, StandardCharsets.US_ASCII);
+            }
             StringBuilder path = new StringBuilder(encoded.length * 2);
             path.append('M');
             for (int i = 0; i < encoded.length; i++) {

@@ -39,6 +39,8 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+
+import me.s0nd3r.rustgram.core.RustUnicodeStage;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
@@ -485,6 +487,20 @@ public class Emoji {
         if (cs == null || cs.length() <= 0) {
             return emojis;
         }
+
+        RustUnicodeStage.EmojiResult nativeResult = RustUnicodeStage.parseEmojis(cs.toString());
+        if (nativeResult.nativeAvailable) {
+            if (emojiOnly != null) {
+                emojiOnly[0] = nativeResult.resetCounter ? 0 : emojiOnly[0] + nativeResult.emojiOnly;
+            }
+            for (int i = 0; i < nativeResult.ranges.length; i += 2) {
+                int start = nativeResult.ranges[i];
+                int end = nativeResult.ranges[i + 1];
+                emojis.add(new EmojiSpanRange(start, end, nativeResult.codes[i / 2]));
+            }
+            return emojis;
+        }
+
         long buf = 0;
         char c;
         int startIndex = -1;

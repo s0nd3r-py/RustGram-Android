@@ -135,6 +135,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -1420,6 +1421,143 @@ public class MessagesController extends BaseController implements NotificationCe
         public boolean isMyChatlist() {
             return isChatlist() && (flags & DIALOG_FILTER_FLAG_CHATLIST_ADMIN) > 0;
         }
+    }
+
+    /** Build one fresh account-local snapshot and evaluate every supplied filter in one JNI call. */
+    private boolean[][] dialogFilterIncludesMasks(ArrayList<TLRPC.Dialog> rows, List<DialogFilter> filters) {
+        boolean[][] masks = new boolean[filters.size()][rows.size()];
+        if (filters.isEmpty()) {
+            return masks;
+        }
+        ArrayList<TLRPC.Dialog> eligible = new ArrayList<>(rows.size());
+        ArrayList<Long> effectiveIds = new ArrayList<>(rows.size());
+        ArrayList<Integer> rowIndexes = new ArrayList<>(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            TLRPC.Dialog dialog = rows.get(i);
+            boolean communityDialog = dialog instanceof TLRPC.TL_dialogCommunity;
+            if (!(dialog instanceof TLRPC.TL_dialog) && !communityDialog) {
+                continue;
+            }
+            long effectiveId = dialog.id;
+            if (communityDialog) {
+                TLRPC.Chat community = getChat(-effectiveId);
+                if (community != null && !community.collapsed_in_dialogs) {
+                    continue;
+                }
+            }
+            if (DialogObject.isEncryptedDialog(effectiveId)) {
+                TLRPC.EncryptedChat encryptedChat = getEncryptedChat(DialogObject.getEncryptedChatId(effectiveId));
+                if (encryptedChat != null) {
+                    effectiveId = encryptedChat.user_id;
+                }
+            }
+            eligible.add(dialog);
+            effectiveIds.add(effectiveId);
+            rowIndexes.add(i);
+        }
+        if (eligible.isEmpty()) {
+            return masks;
+        }
+
+        boolean nativeSucceeded = false;
+        try {
+            if (me.s0nd3r.rustgram.core.RustEventDispatcher.isReady()) {
+                long pinBytes = 0;
+                boolean snapshotFits = true;
+                for (DialogFilter filter : filters) {
+                    long entries = (long) filter.neverShow.size() + filter.alwaysShow.size();
+                    if (entries > (Long.MAX_VALUE - pinBytes) / 8L) {
+                        snapshotFits = false;
+                        break;
+                    }
+                    pinBytes += entries * 8L;
+                }
+                long snapshotBytes = 8L + (long) eligible.size() * 36L + (long) filters.size() * 12L;
+                if (snapshotFits && pinBytes <= Integer.MAX_VALUE - snapshotBytes) {
+                    snapshotBytes += pinBytes;
+                    java.nio.ByteBuffer input = java.nio.ByteBuffer.allocateDirect((int) snapshotBytes)
+                            .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                    long outputBytes = (long) eligible.size() * filters.size();
+                    if (outputBytes <= Integer.MAX_VALUE) {
+                        java.nio.ByteBuffer output = java.nio.ByteBuffer.allocateDirect((int) outputBytes);
+                        input.putInt(eligible.size()).putInt(filters.size());
+                        for (int i = 0; i < eligible.size(); i++) {
+                            TLRPC.Dialog dialog = eligible.get(i);
+                            long effectiveId = effectiveIds.get(i);
+                            int kind = dialogRuleKind(effectiveId);
+                            input.putLong(effectiveId);
+                            input.putInt(dialog.folder_id);
+                            input.putInt(isDialogMuted(dialog.id, 0) ? 1 : 0);
+                            input.putInt(dialog.unread_mentions_count);
+                            input.putInt(getDialogUnreadCount(dialog));
+                            input.putInt(dialog.unread_mark ? 1 : 0);
+                            input.putInt(kind);
+                            input.putInt(dialogRuleCollapsed(effectiveId) ? 1 : 0);
+                        }
+                        for (DialogFilter filter : filters) {
+                            input.putInt(filter.flags);
+                            input.putInt(filter.neverShow.size());
+                            input.putInt(filter.alwaysShow.size());
+                            for (int i = 0; i < filter.neverShow.size(); i++) {
+                                input.putLong(filter.neverShow.get(i));
+                            }
+                            for (int i = 0; i < filter.alwaysShow.size(); i++) {
+                                input.putLong(filter.alwaysShow.get(i));
+                            }
+                        }
+                        nativeSucceeded = me.s0nd3r.rustgram.core.RustDialogRules.nativeEvaluate(
+                                input, output, eligible.size(), filters.size());
+                        if (nativeSucceeded) {
+                            for (int filterIndex = 0; filterIndex < filters.size(); filterIndex++) {
+                                for (int i = 0; i < eligible.size(); i++) {
+                                    masks[filterIndex][rowIndexes.get(i)] = output.get(filterIndex * eligible.size() + i) != 0;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+            // The unchanged Java implementation below is the authoritative fallback.
+            nativeSucceeded = false;
+        }
+        if (!nativeSucceeded) {
+            for (int filterIndex = 0; filterIndex < filters.size(); filterIndex++) {
+                DialogFilter filter = filters.get(filterIndex);
+                for (int i = 0; i < eligible.size(); i++) {
+                    masks[filterIndex][rowIndexes.get(i)] = filter.includesDialog(getAccountInstance(), effectiveIds.get(i), eligible.get(i));
+                }
+            }
+        }
+        return masks;
+    }
+
+    /** Mirrors entity classification only; muted/unread/contact facts are captured separately per invocation. */
+    private int dialogRuleKind(long dialogId) {
+        if (dialogId > 0) {
+            TLRPC.User user = getUser(dialogId);
+            if (user == null) {
+                return 0;
+            }
+            if (user.bot) {
+                return 3;
+            }
+            return user.self || user.contact || getContactsController().isContact(dialogId) ? 1 : 2;
+        } else if (dialogId < 0) {
+            TLRPC.Chat chat = getChat(-dialogId);
+            if (chat == null) {
+                return 0;
+            }
+            if (ChatObject.isCommunity(chat)) {
+                return 4;
+            }
+            return ChatObject.isChannel(chat) && !chat.megagroup ? 5 : 6;
+        }
+        return 0;
+    }
+
+    private boolean dialogRuleCollapsed(long dialogId) {
+        return dialogId < 0 && ChatObject.isChatCollapsedInCommunity(currentAccount, getChat(-dialogId));
     }
 
     private DialogFilter sortingDialogFilter;
@@ -22686,29 +22824,14 @@ public class MessagesController extends BaseController implements NotificationCe
         } catch (Exception e) {
             FileLog.e(e);
         }
+        boolean[] included = dialogFilterIncludesMasks(allDialogs, Collections.singletonList(filter))[0];
         for (int a = 0, N = allDialogs.size(); a < N; a++) {
             TLRPC.Dialog d = allDialogs.get(a);
-            final boolean isCommunity = d instanceof TLRPC.TL_dialogCommunity;
-            if (d instanceof TLRPC.TL_dialog || isCommunity) {
-                long dialogId = d.id;
-                if (isCommunity) {
-                    TLRPC.Chat community = getChat(-dialogId);
-                    if (community != null && !community.collapsed_in_dialogs) {
-                        continue;
-                    }
+            if (included[a]) {
+                if (canAddToForward(d)) {
+                    dialogsForward.add(d);
                 }
-                if (DialogObject.isEncryptedDialog(dialogId)) {
-                    TLRPC.EncryptedChat encryptedChat = getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
-                    if (encryptedChat != null) {
-                        dialogId = encryptedChat.user_id;
-                    }
-                }
-                if (filter.includesDialog(getAccountInstance(), dialogId, d)) {
-                    if (canAddToForward(d)) {
-                        dialogsForward.add(d);
-                    }
-                    dialogs.add(d);
-                }
+                dialogs.add(d);
             }
         }
         try {
@@ -22887,6 +23010,24 @@ public class MessagesController extends BaseController implements NotificationCe
         localPinsEnabled = selfId != 0 && RustChatEffectsConfig.localPremium();
         if (localPinsEnabled) localDialogPins();
         if (selectedDialogFilter[0] != null || selectedDialogFilter[1] != null) {
+            ArrayList<DialogFilter> activeFilters = new ArrayList<>();
+            int[] filterMaskIndex = new int[selectedDialogFilter.length];
+            Arrays.fill(filterMaskIndex, -1);
+            for (int b = 0; b < selectedDialogFilter.length; b++) {
+                if (selectedDialogFilter[b] != null) {
+                    filterMaskIndex[b] = activeFilters.size();
+                    activeFilters.add(selectedDialogFilter[b]);
+                }
+            }
+            boolean[][] filterMasks = dialogFilterIncludesMasks(allDialogs, activeFilters);
+            IdentityHashMap<TLRPC.Dialog, boolean[]> filterMaskByDialog = new IdentityHashMap<>();
+            for (int i = 0; i < allDialogs.size(); i++) {
+                boolean[] rowMask = new boolean[activeFilters.size()];
+                for (int filterIndex = 0; filterIndex < activeFilters.size(); filterIndex++) {
+                    rowMask[filterIndex] = filterMasks[filterIndex][i];
+                }
+                filterMaskByDialog.put(allDialogs.get(i), rowMask);
+            }
             for (int b = 0; b < selectedDialogFilter.length; b++) {
                 sortingDialogFilter = selectedDialogFilter[b];
                 if (sortingDialogFilter == null) {
@@ -22908,30 +23049,15 @@ public class MessagesController extends BaseController implements NotificationCe
                         FileLog.e(ex);
                     }
                 }
+                int maskIndex = filterMaskIndex[b];
                 for (int a = 0, N = allDialogs.size(); a < N; a++) {
                     final TLRPC.Dialog d = allDialogs.get(a);
-                    final boolean isCommunity = d instanceof TLRPC.TL_dialogCommunity;
-                    if (d instanceof TLRPC.TL_dialog || isCommunity) {
-                        long dialogId = d.id;
-                        if (isCommunity) {
-                            TLRPC.Chat community = getChat(-dialogId);
-                            if (community != null && !community.collapsed_in_dialogs) {
-                                continue;
-                            }
+                    boolean[] rowMask = filterMaskByDialog.get(d);
+                    if (rowMask != null && rowMask[maskIndex]) {
+                        if (canAddToForward(d)) {
+                            dialogsForward.add(d);
                         }
-
-                        if (DialogObject.isEncryptedDialog(dialogId)) {
-                            TLRPC.EncryptedChat encryptedChat = getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
-                            if (encryptedChat != null) {
-                                dialogId = encryptedChat.user_id;
-                            }
-                        }
-                        if (sortingDialogFilter.includesDialog(getAccountInstance(), dialogId, d)) {
-                            if (canAddToForward(d)) {
-                                dialogsForward.add(d);
-                            }
-                            dialogs.add(d);
-                        }
+                        dialogs.add(d);
                     }
                 }
             }

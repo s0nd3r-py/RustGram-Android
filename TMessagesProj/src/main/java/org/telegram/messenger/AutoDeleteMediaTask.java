@@ -90,6 +90,9 @@ public class AutoDeleteMediaTask {
                         for (int i = 0; i < cacheByChatsControllers.size(); i++) {
                             cacheByChatsControllers.get(i).lookupFiles(keepMediaFiles);
                         }
+                        long[] lastUsageTimes = new long[keepMediaFiles.size()];
+                        long[] expiresBefore = new long[keepMediaFiles.size()];
+                        int[] eligible = new int[keepMediaFiles.size()];
                         for (int i = 0; i < keepMediaFiles.size(); i++) {
                             CacheByChatsController.KeepMediaFile file = keepMediaFiles.get(i);
                             long timeLocal;
@@ -117,20 +120,36 @@ public class AutoDeleteMediaTask {
                                 timeLocal = time - seconds;
                             }
                             long lastUsageTime = Utilities.getLastUsageFileTime(file.file.getAbsolutePath());
-                            boolean needDelete = lastUsageTime > 316000000 && lastUsageTime < timeLocal && !usingFilePaths.contains(file.file.getPath());
-                            if (needDelete) {
-                                try {
-                                    if (BuildVars.LOGS_ENABLED) {
-                                        autoDeletedFiles++;
-                                        autoDeletedFilesSize += file.file.length();
-                                    }
-                                    if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                                        FileLog.d("delete file " + file.file.getPath() + " last_usage_time=" + lastUsageTime + " time_local=" + timeLocal + " story=" + file.isStory);
-                                    }
-                                    file.file.delete();
-                                } catch (Exception exception) {
-                                    FileLog.e(exception);
+                            lastUsageTimes[i] = lastUsageTime;
+                            expiresBefore[i] = timeLocal;
+                            if (lastUsageTime > 316000000 && !usingFilePaths.contains(file.file.getPath())) {
+                                eligible[i] = 1;
+                            }
+                        }
+                        int[] candidateIndices = FileExpirationPolicyGateway.selectExpiredCandidates(lastUsageTimes, expiresBefore, eligible);
+                        for (int candidateIndex : candidateIndices) {
+                            if (candidateIndex < 0 || candidateIndex >= keepMediaFiles.size()) {
+                                continue;
+                            }
+                            CacheByChatsController.KeepMediaFile file = keepMediaFiles.get(candidateIndex);
+                            long lastUsageTime = lastUsageTimes[candidateIndex];
+                            long timeLocal = expiresBefore[candidateIndex];
+                            // A file may become active while the planner is running.
+                            if (eligible[candidateIndex] == 0 || lastUsageTime <= 316000000 || lastUsageTime >= timeLocal
+                                    || usingFilePaths.contains(file.file.getPath())) {
+                                continue;
+                            }
+                            try {
+                                if (BuildVars.LOGS_ENABLED) {
+                                    autoDeletedFiles++;
+                                    autoDeletedFilesSize += file.file.length();
                                 }
+                                if (BuildVars.DEBUG_PRIVATE_VERSION) {
+                                    FileLog.d("delete file " + file.file.getPath() + " last_usage_time=" + lastUsageTime + " time_local=" + timeLocal + " story=" + file.isStory);
+                                }
+                                file.file.delete();
+                            } catch (Exception exception) {
+                                FileLog.e(exception);
                             }
                         }
                     } catch (Throwable e) {

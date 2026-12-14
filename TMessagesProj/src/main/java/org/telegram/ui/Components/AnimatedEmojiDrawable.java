@@ -492,6 +492,7 @@ public class AnimatedEmojiDrawable extends Drawable {
     private int cacheType;
     private int currentAccount;
     private String absolutePath;
+    private String effectEmoticon;
 
     private boolean imageReceiverEmojiThumb;
     private ImageReceiver imageReceiver;
@@ -525,9 +526,15 @@ public class AnimatedEmojiDrawable extends Drawable {
     }
 
     public AnimatedEmojiDrawable(int cacheType, int currentAccount, @NonNull TLRPC.Document document) {
+        this(cacheType, currentAccount, document, null);
+    }
+
+    public AnimatedEmojiDrawable(int cacheType, int currentAccount, @NonNull TLRPC.Document document, String effectEmoticon) {
         this.cacheType = cacheType;
         this.currentAccount = currentAccount;
         this.document = document;
+        this.documentId = document.id;
+        this.effectEmoticon = effectEmoticon;
         updateSize();
         updateLiteModeValues();
         this.initDocument(false);
@@ -699,8 +706,9 @@ public class AnimatedEmojiDrawable extends Drawable {
             mediaLocation = null;
             mediaFilter = filter;
         }
-        if (cacheType == CACHE_TYPE_STANDARD_EMOJI || cacheType == CACHE_TYPE_ALERT_STANDARD_EMOJI) {
-            Drawable emojiDrawable = Emoji.getEmojiDrawable(MessageObject.findAnimatedEmojiEmoticon(document, null));
+        if (!TextUtils.isEmpty(effectEmoticon) || cacheType == CACHE_TYPE_STANDARD_EMOJI || cacheType == CACHE_TYPE_ALERT_STANDARD_EMOJI) {
+            Drawable emojiDrawable = Emoji.getEmojiDrawable(!TextUtils.isEmpty(effectEmoticon)
+                    ? effectEmoticon : MessageObject.findAnimatedEmojiEmoticon(document, null));
             if (emojiDrawable != null) {
                 thumbDrawable = emojiDrawable;
             }

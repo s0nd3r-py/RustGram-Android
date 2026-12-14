@@ -26,12 +26,20 @@ production = "\n".join([
 
 strip_source = (ui / "Components/ReactionsContainerLayout.java").read_text()
 refresh = section("    private void refreshReactionMetadata(", "    public void setStoryItem(", strip_source)
+image_update = section("        private void updateImage(", "        @Override\n        protected void onAttachedToWindow()", strip_source)
+assert "react != null && react.emojicon != null && !react.isEffect" in image_update, \
+    "custom/system emoji fonts must not replace effect sticker artwork"
+assert image_update.index("!react.isEffect") < image_update.index("else if (currentReaction.isEffect)"), \
+    "effect stickers must reach their document image loader"
 restricted = section("                for (TLRPC.Reaction s : reactionsSome.reactions)",
                      "\n            }\n        } else {", strip_source)
 window_refresh = section("    public void refreshReactionMetadata(", "    public SelectAnimatedEmojiDialog getSelectAnimatedEmojiDialog(",
                          (ui / "Components/Reactions/CustomEmojiReactionsWindow.java").read_text())
-dialog_refresh = section("    public void refreshReactionMetadata(", "    public void resetBackgroundBitmaps(",
-                         (ui / "SelectAnimatedEmojiDialog.java").read_text())
+picker = (ui / "SelectAnimatedEmojiDialog.java").read_text()
+dialog_refresh = section("    public void refreshReactionMetadata(", "    public void resetBackgroundBitmaps(", picker)
+for grid in ("emojiGridView", "emojiSearchGridView"):
+    assert f"reactionDrawable({grid}, currentReaction)" in picker, "missing effect artwork in " + grid
+assert "getEffectDocument(reaction.documentId)" in picker, "picker needs the effect sticker, not the overlay animation"
 
 fixture = r'''
 import java.util.*;

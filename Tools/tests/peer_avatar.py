@@ -19,6 +19,12 @@ dialogs = (JAVA / "DialogObject.java").read_text()
 receiver = (JAVA / "ImageReceiver.java").read_text()
 loader = (JAVA / "ImageLoader.java").read_text()
 files = (JAVA / "FileLoader.java").read_text()
+chat_activity = (JAVA.parent / "ui/ChatActivity.java").read_text()
+
+assert "if (cell != null && !cell.isCompactMode()) {\n                                ImageReceiver cellAvatar = cell.getAvatarImage();" in chat_activity, \
+    "compact-mode scrim should leave the author avatar to ChatMessageCell name layout"
+assert "scrimSenderAvatarReceiver" not in chat_activity, \
+    "a private message without an avatar gutter must not draw a sender over its text"
 
 
 def method(source, signature):

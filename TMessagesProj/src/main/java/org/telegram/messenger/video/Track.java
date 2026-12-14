@@ -25,6 +25,7 @@ import com.googlecode.mp4parser.boxes.mp4.objectdescriptors.AudioSpecificConfig;
 import com.googlecode.mp4parser.boxes.mp4.objectdescriptors.DecoderConfigDescriptor;
 import com.googlecode.mp4parser.boxes.mp4.objectdescriptors.ESDescriptor;
 import com.googlecode.mp4parser.boxes.mp4.objectdescriptors.SLConfigDescriptor;
+import me.s0nd3r.rustgram.core.RustMediaAlgorithmsJni;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -331,6 +332,101 @@ public class Track {
     }
 
     public void prepare() {
+        final int count = samplePresentationTimes.size();
+        final long[] presentationTimes = new long[count];
+        final int[] indices = new int[count];
+        final long[] currentDts = new long[count];
+        for (int i = 0; i < count; i++) {
+            SamplePresentationTime entry = samplePresentationTimes.get(i);
+            presentationTimes[i] = entry.presentationTime;
+            indices[i] = entry.index;
+            currentDts[i] = entry.dt;
+        }
+        final long[] durations = new long[count];
+        final int[] compositions = new int[count];
+        final int[] orderedIndices = new int[count];
+        final long[] updatedDts = new long[count];
+        final long[] resultDuration = new long[1];
+        final int status = RustMediaAlgorithmsJni.prepareTrackTiming(
+                presentationTimes, indices, currentDts, durations, compositions,
+                orderedIndices, updatedDts, resultDuration);
+        if ((status == 0 || status == 1) && applyNativePrepareResult(
+                presentationTimes, indices, durations, compositions, orderedIndices,
+                updatedDts, resultDuration[0], status == 1)) {
+            return;
+        }
+        prepareJava();
+    }
+
+    private boolean applyNativePrepareResult(
+            long[] presentationTimes,
+            int[] inputIndices,
+            long[] durations,
+            int[] compositions,
+            int[] orderedIndices,
+            long[] updatedDts,
+            long resultDuration,
+            boolean outOfOrder) {
+        final int count = samplePresentationTimes.size();
+        if (presentationTimes.length != count || inputIndices.length != count
+                || durations.length != count || compositions.length != count
+                || orderedIndices.length != count || updatedDts.length != count) {
+            return false;
+        }
+        final SamplePresentationTime[] bySampleIndex = new SamplePresentationTime[count];
+        final int[] inputPositionBySampleIndex = new int[count];
+        for (int i = 0; i < count; i++) {
+            SamplePresentationTime item = samplePresentationTimes.get(i);
+            if (item.index < 0 || item.index >= count || bySampleIndex[item.index] != null
+                    || inputIndices[i] != item.index) {
+                return false;
+            }
+            bySampleIndex[item.index] = item;
+            inputPositionBySampleIndex[item.index] = i;
+        }
+        final boolean[] seen = new boolean[count];
+        final ArrayList<SamplePresentationTime> sorted = new ArrayList<>(count);
+        boolean actualOutOfOrder = false;
+        long previousTime = Long.MIN_VALUE;
+        int previousInputPosition = -1;
+        for (int i = 0; i < count; i++) {
+            int index = orderedIndices[i];
+            if (index < 0 || index >= count || seen[index] || bySampleIndex[index] == null) {
+                return false;
+            }
+            int inputPosition = inputPositionBySampleIndex[index];
+            if (inputPosition < 0 || inputPosition >= count) {
+                return false;
+            }
+            long presentationTime = presentationTimes[inputPosition];
+            if (presentationTime < previousTime
+                    || (presentationTime == previousTime && inputPosition < previousInputPosition)) {
+                return false;
+            }
+            seen[index] = true;
+            actualOutOfOrder |= index != i;
+            sorted.add(bySampleIndex[index]);
+            previousTime = presentationTime;
+            previousInputPosition = inputPosition;
+        }
+        if (actualOutOfOrder != outOfOrder) {
+            return false;
+        }
+
+        // JNI results and the complete permutation are validated before mutating Track state.
+        for (int i = 0; i < count; i++) {
+            samplePresentationTimes.get(i).dt = updatedDts[i];
+        }
+        samplePresentationTimes = sorted;
+        sampleDurations = durations;
+        duration = resultDuration;
+        if (outOfOrder) {
+            sampleCompositions = compositions;
+        }
+        return true;
+    }
+
+    private void prepareJava() {
         duration = 0;
 
         ArrayList<SamplePresentationTime> original = new ArrayList<>(samplePresentationTimes);

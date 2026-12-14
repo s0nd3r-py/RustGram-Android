@@ -65,6 +65,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
+
+import me.s0nd3r.rustgram.core.RustUnicodeStage;
 import java.util.Objects;
 import java.util.TimeZone;
 
@@ -3674,6 +3676,14 @@ public class LocaleController {
     }
 
     public String getTranslitString(String src, boolean ru, boolean onlyEnglish) {
+        RustUnicodeStage.TranslitResult nativeResult = RustUnicodeStage.transliterate(src, ru, onlyEnglish);
+        if (nativeResult.nativeAvailable) {
+            return nativeResult.value;
+        }
+        return getTranslitStringJava(src, ru, onlyEnglish);
+    }
+
+    private String getTranslitStringJava(String src, boolean ru, boolean onlyEnglish) {
         if (src == null) {
             return null;
         }
