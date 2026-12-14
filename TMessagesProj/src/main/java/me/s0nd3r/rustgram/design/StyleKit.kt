@@ -36,13 +36,13 @@ import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.Text as MiText
 import top.yukonga.miuix.kmp.basic.TextButton as MiButton
 import top.yukonga.miuix.kmp.basic.TextField as MiTextField
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.extra.SuperCheckbox
+import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
-import top.yukonga.miuix.kmp.window.WindowDialog
+import top.yukonga.miuix.kmp.extra.WindowBottomSheet
+import top.yukonga.miuix.kmp.extra.WindowDialog
 
 internal fun materialColors(context: Context, dark: Boolean, dynamic: Boolean): ColorScheme {
     if (dynamic && Build.VERSION.SDK_INT >= 31) {
@@ -83,7 +83,7 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
             val defaults = if (dark) miDark() else miLight()
             defaults.copy(primary = accent ?: defaults.primary, surfaceContainer = surface ?: defaults.surfaceContainer)
         }
-        MiuixTheme(colors = base, smoothRounding = true, content = content)
+        MiuixTheme(colors = base, content = content)
     } else {
         MaterialTheme(colorScheme = requireNotNull(colors), typography = rustType, shapes = rustShapes, content = content)
     }
@@ -162,7 +162,7 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
 internal fun PreferenceToggle(style: Int, title: String, summary: String?, checked: Boolean,
                               enabled: Boolean, change: (Boolean) -> Unit) {
     if (style == 1) {
-        SwitchPreference(checked = checked, onCheckedChange = change, title = title, summary = summary, enabled = enabled)
+        SuperSwitch(checked = checked, onCheckedChange = change, title = title, summary = summary, enabled = enabled)
     } else {
         ListItem(headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
             trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = change) })
@@ -175,7 +175,7 @@ internal fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Str
         itemsIndexed(labels, key = { index, _ -> index }) { index, label ->
             val detail = descriptions?.getOrNull(index)
             if (style == 1) {
-                RadioButtonPreference(title = label, summary = detail, selected = index == selected, onClick = { choose(index) })
+                SuperCheckbox(title = label, summary = detail, checked = index == selected, onCheckedChange = { choose(index) })
             } else {
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(index == selected, role = Role.RadioButton,
                     onClick = { choose(index) }).padding(horizontal = 16.dp, vertical = 8.dp),
