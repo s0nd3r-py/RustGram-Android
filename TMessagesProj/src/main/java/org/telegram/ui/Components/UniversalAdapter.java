@@ -131,6 +131,8 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
     private final boolean dialog;
     private boolean applyBackground = true;
     private boolean compactTextCells;
+    private static final int VIEW_TYPE_STYLE_SWITCH = -200;
+    public boolean stylePreferences;
     protected Utilities.Callback2<ArrayList<UItem>, UniversalAdapter> fillItems;
     private final Theme.ResourcesProvider resourcesProvider;
 
@@ -422,6 +424,9 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                 view = new View(context);
             }
         } else switch (viewType) {
+            case VIEW_TYPE_STYLE_SWITCH:
+                view = new me.s0nd3r.rustgram.design.PreferenceRow(context);
+                break;
             case VIEW_TYPE_HEADER:
                 if (dialog) {
                     view = new HeaderCell(context, Theme.key_windowBackgroundWhiteBlueHeader, 21, 15, 0, false, resourcesProvider);
@@ -626,6 +631,9 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
     public int getItemViewType(int position) {
         UItem item = getItem(position);
         if (item == null) return 0;
+        if (stylePreferences && (item.viewType == VIEW_TYPE_CHECK || item.viewType == VIEW_TYPE_TEXT_CHECK)
+                && !item.locked && item.text instanceof String && (item.subtext == null || item.subtext instanceof String)
+                && me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) return VIEW_TYPE_STYLE_SWITCH;
         return item.viewType;
     }
 
@@ -667,6 +675,9 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                 factory.bindView(holder.itemView, item, divider, this, listView instanceof UniversalRecyclerView ? (UniversalRecyclerView) listView : null);
             }
         } else switch (viewType) {
+            case VIEW_TYPE_STYLE_SWITCH:
+                ((me.s0nd3r.rustgram.design.PreferenceRow) holder.itemView).bind(item);
+                break;
             case VIEW_TYPE_HEADER:
             case VIEW_TYPE_BLACK_HEADER:
             case VIEW_TYPE_LARGE_HEADER:
@@ -1242,6 +1253,7 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
             clickable = factory != null && factory.isClickable();
         } else {
             clickable = (
+                viewType == VIEW_TYPE_STYLE_SWITCH ||
                 viewType == VIEW_TYPE_TEXT ||
                 viewType == VIEW_TYPE_TEXT_CHECK ||
                 viewType == VIEW_TYPE_ICON_TEXT_CHECK ||

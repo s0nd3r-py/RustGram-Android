@@ -124,6 +124,16 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         resolveColors();
 
         titleLayout = new TitleLayout(context);
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
+            for (SimpleTextView title : titleLayout.titleViews) {
+                if (title != null) {
+                    title.setTextSize(getTitleTextSize());
+                    title.setTypeface(getTitleTypeface());
+                }
+            }
+            titleLayout.requestLayout();
+            invalidate();
+        });
         addView(titleLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
 
         backButton = new BackButtonView(context);
@@ -337,6 +347,17 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         animationsAllowed = attached;
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) {
+            if (getSearchFactor() > 0) {
+                computeMenuPill(menuPillRect);
+                searchPaint.setColor(getThemedColor(Theme.key_dialogSearchBackground));
+                searchPaint.setAlpha(Math.round(255 * getSearchFactor()));
+                float radius = me.s0nd3r.rustgram.design.InterfaceStyle.current() == 1 ? dp(16) : menuPillRect.height() / 2;
+                canvas.drawRoundRect(menuPillRect, radius, radius, searchPaint);
+            }
+            super.dispatchDraw(canvas);
+            return;
+        }
 
         final int p = dp(6);
 
@@ -378,6 +399,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     }
 
     private final RectF menuPillRect = new RectF();
+    private final android.graphics.Paint searchPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
     /** Where the glass of the right pill starts. */
     public float getMenuPillLeft() {
@@ -1719,7 +1741,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                 final int textTop = hasSubtitle
                     ? (rowHeight / 2 - view.getTextHeight()) / 2 + dp(5)
                     : (rowHeight - view.getTextHeight()) / 2;
-                final int l = (width - view.getMeasuredWidth()) / 2;
+                final int l = titleLeft(width, view);
                 final int t = textTop - view.getPaddingTop();
                 view.layout(l, t, l + view.getMeasuredWidth(), t + view.getMeasuredHeight());
             }
@@ -1729,7 +1751,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                         continue;
                     }
                     final int textTop = rowHeight / 2 + (rowHeight / 2 - view.getTextHeight()) / 2 - dp(2);
-                    final int l = (width - view.getMeasuredWidth()) / 2;
+                    final int l = titleLeft(width, view);
                     view.layout(l, textTop, l + view.getMeasuredWidth(), textTop + view.getTextHeight());
                 }
             }
@@ -1742,6 +1764,11 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                     child.layout(l, t, l + child.getMeasuredWidth(), t + child.getMeasuredHeight());
                 }
             }
+        }
+        private int titleLeft(int width, View child) {
+            if (!me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) return (width - child.getMeasuredWidth()) / 2;
+            int start = backButton.getVisibility() == VISIBLE ? dp(60) + cgBackGlassExtra : dp(20);
+            return getLayoutDirection() == LAYOUT_DIRECTION_RTL ? width - sideInset - child.getMeasuredWidth() : start;
         }
     }
 
@@ -1791,10 +1818,16 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
     private android.graphics.Typeface getTitleTypeface() {
         final android.graphics.Typeface customBold = me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull();
-        return customBold != null ? customBold : AndroidUtilities.bold();
+        if (customBold != null) return customBold;
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.current() == 3) return android.graphics.Typeface.DEFAULT;
+        return AndroidUtilities.bold();
     }
 
     private int getTitleTextSize() {
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) {
+            if (titleLayout.hasSubtitle()) return 18;
+            return me.s0nd3r.rustgram.design.InterfaceStyle.current() == 1 ? 20 : 22;
+        }
         return titleGilroy ? 18 : 17;
     }
 

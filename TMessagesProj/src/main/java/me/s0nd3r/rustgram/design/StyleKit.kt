@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -160,12 +161,14 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
 
 @Composable
 internal fun PreferenceToggle(style: Int, title: String, summary: String?, checked: Boolean,
-                              enabled: Boolean, change: (Boolean) -> Unit) {
+                              enabled: Boolean, change: ((Boolean) -> Unit)?) {
     if (style == 1) {
-        SuperSwitch(checked = checked, onCheckedChange = change, title = title, summary = summary, enabled = enabled)
+        SuperSwitch(checked = checked, onCheckedChange = change ?: {}, title = title, summary = summary, enabled = enabled)
     } else {
-        ListItem(headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
-            trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = change) })
+        ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, change),
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
+            trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = null) })
     }
 }
 

@@ -3329,6 +3329,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private float sectionRadius;
     private float[] sectionRadiusTop, sectionRadiusBottom;
     private int sectionPadding;
+    private int originalSectionPadding, sectionStyle = -1;
+    private float originalSectionRadius;
     private boolean sectionTopPadding;
     public boolean applyPaddingToSections = false;
     /**
@@ -3564,8 +3566,29 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         ThemeBind.listSelectorColor(this, Theme.key_settings_listSelector, resourcesProvider);
         this.isSectionView = isSectionView;
         this.isViewTypeSection = isViewTypeSection;
-        this.sectionPadding = padding;
         this.sectionTopPadding = topPadding;
+        this.drawSectionBackground = drawSectionBackground;
+        originalSectionPadding = padding;
+        originalSectionRadius = roundRadius;
+        if (sectionStyle == -1) {
+            me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
+                int style = me.s0nd3r.rustgram.design.InterfaceStyle.current();
+                if (sectionStyle != style && this.isSectionView != null) {
+                    sectionStyle = style;
+                    if (isComputingLayout()) post(this::applySectionStyle);
+                    else applySectionStyle();
+                }
+            });
+        } else {
+            applySectionStyle();
+        }
+    }
+
+    private void applySectionStyle() {
+        if (isSectionView == null) return;
+        boolean standard = originalSectionRadius == dp(16) && originalSectionPadding == dp(12);
+        sectionPadding = standard && sectionStyle == 1 ? dp(16) : originalSectionPadding;
+        float roundRadius = standard && sectionStyle == 1 ? dp(18) : standard && sectionStyle == 3 ? dp(24) : originalSectionRadius;
         this.sectionRadius = roundRadius;
         this.sectionRadiusTop = new float[] {
             roundRadius, roundRadius,
@@ -3579,7 +3602,6 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             roundRadius, roundRadius,
             roundRadius, roundRadius
         };
-        this.drawSectionBackground = drawSectionBackground;
         installSectionsDecoration();
 //        if (getItemAnimator() != null) {
 //            getItemAnimator().listenToAnimationUpdates(this::invalidate);

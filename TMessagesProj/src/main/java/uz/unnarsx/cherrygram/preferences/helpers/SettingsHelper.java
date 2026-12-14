@@ -118,7 +118,9 @@ public class SettingsHelper {
     }
 
     public static void updateCheckState(View view, boolean isChecked) {
-        if (view instanceof NotificationsCheckCell notificationsCheckCell) {
+        if (view instanceof me.s0nd3r.rustgram.design.PreferenceRow row) {
+            row.updateCheck(isChecked);
+        } else if (view instanceof NotificationsCheckCell notificationsCheckCell) {
             notificationsCheckCell.setChecked(isChecked);
         } else if (view instanceof TextCheckCell textCheckCell) {
             textCheckCell.setChecked(isChecked);

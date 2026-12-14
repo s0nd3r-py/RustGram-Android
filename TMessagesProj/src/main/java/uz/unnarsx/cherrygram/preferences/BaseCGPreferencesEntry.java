@@ -78,6 +78,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, (item, view, position, x, y) -> handleItemLongClick(listView, item, view, position, x, y));
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
+        listView.adapter.stylePreferences = true;
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
@@ -112,6 +113,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         updateActionBarVisible(true, false);
 
         fragmentView = contentView;
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(contentView, () -> {
+            boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+            actionBarFadeView.setVisibility(modern ? View.GONE : View.VISIBLE);
+            actionBarContainer.setBackgroundColor(modern ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+        });
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
         glassEngine.invalidate();
         return contentView;
