@@ -4,8 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -36,8 +36,8 @@ fun StylePreviewContent(style: Int, dark: Boolean, screen: Int) {
                     Spacer(Modifier.weight(1f))
                     var tab by remember { mutableIntStateOf(0) }
                     Box(Modifier.fillMaxWidth().height(80.dp)) {
-                        DestinationBar(style, listOf(Destination("Chats", Icons.Default.Email),
-                            Destination("Contacts", Icons.Default.Person), Destination("Settings", Icons.Default.Settings)),
+                        DestinationBar(style, listOf(Destination("Chats", Icons.Default.ChatBubble),
+                            Destination("Contacts", Icons.Default.People), Destination("Settings", Icons.Default.Settings)),
                             tab, mapOf(0 to "12"), click = { tab = it }, hold = {})
                     }
                 }

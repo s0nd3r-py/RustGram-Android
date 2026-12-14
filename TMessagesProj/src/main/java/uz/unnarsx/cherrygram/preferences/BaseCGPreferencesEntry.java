@@ -115,6 +115,9 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         fragmentView = contentView;
         me.s0nd3r.rustgram.design.InterfaceStyle.observe(contentView, () -> {
             boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+            if (listView.adapter != null) {
+                listView.adapter.notifyDataSetChanged();
+            }
             actionBarFadeView.setVisibility(modern ? View.GONE : View.VISIBLE);
             actionBarContainer.setBackgroundColor(modern ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
         });
@@ -136,7 +139,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                 } else {
                     AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
                 }
-                BulletinFactory.of(this).createCopyLinkBulletin(fragmentView);
+                BulletinFactory.of(this).createCopyLinkBulletin().show();
             };
             if (me.s0nd3r.rustgram.design.InterfaceStyle.linkMenu(view, copyLink)) return true;
             ItemOptions.makeOptions(this, view)

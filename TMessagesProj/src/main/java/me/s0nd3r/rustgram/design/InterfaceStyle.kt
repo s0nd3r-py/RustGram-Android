@@ -213,11 +213,11 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
             RustDesign {
                 val entries = types.map { type ->
                     when (type) {
-                        TabType.CHATS -> Destination(getString(R.string.MainTabsChats), Icons.Default.Email)
+                        TabType.CHATS -> Destination(getString(R.string.MainTabsChats), Icons.Default.ChatBubble)
                         TabType.CALLS -> Destination(getString(R.string.Calls), Icons.Default.Call)
-                        TabType.CONTACTS -> Destination(getString(R.string.MainTabsContacts), Icons.Default.AccountBox)
+                        TabType.CONTACTS -> Destination(getString(R.string.MainTabsContacts), Icons.Default.People)
                         TabType.SETTINGS -> Destination(getString(R.string.Settings), Icons.Default.Settings)
-                        TabType.PROFILE -> Destination(getString(R.string.MainTabsProfile), Icons.Default.Person)
+                        TabType.PROFILE -> Destination(getString(R.string.MainTabsProfile), Icons.Default.AccountCircle)
                         TabType.SEARCH -> Destination(getString(R.string.Search), Icons.Default.Search)
                     }
                 }

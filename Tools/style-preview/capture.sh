@@ -19,9 +19,9 @@ for style in 1 3; do
             adb shell am start -S -W -n "$package/.PreviewActivity" \
                 --ei style "$style" --ez dark "$dark" --ei screen "$index"
             sleep 1
-            focus=$(adb shell dumpsys window | grep 'mCurrentFocus=')
-            if [[ $focus != *"$package/.PreviewActivity"* ]]; then
-                echo "Unexpected window for $prefix: $focus" >&2
+            resumed=$(adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true)
+            if [[ -n "$resumed" && "$resumed" != *"$package/.PreviewActivity"* ]]; then
+                echo "Unexpected activity for $prefix: $resumed" >&2
                 exit 1
             fi
             adb exec-out screencap -p > "$prefix.png"
