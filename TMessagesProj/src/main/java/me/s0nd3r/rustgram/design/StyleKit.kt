@@ -246,9 +246,11 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
     if (style == 1) {
         SuperSwitch(checked = checked, onCheckedChange = change ?: {}, title = title, summary = summary, enabled = enabled)
     } else {
+        val disabledInk = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, onValueChange = change),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
+            headlineContent = { Text(title, color = if (enabled) MaterialTheme.colorScheme.onSurface else disabledInk) },
+            supportingContent = summary?.let { { Text(it, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else disabledInk) } },
             trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = null) })
     }
 }
@@ -266,7 +268,7 @@ internal fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Str
                     verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = index == selected, onClick = null)
                     Column(Modifier.padding(start = 16.dp)) {
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                         if (!detail.isNullOrEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
