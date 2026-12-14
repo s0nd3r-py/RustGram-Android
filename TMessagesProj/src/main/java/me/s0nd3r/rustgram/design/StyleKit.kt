@@ -29,7 +29,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +51,58 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
 import top.yukonga.miuix.kmp.extra.WindowBottomSheet
 import top.yukonga.miuix.kmp.extra.WindowDialog
+
+internal val DestinationChatIcon: ImageVector by lazy {
+    ImageVector.Builder("RustGramChats", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(20f, 2f)
+            horizontalLineTo(4f)
+            curveTo(2.9f, 2f, 2f, 2.9f, 2f, 4f)
+            verticalLineTo(22f)
+            lineTo(6f, 18f)
+            horizontalLineTo(20f)
+            curveTo(21.1f, 18f, 22f, 17.1f, 22f, 16f)
+            verticalLineTo(4f)
+            curveTo(22f, 2.9f, 21.1f, 2f, 20f, 2f)
+            close()
+        }
+    }.build()
+}
+
+internal val DestinationContactsIcon: ImageVector by lazy {
+    ImageVector.Builder("RustGramContacts", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(9f, 12f)
+            curveTo(6.8f, 12f, 5f, 10.2f, 5f, 8f)
+            curveTo(5f, 5.8f, 6.8f, 4f, 9f, 4f)
+            curveTo(11.2f, 4f, 13f, 5.8f, 13f, 8f)
+            curveTo(13f, 10.2f, 11.2f, 12f, 9f, 12f)
+            close()
+            moveTo(9f, 13f)
+            curveTo(5f, 13f, 2f, 15f, 2f, 17.5f)
+            verticalLineTo(20f)
+            horizontalLineTo(16f)
+            verticalLineTo(17.5f)
+            curveTo(16f, 15f, 13f, 13f, 9f, 13f)
+            close()
+            moveTo(17f, 11f)
+            curveTo(18.7f, 11f, 20f, 9.7f, 20f, 8f)
+            curveTo(20f, 6.3f, 18.7f, 5f, 17f, 5f)
+            curveTo(16.3f, 5f, 15.7f, 5.3f, 15.2f, 5.8f)
+            curveTo(15.7f, 7.2f, 15.5f, 8.8f, 14.6f, 9.9f)
+            curveTo(15.2f, 10.6f, 16.1f, 11f, 17f, 11f)
+            close()
+            moveTo(17.5f, 13f)
+            curveTo(16.8f, 13f, 16.1f, 13.1f, 15.5f, 13.3f)
+            curveTo(17f, 14.3f, 18f, 15.6f, 18f, 17.5f)
+            verticalLineTo(20f)
+            horizontalLineTo(23f)
+            verticalLineTo(17.5f)
+            curveTo(23f, 15f, 20f, 13f, 17.5f, 13f)
+            close()
+        }
+    }.build()
+}
 
 internal fun materialColors(context: Context, dark: Boolean, dynamic: Boolean): ColorScheme {
     if (dynamic && Build.VERSION.SDK_INT >= 31) {
