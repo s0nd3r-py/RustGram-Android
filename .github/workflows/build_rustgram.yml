@@ -15,29 +15,12 @@ jobs:
           path: device-app
           run-id: 49358904556
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: RustGram-Style-Instrumentation
-          path: device-probe
-          run-id: 49358904556
-          github-token: ${{ github.token }}
-      - name: Enable KVM
+      - name: Identify Compose frame for offline UI regression
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 31
-          target: google_apis
-          arch: x86_64
-          profile: pixel_4
-          script: >-
-            bash Tools/style-device/capture.sh || { adb logcat -b crash -d -v raw | sed -nE "s/^(Caused by: )?([a-zA-Z0-9_.$]+(Exception|Error)).*/\2/p; s/^[[:space:]]*at ([[:alnum:]_.$]+)\(([-[:alnum:]_.$: ]+)\).*/\1(\2)/p; s/^.*(Fatal signal [0-9]+).*/\1/p" | head -45; exit 1; }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: RustGram-Style-Device
-          path: device-results/
-          if-no-files-found: error
-
+          apk=$(find device-app -name '*arm64-v8a.apk' | head -1)
+          unzip -q "$apk" 'classes*.dex'
+          for dex in classes*.dex; do
+            if grep -aqF 'Latg;' "$dex"; then
+              "$ANDROID_HOME/build-tools/36.0.0/dexdump" -d "$dex" | awk '/^Class #[0-9]+ /{p=0} /Class descriptor.*Latg;/{p=1} p && /const-string|IllegalStateException|\.p:|\.k:/{print}' | cut -c1-260
+            fi
+          done
