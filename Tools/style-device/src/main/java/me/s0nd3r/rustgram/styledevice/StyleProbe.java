@@ -130,6 +130,8 @@ public final class StyleProbe extends Instrumentation {
         settle();
         mark("chat");
         main(this::attachCells);
+        mark("chat-first-frame");
+        settle();
         HashSet<Integer> captured = new HashSet<>();
         Map<String, Rect> ios = new LinkedHashMap<>();
         for (int style : new int[]{2, 3, 1, 3, 2}) {
@@ -313,6 +315,9 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void attachCells() throws Exception {
+        // The offline fixture bypasses DialogsActivity, which normally loads message drawables.
+        type(UI + "ActionBar.Theme").getMethod("createChatResources", Context.class, boolean.class)
+                .invoke(null, activity, false);
         cells = new LinearLayout(activity);
         cells.setOrientation(LinearLayout.VERTICAL);
         cells.setBackgroundColor(0xffffffff);
