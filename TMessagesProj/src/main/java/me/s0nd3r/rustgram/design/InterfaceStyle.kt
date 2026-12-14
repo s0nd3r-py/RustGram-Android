@@ -297,6 +297,7 @@ internal fun RustDesign(content: @Composable () -> Unit) {
 
 class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer, longPress: IntConsumer) {
     private var selected by mutableIntStateOf(0)
+    private var widths by mutableStateOf(emptyList<Int>())
     private val badges = mutableStateMapOf<Int, String>()
     val view = ComposeView(context).apply {
         setContent {
@@ -315,9 +316,14 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
                 }
                 if (InterfaceStyle.isMiuix()) {
                     MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept)
+                } else if (InterfaceStyle.isMaterial()) {
+                    MaterialDestinationBar(entries, selected, badges, widths, Appearance.showMainTabsTitle, click::accept)
                 }
             }
         }
+    }
+    fun syncSlots(tabs: ViewGroup) {
+        widths = List(tabs.childCount) { tabs.getChildAt(it).width }
     }
     fun select(position: Int) { selected = position }
     fun badge(position: Int, text: String?) {

@@ -98,7 +98,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
 
         actionBarContainer = new FrameLayout(context);
-        actionBarContainer.addView(getHeader(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
+        final View header = getHeader();
+        actionBarContainer.addView(header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
+        if (needActionBarPadding() && searchItem == null) {
+            me.s0nd3r.rustgram.design.PreferenceAppBar.bind(actionBarContainer, header);
+        }
         contentView.addView(actionBarContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
         getBaseSimpleGlass().setViews(contentView, listView, simpleActionBar, getResourceProvider());

@@ -2,10 +2,10 @@ package me.s0nd3r.rustgram.design
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.Text as MiText
@@ -185,6 +186,7 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
     if (style == 1) {
         val base = remember(dark, accent, surface) {
             val defaults = if (dark) miDark() else miLight()
+            if (accent == null && surface == null) return@remember defaults
             val container = surface?.compositeOver(defaults.surfaceContainer) ?: defaults.surfaceContainer
             val primary = accent?.compositeOver(container) ?: defaults.primary
             val ink = defaults.onSurfaceContainer.readableOn(container)
@@ -218,34 +220,29 @@ internal data class Destination(val label: String, val icon: ImageVector)
 internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badges: Map<Int, String>,
                                  click: (Int) -> Unit, hold: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val activeTint = remember(colors.primary, colors.surface) { colors.primary.readableOn(colors.surface) }
-    val inactive = remember(colors.onSurface, colors.surface) {
-        colors.onSurface.copy(alpha = .60f).compositeOver(colors.surface).readableOn(colors.surface)
-    }
-    MiNavigationBar(modifier = Modifier.fillMaxSize().selectableGroup(), defaultWindowInsetsPadding = false, color = colors.surface) {
+    MiNavigationBar(modifier = Modifier.fillMaxSize().selectableGroup(), defaultWindowInsetsPadding = false) {
         entries.forEachIndexed { index, item ->
             val active = selected == index
             val badge = badges[index]?.takeIf { it.isNotBlank() }
-            val tint by animateColorAsState(if (active) activeTint else inactive)
-            Column(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants = true) {
-                this.selected = active
-                if (badge != null) stateDescription = badge
-            }.combinedClickable(role = Role.Tab,
-                onLongClick = { hold(index) }, onClick = { click(index) }),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Box(Modifier.size(26.dp)) {
-                    MiIcon(imageVector = item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
-                    if (badge != null) {
-                        MiText(badge, Modifier.align(Alignment.TopEnd).offset(14.dp, (-4).dp)
-                            .wrapContentSize(Alignment.TopEnd, unbounded = true)
-                            .clearAndSetSemantics { }.background(colors.error, CircleShape)
-                            .widthIn(min = 18.dp).padding(horizontal = 5.dp),
-                            color = colors.onError, fontSize = 11.sp, lineHeight = 18.sp,
-                            textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
+            // 0.8.7 accepts an ImageVector, with no badge slot or long-click callback.
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
+                    MiNavigationBarItem(selected = active, onClick = { click(index) },
+                        icon = item.icon, label = item.label)
                 }
-                MiText(item.label, color = tint, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (badge != null) {
+                    MiText(badge, Modifier.align(Alignment.TopCenter).offset(13.dp, 6.dp)
+                        .clearAndSetSemantics { }.background(colors.error, CircleShape)
+                        .widthIn(min = 18.dp).padding(horizontal = 5.dp),
+                        color = colors.onError, fontSize = 11.sp, lineHeight = 18.sp,
+                        textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Box(Modifier.matchParentSize().semantics {
+                    contentDescription = item.label
+                    this.selected = active
+                    if (badge != null) stateDescription = badge
+                }.combinedClickable(role = Role.Tab,
+                    onLongClick = { hold(index) }, onClick = { click(index) }))
             }
         }
     }
@@ -393,8 +390,11 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
     if (style == 1) {
         if (sheet) WindowBottomSheet(show = visible, title = title, backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
             onDismissRequest = requestDismiss, onDismissFinished = finish) {
-            choices()
-            MiButton(text = cancel, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = requestDismiss)
+            // WindowBottomSheet applies imePadding only. Reserve the action before measuring the list.
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
+                Box(Modifier.weight(1f, fill = false)) { choices() }
+                MiButton(text = cancel, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = requestDismiss)
+            }
         } else WindowDialog(show = visible, title = title, onDismissRequest = requestDismiss, onDismissFinished = finish) {
             Column { choices(); MiButton(text = cancel, modifier = Modifier.fillMaxWidth(), onClick = requestDismiss) }
         }

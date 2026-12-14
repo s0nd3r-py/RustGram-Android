@@ -134,7 +134,9 @@ public class SettingsHelper {
     }
 
     public static void updateButtonValue(View view, String value) {
-        if (view instanceof TextCell textCell) {
+        if (view instanceof me.s0nd3r.rustgram.design.PreferenceRow row) {
+            row.updateValue(value);
+        } else if (view instanceof TextCell textCell) {
             textCell.setValue(value, true);
         } else if (view instanceof TextSettingsCell textSettingsCell) {
             textSettingsCell.getValueTextView().setText(value);

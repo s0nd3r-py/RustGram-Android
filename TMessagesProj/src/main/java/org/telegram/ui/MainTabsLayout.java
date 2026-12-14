@@ -334,8 +334,16 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         invalidate();
     }
 
+    private boolean materialContent;
+
+    public void setMaterialContent(boolean visible) {
+        materialContent = visible;
+        invalidate();
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (materialContent) return;
         if (drawCustomSelector) {
             final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
             final float sWidth = getInterpolatedWidthByX(x, this);

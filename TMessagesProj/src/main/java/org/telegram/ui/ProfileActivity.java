@@ -360,6 +360,8 @@ import me.vkryl.core.reference.ReferenceList;
 
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.ProfileSurface;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.profile.CGProfileAvatarEffectsLayout;
 import uz.unnarsx.cherrygram.profile.CGProfileGiftsView;
@@ -4423,6 +4425,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
         listView.setLegacySections(false);
         listView.setSections();
+        // Keep the existing section renderer and blur capture. Miuix already supplies
+        // surface / surfaceContainer through the standard gray and white theme keys.
+        InterfaceStyle.observe(listView, () -> {
+            if (!InterfaceStyle.isMaterial() && peerResourcesProvider.profileCanvas == null) return;
+            peerResourcesProvider.profileCanvas = InterfaceStyle.isMaterial()
+                    ? ProfileSurface.materialContainer() : null;
+            int canvasColor = getThemedColor(Theme.key_windowBackgroundGray);
+            listView.setBackgroundColor(canvasColor);
+            if (topView != null && !isPulledDown) topView.setBackgroundColor(canvasColor);
+            listView.invalidate();
+        });
         listView.applyPaddingToSections = false;
         // the rows above the list's top go under the header's blur, with their cards
         listView.setSectionsOverscanTop(AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight());
@@ -5825,9 +5838,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
         nameTextView.setTextColor(getThemedColor(Theme.key_profile_title));
         nameTextView.setPadding(0, AndroidUtilities.dp(6), 0, AndroidUtilities.dp(4));
-        nameTextView.setTextSizePx(dp(17.5f));
         nameTextView.setGravity(Gravity.LEFT);
-        nameTextView.setTypeface(AndroidUtilities.bold());
         nameTextView.setLeftDrawableTopPadding(-AndroidUtilities.dp(1.3f));
         nameTextView.setPivotX(0);
         nameTextView.setPivotY(0);
@@ -5873,7 +5884,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
         onlineTextView.setEllipsizeByGradient(true);
         onlineTextView.setTextColor(applyPeerColor(getThemedColor(Theme.key_actionBarDefaultSubtitle), true, null));
-        onlineTextView.setTextSizePx(dp(13.5f));
+        // The animated header scales these base sizes again as the avatar expands.
+        InterfaceStyle.observe(nameTextView, () -> {
+            boolean material = InterfaceStyle.isMaterial();
+            nameTextView.setTypeface(material ? Typeface.DEFAULT : AndroidUtilities.bold());
+            nameTextView.setTextSizePx(dp(material ? 20f : InterfaceStyle.isMiuix() ? 18f : 17.5f));
+            onlineTextView.setTextSizePx(dp(InterfaceStyle.isModern() ? 14f : 13.5f));
+        });
         onlineTextView.setGravity(Gravity.LEFT);
         onlineTextView.setPivotX(dp(8));
         onlineTextView.setPivotY(dp(8));
@@ -14259,6 +14276,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                     };
                     textDetailCell.setContentDescriptionValueFirst(true);
+                    InterfaceStyle.observe(textDetailCell, () -> {
+                        textDetailCell.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, InterfaceStyle.isMiuix() ? 17 : 16);
+                        textDetailCell.valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP,
+                                InterfaceStyle.isMaterial() ? 12 : InterfaceStyle.isMiuix() ? 14 : 13);
+                    });
                     view = textDetailCell;
                     break;
                 case VIEW_TYPE_LINKED_COMMUNITY:
@@ -18488,6 +18510,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         private final PeerColorResourcesProvider lightThemeOf;
+        private Integer profileCanvas;
         private Theme.ResourcesProvider parent;
         private MessagesController.PeerColor peerColor;
 
@@ -18547,6 +18570,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         @Override
         public int getColor(int key) {
             final MessagesController.PeerColor peerColor = getPeerColor();
+            if (peerColor == null && parent == null && profileCanvas != null && key == Theme.key_windowBackgroundGray) {
+                return profileCanvas;
+            }
             if (peerColor == null || keptKeys.get(key)) {
                 return Theme.getColor(key, getParent());
             }

@@ -1,6 +1,8 @@
 package me.s0nd3r.rustgram.styledevice;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.DialogInterface;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
@@ -34,6 +36,9 @@ public final class StyleProbe extends Instrumentation {
     private static final String UI = "org.telegram.ui.";
     private static final String PREFS = "uz.unnarsx.cherrygram.preferences.";
     private static final String TL = "org.telegram.tgnet.TLRPC$";
+    private static final String MESSENGER = "org.telegram.messenger.";
+    private static final long ADA = 800001L;
+    private final List<String> missing = new ArrayList<>();
     private static final String DRAFT = "Meet at the station at six?";
     private static final String STYLE = "RG_UiStyle_v2";
     private static final String[] USER_KEYS = {
@@ -93,6 +98,7 @@ public final class StyleProbe extends Instrumentation {
             try {
                 runScreens();
                 checkSavedOverrides();
+                runLiveScreens();
             } finally {
                 try {
                     main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
@@ -108,6 +114,7 @@ public final class StyleProbe extends Instrumentation {
             require(config.contains(STYLE) == hadStyle && config.getInt(STYLE, 2) == initialStyle);
             main(() -> require(currentStyle() == initialStyle && top() == settings));
             require(expectedPreferences.equals(userPreferences()));
+            if (!missing.isEmpty()) throw new ProbeFailure("missing=" + String.join(",", missing));
             result.putString("probe", "passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -162,6 +169,136 @@ public final class StyleProbe extends Instrumentation {
             profile.putLong("user_id", 800001L);
             screen(style, "profile", UI + "ProfileActivity", profile);
         }
+    }
+
+    private void runLiveScreens() throws Exception {
+        attempt("history", () -> main(this::seedHistory));
+        for (int id : new int[]{1, 3, 2}) {
+            apply(id);
+            if (id != 2) {
+                for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
+                        "chat_messagePanelBackground"}) {
+                    attempt(id + "-palette-" + key, () -> main(() -> {
+                        Class<?> colors = type(UI + "ActionBar.Theme");
+                        int index = colors.getField("key_" + key).getInt(null);
+                        int stored = (Integer) colors.getMethod("getCurrentColor", int.class).invoke(null, index);
+                        require(stored != 0 && stored == (Integer) colors.getMethod("getColor", int.class).invoke(null, index));
+                    }));
+                }
+            }
+            attempt(id + "-dialog", () -> modal(id, false));
+            attempt(id + "-bottom-sheet", () -> modal(id, true));
+            attempt(id + "-dialogs", () -> conversation(id, false));
+            attempt(id + "-chat", () -> conversation(id, true));
+        }
+    }
+
+    private void attempt(String name, Step step) {
+        mark(name);
+        try {
+            step.run();
+        } catch (Exception | AssertionError failure) {
+            missing.add(name);
+            mark(name + "-missing");
+        }
+    }
+
+    // Disposable, disconnected AVD only. Queue incoming, already-read messages before opening chat.
+    private void seedHistory() throws Exception {
+        Class<?> storage = type(MESSENGER + "MessagesStorage");
+        Class<?> controller = type(MESSENGER + "MessagesController");
+        Class<?> wrapper = type(MESSENGER + "MessageObject");
+        Object db = storage.getMethod("getInstance", int.class).invoke(null, 0);
+        Object mc = controller.getMethod("getInstance", int.class).invoke(null, 0);
+        for (int i = 0; i < NAMES.length; i++) {
+            long uid = ADA + i;
+            Object peer = type(TL + "TL_peerUser").getConstructor().newInstance();
+            set(peer, "user_id", uid);
+            Object message = type(TL + "TL_message").getConstructor().newInstance();
+            set(message, "id", 901 - i);
+            set(message, "flags", 1 << 8); // from_id
+            set(message, "dialog_id", uid);
+            set(message, "from_id", peer);
+            set(message, "peer_id", peer);
+            set(message, "date", (int) (System.currentTimeMillis() / 1000) - 60 - i * 3600);
+            set(message, "message", i % 2 == 0 ? "See you this evening!" : "The photos are ready.");
+            Object row = wrapper.getConstructor(int.class, type(TL + "Message"), boolean.class, boolean.class)
+                    .newInstance(0, message, false, false);
+            storage.getMethod("putMessages", ArrayList.class, boolean.class, boolean.class, boolean.class,
+                    int.class, int.class, long.class).invoke(db, new ArrayList<>(List.of(message)), true, true, false, 0, 0, 0L);
+            controller.getMethod("updateInterfaceWithMessages", long.class, ArrayList.class, int.class)
+                    .invoke(mc, uid, new ArrayList<>(List.of(row)), 0);
+        }
+    }
+
+    private void modal(int id, boolean sheet) throws Exception {
+        Dialog[] window = new Dialog[1];
+        try {
+            main(() -> {
+                Class<?> builder = type(UI + "ActionBar." + (sheet ? "BottomSheet" : "AlertDialog") + "$Builder");
+                Object b = sheet ? builder.getConstructor(Context.class, boolean.class).newInstance(activity, true)
+                        : builder.getConstructor(Context.class).newInstance(activity);
+                builder.getMethod("setTitle", CharSequence.class).invoke(b, "Ada River");
+                builder.getMethod("setItems", CharSequence[].class, DialogInterface.OnClickListener.class)
+                        .invoke(b, new CharSequence[]{"View profile", "Mute notifications", "Archive chat"}, null);
+                window[0] = (Dialog) builder.getMethod("create").invoke(b);
+                window[0].show();
+            });
+            capture(id + (sheet ? "-bottom-sheet" : "-dialog"), settings);
+            main(() -> require(window[0].isShowing() && window[0].getWindow().getDecorView().hasWindowFocus()));
+        } finally {
+            main(() -> { if (window[0] != null) window[0].dismiss(); });
+            settle();
+            main(() -> require(window[0] == null || !window[0].isShowing()));
+        }
+    }
+
+    private void conversation(int id, boolean chat) throws Exception {
+        Object[] page = new Object[1], fragment = new Object[1];
+        try {
+            main(() -> {
+                if (chat) {
+                    Bundle args = new Bundle();
+                    args.putLong("user_id", ADA);
+                    page[0] = fragment[0] = type(UI + "ChatActivity").getConstructor(Bundle.class).newInstance(args);
+                } else {
+                    Class<?> tabs = type(UI + "MainTabsActivity");
+                    page[0] = tabs.getConstructor().newInstance();
+                    fragment[0] = tabs.getMethod("prepareDialogsActivity", Bundle.class).invoke(page[0], new Bundle());
+                }
+                present(page[0]);
+            });
+            capture(id + (chat ? "-chat" : "-dialogs"), page[0]);
+            main(() -> {
+                View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
+                require(root != null && root.hasWindowFocus());
+                Class<?> cell = type(UI + "Cells." + (chat ? "ChatMessageCell" : "DialogCell"));
+                require(hasAdaRow(root, cell, chat));
+                if (chat) bounds("input", find(root, type(UI + "Components.ChatActivityEnterView")));
+            });
+        } finally {
+            main(() -> {
+                if (page[0] != null && top() == page[0]) {
+                    require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+                }
+            });
+            settle();
+            checkState(id, settings);
+        }
+    }
+
+    private boolean hasAdaRow(View view, Class<?> cell, boolean chat) throws Exception {
+        if (!view.isShown() || view.getAlpha() == 0) return false;
+        if (cell.isInstance(view) && view.getGlobalVisibleRect(new Rect())) {
+            Object item = chat ? cell.getMethod("getMessageObject").invoke(view) : view;
+            return item != null && (Long) item.getClass().getMethod("getDialogId").invoke(item) == ADA;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (hasAdaRow(group.getChildAt(i), cell, chat)) return true;
+            }
+        }
+        return false;
     }
 
     // Fresh emulators normally have no saved overrides. Exercise explicit values after screenshots.

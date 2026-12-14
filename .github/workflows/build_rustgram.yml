@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   style-preview:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/hyperos-material3'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -766,7 +766,7 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/hyperos-material3'
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
         run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
@@ -860,10 +860,10 @@ jobs:
           retention-days: 1
 
       - name: Build isolated instrumentation with the disposable app key
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/hyperos-material3'
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
         run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/hyperos-material3'
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
         with:
           name: RustGram-Style-Instrumentation
           path: Tools/style-device/build/outputs/apk/release/*.apk
@@ -871,7 +871,7 @@ jobs:
           retention-days: 2
 
   style-device:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/hyperos-material3'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
     needs: build-android
     runs-on: ubuntu-latest
     timeout-minutes: 30
