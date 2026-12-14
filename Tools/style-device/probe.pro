@@ -38,7 +38,7 @@
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig { public static *** INSTANCE; public boolean getCenterChatTitle(); public boolean getIOSMessageInputField(); public boolean getUnreadBadgeOnBackButton(); public boolean getUnreadBadgeOnBackButton_iOS(); }
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { public static *** INSTANCE; public int getNavigationAnimation(); }
 -keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); boolean updateInterfaceWithMessages(long,java.util.ArrayList,int); }
--keep class org.telegram.messenger.MessagesStorage { *** getInstance(int); void putMessages(java.util.ArrayList,boolean,boolean,boolean,int,int,long); }
+-keep class org.telegram.messenger.MessagesStorage { *** getInstance(int); void putMessages(java.util.ArrayList,boolean,boolean,boolean,int,int,long); void processPendingRead(long,int,int,int); }
 -keep class org.telegram.messenger.MessageObject { <init>(int,org.telegram.tgnet.TLRPC$Message,boolean,boolean); long getDialogId(); int getId(); boolean isOutOwner(); }
 -keep class org.telegram.tgnet.TLRPC$Message { int id; int flags; boolean out; boolean unread; boolean media_unread; int send_state; int date; long dialog_id; *** from_id; *** peer_id; java.lang.String message; }
 -keep class org.telegram.tgnet.TLRPC$TL_message { <init>(); }

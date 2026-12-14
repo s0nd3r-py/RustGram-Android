@@ -711,7 +711,10 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     protected void dispatchDraw(@NonNull Canvas canvas) {
         canvas.save();
         if (backgroundDrawable != null) {
-            if (rectT.set(1f) < 1) {
+            // A slow frame can jump straight to 1. Apply that final clip as well, or the
+            // last tab stays clipped to the preceding frame until the next layout.
+            boolean finishClip = rectT.isInProgress() && me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+            if (finishClip || rectT.set(1f) < 1) {
                 checkBoundsAndClipping();
             }
             canvas.translate(getScrollX(), 0);

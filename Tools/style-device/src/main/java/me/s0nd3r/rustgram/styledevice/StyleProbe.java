@@ -264,6 +264,7 @@ public final class StyleProbe extends Instrumentation {
         Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
         for (int i = 0; i < NAMES.length; i++) {
             long uid = ADA + i;
+            int baseId = 901 - i;
             Object peer = type(TL + "TL_peerUser").getConstructor().newInstance();
             set(peer, "user_id", uid);
             String[] texts = i == 0 ? exchange : new String[]{i % 2 == 0 ? "See you this evening!" : "The photos are ready."};
@@ -271,7 +272,7 @@ public final class StyleProbe extends Instrumentation {
             for (int j = 0; j < texts.length; j++) {
                 boolean out = (j / 2) % 2 == 1;
                 Object message = type(TL + "TL_message").getConstructor().newInstance();
-                set(message, "id", 901 - i + j);
+                set(message, "id", baseId + j);
                 set(message, "flags", (1 << 8) | (out ? 2 : 0)); // from_id, out
                 set(message, "out", out);
                 set(message, "unread", false);
@@ -288,6 +289,9 @@ public final class StyleProbe extends Instrumentation {
             }
             storage.getMethod("putMessages", ArrayList.class, boolean.class, boolean.class, boolean.class,
                     int.class, int.class, long.class).invoke(db, messages, true, true, false, 0, 0, 0L);
+            int lastId = baseId + messages.size() - 1;
+            storage.getMethod("processPendingRead", long.class, int.class, int.class, int.class)
+                    .invoke(db, uid, lastId, lastId, 0);
             controller.getMethod("updateInterfaceWithMessages", long.class, ArrayList.class, int.class)
                     .invoke(mc, uid, rows, 0);
         }
