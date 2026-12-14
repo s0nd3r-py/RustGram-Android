@@ -65,7 +65,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     const val ANIMATION_PIXEL = 2
     private var savedNavigationAnimation by sharedPreferences.int("CG_NavigationAnimation_v2", ANIMATION_SPRING)
     var navigationAnimation: Int
-        get() = if (InterfaceStyle.isModern()) ANIMATION_PIXEL else savedNavigationAnimation
+        get() = if (InterfaceStyle.isMiuix()) ANIMATION_PIXEL else savedNavigationAnimation
         set(value) { savedNavigationAnimation = value }
 
     var actionbarCrossfade by sharedPreferences.boolean("CG_ActionbarCrossfade", false)

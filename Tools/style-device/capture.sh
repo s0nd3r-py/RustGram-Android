@@ -35,6 +35,6 @@ grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
 trap - EXIT
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
-for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile} {1,3}-compose-picker; do
+for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile} {1,3}-compose-picker {3,2}-cells-draft-return; do
     test -s "device-results/$shot.png"
 done

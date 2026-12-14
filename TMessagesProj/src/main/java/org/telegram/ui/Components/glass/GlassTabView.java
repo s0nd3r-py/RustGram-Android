@@ -49,6 +49,7 @@ import org.telegram.ui.Components.RLottieImageView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
 import org.telegram.ui.MainTabsLayout;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
@@ -74,6 +75,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private int colorSelectedText;
     private int colorDefault;
     private boolean usePremiumCounter;
+    private boolean materialCounterTinted;
 
     private TabAnimation tabAnimation;
     private TLRPC.TL_attachMenuBot tabAnimationBot;
@@ -141,6 +143,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private boolean skipDrawSelector;
 
     public void setGestureSelectedOverride(float gestureSelectedOverride, boolean allow) {
+        if (hasGestureSelectedOverride == allow && (!allow || this.gestureSelectedOverride == gestureSelectedOverride)) return;
         this.gestureSelectedOverride = gestureSelectedOverride;
         this.hasGestureSelectedOverride = allow;
         invalidate();
@@ -159,7 +162,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final float selectedFactor = hasGestureSelectedOverride ? gestureSelectedOverride : isSelectedAnimator.getFloatValue();
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
-            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
+            paintCounterBackground.setColor(isMaterialMainTab()
+                    ? Theme.multAlpha(InterfaceStyle.materialIndicator(), alpha)
+                    : Theme.multAlpha(colorSelected, 0.09f * alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             tmpRectF.inset(dpf2(2.5f), dpf2(3.5f));
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
@@ -211,8 +216,20 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 premiumStarDrawable.setBounds(x, y, x + dp(14), y + dp(14));
                 premiumStarDrawable.draw(canvas);
             } else {
-                int color = foldersAtBottom ? Theme.key_actionBarTabLine : Theme.key_telegram_color;
-                paintCounterBackground.setColor(ColorUtils.blendARGB(Theme.getColor(color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
+                final boolean material = isMaterialMainTab();
+                final int color = material ? Theme.getColor(Theme.key_chats_unreadCounter, resourcesProvider)
+                        : Theme.getColor(foldersAtBottom ? Theme.key_actionBarTabLine : Theme.key_telegram_color);
+                final float error = isHasCounterErrorAnimator.getFloatValue();
+                final int background = ColorUtils.blendARGB(color, Theme.getColor(Theme.key_fill_RedNormal), error);
+                paintCounterBackground.setColor(background);
+                if (material) {
+                    int text = Theme.getColor(Theme.key_chats_unreadCounterText, resourcesProvider);
+                    counter.setTextColor(InterfaceStyle.hasCustomColors() || error > 0 ? readableColor(text, background) : text);
+                    materialCounterTinted = true;
+                } else if (materialCounterTinted) {
+                    counter.setTextColor(Theme.getColor(Theme.key_actionBarDefault));
+                    materialCounterTinted = false;
+                }
                 canvas.drawRoundRect(tmpRectF, rInner, rInner, paintCounterBackground);
                 counter.setBounds(tmpRectF);
                 counter.draw(canvas);
@@ -258,11 +275,39 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     private boolean needUpdateBackupViewColor;
 
+    // The standalone search button and attachment tabs also use GlassTabView.
+    private boolean isMaterialMainTab() {
+        return getParent() instanceof MainTabsLayout && ((MainTabsLayout) getParent()).isMaterialMainTabs();
+    }
+
+    private static int readableColor(int foreground, int background) {
+        int opaque = ColorUtils.setAlphaComponent(background, 255);
+        if (ColorUtils.calculateContrast(foreground, opaque) >= 4.5) {
+            return foreground;
+        }
+        return ColorUtils.calculateContrast(Color.BLACK, opaque) >= 4.5 ? Color.BLACK : Color.WHITE;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (isMaterialMainTab()) {
+            updateColorsLottie();
+        }
+    }
+
+    private PorterDuffColorFilter tabTint;
+    private int tabTintColor;
+
     private void applyColors() {
         final int color = ColorUtils.blendARGB(colorDefault, colorSelected, isSelectedAnimator.getFloatValue());
         final int colorText = ColorUtils.blendARGB(colorDefault, colorSelectedText, isSelectedAnimator.getFloatValue());
 
-        final PorterDuffColorFilter filter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+        if (tabTint == null || tabTintColor != color) {
+            tabTintColor = color;
+            tabTint = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+        }
+        final PorterDuffColorFilter filter = tabTint;
         if (backupImageView != null && needUpdateBackupViewColor) {
             backupImageView.setColorFilter(filter);
             backupImageView.invalidate();
@@ -273,6 +318,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     @Override
     public void updateColors() {
+        if (isMaterialMainTab()) {
+            updateMaterialColors(false);
+            return;
+        }
         // every theme frame: applyColors allocates a color filter, so only when a color changed
         if (colorDefault != Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider) ||
             colorSelected != Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider) ||
@@ -286,9 +335,38 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         colors.add(Theme.key_glass_tabUnselected);
         colors.add(Theme.key_glass_tabSelected);
         colors.add(Theme.key_glass_tabSelectedText);
+        if (isMaterialMainTab()) {
+            colors.add(Theme.key_glass_targetMainTabs);
+            colors.add(Theme.key_chats_unreadCounter);
+            colors.add(Theme.key_chats_unreadCounterText);
+        }
+    }
+
+    private void updateMaterialColors(boolean force) {
+        int inactive = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
+        int icon = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+        int label = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
+        if (InterfaceStyle.hasCustomColors()) {
+            int surface = ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_glass_targetMainTabs, resourcesProvider), 255);
+            int indicator = ColorUtils.compositeColors(InterfaceStyle.materialIndicator(), surface);
+            inactive = readableColor(inactive, surface);
+            icon = readableColor(icon, indicator);
+            label = readableColor(label, indicator);
+        }
+        if (force || colorDefault != inactive || colorSelected != icon || colorSelectedText != label) {
+            colorDefault = inactive;
+            colorSelected = icon;
+            colorSelectedText = label;
+            applyColors();
+        }
+        invalidate();
     }
 
     public void updateColorsLottie() {
+        if (isMaterialMainTab()) {
+            updateMaterialColors(true);
+            return;
+        }
         colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
         colorSelected = Theme.getColor(foldersAtBottom ? Theme.key_actionBarTabLine : Theme.key_glass_tabSelected, resourcesProvider);
         colorSelectedText = Theme.getColor(foldersAtBottom ? Theme.key_actionBarTabActiveText : Theme.key_glass_tabSelectedText, resourcesProvider);

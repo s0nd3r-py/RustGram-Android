@@ -172,6 +172,9 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         String getColorSchemeId() { return scheme; }
         int getCustomAccentArgb() { return accent; }
     }
+    static class RustThemeController {
+        static String selectedPickerId() { return CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(); }
+    }
 ''' + palette + r'''
     record PresetEntry(String id, String label) {}
     static class PresetCardView extends View {
@@ -256,6 +259,10 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         checkNode(card.itemView, "Telegram", false);
         CherrygramAppearanceConfig.INSTANCE.scheme = "";
         checkNode(card.itemView, "Telegram", true);
+        ((PresetCardView) card.itemView).bind(new PresetEntry("material_mint", "Mint"));
+        checkNode(card.itemView, "Mint", false);
+        CherrygramAppearanceConfig.INSTANCE.scheme = "material_mint";
+        checkNode(card.itemView, "Mint", true);
         Accents accents = new Accents();
         RecyclerView.ViewHolder dot = new RecyclerView.ViewHolder(0, new AccentDotView());
         accents.onBindViewHolder(dot, 0);

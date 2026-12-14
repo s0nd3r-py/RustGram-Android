@@ -33,6 +33,7 @@ import org.telegram.ui.DialogsActivity;
 
 import java.util.ArrayList;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 
@@ -55,13 +56,26 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
     private final boolean isSubButton;
     private View composeAction;
     private boolean preview;
+    private boolean materialAction;
 
     public void useMessageAction() {
-        me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
-            boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
-            if (modern == (composeAction != null)) return;
-            if (modern) {
-                composeAction = me.s0nd3r.rustgram.design.InterfaceStyle.messageAction(this);
+        InterfaceStyle.observe(this, () -> {
+            boolean miuix = InterfaceStyle.isMiuix();
+            int size = dp(miuix ? 56 : SIZE);
+            if (getLayoutParams().width != size || getLayoutParams().height != size) {
+                getLayoutParams().width = getLayoutParams().height = size;
+                requestLayout();
+            }
+            if (materialAction != InterfaceStyle.isMaterial()) {
+                materialAction = InterfaceStyle.isMaterial();
+                themedBackground = null;
+                setOutlineProvider(materialAction ? ViewOutlineProviderImpl.boundsWithPaddingRoundRect(0, dp(16))
+                        : ViewOutlineProviderImpl.BOUNDS_OVAL);
+                updateColors();
+            }
+            if (miuix == (composeAction != null)) return;
+            if (miuix) {
+                composeAction = InterfaceStyle.messageAction(this);
                 addView(composeAction, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
                 setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
                 setBackground(null);
@@ -71,8 +85,6 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
                 setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                 updateColors();
             }
-            getLayoutParams().width = getLayoutParams().height = dp(modern ? 56 : SIZE);
-            requestLayout();
             setPreviewMode(preview);
         });
     }
@@ -225,15 +237,22 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
                 setBackground(themedBackground = Theme.createInsetRoundRectDrawable(themedBackgroundPressedColor = pressedColor, rad, dp(6)));
             }
         } else {
-            final int iconColor = Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider);
+            final int color = Theme.getColor(materialAction ? Theme.key_chat_outBubble : Theme.key_featuredStickers_addButton, resourcesProvider);
+            int iconColor = Theme.getColor(materialAction ? Theme.key_chat_messageTextOut : Theme.key_chats_actionIcon, resourcesProvider);
+            if (materialAction && InterfaceStyle.hasCustomColors()) {
+                int background = ColorUtils.setAlphaComponent(color, 255);
+                if (ColorUtils.calculateContrast(iconColor, background) < 3.0) {
+                    iconColor = ColorUtils.calculateLuminance(background) > 0.18 ? 0xff000000 : 0xffffffff;
+                }
+            }
             if (iconColor != themedIconColor || !themedIconColorSet) {
                 themedIconColor = iconColor;
                 themedIconColorSet = true;
                 imageView.setColorFilter(iconColor, PorterDuff.Mode.SRC_IN);
             }
-            progressView.setProgressColor(Theme.getColor(Theme.key_chats_actionIcon, resourcesProvider));
-            final int color = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
-            final int pressedColor = Theme.getColor(Theme.key_featuredStickers_addButtonPressed, resourcesProvider);
+            progressView.setProgressColor(iconColor);
+            final int pressedColor = materialAction ? ColorUtils.setAlphaComponent(iconColor, 31)
+                    : Theme.getColor(Theme.key_featuredStickers_addButtonPressed, resourcesProvider);
             if (recolorBackground) {
                 if (color != themedBackgroundColor || pressedColor != themedBackgroundPressedColor) {
                     themedBackgroundColor = color;
@@ -245,7 +264,9 @@ public class FragmentFloatingButton extends FrameLayout implements FactorAnimato
             } else {
                 themedBackgroundColor = color;
                 themedBackgroundPressedColor = pressedColor;
-                setBackground(themedBackground = Theme.createSimpleSelectorCircleDrawable(dp(48), color, pressedColor));
+                setBackground(themedBackground = materialAction
+                        ? Theme.createSimpleSelectorRoundRectDrawable(dp(16), color, pressedColor, color)
+                        : Theme.createSimpleSelectorCircleDrawable(dp(48), color, pressedColor));
             }
         }
     }

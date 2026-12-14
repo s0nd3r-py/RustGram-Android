@@ -83,7 +83,7 @@ object CherrygramAppearanceConfig {
     /** Header start */
     private var savedCenterTitle by sharedPreferences.boolean("AP_CenterTitle", true)
     var centerTitle: Boolean
-        get() = !InterfaceStyle.isModern() && savedCenterTitle
+        get() = !InterfaceStyle.isMiuix() && savedCenterTitle
         set(value) { savedCenterTitle = value }
     var hideSearchFiled by sharedPreferences.boolean("AP_HideSearchField", true)
     var drawSnowInActionBar by sharedPreferences.boolean("AP_DrawSnowInActionBar_v2", true)
@@ -145,6 +145,8 @@ object CherrygramAppearanceConfig {
     const val UI_STYLE_MATERIAL3 = 3
     var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
     var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId_v2", "rust_auto")
+    // Material-specific alternative to wallpaper colors. Never replace another style's preset ID.
+    var materialMint by sharedPreferences.boolean("RG_MaterialMint", false)
     var customAccentArgb by sharedPreferences.int("RG_CustomAccentArgb_v1", 0)
     var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")

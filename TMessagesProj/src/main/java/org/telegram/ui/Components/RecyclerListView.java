@@ -3588,7 +3588,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         if (isSectionView == null) return;
         boolean standard = originalSectionRadius == dp(16) && originalSectionPadding == dp(12);
         sectionPadding = standard && sectionStyle == 1 ? dp(16) : originalSectionPadding;
-        float roundRadius = standard && sectionStyle == 1 ? dp(18) : standard && sectionStyle == 3 ? dp(24) : originalSectionRadius;
+        float roundRadius = standard && sectionStyle == 3 ? dp(24) : originalSectionRadius;
         this.sectionRadius = roundRadius;
         this.sectionRadiusTop = new float[] {
             roundRadius, roundRadius,

@@ -2,23 +2,16 @@ package me.s0nd3r.rustgram.design
 
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,21 +23,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.Card as MiCard
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.Text as MiText
 import top.yukonga.miuix.kmp.basic.TextButton as MiButton
-import top.yukonga.miuix.kmp.basic.TextField as MiTextField
-import top.yukonga.miuix.kmp.extra.SuperCheckbox
+import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiFab
+import top.yukonga.miuix.kmp.basic.InputField as MiInputField
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiContentColor
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
@@ -109,31 +110,74 @@ internal fun materialColors(context: Context, dark: Boolean, dynamic: Boolean): 
         return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
     return if (dark) darkColorScheme(
-        primary = Color(0xff9ccaff), onPrimary = Color(0xff003258),
-        primaryContainer = Color(0xff104974), onPrimaryContainer = Color(0xffd1e5ff),
-        secondary = Color(0xffb7c8dc), secondaryContainer = Color(0xff38495b),
-        onSecondaryContainer = Color(0xffd4e4f9), tertiary = Color(0xff82d5c4),
-        surface = Color(0xff101418), onSurface = Color(0xffe0e3e9),
-        surfaceContainer = Color(0xff1c2025), surfaceContainerHigh = Color(0xff262b30),
-        surfaceContainerHighest = Color(0xff31363b), onSurfaceVariant = Color(0xffc1c7d0)
+        primary = Color(0xff7ddbbf), onPrimary = Color(0xff00382d),
+        primaryContainer = Color(0xff005140), onPrimaryContainer = Color(0xffb2f1dd),
+        secondary = Color(0xffb4ccc2), onSecondary = Color(0xff20362e),
+        secondaryContainer = Color(0xff354b43), onSecondaryContainer = Color(0xffd0e8dd),
+        tertiary = Color(0xffa4cddf), onTertiary = Color(0xff033543),
+        tertiaryContainer = Color(0xff244b5a), onTertiaryContainer = Color(0xffbfe9fb),
+        error = Color(0xffffb4ab), onError = Color(0xff690005),
+        errorContainer = Color(0xff93000a), onErrorContainer = Color(0xffffdad6),
+        background = Color(0xff0f1512), onBackground = Color(0xffdee4df),
+        surface = Color(0xff0f1512), onSurface = Color(0xffdee4df),
+        surfaceTint = Color(0xff7ddbbf), surfaceVariant = Color(0xff3f4944),
+        surfaceDim = Color(0xff0f1512), surfaceBright = Color(0xff353b38),
+        surfaceContainerLowest = Color(0xff0a100d), surfaceContainerLow = Color(0xff171d1a),
+        surfaceContainer = Color(0xff1b211e), surfaceContainerHigh = Color(0xff252b28),
+        surfaceContainerHighest = Color(0xff303633), onSurfaceVariant = Color(0xffbec9c2),
+        outline = Color(0xff89938d), outlineVariant = Color(0xff3f4944),
+        inverseSurface = Color(0xffdee4df), inverseOnSurface = Color(0xff2b322e),
+        inversePrimary = Color(0xff006b58), scrim = Color.Black
     ) else lightColorScheme(
-        primary = Color(0xff166399), onPrimary = Color.White,
-        primaryContainer = Color(0xffd0e5ff), onPrimaryContainer = Color(0xff063459),
-        secondary = Color(0xff506174), secondaryContainer = Color(0xffd5e4f7),
-        onSecondaryContainer = Color(0xff132f47), tertiary = Color(0xff126b60),
-        surface = Color(0xfff8f9ff), onSurface = Color(0xff181c20),
-        surfaceContainer = Color(0xffeceef5), surfaceContainerHigh = Color(0xffe5e9f0),
-        surfaceContainerHighest = Color(0xffdfe3eb), onSurfaceVariant = Color(0xff414850)
+        primary = Color(0xff006b58), onPrimary = Color.White,
+        primaryContainer = Color(0xffb2f1dd), onPrimaryContainer = Color(0xff002119),
+        secondary = Color(0xff4d635b), onSecondary = Color.White,
+        secondaryContainer = Color(0xffd0e8dd), onSecondaryContainer = Color(0xff092019),
+        tertiary = Color(0xff3d6373), onTertiary = Color.White,
+        tertiaryContainer = Color(0xffbfe9fb), onTertiaryContainer = Color(0xff001f29),
+        error = Color(0xffba1a1a), onError = Color.White,
+        errorContainer = Color(0xffffdad6), onErrorContainer = Color(0xff410002),
+        background = Color(0xfff5fbf7), onBackground = Color(0xff171d1a),
+        surface = Color(0xfff5fbf7), onSurface = Color(0xff171d1a),
+        surfaceTint = Color(0xff006b58), surfaceVariant = Color(0xffdee4df),
+        surfaceDim = Color(0xffd5dcd7), surfaceBright = Color(0xfff5fbf7),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xffeff5f1),
+        surfaceContainer = Color(0xffe9efeb), surfaceContainerHigh = Color(0xffe3eae5),
+        surfaceContainerHighest = Color(0xffdee4df), onSurfaceVariant = Color(0xff3f4944),
+        outline = Color(0xff6f7973), outlineVariant = Color(0xffbec9c2),
+        inverseSurface = Color(0xff2b322e), inverseOnSurface = Color(0xffedf3ef),
+        inversePrimary = Color(0xff7ddbbf), scrim = Color.Black
     )
 }
 
 private val rustType = Typography(
     titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp),
     titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.25.sp)
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.25.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.15.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.25.sp)
 )
 private val rustShapes = Shapes(small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(28.dp))
+
+// Preserve the theme hue and increase contrast only as far as needed for small text.
+internal fun Color.readableOn(background: Color): Color {
+    val base = background.luminance() + 0.05f
+    fun readable(color: Color): Boolean {
+        val ink = color.compositeOver(background).luminance() + 0.05f
+        return maxOf(base, ink) >= 4.5f * minOf(base, ink)
+    }
+    if (readable(this)) return this
+    val target = if (base >= 0.23f) Color.Black else Color.White
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val mid = (low + high) / 2f
+        if (readable(lerp(this, target, mid))) high = mid else low = mid
+    }
+    return lerp(this, target, high)
+}
 
 @Composable
 internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent: Color? = null,
@@ -141,7 +185,26 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
     if (style == 1) {
         val base = remember(dark, accent, surface) {
             val defaults = if (dark) miDark() else miLight()
-            defaults.copy(primary = accent ?: defaults.primary, surfaceContainer = surface ?: defaults.surfaceContainer)
+            val container = surface?.compositeOver(defaults.surfaceContainer) ?: defaults.surfaceContainer
+            val primary = accent?.compositeOver(container) ?: defaults.primary
+            val ink = defaults.onSurfaceContainer.readableOn(container)
+            val canvas = if (surface == null) defaults.surface else container
+            val field = if (surface == null) defaults.surfaceContainerHigh else ink.copy(alpha = .09f).compositeOver(container)
+            val button = if (surface == null) defaults.secondaryVariant else ink.copy(alpha = .07f).compositeOver(container)
+            val hint = defaults.onSurfaceContainerHigh.readableOn(field)
+            defaults.copy(
+                primary = primary, primaryVariant = primary, onPrimary = defaults.onPrimary.readableOn(primary),
+                disabledPrimary = primary.copy(alpha = .30f).compositeOver(container),
+                background = container, onBackground = ink,
+                surface = canvas, onSurface = ink.readableOn(canvas),
+                surfaceContainer = container, onSurfaceContainer = ink,
+                onSurfaceVariantSummary = defaults.onSurfaceVariantSummary.readableOn(container),
+                surfaceContainerHigh = field, onSurfaceContainerHigh = hint,
+                surfaceContainerHighest = field, onSurfaceContainerHighest = hint,
+                secondaryVariant = button, onSecondaryVariant = ink.readableOn(button),
+                dividerLine = ink.copy(alpha = .10f).compositeOver(canvas),
+                onError = defaults.onError.readableOn(defaults.error)
+            )
         }
         MiuixTheme(colors = base, content = content)
     } else {
@@ -152,62 +215,37 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
 internal data class Destination(val label: String, val icon: ImageVector)
 
 @Composable
-internal fun DestinationBar(style: Int, entries: List<Destination>, selected: Int, badges: Map<Int, String>,
-                            click: (Int) -> Unit, hold: (Int) -> Unit, menuLabel: String? = null) {
-    if (style == 1) {
-        val colors = MiuixTheme.colorScheme
-        MiNavigationBar(modifier = Modifier.fillMaxSize(), defaultWindowInsetsPadding = false, color = colors.surfaceContainer) {
-            entries.forEachIndexed { index, item ->
-                val tint by animateColorAsState(if (selected == index) colors.primary else colors.onSurfaceSecondary)
-                Column(Modifier.weight(1f).fillMaxHeight().semantics { this.selected = selected == index }.combinedClickable(role = Role.Tab,
-                    onLongClick = { hold(index) }, onClick = { click(index) }),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box {
-                        MiIcon(imageVector = item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(26.dp))
-                        badges[index]?.let { label ->
-                            MiText(label, Modifier.align(Alignment.TopEnd).offset(10.dp, (-4).dp)
-                                .background(Color(0xffe43b37), CircleShape).padding(horizontal = 5.dp),
-                                color = Color.White, fontSize = 10.sp, maxLines = 1)
-                        }
+internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badges: Map<Int, String>,
+                                 click: (Int) -> Unit, hold: (Int) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val activeTint = remember(colors.primary, colors.surface) { colors.primary.readableOn(colors.surface) }
+    val inactive = remember(colors.onSurface, colors.surface) {
+        colors.onSurface.copy(alpha = .60f).compositeOver(colors.surface).readableOn(colors.surface)
+    }
+    MiNavigationBar(modifier = Modifier.fillMaxSize().selectableGroup(), defaultWindowInsetsPadding = false, color = colors.surface) {
+        entries.forEachIndexed { index, item ->
+            val active = selected == index
+            val badge = badges[index]?.takeIf { it.isNotBlank() }
+            val tint by animateColorAsState(if (active) activeTint else inactive)
+            Column(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants = true) {
+                this.selected = active
+                if (badge != null) stateDescription = badge
+            }.combinedClickable(role = Role.Tab,
+                onLongClick = { hold(index) }, onClick = { click(index) }),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Box(Modifier.size(26.dp)) {
+                    MiIcon(imageVector = item.icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
+                    if (badge != null) {
+                        MiText(badge, Modifier.align(Alignment.TopEnd).offset(14.dp, (-4).dp)
+                            .wrapContentSize(Alignment.TopEnd, unbounded = true)
+                            .clearAndSetSemantics { }.background(colors.error, CircleShape)
+                            .widthIn(min = 18.dp).padding(horizontal = 5.dp),
+                            color = colors.onError, fontSize = 11.sp, lineHeight = 18.sp,
+                            textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
-                    MiText(item.label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-            }
-        }
-    } else {
-        val useDrawer = menuLabel != null && (entries.size > 5 || LocalConfiguration.current.screenWidthDp >= 600)
-        var drawer by remember { mutableStateOf(false) }
-        if (drawer && useDrawer) {
-            Dialog(onDismissRequest = { drawer = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-                val state = rememberDrawerState(DrawerValue.Open)
-                LaunchedEffect(state.currentValue) { if (state.isClosed) drawer = false }
-                ModalNavigationDrawer(drawerState = state, drawerContent = {
-                    ModalDrawerSheet {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                            Text("RustGram", Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
-                            entries.forEachIndexed { i, entry ->
-                                NavigationDrawerItem(label = { Text(entry.label) }, icon = { Icon(entry.icon, null) },
-                                    selected = i == selected, badge = { badges[i]?.let { Text(it) } },
-                                    onClick = { drawer = false; click(i) })
-                            }
-                        }
-                    }
-                }) { Spacer(Modifier.fillMaxSize()) }
-            }
-        }
-        NavigationBar(Modifier.fillMaxSize(), windowInsets = WindowInsets(0, 0, 0, 0)) {
-            if (useDrawer) IconButton(onClick = { drawer = true }) { Icon(Icons.Default.Menu, menuLabel) }
-            entries.forEachIndexed { index, item ->
-                NavigationBarItem(selected = selected == index, onClick = { click(index) },
-                    modifier = Modifier.semantics { onLongClick { hold(index); true } }
-                        .pointerInput(index) { detectTapGestures(onLongPress = { hold(index) }, onTap = { click(index) }) },
-                    icon = {
-                        BadgedBox(badge = { badges[index]?.let { Badge { Text(it) } } }) {
-                            Icon(item.icon, contentDescription = if (entries.size > 5 && selected != index) item.label else null)
-                        }
-                    }, label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    alwaysShowLabel = entries.size <= 5)
+                MiText(item.label, color = tint, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -216,13 +254,23 @@ internal fun DestinationBar(style: Int, entries: List<Destination>, selected: In
 @Composable
 internal fun StyleSearch(style: Int, value: String, hint: String, change: (String) -> Unit) {
     if (style == 1) {
-        MiTextField(value = value, onValueChange = change, label = hint, singleLine = true,
-            textStyle = MiuixTheme.textStyles.main.copy(color = MiuixTheme.colorScheme.onSurface),
-            modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp)
+        var expanded by remember { mutableStateOf(false) }
+        val colors = MiuixTheme.colorScheme
+        CompositionLocalProvider(MiContentColor provides colors.onSurface.readableOn(colors.surfaceContainerHigh)) {
+            MiInputField(query = value, onQueryChange = change, label = hint,
+                expanded = expanded, onExpandedChange = { expanded = it },
+                onSearch = { expanded = false }, modifier = Modifier.fillMaxWidth())
+        }
     } else {
+        val colors = MaterialTheme.colorScheme
+        val field = colors.surfaceContainerHighest
+        val hintColor = remember(colors.onSurfaceVariant, field) { colors.onSurfaceVariant.readableOn(field) }
         TextField(value = value, onValueChange = change, singleLine = true, modifier = Modifier.fillMaxWidth(),
             placeholder = { Text(hint) }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = CircleShape,
-            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent,
+            colors = TextFieldDefaults.colors(focusedContainerColor = field, unfocusedContainerColor = field,
+                focusedPlaceholderColor = hintColor, unfocusedPlaceholderColor = hintColor,
+                focusedLeadingIconColor = colors.primary, unfocusedLeadingIconColor = hintColor,
+                focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent))
     }
 }
@@ -230,13 +278,13 @@ internal fun StyleSearch(style: Int, value: String, hint: String, change: (Strin
 @Composable
 internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
     if (style == 1) {
-        MiCard(modifier = Modifier.size(56.dp), cornerRadius = 28.dp, onClick = click, showIndication = true) {
-            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                MiIcon(Icons.Default.Add, label, tint = Color.White, modifier = Modifier.size(28.dp))
-            }
+        MiFab(onClick = click, modifier = Modifier.size(56.dp), minWidth = 56.dp, minHeight = 56.dp) {
+            MiIcon(Icons.Default.Add, label, tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
         }
     } else {
-        FloatingActionButton(onClick = click) { Icon(Icons.Default.Edit, label) }
+        FloatingActionButton(onClick = click, shape = MaterialTheme.shapes.large,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Icon(Icons.Default.Edit, label) }
     }
 }
 
@@ -257,18 +305,50 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
 
 @Composable
 internal fun ChoiceList(style: Int, labels: List<String>, descriptions: List<String>?, selected: Int, choose: (Int) -> Unit) {
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-        itemsIndexed(labels, key = { index, _ -> index }) { index, label ->
+    ChoiceList(style, labels, descriptions, selected, null, inDialog = false, choose = choose)
+}
+
+@Composable
+private fun ChoiceList(style: Int, labels: List<String>, descriptions: List<String>?, selected: Int,
+                       matches: List<Int>?, inDialog: Boolean, choose: (Int) -> Unit) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).selectableGroup()) {
+        items(count = matches?.size ?: labels.size, key = { matches?.get(it) ?: it }) { position ->
+            val index = matches?.get(position) ?: position
+            val label = labels[index]
             val detail = descriptions?.getOrNull(index)
             if (style == 1) {
-                SuperCheckbox(title = label, summary = detail, checked = index == selected, onCheckedChange = { choose(index) })
+                val checked = index == selected
+                val colors = MiuixTheme.colorScheme
+                val background = if (inDialog) colors.background else colors.surfaceContainer
+                val primary = remember(colors.primary, background) { colors.primary.readableOn(background) }
+                val summary = remember(colors.onSurfaceVariantSummary, background) {
+                    colors.onSurfaceVariantSummary.readableOn(background)
+                }
+                BasicComponent(
+                    modifier = Modifier.semantics { role = Role.RadioButton; this.selected = checked },
+                    title = label, summary = detail,
+                    titleColor = BasicComponentDefaults.titleColor(when {
+                        checked -> primary
+                        inDialog -> colors.onBackground
+                        else -> colors.onSurfaceContainer
+                    }),
+                    summaryColor = BasicComponentDefaults.summaryColor(summary),
+                    endActions = { if (checked) MiIcon(Icons.Default.Check, null, tint = primary) },
+                    onClick = { choose(index) }
+                )
             } else {
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(index == selected, role = Role.RadioButton,
+                val checked = index == selected
+                val colors = MaterialTheme.colorScheme
+                val selectedInk = remember(colors.primary, colors.surfaceContainerHigh) {
+                    colors.primary.readableOn(colors.surfaceContainerHigh)
+                }
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(checked, role = Role.RadioButton,
                     onClick = { choose(index) }).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = index == selected, onClick = null)
+                    RadioButton(selected = checked, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = selectedInk))
                     Column(Modifier.padding(start = 16.dp)) {
-                        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text(label, style = MaterialTheme.typography.bodyLarge, color = if (checked) selectedInk else colors.onSurface,
+                            fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal)
                         if (!detail.isNullOrEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -282,31 +362,52 @@ internal fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Str
 @Composable
 internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, labels: List<String>,
                      descriptions: List<String>?, selected: Int, dismiss: () -> Unit, searchHint: String, choose: (Int) -> Unit) {
+    var visible by remember { mutableStateOf(true) }
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun closeAfterAnimation(action: () -> Unit) {
+        if (!visible) return
+        pending = action
+        visible = false
+    }
+    val finish: () -> Unit = {
+        val action = pending
+        pending = null
+        action?.invoke()
+    }
+    val requestDismiss = { closeAfterAnimation(dismiss) }
+    val select: (Int) -> Unit = if (style == 1) {
+        { index -> closeAfterAnimation { choose(index) } }
+    } else choose
     val choices: @Composable () -> Unit = {
-        if (labels.size < 8) ChoiceList(style, labels, descriptions, selected, choose)
+        if (labels.size < 8) ChoiceList(style, labels, descriptions, selected, null, !sheet, select)
         else Column {
             var query by remember { mutableStateOf("") }
             StyleSearch(style, query, searchHint) { query = it }
-            val matches = remember(query, labels) { labels.indices.filter { labels[it].contains(query.trim(), true) } }
-            ChoiceList(style, matches.map(labels::get), descriptions?.let { notes -> matches.map { notes.getOrNull(it).orEmpty() } },
-                matches.indexOf(selected)) { choose(matches[it]) }
+            val term = remember(query) { query.trim() }
+            val matches = remember(term, labels) {
+                if (term.isEmpty()) null else labels.indices.filter { labels[it].contains(term, ignoreCase = true) }
+            }
+            ChoiceList(style, labels, descriptions, selected, matches, !sheet, select)
         }
     }
     if (style == 1) {
-        if (sheet) WindowBottomSheet(show = true, title = title, onDismissRequest = dismiss) {
-            MiCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { choices() }
-            MiButton(text = cancel, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = dismiss)
-        } else WindowDialog(show = true, title = title, onDismissRequest = dismiss) {
-            Column { choices(); MiButton(text = cancel, modifier = Modifier.fillMaxWidth(), onClick = dismiss) }
+        if (sheet) WindowBottomSheet(show = visible, title = title, backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+            onDismissRequest = requestDismiss, onDismissFinished = finish) {
+            choices()
+            MiButton(text = cancel, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = requestDismiss)
+        } else WindowDialog(show = visible, title = title, onDismissRequest = requestDismiss, onDismissFinished = finish) {
+            Column { choices(); MiButton(text = cancel, modifier = Modifier.fillMaxWidth(), onClick = requestDismiss) }
         }
     } else if (sheet) {
-        ModalBottomSheet(onDismissRequest = dismiss) {
+        ModalBottomSheet(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
             Text(title, Modifier.padding(start = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { choices() }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { choices() }
             TextButton(onClick = dismiss, modifier = Modifier.align(Alignment.End).padding(12.dp)) { Text(cancel) }
         }
     } else {
-        AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = choices,
+        AlertDialog(onDismissRequest = dismiss, title = { Text(title, style = MaterialTheme.typography.titleLarge) }, text = choices,
+            shape = MaterialTheme.shapes.extraLarge, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 0.dp,
             confirmButton = { TextButton(onClick = dismiss) { Text(cancel) } })
     }
 }

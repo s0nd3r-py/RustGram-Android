@@ -4,6 +4,12 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.3.21'
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
 def sharedSource = layout.buildDirectory.dir('generated/styleKit')
 def copyStyleKit = tasks.register('copyStyleKit', Sync) {
     from '../../TMessagesProj/src/main/java/me/s0nd3r/rustgram/design/StyleKit.kt'

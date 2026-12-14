@@ -367,7 +367,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts2", true).apply();
             }
             String badge = UserConfig.getInstance(currentAccount).syncContacts && !hasPermission ? "!" : null;
-            tabs[contactsPos].setCounter(badge, true, true);
+            tabs[contactsPos].setCounter(badge, true, styleNavigation == null);
             if (styleNavigation != null) styleNavigation.badge(contactsPos, badge);
         }
     }
@@ -544,12 +544,26 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         updateLayout();
         checkUnreadCount(false);
-        InterfaceStyle.observe(contentView, this::updateNavigationStyle);
+        final View root = contentView;
+        InterfaceStyle.observe(root, () -> {
+            if (root == fragmentView && root == contentView) updateNavigationStyle();
+        });
         return contentView;
     }
 
+    @Override
+    public void clearViews() {
+        super.clearViews();
+        if (styleNavigation != null) {
+            AndroidUtilities.removeFromParent(styleNavigation.getView());
+            styleNavigation = null;
+        }
+    }
+
     private void updateNavigationStyle() {
-        if (InterfaceStyle.isModern()) {
+        viewPager.setPixelManualScroll(CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_PIXEL);
+        // Material You skins the existing pager, scrub gestures and separate search target.
+        if (InterfaceStyle.isMiuix()) {
             if (styleNavigation == null) {
                 List<MainTabsManager.TabType> types = new ArrayList<>(getTabTypes());
                 if (searchButton != null) types.add(MainTabsManager.TabType.SEARCH);
@@ -560,6 +574,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                     if (index == tabs.length && searchButton != null) searchButton.performLongClick();
                     else tabsView.performTabStationaryLongPress(index);
                 });
+                // Release page captures once, even for pages without a measured view.
+                if (iBlur3SourceTabGlass != null) {
+                    for (int i = 0; i < fragmentsArr.size(); i++) {
+                        BaseFragment fragment = fragmentsArr.valueAt(i).fragment;
+                        if (fragment instanceof TabFragmentDelegate) fragment.setParentGlass(null, null);
+                    }
+                }
                 contentView.addView(styleNavigation.getView(), contentView.indexOfChild(updateLayoutWrapper),
                         LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
                 styleNavigation.select(viewPager.getCurrentPosition());
@@ -569,6 +590,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         } else if (styleNavigation != null) {
             contentView.removeView(styleNavigation.getView());
             styleNavigation = null;
+            setGestureSelectedOverride(0, false);
+            selectTab(viewPager.getCurrentPosition(), false);
+            blur3_onFragmentGlassCaptured();
         }
         checkUi_tabsPosition();
         checkUi_fadeView();
@@ -592,7 +616,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         int chatsPos = getTabPosition(MainTabsManager.TabType.CHATS);
         if (chatsPos != -1 && tabsView != null && tabs.length > chatsPos && tabs[chatsPos] != null) {
             String badge = unreadCount > 0 ? LocaleController.formatNumber(unreadCount, ',') : null;
-            tabs[chatsPos].setCounter(badge, false, animated);
+            tabs[chatsPos].setCounter(badge, false, animated && styleNavigation == null);
             if (styleNavigation != null) styleNavigation.badge(chatsPos, badge);
         }
 
@@ -1483,6 +1507,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private final Runnable onFragmentGlassCaptured = this::blur3_onFragmentGlassCaptured;
 
     private void blur3_onFragmentGlassCaptured() {
+        if (styleNavigation != null || fragmentView == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabGlass != null) {
             iBlur3SourceTabGlass.invalidateRenderer();
             iBlur3SourceTabFrosted.invalidateRenderer();
@@ -1492,7 +1517,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /** The tabs go to the capture of the page under them: the full width, the place of the shown tabs whatever they do. */
     private void blur3_updateFragmentsGlass() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
+        if (styleNavigation != null || fragmentView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
             return;
         }
 
@@ -1516,6 +1541,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void blur3_invalidateBlur() {
+        if (styleNavigation != null) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || fragmentView == null) {
             return;
         }
@@ -1740,6 +1766,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     public void selectTab(int position, boolean animated) {
+        animated = animated && styleNavigation == null;
         if (tabsView != null && position >= 0 && position < tabs.length) {
             // The layout owns the shared selection pill as well as the tab
             // colors. Updating only the children leaves the pill on the old tab.
@@ -1753,6 +1780,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     public void setGestureSelectedOverride(float value, boolean allow) {
+        if (styleNavigation != null) return;
         for (int a = 0; a < tabs.length; a++) {
             final float visibility = Math.max(0, 1f - Math.abs(a - value));
             tabs[a].setGestureSelectedOverride(visibility, allow);

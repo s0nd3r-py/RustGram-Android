@@ -552,6 +552,15 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             canvas.save();
             canvas.clipRect(0, -getTranslationY() + (occupyStatusBar ? AndroidUtilities.statusBarHeight : 0), getMeasuredWidth(), getMeasuredHeight());
         }
+        if (child == menu && (isSearchFieldVisible || searchFieldVisibleAlpha > 0) && me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) {
+            for (int i = 0; i < menu.getChildCount(); i++) {
+                View item = menu.getChildAt(i);
+                if (item instanceof ActionBarMenuItem && ((ActionBarMenuItem) item).isSearchFieldVisible()) {
+                    ((ActionBarMenuItem) item).drawSearchSurface(canvas);
+                    break;
+                }
+            }
+        }
         boolean result = super.drawChild(canvas, child, drawingTime);
         if (supportsHolidayImage && !titleOverlayShown && !LocaleController.isRTL && (child == titleTextView[0] || child == titleTextView[1] || child == titlesContainer && useContainerForTitles)) {
             Drawable drawable = Theme.getCurrentHolidayDrawable();

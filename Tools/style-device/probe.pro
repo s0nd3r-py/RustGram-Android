@@ -15,8 +15,10 @@
 -keep class org.telegram.ui.Cells.ThemePreviewMessagesCell { <init>(...); }
 -keep class org.telegram.ui.Cells.ChatMessageCell
 -keep class uz.unnarsx.cherrygram.preferences.cells.ChatInputPreviewView { <init>(...); }
--keep class org.telegram.ui.Components.ChatActivityEnterView { void setFieldText(...); *** getFieldText(); void onDestroy(); }
+-keep class org.telegram.ui.Components.ChatActivityEnterView { void setFieldText(...); *** getFieldText(); *** getEditField(); void onDestroy(); }
 -keep class me.s0nd3r.rustgram.design.InterfaceStyle { public static int current(); }
+-keep class uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig { public static *** INSTANCE; public boolean getCenterChatTitle(); public boolean getIOSMessageInputField(); public boolean getUnreadBadgeOnBackButton(); public boolean getUnreadBadgeOnBackButton_iOS(); }
+-keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { public static *** INSTANCE; public int getNavigationAnimation(); }
 -keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); }
 -keep class org.telegram.messenger.ContactsController { *** getInstance(int); *** contacts; *** contactsDict; *** usersSectionsDict; *** sortedUsersSectionsArray; }
 -keep class org.telegram.tgnet.TLRPC$User { long id; java.lang.String first_name; java.lang.String last_name; boolean contact; }

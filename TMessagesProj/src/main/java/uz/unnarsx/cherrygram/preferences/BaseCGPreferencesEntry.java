@@ -141,7 +141,6 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                 }
                 BulletinFactory.of(this).createCopyLinkBulletin().show();
             };
-            if (me.s0nd3r.rustgram.design.InterfaceStyle.linkMenu(view, copyLink)) return true;
             ItemOptions.makeOptions(this, view)
                     .setScrimViewBackground(list.getClipBackground(view))
                     .add(R.drawable.msg_copy, getString(R.string.CopyLink), copyLink)

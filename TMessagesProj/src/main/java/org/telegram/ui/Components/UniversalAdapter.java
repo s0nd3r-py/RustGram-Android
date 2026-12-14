@@ -633,7 +633,7 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
         if (item == null) return 0;
         if (stylePreferences && (item.viewType == VIEW_TYPE_CHECK || item.viewType == VIEW_TYPE_TEXT_CHECK)
                 && !item.locked && item.text instanceof String && (item.subtext == null || item.subtext instanceof String)
-                && me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) return VIEW_TYPE_STYLE_SWITCH;
+                && me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix()) return VIEW_TYPE_STYLE_SWITCH;
         return item.viewType;
     }
 

@@ -746,8 +746,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     public DialogCell(DialogsActivity fragment, Context context, boolean needCheck, boolean forceThreeLines, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        miuixHeight = InterfaceStyle.isMiuix();
         InterfaceStyle.observe(this, () -> {
-            requestLayout();
+            if (miuixHeight != InterfaceStyle.isMiuix()) {
+                miuixHeight = InterfaceStyle.isMiuix();
+                requestLayout();
+            }
             invalidate();
         });
         storyParams.allowLongress = true;
@@ -1078,9 +1082,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         bottomClip = getMeasuredHeight();
     }
 
+    private boolean miuixHeight;
+
     private int styleHeightOffset() {
-        int style = InterfaceStyle.current();
-        return style == 3 ? 6 : style == 1 ? 2 : 0;
+        return miuixHeight ? 2 : 0;
     }
 
     private int computeHeight() {

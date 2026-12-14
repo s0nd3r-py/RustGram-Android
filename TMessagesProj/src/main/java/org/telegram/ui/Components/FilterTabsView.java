@@ -363,7 +363,19 @@ public class FilterTabsView extends FrameLayout {
                 unreadKey = Theme.key_chats_tabUnreadUnactiveBackground;
                 unreadOtherKey = Theme.key_chats_tabUnreadActiveBackground;
             }
-            if (animateToKey < 0) {
+            if (useTonalSelection()) {
+                int selected = selectedTabContent();
+                int inactive = Theme.getColor(unactiveTextColorKey, resourcesProvider);
+                if (aUnactiveTextColorKey >= 0) {
+                    inactive = ColorUtils.blendARGB(inactive, Theme.getColor(aUnactiveTextColorKey, resourcesProvider), animationValue);
+                }
+                float progress = currentTab.id == id1 ? 1f : 0f;
+                if (animatingIndicator || manualScrollingToId != -1) {
+                    if (currentTab.id == id1) progress = animatingIndicatorProgress;
+                    else if (currentTab.id == id2) progress = 1f - animatingIndicatorProgress;
+                }
+                textPaint.setColor(ColorUtils.blendARGB(inactive, selected, progress));
+            } else if (animateToKey < 0) {
                 if ((animatingIndicator || manualScrollingToId != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
                     textPaint.setColor(ColorUtils.blendARGB(Theme.getColor(otherKey, resourcesProvider), Theme.getColor(key, resourcesProvider), animatingIndicatorProgress));
                 } else {
@@ -1010,7 +1022,6 @@ public class FilterTabsView extends FrameLayout {
     public FilterTabsView(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.resourcesProvider = resourcesProvider;
-        InterfaceStyle.observe(this, this::invalidate);
         textCounterPaint.setTextSize(dpf2(11f));
         textCounterPaint.setTypeface(AndroidUtilities.bold());
         textPaint.setTextSize(dpf2(14f));
@@ -1251,6 +1262,10 @@ public class FilterTabsView extends FrameLayout {
         });
         listView.setAdaptiveOverScroll();
         addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        InterfaceStyle.observe(this, () -> {
+            listView.invalidateViews();
+            invalidate();
+        });
     }
 
     public void setDelegate(FilterTabsViewDelegate filterTabsViewDelegate) {
@@ -1499,10 +1514,25 @@ public class FilterTabsView extends FrameLayout {
         }
     }
 
+    private boolean useTonalSelection() {
+        // ShareAlert can supply its own contrasting tab colors.
+        return InterfaceStyle.isModern() && (activeTextColorKey == Theme.key_actionBarTabActiveText
+                || activeTextColorKey == Theme.key_profile_tabSelectedText);
+    }
+
+    private int selectedTabContent() {
+        if (InterfaceStyle.isMaterial()) return InterfaceStyle.materialIndicatorContent();
+        if (InterfaceStyle.hasCustomColors()) return Theme.getColor(activeTextColorKey, resourcesProvider);
+        // Miuix 0.8.7 onBackground differs from onSurface in the dark scheme.
+        return Theme.isCurrentThemeDark() ? 0xE6FFFFFF : 0xFF000000;
+    }
+
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
+        boolean behindTabs = child == listView && useTonalSelection();
+        if (behindTabs) drawSelector(canvas);
         boolean result = super.drawChild(canvas, child, drawingTime);
-        if (child == listView) {
+        if (child == listView && !behindTabs) {
             drawSelector(canvas);
         }
         long newTime = SystemClock.elapsedRealtime();
@@ -1624,12 +1654,21 @@ public class FilterTabsView extends FrameLayout {
             final float add = additionalTabWidth / 2f;
 
             if (InterfaceStyle.isModern()) {
-                boolean underline = InterfaceStyle.current() == 3;
+                boolean tonal = useTonalSelection();
+                boolean underline = !tonal && InterfaceStyle.isMaterial();
                 float inset = underline ? 0 : dp(TAB_INTERNAL_PADDING) + add;
                 float bottom = underline ? height - dp(9) : height / 2f + dp(14);
-                float radius = underline ? dp(1.5f) : dp(14);
-                modernIndicator.setColor(Theme.getColor(activeTextColorKey, resourcesProvider));
-                modernIndicator.setAlpha(Math.round((underline ? 255 : 31) * listView.getAlpha()));
+                float radius = underline ? dp(1.5f) : dp(InterfaceStyle.isMiuix() ? 12 : 14);
+                int color = Theme.getColor(activeTextColorKey, resourcesProvider);
+                boolean tint = !underline && !tonal;
+                if (tonal && InterfaceStyle.isMaterial()) {
+                    color = InterfaceStyle.materialIndicator();
+                } else if (tonal) {
+                    tint = InterfaceStyle.hasCustomColors();
+                    if (!tint) color = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+                }
+                modernIndicator.setColor(color);
+                modernIndicator.setAlpha(Math.round((tint ? 31 : modernIndicator.getAlpha()) * listView.getAlpha()));
                 canvas.drawRoundRect(indicatorX - inset, bottom - dp(underline ? 3 : 28),
                     indicatorX + indicatorWidth + inset, bottom, radius, radius, modernIndicator);
                 canvas.restore();

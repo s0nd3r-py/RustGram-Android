@@ -4,7 +4,10 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,6 +20,9 @@ import android.widget.LinearLayout;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -29,6 +35,17 @@ public final class StyleProbe extends Instrumentation {
     private static final String PREFS = "uz.unnarsx.cherrygram.preferences.";
     private static final String TL = "org.telegram.tgnet.TLRPC$";
     private static final String DRAFT = "Meet at the station at six?";
+    private static final String STYLE = "RG_UiStyle_v2";
+    private static final String[] USER_KEYS = {
+            "AP_CenterTitle", "AP_OneUI_SwitchStyle_v2", "AP_DisableDividers_v2", "AP_GlareEffect",
+            "AP_CenterChatTitle_v2", "AP_CenterChatTitle_AdaptiveWidth_v2", "CP_iOSMessageInputField",
+            "CP_UnreadBadgeOnBackButton", "CP_UnreadBadgeOnBackButton_iOS", "CG_NavigationAnimation_v2",
+            "AP_ShowMainTabs", "AP_MainTabsPosition_New", "AP_ShowMainTabsTitle", "AP_FoldersAtBottom",
+            "useThreeLinesLayout", "lite_mode6", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
+            "CP_BlurMessageMenuBackground", "CP_MsgMenuNativeBlur1", "bubbleRadius", "fons_size", "AP_Icon_Replacements1",
+            "RG_ColorSchemeId_v2", "RG_CustomAccentArgb_v1", "RG_CustomFont_v2", "RG_EmojiPack",
+            "RG_AvatarShape_v2", "RG_MotionBlurType", "RG_MotionBlurIntensity"
+    };
     private static final String[] NAMES = {"Ada", "Bruno", "Clara", "Daniel"};
     private Activity activity;
     private final CountDownLatch resumed = new CountDownLatch(1);
@@ -38,6 +55,8 @@ public final class StyleProbe extends Instrumentation {
     private LinearLayout cells;
     private View editor;
     private File output;
+    private SharedPreferences config;
+    private Map<String, Object> expectedPreferences;
     private String stage = "launch";
 
     @Override public void onCreate(Bundle args) {
@@ -58,65 +77,167 @@ public final class StyleProbe extends Instrumentation {
         try {
             Context app = getTargetContext();
             output = new File(app.getFilesDir(), "style-device");
-            require(output.mkdirs());
+            require(output.isDirectory() || output.mkdirs());
             mark("launch");
             app.startActivity(new Intent(Intent.ACTION_MAIN)
                     .setClassName(app, UI + "LaunchActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             require(resumed.await(60, TimeUnit.SECONDS));
             mark("launch-settle");
             settle();
+            config = app.getSharedPreferences("mainconfig", Context.MODE_PRIVATE);
+            expectedPreferences = userPreferences();
+            boolean hadStyle = config.contains(STYLE);
+            int initialStyle = config.getInt(STYLE, 2);
             base = type(UI + "ActionBar.BaseFragment");
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
-            mark("fixtures");
-            main(() -> {
-                seedContacts();
-                content = activity.findViewById(android.R.id.content);
-                settings = type(UI + "SettingsActivity").getConstructor().newInstance();
-                present(settings);
-            });
-            settle();
-            mark("chat");
-            main(this::attachCells);
-            for (int style : new int[]{1, 3, 2}) {
-                apply(style);
-                main(() -> {
-                    require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
-                            .getMethod("getFieldText").invoke(editor)));
-                    require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
-                });
-                capture(style + "-cells-draft", settings);
+            try {
+                runScreens();
+                checkSavedOverrides();
+            } finally {
+                try {
+                    main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
+                    settle();
+                } finally {
+                    SharedPreferences.Editor restore = config.edit();
+                    if (hadStyle) restore.putInt(STYLE, initialStyle);
+                    else restore.remove(STYLE);
+                    require(restore.commit());
+                }
             }
-            main(() -> {
-                content.removeView(cells);
-                type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
-            });
-            for (int style : new int[]{1, 3, 2}) {
-                apply(style);
-                capture(style + "-settings", settings);
-                screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
-                Bundle contacts = new Bundle();
-                contacts.putBoolean("allowUsernameSearch", false);
-                screen(style, "contacts", UI + "ContactsActivity", contacts);
-                screen(style, "search", UI + "ContactsActivity", contacts);
-                Bundle profile = new Bundle();
-                profile.putLong("user_id", 800001L);
-                screen(style, "profile", UI + "ProfileActivity", profile);
-            }
+            mark("final-preferences");
+            require(config.contains(STYLE) == hadStyle && config.getInt(STYLE, 2) == initialStyle);
+            main(() -> require(currentStyle() == initialStyle && top() == settings));
+            require(expectedPreferences.equals(userPreferences()));
             result.putString("probe", "passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             while (failure.getCause() != null) failure = failure.getCause();
-            result.putString("probe", stage + "-" + failure.getClass().getSimpleName());
+            // Only include messages generated by this probe, never app exception text.
+            result.putString("probe", stage + "-" + failure.getClass().getSimpleName()
+                    + (failure instanceof ProbeFailure ? "-" + failure.getMessage() : ""));
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void runScreens() throws Exception {
+        mark("fixtures");
+        main(() -> {
+            seedContacts();
+            content = activity.findViewById(android.R.id.content);
+            settings = type(UI + "SettingsActivity").getConstructor().newInstance();
+            present(settings);
+        });
+        settle();
+        mark("chat");
+        main(this::attachCells);
+        HashSet<Integer> captured = new HashSet<>();
+        Map<String, Rect> ios = new LinkedHashMap<>();
+        for (int style : new int[]{2, 3, 1, 3, 2}) {
+            apply(style);
+            String name = style + "-cells-draft" + (captured.add(style) ? "" : "-return");
+            mark(name + "-check");
+            main(() -> {
+                require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
+                        .getMethod("getFieldText").invoke(editor)));
+                if (style != 1) checkBounds(ios);
+                else require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
+            });
+            capture(name, settings);
+        }
+        main(() -> {
+            content.removeView(cells);
+            type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
+        });
+        for (int style : new int[]{1, 3, 2}) {
+            apply(style);
+            capture(style + "-settings", settings);
+            screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
+            Bundle contacts = new Bundle();
+            contacts.putBoolean("allowUsernameSearch", false);
+            screen(style, "contacts", UI + "ContactsActivity", contacts);
+            screen(style, "search", UI + "ContactsActivity", contacts);
+            Bundle profile = new Bundle();
+            profile.putLong("user_id", 800001L);
+            screen(style, "profile", UI + "ProfileActivity", profile);
+        }
+    }
+
+    // Fresh emulators normally have no saved overrides. Exercise explicit values after screenshots.
+    private void checkSavedOverrides() throws Exception {
+        mark("seed-overrides");
+        Map<String, Object> original = expectedPreferences;
+        Map<String, Object> overrides = new HashMap<>();
+        overrides.put("AP_CenterChatTitle_v2", true);
+        overrides.put("CP_iOSMessageInputField", true);
+        overrides.put("CP_UnreadBadgeOnBackButton", false);
+        overrides.put("CP_UnreadBadgeOnBackButton_iOS", true);
+        overrides.put("CG_NavigationAnimation_v2", 0);
+        overrides.put("RG_MotionBlurIntensity", 37);
+        overrides.put("RG_CustomAccentArgb_v1", 0xff327451);
+        expectedPreferences = new HashMap<>(original);
+        expectedPreferences.putAll(overrides);
+        try {
+            writeOverrides(overrides, overrides);
+            require(expectedPreferences.equals(userPreferences()));
+            for (int id : new int[]{1, 3, 2}) {
+                apply(id);
+                mark(id + "-effective-overrides");
+                main(() -> {
+                    Class<?> chats = type("uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig");
+                    Object chat = chats.getField("INSTANCE").get(null);
+                    require((Boolean) chats.getMethod("getCenterChatTitle").invoke(chat) == (id != 1));
+                    require((Boolean) chats.getMethod("getIOSMessageInputField").invoke(chat) == (id != 1));
+                    require(!(Boolean) chats.getMethod("getUnreadBadgeOnBackButton").invoke(chat));
+                    require((Boolean) chats.getMethod("getUnreadBadgeOnBackButton_iOS").invoke(chat) == (id != 1));
+                    Class<?> core = type("uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig");
+                    require((Integer) core.getMethod("getNavigationAnimation").invoke(core.getField("INSTANCE").get(null))
+                            == (id == 1 ? 2 : 0));
+                });
+            }
+        } finally {
+            expectedPreferences = original;
+            writeOverrides(overrides, original);
+        }
+    }
+
+    private void writeOverrides(Map<String, Object> keys, Map<String, Object> values) {
+        SharedPreferences.Editor edit = config.edit();
+        for (String key : keys.keySet()) {
+            Object value = values.get(key);
+            if (value == null) edit.remove(key);
+            else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+            else edit.putInt(key, (Integer) value);
+        }
+        require(edit.commit());
+    }
+
+    private Map<String, Object> userPreferences() {
+        Map<String, ?> values = config.getAll();
+        Map<String, Object> snapshot = new HashMap<>();
+        for (String key : USER_KEYS) {
+            if (values.containsKey(key)) snapshot.put(key, values.get(key));
+        }
+        return snapshot;
     }
 
     private void apply(int id) throws Exception {
         mark(id + "-switch");
         main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, id, settings));
         settle();
-        main(() -> require(Integer.valueOf(id).equals(type("me.s0nd3r.rustgram.design.InterfaceStyle")
-                .getMethod("current").invoke(null)) && top() == settings));
+        checkState(id, settings);
+    }
+
+    private int currentStyle() throws Exception {
+        return (Integer) type("me.s0nd3r.rustgram.design.InterfaceStyle").getMethod("current").invoke(null);
+    }
+
+    private void checkState(int id, Object page) throws Exception {
+        main(() -> require(currentStyle() == id && top() == page &&
+                ((View) base.getMethod("getFragmentView").invoke(page)).isShown()));
+        mark(id + "-saved-style");
+        require(config.getInt(STYLE, -1) == id);
+        mark(id + "-user-preferences");
+        require(expectedPreferences.equals(userPreferences()));
     }
 
     private void screen(int id, String name, String className, Bundle args) throws Exception {
@@ -131,21 +252,28 @@ public final class StyleProbe extends Instrumentation {
         capture(id + "-" + name, page[0]);
         if (name.equals("appearance") && id != 2) {
             mark(id + "-compose-picker");
+            View[] host = new View[1];
             main(() -> {
                 int children = content.getChildCount();
                 theme.getMethod("showUiStyleDialog", base, View.class, Runnable.class).invoke(null, page[0], null, null);
-                require(content.getChildCount() > children);
+                require(content.getChildCount() == children + 1);
+                host[0] = content.getChildAt(children);
             });
             capture(stage, page[0]);
+            main(() -> require(host[0].isShown() && host[0].getParent() == content));
+            mark(id + "-dismiss-picker");
             sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             settle();
+            main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow()));
+            checkState(id, page[0]);
         }
+        mark(id + "-return-" + name);
         main(() -> {
             require(top() == page[0]);
-            base.getMethod("finishFragment", boolean.class).invoke(page[0], false);
+            require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
         });
         settle();
-        main(() -> require(top() == settings));
+        checkState(id, settings);
     }
 
     private Object top() throws Exception {
@@ -217,6 +345,49 @@ public final class StyleProbe extends Instrumentation {
         enter.getMethod("setFieldText", CharSequence.class).invoke(editor, DRAFT);
     }
 
+    // The first pass is iOS. Compare both Material passes and the iOS return to it.
+    private void checkBounds(Map<String, Rect> ios) throws Exception {
+        Map<String, Rect> current = new LinkedHashMap<>();
+        collectRows(current, cells, type(UI + "Cells.DialogCell"), NAMES.length);
+        collectRows(current, (ViewGroup) find(cells, type(UI + "Cells.ThemePreviewMessagesCell")),
+                type(UI + "Cells.ChatMessageCell"), 2);
+        View field = (View) type(UI + "Components.ChatActivityEnterView").getMethod("getEditField").invoke(editor);
+        current.put("draft", bounds("draft", field));
+        if (ios.isEmpty()) {
+            ios.putAll(current);
+            return;
+        }
+        int tolerance = dp(1);
+        for (String key : ios.keySet()) {
+            Rect a = ios.get(key), b = current.get(key);
+            if (Math.abs(a.left - b.left) > tolerance || Math.abs(a.top - b.top) > tolerance
+                    || Math.abs(a.right - b.right) > tolerance || Math.abs(a.bottom - b.bottom) > tolerance) {
+                throw new ProbeFailure(key + " ios=" + a.toShortString() + " actual=" + b.toShortString()
+                        + " tolerance=" + tolerance + "px");
+            }
+        }
+    }
+
+    private static void collectRows(Map<String, Rect> rows, ViewGroup parent, Class<?> type, int expected) {
+        int count = 0;
+        for (int i = 0; parent != null && i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (!type.isInstance(child)) continue;
+            String key = type.getSimpleName() + "[" + count++ + "]";
+            rows.put(key, bounds(key, child));
+        }
+        if (count != expected) throw new ProbeFailure(type.getSimpleName() + " expected=" + expected + " found=" + count);
+    }
+
+    private static Rect bounds(String key, View view) {
+        if (view == null || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            throw new ProbeFailure(key + " missing, hidden or empty");
+        }
+        int[] xy = new int[2];
+        view.getLocationInWindow(xy);
+        return new Rect(xy[0], xy[1], xy[0] + view.getWidth(), xy[1] + view.getHeight());
+    }
+
     private static View find(View v, Class<?> target) {
         if (target.isInstance(v)) return v;
         if (v instanceof ViewGroup) {
@@ -234,9 +405,40 @@ public final class StyleProbe extends Instrumentation {
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
         Bitmap image = getUiAutomation().takeScreenshot();
+        if (image == null) throw new ProbeFailure("no screenshot");
         try (FileOutputStream file = new FileOutputStream(new File(output, name + ".png"))) {
             require(image.compress(Bitmap.CompressFormat.PNG, 100, file));
+            checkScreenshot(image);
         } finally { image.recycle(); }
+    }
+
+    private static void checkScreenshot(Bitmap image) {
+        Bitmap pixels = image.getConfig() == Bitmap.Config.HARDWARE
+                ? image.copy(Bitmap.Config.ARGB_8888, false) : image;
+        if (pixels == null) throw new ProbeFailure("unreadable screenshot");
+        try {
+            // Sample inside system bars. Look for horizontal contrast without assuming a palette.
+            int w = pixels.getWidth(), h = pixels.getHeight();
+            int[] row = new int[w];
+            int edges = 0;
+            for (int y = h / 12; y < h - h / 12; y += Math.max(1, h / 240)) {
+                pixels.getPixels(row, 0, w, 0, y, w, 1);
+                for (int x = Math.max(1, w / 24); x < w - w / 24; x++) {
+                    int a = row[x - 1], b = row[x];
+                    if (Math.abs(Color.red(a) - Color.red(b)) > 16 || Math.abs(Color.green(a) - Color.green(b)) > 16
+                            || Math.abs(Color.blue(a) - Color.blue(b)) > 16) {
+                        if (++edges >= 8) return;
+                    }
+                }
+            }
+            throw new ProbeFailure("blank screenshot " + w + "x" + h + " edges=" + edges);
+        } finally {
+            if (pixels != image) pixels.recycle();
+        }
+    }
+
+    private static final class ProbeFailure extends AssertionError {
+        ProbeFailure(String detail) { super(detail); }
     }
 
     private Class<?> type(String name) throws Exception { return getTargetContext().getClassLoader().loadClass(name); }

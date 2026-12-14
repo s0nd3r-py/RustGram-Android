@@ -344,7 +344,9 @@ pub fn compile_style_sheet(
     ) = match style_id {
         1 => (18.0, 18.0, 0.0, false, false, false, true, true, 0),
         2 => (16.0, 19.0, 0.5, true, true, true, false, false, 1),
-        3 => (24.0, 20.0, 1.0, false, false, false, false, false, 0),
+        // Material uses the same title and composer defaults as the native layout.
+        // Android resolves the user's saved overrides for both styles.
+        3 => (24.0, 20.0, 1.0, false, true, true, false, false, 0),
         _ => (12.0, 17.0, 0.5, false, true, true, true, true, 1),
     };
 
@@ -501,8 +503,11 @@ mod tests {
             assert_eq!((material.card_radius_dp, material.bubble_radius_dp), (24.0, 20.0));
             assert_eq!(material.divider_dp, 1.0);
             assert!(!material.disable_dividers && !material.one_ui_switches);
+            assert!(!miuix.center_title && !miuix.ios_input_field);
+            assert_eq!(material.center_title, ios.center_title);
+            assert_eq!(material.ios_input_field, ios.ios_input_field);
             for sheet in [miuix, material] {
-                assert!(!sheet.bar_blur_enabled && !sheet.center_title && !sheet.ios_input_field);
+                assert!(!sheet.bar_blur_enabled);
                 assert_eq!(sheet.accent_argb, accent);
             }
         }

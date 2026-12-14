@@ -4978,20 +4978,36 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public static BlurredBackgroundDrawable flatInputBackground(Theme.ResourcesProvider provider) {
-        return new BlurredBackgroundDrawable(new org.telegram.utils.glass.source.GlassSourceColor()) {
-            private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Rect body = new Rect();
+        return new FlatInputDrawable(provider);
+    }
 
-            @Override
-            public void draw(Canvas canvas) {
-                body.set(getBounds());
-                body.inset(dp(7), dp(7));
-                float radius = InterfaceStyle.current() == 3 ? body.height() / 2f : dp(14);
-                fill.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground, provider));
-                fill.setAlpha(getAlpha());
-                canvas.drawRoundRect(body.left, body.top, body.right, body.bottom, radius, radius, fill);
+    private static final class FlatInputDrawable extends BlurredBackgroundDrawable {
+        private final Theme.ResourcesProvider provider;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Rect body = new Rect();
+        private boolean pressed;
+
+        FlatInputDrawable(Theme.ResourcesProvider provider) {
+            super(new org.telegram.utils.glass.source.GlassSourceColor());
+            this.provider = provider;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            body.set(getBounds());
+            body.inset(dp(7), dp(7));
+            if (body.isEmpty()) return;
+            // Keep the single-line corners as replies and additional lines grow the island.
+            boolean material = InterfaceStyle.isMaterial();
+            float radius = Math.min(body.height() / 2f, dp(material ? ChatInputViewsContainer.INPUT_BUBBLE_RADIUS : 14));
+            int color = Theme.getColor(Theme.key_chat_messagePanelBackground, provider);
+            if (pressed) {
+                color = ColorUtils.blendARGB(color, Theme.getColor(Theme.key_chat_messagePanelText, provider), material ? .10f : .06f);
             }
-        };
+            fill.setColor(color);
+            fill.setAlpha(Color.alpha(color) * getAlpha() / 255);
+            canvas.drawRoundRect(body.left, body.top, body.right, body.bottom, radius, radius, fill);
+        }
     }
 
     public void drawBackground(Canvas canvas, boolean withComposeShadowDrawable) {
@@ -6152,6 +6168,18 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         messageEditText = new ChatActivityEditTextCaption(getContext(), resourcesProvider) {
+
+            @Override
+            protected void drawableStateChanged() {
+                super.drawableStateChanged();
+                if (chatInputViewsContainer != null && chatInputViewsContainer.blurredBackgroundDrawable instanceof FlatInputDrawable) {
+                    FlatInputDrawable background = (FlatInputDrawable) chatInputViewsContainer.blurredBackgroundDrawable;
+                    if (background.pressed != isPressed()) {
+                        background.pressed = isPressed();
+                        chatInputViewsContainer.invalidate();
+                    }
+                }
+            }
 
             private boolean firstDraw = true;
             @Override

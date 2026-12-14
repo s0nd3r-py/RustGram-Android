@@ -1766,7 +1766,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             }
         }
         private int titleLeft(int width, View child) {
-            if (!me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) return (width - child.getMeasuredWidth()) / 2;
+            if (!me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix()) return (width - child.getMeasuredWidth()) / 2;
             int start = backButton.getVisibility() == VISIBLE ? dp(60) + cgBackGlassExtra : dp(20);
             return getLayoutDirection() == LAYOUT_DIRECTION_RTL ? width - sideInset - child.getMeasuredWidth() : start;
         }
@@ -1816,9 +1816,13 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         titleLayout.requestLayout();
     }
 
+    private static final android.graphics.Typeface MIUIX_TITLE =
+            android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL);
+
     private android.graphics.Typeface getTitleTypeface() {
         final android.graphics.Typeface customBold = me.s0nd3r.rustgram.core.RustFontController.getBoldTypefaceOrNull();
         if (customBold != null) return customBold;
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix()) return MIUIX_TITLE;
         if (me.s0nd3r.rustgram.design.InterfaceStyle.current() == 3) return android.graphics.Typeface.DEFAULT;
         return AndroidUtilities.bold();
     }

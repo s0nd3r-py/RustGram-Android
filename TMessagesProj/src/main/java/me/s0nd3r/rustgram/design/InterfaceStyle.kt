@@ -7,16 +7,15 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.ColorUtils
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
 import me.s0nd3r.rustgram.core.RustThemeController
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
@@ -36,13 +35,23 @@ object InterfaceStyle {
     internal var revision by mutableIntStateOf(0)
         private set
 
+    internal fun normalize(id: Int) = when (id) {
+        Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3 -> id
+        else -> Appearance.UI_STYLE_AIOS
+    }
+
     @JvmStatic fun current(): Int {
         val cached = active
         if (cached != -1) return cached
-        if (ApplicationLoader.applicationContext == null) return 2
-        return Appearance.uiStyle.also { active = it }
+        if (ApplicationLoader.applicationContext == null) return Appearance.UI_STYLE_AIOS
+        return normalize(Appearance.uiStyle).also { active = it }
     }
-    @JvmStatic fun isModern() = current() == 1 || current() == 3
+    @JvmStatic fun isMiuix() = current() == Appearance.UI_STYLE_MIUIX
+    @JvmStatic fun isMaterial() = current() == Appearance.UI_STYLE_MATERIAL3
+    @JvmStatic fun isModern() = when (current()) {
+        Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3 -> true
+        else -> false
+    }
 
     @JvmStatic fun messageAction(owner: View): View = ComposeView(owner.context).apply {
         setContent {
@@ -54,36 +63,14 @@ object InterfaceStyle {
         }
     }
 
-    @JvmStatic fun linkMenu(row: View, action: Runnable): Boolean {
-        if (current() != 3 || !row.isAttachedToWindow) return false
-        val parent = AndroidUtilities.findActivity(row.context)?.findViewById<ViewGroup>(android.R.id.content) ?: return false
-        val origin = IntArray(2).also(parent::getLocationInWindow)
-        val position = IntArray(2).also(row::getLocationInWindow)
-        val host = ComposeView(parent.context)
-        host.x = (position[0] - origin[0]).toFloat()
-        host.y = (position[1] - origin[1] + row.height).toFloat()
-        fun close() { parent.removeView(host) }
-        host.setContent {
-            RustDesign {
-                DropdownMenu(expanded = true, onDismissRequest = ::close) {
-                    DropdownMenuItem(text = { Text(getString(R.string.CopyLink)) }, onClick = {
-                        close()
-                        action.run()
-                    })
-                }
-            }
-        }
-        parent.addView(host, row.width, 1)
-        return true
-    }
-
     private val themeObserver = NotificationCenter.NotificationCenterDelegate { _, _, _ -> refresh() }
     private fun refresh() {
         revision++
         observers.toList().forEach { it.run() }
     }
     @JvmStatic fun changed() {
-        active = Appearance.uiStyle
+        active = normalize(Appearance.uiStyle)
+        palette = null
         refresh()
     }
 
@@ -106,64 +93,172 @@ object InterfaceStyle {
         onChanged.run()
     }
 
-    internal fun custom() = Appearance.customAccentArgb != 0 ||
-        Appearance.colorSchemeId.let { it.isNotEmpty() && it != RustThemeController.SCHEME_AUTO_RUST }
+    // Publish the same scheme to Compose hosts and the native theme table. Never cache an Activity.
+    private data class Palette(val dark: Boolean, val custom: Boolean, val material: ColorScheme?)
+    @Volatile private var palette: Palette? = null
+
+    @JvmStatic fun hasCustomColors() = palette?.custom == true
+
+    @JvmStatic fun materialIndicator(): Int = palette?.material?.secondaryContainer?.toArgb()
+        ?: Theme.getColor(Theme.key_chat_outBubble)
+    @JvmStatic fun materialIndicatorContent(): Int = palette?.material?.onSecondaryContainer?.toArgb()
+        ?: Theme.getColor(Theme.key_chat_messageTextOut)
+
+    // Compute the Auto card independently of the selected preset, without publishing it.
+    class AutoPreview(val canvas: Int, val surface: Int, val outgoing: Int, val accent: Int)
+
+    @JvmStatic fun autoPreview(dark: Boolean): AutoPreview? {
+        if (!isModern()) return null
+        if (isMiuix()) {
+            if (Appearance.customAccentArgb != 0) return null
+            val colors = if (dark) miDark() else miLight()
+            return AutoPreview(colors.surface.toArgb(), colors.surfaceContainer.toArgb(),
+                colors.tertiaryContainer.toArgb(), colors.primary.toArgb())
+        }
+        return materialPreview(dark, true)
+    }
+
+    @JvmStatic fun materialPreview(dark: Boolean, dynamic: Boolean): AutoPreview {
+        val colors = materialColors(ApplicationLoader.applicationContext, dark, dynamic)
+        return AutoPreview(colors.surface.toArgb(), colors.surfaceContainer.toArgb(),
+            colors.primaryContainer.toArgb(), colors.primary.toArgb())
+    }
+
+    internal fun composeColors(dark: Boolean): ColorScheme? {
+        if (isMiuix()) return null
+        val current = palette
+        return current?.material?.takeIf { current.dark == dark }
+            ?: materialColors(ApplicationLoader.applicationContext, dark, !hasCustomColors() && !Appearance.materialMint)
+    }
+
+    internal fun useCustomColors(colors: SparseIntArray, dark: Boolean) {
+        val scheme = if (isMaterial()) {
+            val defaults = materialColors(ApplicationLoader.applicationContext, dark, false)
+            fun role(key: Int, fallback: Color) = Color(colors.get(key, fallback.toArgb()))
+            val surface = role(Theme.key_windowBackgroundWhite, defaults.surface)
+            val ink = role(Theme.key_windowBackgroundWhiteBlackText, defaults.onSurface).readableOn(surface)
+            val accent = role(Theme.key_windowBackgroundWhiteBlueText, defaults.primary)
+            val container = role(Theme.key_chat_outBubble, defaults.primaryContainer)
+            fun tone(amount: Float) = Color(ColorUtils.blendARGB(surface.toArgb(), ink.toArgb(), amount))
+            val raised = tone(.12f)
+            val selected = Color(ColorUtils.blendARGB(surface.toArgb(), accent.toArgb(), .18f))
+            val secondary = role(Theme.key_windowBackgroundWhiteGrayText, defaults.onSurfaceVariant).readableOn(surface)
+            defaults.copy(primary = accent, onPrimary = defaults.onPrimary.readableOn(accent),
+                primaryContainer = container, onPrimaryContainer = ink.readableOn(container),
+                secondary = secondary, secondaryContainer = selected, onSecondaryContainer = ink.readableOn(selected),
+                background = surface, onBackground = ink, outline = tone(.55f), outlineVariant = tone(.21f),
+                surfaceTint = accent, surface = surface, surfaceContainer = surface, surfaceContainerLow = tone(.03f),
+                surfaceVariant = raised, surfaceContainerHigh = tone(.08f), surfaceContainerHighest = raised,
+                onSurface = ink, onSurfaceVariant = secondary)
+        } else null
+        palette = Palette(dark, true, scheme)
+    }
 
     @JvmStatic fun applyColors(colors: SparseIntArray, dark: Boolean) {
-        if (custom()) return
-        val scheme = if (current() == 3) materialColors(ApplicationLoader.applicationContext, dark, true) else null
-        fun tone(light: Long, night: Long) = (if (dark) night else light).toInt()
-        val canvas = scheme?.surface?.toArgb() ?: tone(0xfff3f4f6, 0xff000000)
-        val surface = scheme?.surfaceContainer?.toArgb() ?: tone(0xffffffff, 0xff1c1c1e)
-        val raised = scheme?.surfaceContainerHigh?.toArgb() ?: tone(0xffe9eaee, 0xff303032)
-        val text = scheme?.onSurface?.toArgb() ?: tone(0xff151517, 0xfff3f3f3)
-        val secondary = scheme?.onSurfaceVariant?.toArgb() ?: tone(0xff61636a, 0xffb2b2b7)
-        val primary = scheme?.primary?.toArgb() ?: tone(0xff1665db, 0xff78adff)
-        val inverse = scheme?.onPrimary?.toArgb() ?: tone(0xffffffff, 0xff002e65)
-        val outgoing = scheme?.primaryContainer?.toArgb() ?: tone(0xffd6e8ff, 0xff123e73)
+        val scheme = if (isMaterial()) materialColors(ApplicationLoader.applicationContext, dark, !Appearance.materialMint) else null
+        val mi by lazy(LazyThreadSafetyMode.NONE) { if (dark) miDark() else miLight() }
+        val canvas = (scheme?.surface ?: mi.surface).toArgb()
+        val surface = (scheme?.surfaceContainer ?: mi.surfaceContainer).toArgb()
+        val raised = (scheme?.surfaceContainerHighest ?: mi.surfaceContainerHighest).toArgb()
+        val text = (scheme?.onSurface ?: mi.onSurface).toArgb()
+        val secondary = scheme?.onSurfaceVariant?.toArgb()
+            ?: ColorUtils.compositeColors(mi.onSurfaceVariantSummary.toArgb(), surface)
+        val primary = (scheme?.primary ?: mi.primary).toArgb()
+        val inverse = (scheme?.onPrimary ?: mi.onPrimary).toArgb()
+        val outgoing = (scheme?.primaryContainer ?: mi.tertiaryContainer).toArgb()
         val outgoingText = scheme?.onPrimaryContainer?.toArgb() ?: text
+        val accentText = Color(primary).readableOn(Color(surface)).toArgb()
+        val outgoingAccent = Color(primary).readableOn(Color(outgoing)).toArgb()
+        val divider = (scheme?.outlineVariant ?: mi.dividerLine).toArgb()
         fun put(color: Int, vararg keys: Int) = keys.forEach { colors.put(it, color) }
         put(canvas, Theme.key_windowBackgroundGray, Theme.key_actionBarDefault, Theme.key_glass_targetMainTopPanel,
-            Theme.key_chat_topPanelBackground, Theme.key_chat_messagePanelBackground, Theme.key_chat_wallpaper,
-            Theme.key_graySection, Theme.key_dialogBackgroundGray)
-        put(surface, Theme.key_windowBackgroundWhite, Theme.key_dialogBackground, Theme.key_chat_inBubble,
-            Theme.key_glass_targetMainTabs, Theme.key_chats_menuBackground, Theme.key_actionBarDefaultSubmenuBackground)
-        put(raised, Theme.key_dialogSearchBackground, Theme.key_windowBackgroundWhiteInputField, Theme.key_switchTrack)
+            Theme.key_chat_topPanelBackground, Theme.key_chat_wallpaper, Theme.key_actionBarDefaultArchived,
+            Theme.key_graySection, Theme.key_dialogBackgroundGray, Theme.key_avatar_backgroundActionBarBlue,
+            Theme.key_avatar_backgroundInProfileBlue, Theme.key_chat_compact_background)
+        put(scheme?.surfaceContainerLow?.toArgb() ?: surface, Theme.key_windowBackgroundWhite)
+        put(surface, Theme.key_chat_inBubble,
+            Theme.key_glass_targetMainTabs, Theme.key_chats_menuBackground, Theme.key_actionBarActionModeDefault,
+            Theme.key_chat_emojiPanelBackground, Theme.key_player_background)
+        put(scheme?.surfaceContainerHigh?.toArgb() ?: surface, Theme.key_dialogBackground,
+            Theme.key_profile_actionBackground, Theme.key_actionBarDefaultSubmenuBackground, Theme.key_chat_serviceBackground)
+        put(scheme?.surfaceContainerHigh?.toArgb() ?: mi.surfaceContainerHigh.toArgb(),
+            Theme.key_dialogSearchBackground, Theme.key_chat_messagePanelBackground)
+        put(raised, Theme.key_windowBackgroundWhiteInputField, Theme.key_switchTrack, Theme.key_switch2Track)
+        if (scheme != null) {
+            put(scheme.error.toArgb(), Theme.key_chats_draft, Theme.key_text_RedRegular, Theme.key_text_RedBold)
+            put(scheme.secondary.toArgb(), Theme.key_chats_unreadCounterMuted)
+            put(ColorUtils.setAlphaComponent(primary, 15), Theme.key_chats_pinnedOverlay)
+            put(ColorUtils.blendARGB(outgoing, outgoingText, .10f), Theme.key_chats_actionPressedBackground)
+        }
         put(text, Theme.key_windowBackgroundWhiteBlackText, Theme.key_chats_menuItemText, Theme.key_chats_name,
             Theme.key_chat_messageTextIn, Theme.key_chat_messagePanelText, Theme.key_dialogTextBlack,
             Theme.key_actionBarDefaultTitle, Theme.key_actionBarDefaultIcon, Theme.key_actionBarDefaultSearch,
-            Theme.key_actionBarDefaultSubmenuItem, Theme.key_dialogSearchText, Theme.key_chat_inReplyMessageText)
+            Theme.key_actionBarDefaultSubmenuItem, Theme.key_dialogSearchText, Theme.key_chat_inReplyMessageText,
+            Theme.key_profile_title, Theme.key_profile_actionIcon, Theme.key_glass_defaultText, Theme.key_glass_defaultIcon,
+            Theme.key_chat_serviceText, Theme.key_actionBarDefaultArchivedTitle, Theme.key_actionBarDefaultArchivedIcon,
+            Theme.key_actionBarDefaultArchivedSearch, Theme.key_actionBarActionModeDefaultIcon, Theme.key_chat_inTimeSelectedText)
         put(secondary, Theme.key_windowBackgroundWhiteGrayText, Theme.key_windowBackgroundWhiteGrayText2,
             Theme.key_windowBackgroundWhiteGrayIcon, Theme.key_actionBarDefaultSubtitle, Theme.key_actionBarDefaultSubmenuItemIcon,
             Theme.key_actionBarDefaultSearchPlaceholder, Theme.key_chat_messagePanelIcons, Theme.key_chat_messagePanelHint,
             Theme.key_dialogSearchHint, Theme.key_dialogSearchIcon, Theme.key_chats_message, Theme.key_chats_date,
             Theme.key_dialogTextGray, Theme.key_chats_message_threeLines, Theme.key_chat_inTimeText,
-            Theme.key_actionBarTabUnactiveText, Theme.key_profile_tabText, Theme.key_chats_menuItemIcon)
-        put(primary, Theme.key_windowBackgroundWhiteBlueText, Theme.key_windowBackgroundWhiteBlueText2,
-            Theme.key_windowBackgroundWhiteBlueHeader, Theme.key_windowBackgroundWhiteBlueIcon, Theme.key_switchTrackChecked,
-            Theme.key_windowBackgroundWhiteValueText, Theme.key_chat_messagePanelCursor, Theme.key_chat_messagePanelSend,
+            Theme.key_actionBarTabUnactiveText, Theme.key_profile_tabText, Theme.key_chats_menuItemIcon,
+            Theme.key_glass_tabUnselected, Theme.key_dialogTextGray2, Theme.key_dialogTextGray3, Theme.key_dialogIcon,
+            Theme.key_windowBackgroundWhiteGrayText3, Theme.key_windowBackgroundWhiteGrayText4,
+            Theme.key_windowBackgroundWhiteGrayText5, Theme.key_windowBackgroundWhiteGrayText6,
+            Theme.key_windowBackgroundWhiteGrayText7, Theme.key_windowBackgroundWhiteGrayText8,
+            Theme.key_windowBackgroundWhiteHintText, Theme.key_chat_emojiPanelIcon, Theme.key_graySectionText,
+            Theme.key_chats_messageArchived, Theme.key_chats_nameArchived, Theme.key_chats_pinnedIcon,
+            Theme.key_chats_muteIcon, Theme.key_avatar_subtitleInProfileBlue, Theme.key_chat_compact_inTimeText)
+        put(accentText, Theme.key_windowBackgroundWhiteBlueText, Theme.key_windowBackgroundWhiteBlueText2,
+            Theme.key_windowBackgroundWhiteBlueText3, Theme.key_windowBackgroundWhiteBlueText4,
+            Theme.key_windowBackgroundWhiteBlueText5, Theme.key_windowBackgroundWhiteBlueText6,
+            Theme.key_windowBackgroundWhiteBlueText7, Theme.key_windowBackgroundWhiteBlueHeader,
+            Theme.key_windowBackgroundWhiteLinkText, Theme.key_windowBackgroundWhiteValueText, Theme.key_profile_status,
+            Theme.key_dialogTextBlue, Theme.key_dialogTextBlue2, Theme.key_dialogTextLink, Theme.key_chat_messageLinkIn,
+            Theme.key_chat_inReplyNameText, Theme.key_chat_inSiteNameText, Theme.key_actionBarTabActiveText,
+            Theme.key_profile_tabSelectedText, Theme.key_chats_secretName)
+        put(primary, Theme.key_windowBackgroundWhiteBlueIcon, Theme.key_switchTrackChecked,
+            Theme.key_chat_messagePanelCursor, Theme.key_chat_messagePanelSend, Theme.key_windowBackgroundWhiteInputFieldActivated,
             Theme.key_chats_unreadCounter, Theme.key_chats_actionBackground, Theme.key_featuredStickers_addButton,
-            Theme.key_dialogButton, Theme.key_dialogTextBlue, Theme.key_checkbox, Theme.key_radioBackgroundChecked,
-            Theme.key_actionBarTabActiveText, Theme.key_actionBarTabLine, Theme.key_profile_tabSelectedText,
-            Theme.key_profile_tabSelectedLine, Theme.key_chat_outSentCheck, Theme.key_chat_outSentCheckRead)
+            Theme.key_checkbox, Theme.key_radioBackgroundChecked, Theme.key_actionBarTabLine, Theme.key_profile_tabSelectedLine,
+            Theme.key_chat_inReplyLine, Theme.key_chat_inPreviewLine, Theme.key_chats_sentCheck, Theme.key_chats_sentReadCheck,
+            Theme.key_chat_emojiPanelIconSelected, Theme.key_chat_inAudioSeekbarFill, Theme.key_chat_inVoiceSeekbarFill,
+            Theme.key_chat_inLoader, Theme.key_dialogRadioBackgroundChecked, Theme.key_switch2TrackChecked,
+            Theme.key_chats_verifiedBackground, Theme.key_profile_verifiedBackground, Theme.key_chat_recordedVoiceBackground)
+        put(if (scheme != null) primary else Color(primary).readableOn(Color(inverse)).toArgb(), Theme.key_dialogButton)
+        put((scheme?.outline ?: mi.outline).toArgb(), Theme.key_radioBackground, Theme.key_dialogRadioBackground)
         put(inverse, Theme.key_featuredStickers_buttonText, Theme.key_checkboxCheck, Theme.key_chats_actionIcon,
-            Theme.key_chats_unreadCounterText)
-        put(ColorUtils.setAlphaComponent(text, 24), Theme.key_listSelector, Theme.key_settings_listSelector,
-            Theme.key_actionBarDefaultSelector, Theme.key_actionBarTabSelector, Theme.key_divider)
-        put(outgoing, Theme.key_chat_outBubble)
-        put(outgoingText, Theme.key_chat_messageTextOut, Theme.key_chat_outReplyMessageText)
-        put(ColorUtils.blendARGB(outgoing, outgoingText, .72f), Theme.key_chat_outTimeText)
+            Theme.key_chats_unreadCounterText, Theme.key_chats_verifiedCheck, Theme.key_profile_verifiedCheck)
+        put(ColorUtils.setAlphaComponent(text, 26), Theme.key_listSelector, Theme.key_settings_listSelector,
+            Theme.key_actionBarDefaultSelector, Theme.key_actionBarTabSelector, Theme.key_dialogButtonSelector,
+            Theme.key_profile_actionPressedBackground, Theme.key_windowBackgroundWhiteLinkSelection)
+        put(divider, Theme.key_divider, Theme.key_sheet_scrollUp)
+        put(outgoing, Theme.key_chat_outBubble, Theme.key_chat_compact_outBackground)
+        put(outgoingText, Theme.key_chat_messageTextOut, Theme.key_chat_outReplyMessageText, Theme.key_chat_outTimeSelectedText,
+            Theme.key_chat_compact_outReplyText)
+        put(scheme?.onSecondaryContainer?.toArgb() ?: outgoingText, Theme.key_glass_tabSelected, Theme.key_glass_tabSelectedText)
+        put(outgoingAccent, Theme.key_chat_outReplyLine, Theme.key_chat_outReplyNameText, Theme.key_chat_outPreviewLine,
+            Theme.key_chat_outSiteNameText, Theme.key_chat_messageLinkOut, Theme.key_chat_outSentCheck,
+            Theme.key_chat_outSentCheckRead, Theme.key_chat_outSentCheckSelected, Theme.key_chat_outSentCheckReadSelected,
+            Theme.key_chat_compact_outCheck, Theme.key_chat_outAudioSeekbarFill, Theme.key_chat_outVoiceSeekbarFill,
+            Theme.key_chat_outLoader, Theme.key_chat_compact_outAccent)
+        put(ColorUtils.blendARGB(outgoing, outgoingText, .78f), Theme.key_chat_outTimeText, Theme.key_chat_compact_outTimeText)
         put(ColorUtils.blendARGB(surface, primary, .16f), Theme.key_chat_inBubbleSelected)
         put(ColorUtils.blendARGB(outgoing, primary, .16f), Theme.key_chat_outBubbleSelected)
         put(0, Theme.key_chat_outBubbleGradient1, Theme.key_chat_outBubbleGradient2, Theme.key_chat_outBubbleGradient3,
-            Theme.key_chat_inBubbleShadow, Theme.key_chat_outBubbleShadow)
+            Theme.key_chat_inBubbleShadow, Theme.key_chat_outBubbleShadow, Theme.key_chat_wallpaper_gradient_to1,
+            Theme.key_chat_wallpaper_gradient_to2, Theme.key_chat_wallpaper_gradient_to3, Theme.key_chat_compact_backgroundGradient)
+        palette = Palette(dark, false, scheme)
     }
 
     fun showPicker(fragment: BaseFragment, selected: Int, onSelect: (Int) -> Unit): Boolean {
-        val ids = listOf(2, 1, 3)
+        val ids = pickerIds
         return choices(fragment.context ?: return false, getString(R.string.RG_UiStyle),
             ids.map(RustThemeController::getUiStyleTitle), null, ids.indexOf(selected), true) { onSelect(ids[it]) }
     }
+
+    internal val pickerIds = listOf(Appearance.UI_STYLE_AIOS, Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3)
 
     @JvmStatic fun choices(context: Context, title: String?, entries: List<CharSequence>, descriptions: List<String>?,
                            selected: Int, sheet: Boolean, choose: IntConsumer): Boolean {
@@ -189,19 +284,14 @@ object InterfaceStyle {
 
 @Composable
 internal fun RustDesign(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val revision = InterfaceStyle.revision
+    // Also observe color-only changes while a sheet or a recycled preference row is mounted.
+    InterfaceStyle.revision
     val style = InterfaceStyle.current()
     val dark = Theme.isCurrentThemeDark()
-    val custom = InterfaceStyle.custom()
+    val custom = InterfaceStyle.hasCustomColors()
     val primary = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText)) else null
     val surface = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhite)) else null
-    val scheme = remember(context, revision, dark, style, primary, surface) {
-        if (style == 1) null else materialColors(context, dark, !custom).let {
-            if (custom) it.copy(primary = primary!!, surface = surface!!, surfaceContainer = surface,
-                onSurface = Color(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText))) else it
-        }
-    }
+    val scheme = InterfaceStyle.composeColors(dark)
     DesignTheme(style, dark, scheme, primary, surface, content)
 }
 
@@ -211,18 +301,21 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
     val view = ComposeView(context).apply {
         setContent {
             RustDesign {
-                val entries = types.map { type ->
-                    when (type) {
-                        TabType.CHATS -> Destination(getString(R.string.MainTabsChats), DestinationChatIcon)
-                        TabType.CALLS -> Destination(getString(R.string.Calls), Icons.Default.Call)
-                        TabType.CONTACTS -> Destination(getString(R.string.MainTabsContacts), DestinationContactsIcon)
-                        TabType.SETTINGS -> Destination(getString(R.string.Settings), Icons.Default.Settings)
-                        TabType.PROFILE -> Destination(getString(R.string.MainTabsProfile), Icons.Default.AccountCircle)
-                        TabType.SEARCH -> Destination(getString(R.string.Search), Icons.Default.Search)
+                val entries = remember(types, InterfaceStyle.revision, androidx.compose.ui.platform.LocalConfiguration.current.locales) {
+                    types.map { type ->
+                        when (type) {
+                            TabType.CHATS -> Destination(getString(R.string.MainTabsChats), DestinationChatIcon)
+                            TabType.CALLS -> Destination(getString(R.string.Calls), Icons.Default.Call)
+                            TabType.CONTACTS -> Destination(getString(R.string.MainTabsContacts), DestinationContactsIcon)
+                            TabType.SETTINGS -> Destination(getString(R.string.MainTabsSettings), Icons.Default.Settings)
+                            TabType.PROFILE -> Destination(getString(R.string.MainTabsProfile), Icons.Default.AccountCircle)
+                            TabType.SEARCH -> Destination(getString(R.string.Search), Icons.Default.Search)
+                        }
                     }
                 }
-                DestinationBar(InterfaceStyle.current(), entries, selected, badges, click::accept, longPress::accept,
-                    getString(R.string.AccDescrOpenMenu))
+                if (InterfaceStyle.isMiuix()) {
+                    MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept)
+                }
             }
         }
     }

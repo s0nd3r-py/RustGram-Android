@@ -40,6 +40,16 @@ object RustThemeController {
     const val UI_STYLE_AIOS = CherrygramAppearanceConfig.UI_STYLE_AIOS
     const val UI_STYLE_MATERIAL3 = CherrygramAppearanceConfig.UI_STYLE_MATERIAL3
     const val SCHEME_AUTO_RUST = "rust_auto"
+    // Picker-only ID. Day/night follows Auto, and the preference is scoped to Material.
+    const val SCHEME_MATERIAL_MINT = "material_mint"
+
+    @JvmStatic
+    fun selectedPickerId(): String {
+        val id = CherrygramAppearanceConfig.colorSchemeId
+        return if (id == SCHEME_AUTO_RUST && InterfaceStyle.isMaterial() &&
+            CherrygramAppearanceConfig.materialMint && CherrygramAppearanceConfig.customAccentArgb == 0
+        ) SCHEME_MATERIAL_MINT else id
+    }
 
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
@@ -80,6 +90,10 @@ object RustThemeController {
     fun getActiveSchemeName(): String {
         val id = CherrygramAppearanceConfig.colorSchemeId
         if (id == SCHEME_AUTO_RUST) {
+            if (InterfaceStyle.isModern() && CherrygramAppearanceConfig.customAccentArgb == 0) {
+                val label = if (selectedPickerId() == SCHEME_MATERIAL_MINT) R.string.RG_MaterialMint else R.string.QualityAuto
+                return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
+            }
             return if (Theme.isCurrentThemeDark()) "OLED Black (Auto)" else "Catppuccin Latte (Auto)"
         }
         if (id.isEmpty()) {
@@ -91,10 +105,7 @@ object RustThemeController {
 
     @JvmStatic
     fun applyUiStyle(styleId: Int, fragment: BaseFragment?) {
-        CherrygramAppearanceConfig.uiStyle = when (styleId) {
-            UI_STYLE_MIUIX, UI_STYLE_MATERIAL3 -> styleId
-            else -> UI_STYLE_AIOS
-        }
+        CherrygramAppearanceConfig.uiStyle = InterfaceStyle.normalize(styleId)
         InterfaceStyle.changed()
         GlassEngine.getCurrentGlassSettings()
         val activeTheme = Theme.getActiveTheme()
@@ -150,7 +161,13 @@ object RustThemeController {
     @JvmStatic
     @JvmOverloads
     fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView: View?, useReveal: Boolean = true) {
-        CherrygramAppearanceConfig.colorSchemeId = presetId
+        val mint = presetId == SCHEME_MATERIAL_MINT
+        if (mint && !InterfaceStyle.isMaterial()) return
+        if (mint || (presetId == SCHEME_AUTO_RUST && InterfaceStyle.isMaterial())) {
+            CherrygramAppearanceConfig.materialMint = mint
+            CherrygramAppearanceConfig.customAccentArgb = 0
+        }
+        CherrygramAppearanceConfig.colorSchemeId = if (mint) SCHEME_AUTO_RUST else presetId
         val targetDark: Boolean
         val targetTheme: Theme.ThemeInfo?
         if (presetId.isEmpty()) {
@@ -163,7 +180,7 @@ object RustThemeController {
             } else {
                 Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
             }
-        } else if (presetId == SCHEME_AUTO_RUST) {
+        } else if (presetId == SCHEME_AUTO_RUST || mint) {
             Theme.selectedAutoNightType = if (Build.VERSION.SDK_INT >= 29) {
                 Theme.AUTO_NIGHT_TYPE_SYSTEM
             } else {
@@ -299,7 +316,7 @@ object RustThemeController {
             onUpdated?.run()
         }
         if (InterfaceStyle.isModern() && InterfaceStyle.showPicker(fragment, selected, ::select)) return
-        val values = listOf(UI_STYLE_MIUIX, UI_STYLE_AIOS, UI_STYLE_MATERIAL3)
+        val values = InterfaceStyle.pickerIds
         val keys = values.mapTo(ArrayList(), ::getUiStyleTitle)
         PopupHelper.show(keys, getString(R.string.RG_UiStyle), values.indexOf(selected), context) { i ->
             select(values[i])
@@ -324,8 +341,13 @@ object RustThemeController {
     @JvmStatic
     fun applyActiveColorSchemeToSparseArray(colors: SparseIntArray) {
         val dark = Theme.isCurrentThemeDark()
-        applyRustPalette(colors, dark)
-        if (InterfaceStyle.isModern()) InterfaceStyle.applyColors(colors, dark)
+        if (InterfaceStyle.isModern() && CherrygramAppearanceConfig.colorSchemeId == SCHEME_AUTO_RUST &&
+            CherrygramAppearanceConfig.customAccentArgb == 0) {
+            InterfaceStyle.applyColors(colors, dark)
+        } else {
+            applyRustPalette(colors, dark)
+            if (InterfaceStyle.isModern()) InterfaceStyle.useCustomColors(colors, dark)
+        }
     }
 
     private fun applyRustPalette(colors: SparseIntArray, currentDark: Boolean) {
