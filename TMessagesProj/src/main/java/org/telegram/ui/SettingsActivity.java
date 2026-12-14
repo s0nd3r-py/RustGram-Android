@@ -38,6 +38,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -154,6 +155,8 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import java.util.HashSet;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.SettingsRow;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
@@ -1512,6 +1515,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final TextView valueView;
         private final boolean mini;
         private boolean hasBackground = true;
+        private SettingsRow styledRow;
+        private boolean ordinaryRow;
 
         public SettingCell(Context context, Theme.ResourcesProvider resourcesProvider) {
             this(context, resourcesProvider, false);
@@ -1652,6 +1657,28 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         public void setValue(CharSequence value) {
             valueView.setVisibility(!TextUtils.isEmpty(value) ? View.VISIBLE : View.GONE);
             valueView.setText(value);
+            if (ordinaryRow || styledRow != null) updateRowStyle();
+        }
+
+        private void updateRowStyle() {
+            // Spans (including the timed New badge) and separate actions need their original views.
+            boolean styled = ordinaryRow && InterfaceStyle.isModern()
+                    && !(titleView.getText() instanceof Spanned) && !(subtitleView.getText() instanceof Spanned);
+            if (styled && styledRow == null) {
+                int index = indexOfChild(textLayout);
+                LinearLayout.LayoutParams margins = (LinearLayout.LayoutParams) textLayout.getLayoutParams();
+                removeViewAt(index);
+                styledRow = new SettingsRow(getContext(), textLayout, margins);
+                addView(styledRow, index, LayoutHelper.createLinear(
+                        0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
+            }
+            if (styledRow != null) {
+                // Baseline alignment probes weighted children with UNSPECIFIED width before
+                // distributing space. Compose list items require a finite width on every pass.
+                setBaselineAligned(!styled);
+                styledRow.bind(styled, titleView.getText(), subtitleView.getText(),
+                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE);
+            }
         }
 
         @Override
@@ -1720,7 +1747,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public SettingCell createView(Context context, RecyclerListView listView, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
-                return new SettingCell(context, resourcesProvider);
+                SettingCell cell = new SettingCell(context, resourcesProvider);
+                InterfaceStyle.observe(cell, cell::updateRowStyle);
+                return cell;
             }
 
             @Override
@@ -1729,7 +1758,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 int iconColorBottom = (int) (item.longValue >>> 32);
                 final int flags = item.intValue;
 
-                ((SettingCell) view).set(
+                SettingCell cell = (SettingCell) view;
+                cell.ordinaryRow = item.object == null && item.enabled;
+                cell.set(
                     iconColorTop, iconColorBottom, item.iconResId,
                     item.text,
                     item.subtext,
@@ -1738,7 +1769,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     (flags & FLAG_NO_MONET) == 0
                 );
 
-                SettingCell cell = (SettingCell) view;
                 Object obj = item.object;
 
                 boolean isArchive = obj instanceof String && ((String) obj).contains("archive");
@@ -1903,6 +1933,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         public void setValueCG(CharSequence value) {
             subtitleView.setVisibility(!TextUtils.isEmpty(value) ? View.VISIBLE : View.GONE);
             subtitleView.setText(value);
+            if (ordinaryRow) updateRowStyle();
         }
 
         private void applyCgSettings(boolean cg) {

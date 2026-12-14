@@ -3618,7 +3618,29 @@ public class Theme {
     private static SparseIntArray fallbackKeys = new SparseIntArray();
     private static HashSet<Integer> themeAccentExclusionKeys = new HashSet<>();
     private static SparseIntArray currentColorsNoAccent;
-    private static SparseIntArray currentColors;
+    private static volatile SparseIntArray currentColors;
+
+    // Blue normally resolves its default accent before looking in the table. Keep the
+    // exact set of style overrides with the table, including values equal to the base.
+    private static final class StyleColors extends SparseIntArray {
+        private final java.util.BitSet roles = new java.util.BitSet();
+
+        StyleColors(SparseIntArray base) {
+            super(base.size() + 200);
+            for (int i = 0; i < base.size(); i++) {
+                super.append(base.keyAt(i), base.valueAt(i));
+            }
+        }
+
+        @Override public void put(int key, int value) {
+            if (key >= 0 && key < colorsCount) roles.set(key);
+            super.put(key, value);
+        }
+    }
+
+    private static boolean hasStyleRole(SparseIntArray table, int key) {
+        return table instanceof StyleColors && key >= 0 && ((StyleColors) table).roles.get(key);
+    }
     private static SparseIntArray animatingColors;
     public static boolean shouldDrawGradientIcons;
 
@@ -6298,8 +6320,10 @@ public class Theme {
         applyCalculatedTableColors(currentColorsNoAccent, colors, currentTheme.isDark());
         applyCalculatedArticleCodeColors(currentColorsNoAccent, colors, currentTheme.isDark());
         shouldDrawGradientIcons = gradientIcons;
-        me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(colors);
-        currentColors = colors;
+        final SparseIntArray styled = me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                ? new StyleColors(colors) : colors;
+        me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(styled);
+        currentColors = styled;
         if (!messages) {
             boolean async = !(LaunchActivity.getLastFragment() instanceof ChatActivity);
             reloadWallpaper(async);
@@ -9313,7 +9337,7 @@ public class Theme {
                 || key_chat_stickerReplyLine == key || key_chat_stickerReplyNameText == key || key_chat_stickerReplyMessageText == key)) {
             return 0xffffffff;
         }
-        if (currentTheme == defaultTheme) {
+        if (currentTheme == defaultTheme && !hasStyleRole(currentColors, key)) {
             boolean useDefault;
             if (isMyMessagesBubbles(key)) {
                 useDefault = currentTheme.isDefaultMyMessagesBubbles();
@@ -9772,13 +9796,24 @@ public class Theme {
             settings.isPatternWallpaper = currentTheme.patternBgColor != 0;
         }
         if (!overrideTheme) {
-            int backgroundColor = defaultTheme ? 0 : currentColors.get(key_chat_wallpaper);
+            int backgroundColor = defaultTheme && !hasStyleRole(currentColors, key_chat_wallpaper)
+                    ? 0 : currentColors.get(key_chat_wallpaper);
             int gradientToColor3 = currentColors.get(key_chat_wallpaper_gradient_to3);
             int gradientToColor2 = currentColors.get(key_chat_wallpaper_gradient_to2);
             int gradientToColor1 = currentColors.get(key_chat_wallpaper_gradient_to1);
 
+            // Built-in accent files are white pattern masks. Without a gradient they
+            // would be decoded as full-strength images over a solid style canvas.
+            boolean skipPattern = overrideWallpaper == null && currentTheme.currentAccentId < 100
+                    && currentTheme.assetName != null && wallpaperDocument == null
+                    && hasStyleRole(currentColors, key_chat_wallpaper) && backgroundColor != 0
+                    && gradientToColor1 == 0;
+            if (skipPattern) {
+                settings.isWallpaperMotion = false;
+                settings.isPatternWallpaper = false;
+            }
             boolean bitmapCreated = false;
-            if (wallpaperFile != null && wallpaperFile.exists()) {
+            if (!skipPattern && wallpaperFile != null && wallpaperFile.exists()) {
                 bitmapCreated = true;
                 try {
                     if (backgroundColor != 0 && gradientToColor1 != 0 && gradientToColor2 != 0) {

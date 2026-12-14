@@ -1,6 +1,8 @@
 package me.s0nd3r.rustgram.styledevice;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.DialogInterface;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
@@ -28,12 +30,16 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 /** Runs in the installed target process. Only the instrumentation APK contains fixtures. */
 public final class StyleProbe extends Instrumentation {
     private static final String UI = "org.telegram.ui.";
     private static final String PREFS = "uz.unnarsx.cherrygram.preferences.";
     private static final String TL = "org.telegram.tgnet.TLRPC$";
+    private static final String MESSENGER = "org.telegram.messenger.";
+    private static final long ADA = 800001L;
+    private final List<String> missing = new ArrayList<>();
     private static final String DRAFT = "Meet at the station at six?";
     private static final String STYLE = "RG_UiStyle_v2";
     private static final String[] USER_KEYS = {
@@ -57,6 +63,7 @@ public final class StyleProbe extends Instrumentation {
     private File output;
     private SharedPreferences config;
     private Map<String, Object> expectedPreferences;
+    private boolean darkPass;
     private String stage = "launch";
 
     @Override public void onCreate(Bundle args) {
@@ -93,6 +100,8 @@ public final class StyleProbe extends Instrumentation {
             try {
                 runScreens();
                 checkSavedOverrides();
+                runLiveScreens();
+                runDarkScreens();
             } finally {
                 try {
                     main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
@@ -108,6 +117,7 @@ public final class StyleProbe extends Instrumentation {
             require(config.contains(STYLE) == hadStyle && config.getInt(STYLE, 2) == initialStyle);
             main(() -> require(currentStyle() == initialStyle && top() == settings));
             require(expectedPreferences.equals(userPreferences()));
+            if (!missing.isEmpty()) throw new ProbeFailure("missing=" + String.join(",", missing));
             result.putString("probe", "passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -162,6 +172,249 @@ public final class StyleProbe extends Instrumentation {
             profile.putLong("user_id", 800001L);
             screen(style, "profile", UI + "ProfileActivity", profile);
         }
+    }
+
+    private void runLiveScreens() throws Exception {
+        attempt("history", () -> main(this::seedHistory));
+        for (int id : new int[]{1, 3, 2}) {
+            apply(id);
+            if (id != 2) {
+                for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
+                        "chat_messagePanelBackground"}) {
+                    attempt(id + "-palette-" + key, () -> main(() -> {
+                        Class<?> colors = type(UI + "ActionBar.Theme");
+                        int index = colors.getField("key_" + key).getInt(null);
+                        int stored = (Integer) colors.getMethod("getCurrentColor", int.class).invoke(null, index);
+                        require(stored != 0 && stored == (Integer) colors.getMethod("getColor", int.class).invoke(null, index));
+                    }));
+                }
+            }
+            liveScreens(id);
+        }
+    }
+
+    private void liveScreens(int id) {
+        attempt(id + "-dialog", () -> modal(id, false));
+        attempt(id + "-bottom-sheet", () -> modal(id, true));
+        attempt(id + "-dialogs", () -> conversation(id, false));
+        attempt(id + "-chat", () -> conversation(id, true));
+    }
+
+    private void runDarkScreens() throws Exception {
+        mark("dark-theme");
+        Class<?> colors = type(UI + "ActionBar.Theme");
+        var active = colors.getMethod("getActiveTheme");
+        var applyTheme = colors.getMethod("applyTheme", type(UI + "ActionBar.Theme$ThemeInfo"), boolean.class, boolean.class);
+        Object[] original = new Object[1];
+        main(() -> {
+            original[0] = active.invoke(null);
+            require(original[0] != null);
+        });
+        try {
+            main(() -> {
+                // Use the built-in night slot so applyUiStyle also treats it as night.
+                Object night = colors.getMethod("getCurrentNightTheme").invoke(null);
+                require(night != null && night == colors.getMethod("getTheme", String.class).invoke(null, "Dark Blue"));
+                applyTheme.invoke(null, night, false, true);
+                require(active.invoke(null) == night);
+            });
+            darkPass = true;
+            for (int id : new int[]{1, 3}) {
+                apply(id);
+                attempt(id + "-settings", () -> capture(id + "-settings", settings));
+                Bundle profile = new Bundle();
+                profile.putLong("user_id", ADA);
+                attempt(id + "-profile", () -> screen(id, "profile", UI + "ProfileActivity", profile));
+                liveScreens(id);
+            }
+        } finally {
+            darkPass = false;
+            main(() -> {
+                // Transient application leaves the day slot and saved theme untouched.
+                applyTheme.invoke(null, original[0], false, true);
+                require(active.invoke(null) == original[0]);
+            });
+        }
+    }
+
+    private void attempt(String name, Step step) {
+        if (darkPass) name = "dark-" + name;
+        mark(name);
+        try {
+            step.run();
+        } catch (Exception | AssertionError failure) {
+            Throwable root = failure;
+            while (root.getCause() != null) root = root.getCause();
+            missing.add(name);
+            mark(name + "-missing-" + root.getClass().getSimpleName());
+        }
+    }
+
+    // Disposable, disconnected AVD only. Queue already-read messages before opening chat.
+    private void seedHistory() throws Exception {
+        Class<?> storage = type(MESSENGER + "MessagesStorage");
+        Class<?> controller = type(MESSENGER + "MessagesController");
+        Class<?> wrapper = type(MESSENGER + "MessageObject");
+        Object db = storage.getMethod("getInstance", int.class).invoke(null, 0);
+        Object mc = controller.getMethod("getInstance", int.class).invoke(null, 0);
+        String[] exchange = {"Still free this evening?", "I found a quiet place by the river with a terrace.",
+                "Sounds good!", "My train arrives at six. Can we meet at the station by the main entrance?",
+                "Sure.", "I'll wait next to the clock.", "Perfect", "See you there!"};
+        int now = (int) (System.currentTimeMillis() / 1000) - 60;
+        Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
+        for (int i = 0; i < NAMES.length; i++) {
+            long uid = ADA + i;
+            int baseId = 901 - i;
+            Object peer = type(TL + "TL_peerUser").getConstructor().newInstance();
+            set(peer, "user_id", uid);
+            String[] texts = i == 0 ? exchange : new String[]{i % 2 == 0 ? "See you this evening!" : "The photos are ready."};
+            ArrayList<Object> messages = new ArrayList<>(), rows = new ArrayList<>();
+            for (int j = 0; j < texts.length; j++) {
+                boolean out = (j / 2) % 2 == 1;
+                Object message = type(TL + "TL_message").getConstructor().newInstance();
+                set(message, "id", baseId + j);
+                set(message, "flags", (1 << 8) | (out ? 2 : 0)); // from_id, out
+                set(message, "out", out);
+                set(message, "unread", false);
+                set(message, "media_unread", false);
+                set(message, "send_state", 0);
+                set(message, "dialog_id", uid);
+                set(message, "from_id", out ? self : peer);
+                set(message, "peer_id", peer);
+                set(message, "date", now - i * 3600 - (texts.length - 1 - j) * 30);
+                set(message, "message", texts[j]);
+                messages.add(message);
+                rows.add(wrapper.getConstructor(int.class, type(TL + "Message"), boolean.class, boolean.class)
+                        .newInstance(0, message, false, false));
+            }
+            storage.getMethod("putMessages", ArrayList.class, boolean.class, boolean.class, boolean.class,
+                    int.class, int.class, long.class).invoke(db, messages, true, true, false, 0, 0, 0L);
+            int lastId = baseId + messages.size() - 1;
+            storage.getMethod("processPendingRead", long.class, int.class, int.class, int.class)
+                    .invoke(db, uid, lastId, lastId, 0);
+            controller.getMethod("updateInterfaceWithMessages", long.class, ArrayList.class, int.class)
+                    .invoke(mc, uid, rows, 0);
+        }
+    }
+
+    private void modal(int id, boolean sheet) throws Exception {
+        String name = id + (sheet ? "-bottom-sheet" : "-dialog");
+        CharSequence[] entries = {"View profile", "Mute notifications", "Archive chat"};
+        if (id != 2) {
+            View[] host = new View[1];
+            try {
+                main(() -> {
+                    int count = content.getChildCount();
+                    require((Boolean) type("me.s0nd3r.rustgram.design.InterfaceStyle").getMethod("choices",
+                            Context.class, String.class, List.class, List.class, int.class, boolean.class, IntConsumer.class)
+                            .invoke(null, activity, "Ada River", List.of(entries), null, 1, sheet, (IntConsumer) index -> {}));
+                    require(content.getChildCount() == count + 1);
+                    host[0] = content.getChildAt(count);
+                });
+                capture(name, settings);
+                main(() -> require(host[0].isShown() && host[0].getParent() == content && !content.hasWindowFocus()));
+                sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+                settle();
+                main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow() && content.hasWindowFocus()));
+            } finally {
+                main(() -> { if (host[0] != null && host[0].getParent() == content) content.removeView(host[0]); });
+            }
+            checkState(id, settings);
+            return;
+        }
+        Dialog[] window = new Dialog[1];
+        try {
+            main(() -> {
+                Class<?> builder = type(UI + "ActionBar." + (sheet ? "BottomSheet" : "AlertDialog") + "$Builder");
+                Object b = sheet ? builder.getConstructor(Context.class, boolean.class).newInstance(activity, true)
+                        : builder.getConstructor(Context.class).newInstance(activity);
+                builder.getMethod("setTitle", CharSequence.class).invoke(b, "Ada River");
+                builder.getMethod("setItems", CharSequence[].class, DialogInterface.OnClickListener.class)
+                        .invoke(b, entries, null);
+                window[0] = (Dialog) builder.getMethod("create").invoke(b);
+                window[0].show();
+            });
+            capture(name, settings);
+            main(() -> require(window[0].isShowing() && window[0].getWindow().getDecorView().hasWindowFocus()));
+        } finally {
+            main(() -> { if (window[0] != null) window[0].dismiss(); });
+            settle();
+            main(() -> require(window[0] == null || !window[0].isShowing()));
+        }
+    }
+
+    private void conversation(int id, boolean chat) throws Exception {
+        Object[] page = new Object[1], fragment = new Object[1];
+        try {
+            main(() -> {
+                if (chat) {
+                    Bundle args = new Bundle();
+                    args.putLong("user_id", ADA);
+                    page[0] = fragment[0] = type(UI + "ChatActivity").getConstructor(Bundle.class).newInstance(args);
+                } else {
+                    Class<?> tabs = type(UI + "MainTabsActivity");
+                    page[0] = tabs.getConstructor().newInstance();
+                    fragment[0] = tabs.getMethod("prepareDialogsActivity", Bundle.class).invoke(page[0], new Bundle());
+                }
+                present(page[0]);
+            });
+            boolean ready = !chat || awaitHistory(page[0]);
+            // Always save the diagnostic frame, even if history arrives during capture's settle().
+            capture(id + (chat ? "-chat" : "-dialogs"), page[0]);
+            if (!ready) throw new java.util.concurrent.TimeoutException();
+            main(() -> {
+                View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
+                require(root != null && root.hasWindowFocus());
+                require(hasAdaRows(root, chat));
+                if (chat) bounds("input", find(root, type(UI + "Components.ChatActivityEnterView")));
+            });
+        } finally {
+            main(() -> {
+                if (page[0] != null && top() == page[0]) {
+                    require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+                }
+            });
+            settle();
+            checkState(id, settings);
+        }
+    }
+
+    private boolean awaitHistory(Object page) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + 12_000;
+        boolean[] ready = new boolean[1];
+        while (SystemClock.uptimeMillis() < deadline) {
+            main(() -> {
+                View root = (View) base.getMethod("getFragmentView").invoke(page);
+                ready[0] = root != null && root.hasWindowFocus() && hasAdaRows(root, true);
+            });
+            if (ready[0]) return true;
+            SystemClock.sleep(200); // Instrumentation thread only.
+        }
+        return false;
+    }
+
+    private boolean hasAdaRows(View root, boolean chat) throws Exception {
+        Class<?> cell = type(UI + "Cells." + (chat ? "ChatMessageCell" : "DialogCell"));
+        Map<Integer, Boolean> directions = new HashMap<>();
+        return scanAdaRows(root, cell, chat, directions);
+    }
+
+    private boolean scanAdaRows(View view, Class<?> cell, boolean chat, Map<Integer, Boolean> directions) throws Exception {
+        if (!view.isShown() || view.getAlpha() == 0) return false;
+        if (cell.isInstance(view) && view.getGlobalVisibleRect(new Rect())) {
+            Object item = chat ? cell.getMethod("getMessageObject").invoke(view) : view;
+            if (item == null || (Long) item.getClass().getMethod("getDialogId").invoke(item) != ADA) return false;
+            if (!chat) return true;
+            int id = (Integer) item.getClass().getMethod("getId").invoke(item);
+            if (id > 0) directions.put(id, (Boolean) item.getClass().getMethod("isOutOwner").invoke(item));
+            return directions.size() >= 3 && directions.containsValue(true) && directions.containsValue(false);
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (scanAdaRows(group.getChildAt(i), cell, chat, directions)) return true;
+            }
+        }
+        return false;
     }
 
     // Fresh emulators normally have no saved overrides. Exercise explicit values after screenshots.
@@ -251,31 +504,37 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("search")) cls.getMethod("setInitialSearchString", String.class).invoke(page[0], "Ada");
             present(page[0]);
         });
-        capture(id + "-" + name, page[0]);
-        if (name.equals("appearance") && id != 2) {
-            mark(id + "-compose-picker");
-            View[] host = new View[1];
+        try {
+            if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
+            capture(id + "-" + name, page[0]);
+            if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
+            mark(id + "-return-" + name);
+        } finally {
             main(() -> {
-                int children = content.getChildCount();
-                theme.getMethod("showUiStyleDialog", base, View.class, Runnable.class).invoke(null, page[0], null, null);
-                require(content.getChildCount() == children + 1);
-                host[0] = content.getChildAt(children);
+                require(top() == page[0]);
+                require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
             });
-            capture(stage, page[0]);
-            main(() -> require(host[0].isShown() && host[0].getParent() == content));
-            mark(id + "-dismiss-picker");
-            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
             settle();
-            main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow()));
-            checkState(id, page[0]);
+            checkState(id, settings);
         }
-        mark(id + "-return-" + name);
+    }
+
+    private void composePicker(int id, Object page) throws Exception {
+        mark(id + "-compose-picker");
+        View[] host = new View[1];
         main(() -> {
-            require(top() == page[0]);
-            require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+            int children = content.getChildCount();
+            theme.getMethod("showUiStyleDialog", base, View.class, Runnable.class).invoke(null, page, null, null);
+            require(content.getChildCount() == children + 1);
+            host[0] = content.getChildAt(children);
         });
+        capture(stage, page);
+        main(() -> require(host[0].isShown() && host[0].getParent() == content));
+        mark(id + "-dismiss-picker");
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
         settle();
-        checkState(id, settings);
+        main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow()));
+        checkState(id, page);
     }
 
     private Object top() throws Exception {
@@ -406,9 +665,11 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void capture(String name, Object expected) throws Exception {
+        if (darkPass) name = "dark-" + name;
         mark(name);
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
+        if (darkPass) main(() -> require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null)));
         Bitmap image = getUiAutomation().takeScreenshot();
         if (image == null) throw new ProbeFailure("no screenshot");
         try (FileOutputStream file = new FileOutputStream(new File(output, name + ".png"))) {

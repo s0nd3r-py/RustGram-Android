@@ -3571,23 +3571,27 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         originalSectionPadding = padding;
         originalSectionRadius = roundRadius;
         if (sectionStyle == -1) {
+            sectionStyle = me.s0nd3r.rustgram.design.InterfaceStyle.current();
             me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
                 int style = me.s0nd3r.rustgram.design.InterfaceStyle.current();
-                if (sectionStyle != style && this.isSectionView != null) {
-                    sectionStyle = style;
-                    if (isComputingLayout()) post(this::applySectionStyle);
-                    else applySectionStyle();
-                }
+                if (sectionStyle == style) return;
+                sectionStyle = style;
+                if (this.isSectionView == null) return;
+                // Style changes can arrive during layout. Keep the installed decoration and
+                // its offsets intact. Both renderers can update their corner geometry in place.
+                applySectionStyle();
+                if (bitmapSectionsItemDecoration != null) bitmapSectionsItemDecoration.setSectionRadius(sectionRadius);
+                invalidate();
             });
-        } else {
-            applySectionStyle();
         }
+        applySectionStyle();
+        installSectionsDecoration();
     }
 
     private void applySectionStyle() {
         if (isSectionView == null) return;
         boolean standard = originalSectionRadius == dp(16) && originalSectionPadding == dp(12);
-        sectionPadding = standard && sectionStyle == 1 ? dp(16) : originalSectionPadding;
+        sectionPadding = originalSectionPadding;
         float roundRadius = standard && sectionStyle == 3 ? dp(24) : originalSectionRadius;
         this.sectionRadius = roundRadius;
         this.sectionRadiusTop = new float[] {
@@ -3602,10 +3606,6 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             roundRadius, roundRadius,
             roundRadius, roundRadius
         };
-        installSectionsDecoration();
-//        if (getItemAnimator() != null) {
-//            getItemAnimator().listenToAnimationUpdates(this::invalidate);
-//        }
     }
 
     int getSectionColorForDecoration() {

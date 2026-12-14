@@ -98,7 +98,8 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
 
         actionBarContainer = new FrameLayout(context);
-        actionBarContainer.addView(getHeader(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
+        final View header = getHeader();
+        actionBarContainer.addView(header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
         contentView.addView(actionBarContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
         getBaseSimpleGlass().setViews(contentView, listView, simpleActionBar, getResourceProvider());
@@ -124,6 +125,15 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
         glassEngine.invalidate();
         return contentView;
+    }
+
+    @Override
+    protected void onViewCreated(View view) {
+        super.onViewCreated(view);
+        // BaseFragmentSimpleGlass has now moved the header into the root and added its bottom gap.
+        if (view == contentView && needActionBarPadding() && searchItem == null && actionBarContainer.getChildCount() == 0) {
+            me.s0nd3r.rustgram.design.PreferenceAppBar.bind(contentView, getHeader());
+        }
     }
 
     protected boolean handleItemLongClick(UniversalRecyclerView list, UItem item, View view, int position, float x, float y) {

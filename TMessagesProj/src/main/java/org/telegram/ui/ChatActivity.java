@@ -5005,7 +5005,7 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public void run() {
                 if (InterfaceStyle.isModern() && flatInput == null) {
-                    flatInput = ChatActivityEnterView.flatInputBackground(themeDelegate);
+                    flatInput = ChatActivityEnterView.flatInputBackground(themeDelegate, windowInsetsStateHolder);
                 }
                 inputContainer.setInputIslandBubbleDrawable(InterfaceStyle.isModern() ? flatInput : originalInput);
                 inputContainer.invalidate();
@@ -6907,6 +6907,13 @@ public class ChatActivity extends BaseFragment implements
                         if (getSideMenuAlpha() > 0f) {
                             canvas.scale(1f - getSideMenuAlpha(), 1f - getSideMenuAlpha(), imageReceiver.getImageX2(), imageReceiver.getImageY2());
                             canvas.translate(dp(24) * getSideMenuAlpha(), 0f);
+                        }
+                        if (child instanceof ChatMessageCell) {
+                            int radius = imageReceiver.getRoundRadius()[0];
+                            int targetRadius = dp(InterfaceStyle.isMiuix() ? 13 : 21);
+                            if (radius != targetRadius && (radius == dp(21) || radius == dp(13))) {
+                                imageReceiver.setRoundRadius(targetRadius);
+                            }
                         }
                         imageReceiver.draw(canvas);
                         canvas.restore();

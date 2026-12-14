@@ -9,6 +9,7 @@
 package org.telegram.ui.Components;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import org.telegram.ui.Components.inset.WindowInsetsProvider;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
@@ -4978,7 +4979,11 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public static BlurredBackgroundDrawable flatInputBackground(Theme.ResourcesProvider provider) {
-        return new FlatInputDrawable(provider);
+        return flatInputBackground(provider, null);
+    }
+
+    public static BlurredBackgroundDrawable flatInputBackground(Theme.ResourcesProvider provider, WindowInsetsProvider insets) {
+        return new FlatInputDrawable(provider, insets);
     }
 
     private static final class FlatInputDrawable extends BlurredBackgroundDrawable {
@@ -4986,10 +4991,14 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect body = new Rect();
         private boolean pressed;
+        private final WindowInsetsProvider insets;
+        private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        FlatInputDrawable(Theme.ResourcesProvider provider) {
+        FlatInputDrawable(Theme.ResourcesProvider provider, WindowInsetsProvider insets) {
             super(new org.telegram.utils.glass.source.GlassSourceColor());
             this.provider = provider;
+            this.insets = insets;
+            outline.setStyle(Paint.Style.STROKE);
         }
 
         @Override
@@ -5001,12 +5010,24 @@ public class ChatActivityEnterView extends FrameLayout implements
             boolean material = InterfaceStyle.isMaterial();
             float radius = Math.min(body.height() / 2f, dp(material ? ChatInputViewsContainer.INPUT_BUBBLE_RADIUS : 14));
             int color = Theme.getColor(Theme.key_chat_messagePanelBackground, provider);
+            // Follow the keyboard's own animation, including interactive dismissal.
+            float progress = insets == null ? 0f : Math.max(0f, Math.min(1f, insets.getAnimatedKeyboardVisibility()));
+            int accent = Theme.getColor(Theme.key_chat_messagePanelCursor, provider);
+            if (material) color = ColorUtils.blendARGB(color, accent, .07f * progress);
             if (pressed) {
                 color = ColorUtils.blendARGB(color, Theme.getColor(Theme.key_chat_messagePanelText, provider), material ? .10f : .06f);
             }
             fill.setColor(color);
             fill.setAlpha(Color.alpha(color) * getAlpha() / 255);
             canvas.drawRoundRect(body.left, body.top, body.right, body.bottom, radius, radius, fill);
+
+            float stroke = AndroidUtilities.density * (material ? 1f : 1f + progress);
+            float half = stroke * .5f;
+            outline.setStrokeWidth(stroke);
+            outline.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_chat_messagePanelIcons, provider), accent, progress));
+            outline.setAlpha(Math.round(getAlpha() * (material ? .38f + .42f * progress : .8f * progress)));
+            canvas.drawRoundRect(body.left + half, body.top + half, body.right - half, body.bottom - half,
+                    radius - half, radius - half, outline);
         }
     }
 

@@ -143,7 +143,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private boolean dropCallsFragmentAfterPageScroll;
 
     private UpdateLayoutWrapper updateLayoutWrapper;
-    private FrameLayout tabsViewWrapper;
+    private FrameLayout materialLayer;
+    private StyleNavigation materialNavigation;
     private MainTabsLayout tabsView;
     private StyleNavigation styleNavigation;
     private BlurredBackgroundDrawable tabsViewBackground;
@@ -261,6 +262,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
+                if (materialLayer != null && tabsView.getWidth() > 0) {
+                    int x = tabsView.getLeft() + (tabsContainer == null ? 0 : tabsContainer.getLeft());
+                    int margin = dp(DialogsActivity.MAIN_TABS_MARGIN);
+                    materialLayer.setPadding(x + margin, margin, getWidth() - x - tabsView.getWidth() + margin, margin);
+                    materialNavigation.syncSlots(tabsView);
+                }
                 checkUi_tabsPosition();
                 checkUi_fadeView();
                 blur3_updateFragmentsGlass();
@@ -369,6 +376,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             String badge = UserConfig.getInstance(currentAccount).syncContacts && !hasPermission ? "!" : null;
             tabs[contactsPos].setCounter(badge, true, styleNavigation == null);
             if (styleNavigation != null) styleNavigation.badge(contactsPos, badge);
+            if (materialNavigation != null) materialNavigation.badge(contactsPos, badge);
         }
     }
 
@@ -406,6 +414,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         appliedTabTypes = newTabTypes;
 
         styleNavigation = null;
+        materialNavigation = null;
+        materialLayer = null;
         tabsContainer = null;
         searchButton = null;
         searchButtonBackground = null;
@@ -554,15 +564,24 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void clearViews() {
         super.clearViews();
+        removeMaterialLayer();
         if (styleNavigation != null) {
             AndroidUtilities.removeFromParent(styleNavigation.getView());
             styleNavigation = null;
         }
     }
 
+    private void removeMaterialLayer() {
+        if (materialLayer == null) return;
+        AndroidUtilities.removeFromParent(materialLayer);
+        materialNavigation = null;
+        materialLayer = null;
+        tabsView.setMaterialContent(false);
+    }
+
     private void updateNavigationStyle() {
         viewPager.setPixelManualScroll(CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_PIXEL);
-        // Material You skins the existing pager, scrub gestures and separate search target.
+        if (!InterfaceStyle.isMaterial()) removeMaterialLayer();
         if (InterfaceStyle.isMiuix()) {
             if (styleNavigation == null) {
                 List<MainTabsManager.TabType> types = new ArrayList<>(getTabTypes());
@@ -594,6 +613,23 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             selectTab(viewPager.getCurrentPosition(), false);
             blur3_onFragmentGlassCaptured();
         }
+        if (InterfaceStyle.isMaterial() && materialLayer == null) {
+            // The original tabs retain hit testing, accessibility, scrub tracking and menu anchors.
+            materialLayer = new FrameLayout(contentView.getContext()) {
+                @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) { return false; }
+            };
+            materialLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            materialLayer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            materialNavigation = new StyleNavigation(contentView.getContext(), new ArrayList<>(getTabTypes()),
+                    index -> tabs[index].performClick(), tabsView::performTabStationaryLongPress);
+            materialLayer.addView(materialNavigation.getView());
+            contentView.addView(materialLayer, contentView.indexOfChild(updateLayoutWrapper),
+                    LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
+            tabsView.setMaterialContent(true);
+            materialNavigation.select(viewPager.getCurrentPosition());
+            checkUnreadCount(false);
+            checkContactsTabBadge();
+        }
         checkUi_tabsPosition();
         checkUi_fadeView();
     }
@@ -618,6 +654,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             String badge = unreadCount > 0 ? LocaleController.formatNumber(unreadCount, ',') : null;
             tabs[chatsPos].setCounter(badge, false, animated && styleNavigation == null);
             if (styleNavigation != null) styleNavigation.badge(chatsPos, badge);
+            if (materialNavigation != null) materialNavigation.badge(chatsPos, badge);
         }
 
     }
@@ -1375,6 +1412,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
         finalTabsView.setClickable(factor > 0.9f);
         finalTabsView.setEnabled(factor > 0.9f);
+        if (materialLayer != null) {
+            materialLayer.setTranslationY(finalTabsView.getTranslationY());
+            materialLayer.setAlpha(factor);
+            materialLayer.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
+        }
         finalTabsView.setAlpha(factor);
         finalTabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
     }
@@ -1772,6 +1814,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             // colors. Updating only the children leaves the pill on the old tab.
             tabsView.setTabSelected(tabs[position], animated);
             if (styleNavigation != null) styleNavigation.select(position);
+            if (materialNavigation != null) materialNavigation.select(position);
         } else {
             for (int a = 0; a < tabs.length; a++) {
                 tabs[a].setSelected(a == position, animated);

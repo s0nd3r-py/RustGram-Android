@@ -5,6 +5,10 @@ plugins {
 android {
     namespace 'me.s0nd3r.rustgram.styledevice'
     compileSdk 36
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
     defaultConfig {
         minSdk 31
         targetSdk 36

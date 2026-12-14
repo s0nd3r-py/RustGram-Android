@@ -729,10 +729,13 @@ public class MessageDrawable extends Drawable {
         path.rewind();
         int geometry = textGeometry();
         if (geometry != 0) {
-            float normal = dp((geometry >> 5) == 3 ? 20 : 16);
-            float tight = dp(4);
-            textRadii[0] = textRadii[1] = !isOut && isTopNear ? tight : normal;
-            textRadii[2] = textRadii[3] = isOut && isTopNear ? tight : normal;
+            boolean material = (geometry >> 5) == 3;
+            float normal = dp(material ? 20 : 13);
+            float tight = dp(material ? 4 : 6);
+            // MIUIX marks the start of a run at the sender's upper corner.
+            float leading = material ? normal : dp(9);
+            textRadii[0] = textRadii[1] = isOut ? normal : (isTopNear ? tight : leading);
+            textRadii[2] = textRadii[3] = !isOut ? normal : (isTopNear ? tight : leading);
             textRadii[4] = textRadii[5] = botButtonsBottom || (isOut && isBottomNear) ? tight : normal;
             textRadii[6] = textRadii[7] = botButtonsBottom || (!isOut && isBottomNear) ? tight : normal;
             int side = currentType == TYPE_TEXT ? dp(8) : padding;
