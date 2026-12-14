@@ -41,7 +41,7 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
     private final Utilities.CallbackReturn<Integer, Boolean> isViewTypeSection;
     private final Utilities.Callback5<Canvas, RectF, Float, Float, Float> drawSectionBackground;
     private final int padding;
-    private final float radius;
+    private float radius;
     private final boolean enableTopPadding;
     private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint cornerVerticesPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -100,6 +100,11 @@ public class BitmapSectionsItemDecoration extends RecyclerView.ItemDecoration im
         this.drawBackground = drawBackground;
         this.drawingMode = drawingMode;
         verticesPaint.setColor(Color.WHITE);
+    }
+
+    // Only the drawing changes. ensureBitmaps checks bitmapRadius on the next draw.
+    void setSectionRadius(float radius) {
+        this.radius = radius;
     }
 
     public boolean isDrawBackground() {
