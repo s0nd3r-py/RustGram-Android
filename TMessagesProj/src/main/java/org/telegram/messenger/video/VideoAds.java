@@ -180,6 +180,7 @@ public static VideoAds make(
 
     private void init(BulletinFactory bulletinFactory) {
         this.bulletinFactory = bulletinFactory;
+        if (MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
         this.lastTime = System.currentTimeMillis();
         this.first = true;
         if (cache.loaded) {
@@ -197,10 +198,6 @@ public static VideoAds make(
     private boolean loading, loaded;
     private void load() {
         if (loading || loaded) return;
-
-        if (UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
-            return;
-        }
 
         loading = true;
 
@@ -236,7 +233,7 @@ public static VideoAds make(
 
     private void schedule() {
         AndroidUtilities.cancelRunOnUIThread(showRunnable);
-        if (!loaded || ads.isEmpty()) return;
+        if (!loaded || ads.isEmpty() || MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
         final int delay = first ? start_delay : between_delay;
         final long timePassed = System.currentTimeMillis() - lastTime;
         AndroidUtilities.runOnUIThread(showRunnable, Math.max(0, delay * 1000L - timePassed));
@@ -267,7 +264,7 @@ public static VideoAds make(
     private float currentMenuTranslationY;
 
     private void show() {
-        if (ads.isEmpty()) return;
+        if (ads.isEmpty() || MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
         final TLRPC.TL_sponsoredMessage ad = ads.get(0);
 
         boolean hide;

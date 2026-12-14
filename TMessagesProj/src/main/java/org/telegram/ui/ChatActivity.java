@@ -3038,6 +3038,7 @@ public class ChatActivity extends BaseFragment implements
         }
         if (chatMode == 0) {
             observersGroup.add(NotificationCenter.didLoadSponsoredMessages);
+            observersGroup.add(NotificationCenter.localPremiumChanged);
         }
         observersGroup
             .add(NotificationCenter.cgUnreadCounterChanged)
@@ -23707,6 +23708,8 @@ public class ChatActivity extends BaseFragment implements
             FileLog.d("ChatActivity didReceiveNewMessages return: done");
         } else if (id == NotificationCenter.didLoadSendAsPeers) {
             loadSendAsPeers(true);
+        } else if (id == NotificationCenter.localPremiumChanged) {
+            clearDisabledAds();
         } else if (id == NotificationCenter.didLoadSponsoredMessages) {
             addSponsoredMessages(true);
         } else if (id == NotificationCenter.closeChats) {
@@ -26699,7 +26702,7 @@ public class ChatActivity extends BaseFragment implements
     private MessageObject botSponsoredMessage;
     private void addSponsoredMessages(boolean animated) {
 
-        if (sponsoredMessagesAdded || chatMode != 0 || !ChatObject.isChannelCG(currentChat) && !UserObject.isBot(currentUser) || !forwardEndReached[0] || getUserConfig().isPremium() && getMessagesController().isSponsoredDisabled() || isReport()) {
+        if (sponsoredMessagesAdded || chatMode != 0 || !ChatObject.isChannelCG(currentChat) && !UserObject.isBot(currentUser) || !forwardEndReached[0] || getMessagesController().isSponsoredDisabled() || isReport()) {
             return;
         }
 
@@ -26785,6 +26788,27 @@ public class ChatActivity extends BaseFragment implements
                 if (arrayList2.isEmpty()) return;
                 processNewMessages(arrayList2);
             }
+        }
+    }
+
+    private void clearDisabledAds() {
+        if (!sponsoredMessagesAdded || !getMessagesController().isSponsoredDisabled()) return;
+        sponsoredMessagesAdded = false;
+        sponsoredMessagesPostsBetween = 0;
+        if (notPushedSponsoredMessages != null) notPushedSponsoredMessages.clear();
+        if (botSponsoredMessage != null) {
+            botSponsoredMessage = null;
+            updateTopPanel(false);
+        }
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            MessageObject ad = messages.get(i);
+            if (!ad.isSponsored()) continue;
+            if (messagesDict[0].get(ad.getId()) == ad) messagesDict[0].remove(ad.getId());
+            // Sponsored rows can be grouped under the latest post's day instead of their own.
+            for (ArrayList<MessageObject> day : messagesByDays.values()) {
+                if (day.remove(ad)) break;
+            }
+            removeMessageObject(ad);
         }
     }
 
@@ -27981,7 +28005,7 @@ public class ChatActivity extends BaseFragment implements
         checkWaitingForReplies();
         updateReplyMessageHeader(true);
 
-        if (!isAd && notPushedSponsoredMessages != null && !notPushedSponsoredMessages.isEmpty() && arr != notPushedSponsoredMessages) {
+        if (!isAd && notPushedSponsoredMessages != null && !notPushedSponsoredMessages.isEmpty() && arr != notPushedSponsoredMessages && !getMessagesController().isSponsoredDisabled()) {
             processNewMessages(notPushedSponsoredMessages, false);
         }
         invalidatePremiumBlocked();
@@ -31003,7 +31027,7 @@ public class ChatActivity extends BaseFragment implements
         ) || DEBUG_TOP_PANELS;
         boolean showAddProfilePicture = UserObject.isBot(currentUser) && currentUser.bot_can_edit && currentUser.photo == null;
         boolean showBizBot = currentEncryptedChat == null && preferences.getLong("dialog_botid" + did, 0) != 0 || DEBUG_TOP_PANELS;
-        boolean showBotAd = currentUser != null && currentUser.bot && messages.size() >= 2 && botSponsoredMessage != null;
+        boolean showBotAd = currentUser != null && currentUser.bot && messages.size() >= 2 && botSponsoredMessage != null && !getMessagesController().isSponsoredDisabled();
         if (showRestartTopic) {
             shownRestartTopic = true;
         }
@@ -31655,6 +31679,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        clearDisabledAds();
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
         if (openImport && getSendMessagesHelper().getImportingHistory(dialog_id) != null) {
@@ -38976,7 +39001,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void markSponsoredAsRead(MessageObject object) {
-        if (object == null) {
+        if (object == null || getMessagesController().isSponsoredDisabled()) {
             return;
         }
         if (object.isAdsGram && object.bannerData != null) {
