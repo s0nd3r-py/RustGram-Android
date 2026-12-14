@@ -1,0 +1,217 @@
+package me.s0nd3r.rustgram.design
+
+import android.content.Context
+import android.os.Build
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.Card as MiCard
+import top.yukonga.miuix.kmp.basic.NavigationBar as MiNavigationBar
+import top.yukonga.miuix.kmp.basic.Icon as MiIcon
+import top.yukonga.miuix.kmp.basic.Text as MiText
+import top.yukonga.miuix.kmp.basic.TextButton as MiButton
+import top.yukonga.miuix.kmp.basic.TextField as MiTextField
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
+import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import top.yukonga.miuix.kmp.window.WindowDialog
+
+internal fun materialColors(context: Context, dark: Boolean, dynamic: Boolean): ColorScheme {
+    if (dynamic && Build.VERSION.SDK_INT >= 31) {
+        return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    }
+    return if (dark) darkColorScheme(
+        primary = Color(0xff9ccaff), onPrimary = Color(0xff003258),
+        primaryContainer = Color(0xff104974), onPrimaryContainer = Color(0xffd1e5ff),
+        secondary = Color(0xffb7c8dc), secondaryContainer = Color(0xff38495b),
+        onSecondaryContainer = Color(0xffd4e4f9), tertiary = Color(0xff82d5c4),
+        surface = Color(0xff101418), onSurface = Color(0xffe0e3e9),
+        surfaceContainer = Color(0xff1c2025), surfaceContainerHigh = Color(0xff262b30),
+        surfaceContainerHighest = Color(0xff31363b), onSurfaceVariant = Color(0xffc1c7d0)
+    ) else lightColorScheme(
+        primary = Color(0xff166399), onPrimary = Color.White,
+        primaryContainer = Color(0xffd0e5ff), onPrimaryContainer = Color(0xff063459),
+        secondary = Color(0xff506174), secondaryContainer = Color(0xffd5e4f7),
+        onSecondaryContainer = Color(0xff132f47), tertiary = Color(0xff126b60),
+        surface = Color(0xfff8f9ff), onSurface = Color(0xff181c20),
+        surfaceContainer = Color(0xffeceef5), surfaceContainerHigh = Color(0xffe5e9f0),
+        surfaceContainerHighest = Color(0xffdfe3eb), onSurfaceVariant = Color(0xff414850)
+    )
+}
+
+private val rustType = Typography(
+    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 28.sp),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.25.sp)
+)
+private val rustShapes = Shapes(small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(28.dp))
+
+@Composable
+internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent: Color? = null,
+                         surface: Color? = null, content: @Composable () -> Unit) {
+    if (style == 1) {
+        val base = remember(dark, accent, surface) {
+            val defaults = if (dark) miDark() else miLight()
+            defaults.copy(primary = accent ?: defaults.primary, surfaceContainer = surface ?: defaults.surfaceContainer)
+        }
+        MiuixTheme(colors = base, smoothRounding = true, content = content)
+    } else {
+        MaterialTheme(colorScheme = requireNotNull(colors), typography = rustType, shapes = rustShapes, content = content)
+    }
+}
+
+internal data class Destination(val label: String, val icon: ImageVector)
+
+@Composable
+internal fun DestinationBar(style: Int, entries: List<Destination>, selected: Int, badges: Map<Int, String>,
+                            click: (Int) -> Unit, hold: (Int) -> Unit) {
+    if (style == 1) {
+        val colors = MiuixTheme.colorScheme
+        MiNavigationBar(modifier = Modifier.fillMaxSize(), defaultWindowInsetsPadding = false, color = colors.surfaceContainer) {
+            entries.forEachIndexed { index, item ->
+                val tint by animateColorAsState(if (selected == index) colors.primary else colors.onSurfaceSecondary)
+                Column(Modifier.weight(1f).fillMaxHeight().semantics { this.selected = selected == index }.combinedClickable(role = Role.Tab,
+                    onLongClick = { hold(index) }, onClick = { click(index) }),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Box {
+                        MiIcon(imageVector = item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(26.dp))
+                        badges[index]?.let { label ->
+                            MiText(label, Modifier.align(Alignment.TopEnd).offset(10.dp, (-4).dp)
+                                .background(Color(0xffe43b37), CircleShape).padding(horizontal = 5.dp),
+                                color = Color.White, fontSize = 10.sp, maxLines = 1)
+                        }
+                    }
+                    MiText(item.label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    } else {
+        NavigationBar(Modifier.fillMaxSize(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+            entries.forEachIndexed { index, item ->
+                NavigationBarItem(selected = selected == index, onClick = { click(index) },
+                    modifier = Modifier.semantics { onLongClick { hold(index); true } }
+                        .pointerInput(index) { detectTapGestures(onLongPress = { hold(index) }, onTap = { click(index) }) },
+                    icon = {
+                        BadgedBox(badge = { badges[index]?.let { Badge { Text(it) } } }) {
+                            Icon(item.icon, contentDescription = if (entries.size > 5 && selected != index) item.label else null)
+                        }
+                    }, label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    alwaysShowLabel = entries.size <= 5)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StyleSearch(style: Int, value: String, hint: String, change: (String) -> Unit) {
+    if (style == 1) {
+        MiTextField(value = value, onValueChange = change, label = hint, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp)
+    } else {
+        TextField(value = value, onValueChange = change, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(hint) }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = CircleShape,
+            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent))
+    }
+}
+
+@Composable
+internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
+    if (style == 1) {
+        MiCard(modifier = Modifier.size(56.dp), cornerRadius = 28.dp, onClick = click, showIndication = true) {
+            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                MiIcon(Icons.Default.Add, label, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+        }
+    } else {
+        FloatingActionButton(onClick = click) { Icon(Icons.Default.Edit, label) }
+    }
+}
+
+@Composable
+internal fun PreferenceToggle(style: Int, title: String, summary: String?, checked: Boolean,
+                              enabled: Boolean, change: (Boolean) -> Unit) {
+    if (style == 1) {
+        SwitchPreference(checked = checked, onCheckedChange = change, title = title, summary = summary, enabled = enabled)
+    } else {
+        ListItem(headlineContent = { Text(title) }, supportingContent = summary?.let { { Text(it) } },
+            trailingContent = { Switch(checked = checked, enabled = enabled, onCheckedChange = change) })
+    }
+}
+
+@Composable
+internal fun ChoiceList(style: Int, labels: List<String>, descriptions: List<String>?, selected: Int, choose: (Int) -> Unit) {
+    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+        itemsIndexed(labels, key = { index, _ -> index }) { index, label ->
+            val detail = descriptions?.getOrNull(index)
+            if (style == 1) {
+                RadioButtonPreference(title = label, summary = detail, selected = index == selected, onClick = { choose(index) })
+            } else {
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(index == selected, role = Role.RadioButton,
+                    onClick = { choose(index) }).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = index == selected, onClick = null)
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        if (!detail.isNullOrEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, labels: List<String>,
+                     descriptions: List<String>?, selected: Int, dismiss: () -> Unit, choose: (Int) -> Unit) {
+    val choices: @Composable () -> Unit = { ChoiceList(style, labels, descriptions, selected, choose) }
+    if (style == 1) {
+        if (sheet) WindowBottomSheet(show = true, title = title, onDismissRequest = dismiss) {
+            MiCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) { choices() }
+            MiButton(text = cancel, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), onClick = dismiss)
+        } else WindowDialog(show = true, title = title, onDismissRequest = dismiss) {
+            Column { choices(); MiButton(text = cancel, modifier = Modifier.fillMaxWidth(), onClick = dismiss) }
+        }
+    } else if (sheet) {
+        ModalBottomSheet(onDismissRequest = dismiss) {
+            Text(title, Modifier.padding(start = 24.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { choices() }
+            TextButton(onClick = dismiss, modifier = Modifier.align(Alignment.End).padding(12.dp)) { Text(cancel) }
+        }
+    } else {
+        AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = choices,
+            confirmButton = { TextButton(onClick = dismiss) { Text(cancel) } })
+    }
+}

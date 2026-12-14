@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -922,6 +924,7 @@ public class FilterTabsView extends FrameLayout {
 
     private int scrollingToChild = -1;
     private final GradientDrawable selectorDrawable;
+    private final Paint modernIndicator = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private int tabLineColorKey = Theme.key_actionBarTabLine;
     private int activeTextColorKey = Theme.key_actionBarTabActiveText;
@@ -1007,6 +1010,7 @@ public class FilterTabsView extends FrameLayout {
     public FilterTabsView(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         this.resourcesProvider = resourcesProvider;
+        InterfaceStyle.observe(this, this::invalidate);
         textCounterPaint.setTextSize(dpf2(11f));
         textCounterPaint.setTypeface(AndroidUtilities.bold());
         textPaint.setTextSize(dpf2(14f));
@@ -1608,7 +1612,7 @@ public class FilterTabsView extends FrameLayout {
                 counterVisible = tabView.tabCounterVisible;
             }
         }
-        if (CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) {
+        if (!InterfaceStyle.isModern() && CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) {
             selectorDrawable.setStroke(AndroidUtilities.dp(1), Theme.getColor(activeTextColorKey, resourcesProvider));
             selectorDrawable.setColor(ColorUtils.setAlphaComponent(Theme.getColor(tabLineColorKey), 50));
         }
@@ -1619,6 +1623,18 @@ public class FilterTabsView extends FrameLayout {
 
             final float add = additionalTabWidth / 2f;
 
+            if (InterfaceStyle.isModern()) {
+                boolean underline = InterfaceStyle.current() == 3;
+                float inset = underline ? 0 : dp(TAB_INTERNAL_PADDING) + add;
+                float bottom = underline ? height - dp(9) : height / 2f + dp(14);
+                float radius = underline ? dp(1.5f) : dp(14);
+                modernIndicator.setColor(Theme.getColor(activeTextColorKey, resourcesProvider));
+                modernIndicator.setAlpha(Math.round((underline ? 255 : 31) * listView.getAlpha()));
+                canvas.drawRoundRect(indicatorX - inset, bottom - dp(underline ? 3 : 28),
+                    indicatorX + indicatorWidth + inset, bottom, radius, radius, modernIndicator);
+                canvas.restore();
+                return;
+            }
             final int y = height / 2 - dp(14);
             selectorDrawable.setBounds((int) (indicatorX - dp(TAB_INTERNAL_PADDING) - add), y, (int) (indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add), y + dp(28));
             if (!CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) selectorDrawable.setAlpha(31);

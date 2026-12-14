@@ -15,6 +15,40 @@ permissions:
   contents: read
 
 jobs:
+  style-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/hyperos-material3'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build isolated style preview
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
+          bash gradlew -p Tools/style-preview assembleDebug --no-daemon --stacktrace
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture style previews and runtime measurements
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash Tools/style-preview/capture.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RustGram-Style-Preview
+          path: Tools/style-preview/captures/
+          if-no-files-found: error
+
   verify:
     runs-on: ubuntu-latest
     steps:

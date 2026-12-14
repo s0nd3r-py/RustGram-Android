@@ -344,6 +344,7 @@ pub fn compile_style_sheet(
     ) = match style_id {
         1 => (18.0, 18.0, 0.0, false, false, false, true, true, 0),
         2 => (16.0, 19.0, 0.5, true, true, true, false, false, 1),
+        3 => (24.0, 20.0, 1.0, false, false, false, false, false, 0),
         _ => (12.0, 17.0, 0.5, false, true, true, true, true, 1),
     };
 
@@ -479,5 +480,31 @@ pub fn compile_style_sheet(
         selector_argb,
         tab_active_argb: accent,
         tab_inactive_argb: base_preset.text_secondary_argb,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compile_style_sheet;
+
+    #[test]
+    fn theme_style_metrics_are_independent_of_palette() {
+        for dark in [false, true] {
+            let accent = 0xFF32_71AD;
+            let miuix = compile_style_sheet(1, dark, "", accent);
+            let ios = compile_style_sheet(2, dark, "", accent);
+            let material = compile_style_sheet(3, dark, "", accent);
+            assert_eq!((miuix.card_radius_dp, miuix.bubble_radius_dp), (18.0, 18.0));
+            assert!(miuix.disable_dividers && miuix.one_ui_switches);
+            assert_eq!((ios.card_radius_dp, ios.bubble_radius_dp), (16.0, 19.0));
+            assert!(ios.bar_blur_enabled && ios.center_title && ios.ios_input_field);
+            assert_eq!((material.card_radius_dp, material.bubble_radius_dp), (24.0, 20.0));
+            assert_eq!(material.divider_dp, 1.0);
+            assert!(!material.disable_dividers && !material.one_ui_switches);
+            for sheet in [miuix, material] {
+                assert!(!sheet.bar_blur_enabled && !sheet.center_title && !sheet.ios_input_field);
+                assert_eq!(sheet.accent_argb, accent);
+            }
+        }
     }
 }

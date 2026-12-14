@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -4973,6 +4975,23 @@ public class ChatActivityEnterView extends FrameLayout implements
     @Override
     protected void onDraw(Canvas canvas) {
         drawBackground(canvas, true);
+    }
+
+    public static BlurredBackgroundDrawable flatInputBackground(Theme.ResourcesProvider provider) {
+        return new BlurredBackgroundDrawable(new org.telegram.utils.glass.source.GlassSourceColor()) {
+            private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Rect body = new Rect();
+
+            @Override
+            public void draw(Canvas canvas) {
+                body.set(getBounds());
+                body.inset(dp(7), dp(7));
+                float radius = InterfaceStyle.current() == 3 ? body.height() / 2f : dp(14);
+                fill.setColor(Theme.getColor(Theme.key_chat_messagePanelBackground, provider));
+                fill.setAlpha(getAlpha());
+                canvas.drawRoundRect(body.left, body.top, body.right, body.bottom, radius, radius, fill);
+            }
+        };
     }
 
     public void drawBackground(Canvas canvas, boolean withComposeShadowDrawable) {

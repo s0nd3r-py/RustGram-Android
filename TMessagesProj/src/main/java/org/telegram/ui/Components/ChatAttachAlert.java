@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -1323,7 +1325,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
         iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
         glassEngine.addColorSource(iBlur3SourceColor, () -> getThemedColor(Theme.key_windowBackgroundWhite));
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SharedConfig.chatBlurEnabled()) {
+        if (!InterfaceStyle.isModern() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && SharedConfig.chatBlurEnabled()) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
             glassEngine.addNoiseSuppressor(scrollableViewNoiseSuppressor);
 
@@ -1832,6 +1834,31 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 return 0;
             }
 
+            private final Path sheetClip = new Path();
+            private final Paint sheetFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            private void clipModernSheet(Canvas canvas, int top, float progress) {
+                float radius = dp(InterfaceStyle.current() == 3 ? 28 : 24) * progress;
+                sheetClip.rewind();
+                sheetClip.addRoundRect(backgroundPaddingLeft, top + backgroundPaddingTop,
+                    getMeasuredWidth() - backgroundPaddingLeft, getMeasuredHeight() + radius + dp(45),
+                    radius, radius, Path.Direction.CW);
+                canvas.clipPath(sheetClip);
+            }
+
+            private void drawSheet(Canvas canvas, int top, int bottom, int color, int alpha) {
+                if (InterfaceStyle.isModern()) {
+                    sheetFill.setColor(color);
+                    sheetFill.setAlpha(alpha);
+                    canvas.drawRect(backgroundPaddingLeft, top + backgroundPaddingTop,
+                        getMeasuredWidth() - backgroundPaddingLeft, bottom, sheetFill);
+                } else {
+                    shadowDrawable.setAlpha(alpha);
+                    shadowDrawable.setBounds(0, top, getMeasuredWidth(), bottom);
+                    shadowDrawable.draw(canvas);
+                }
+            }
+
             private void drawChildBackground(Canvas canvas, View child) {
                 if (child instanceof AttachAlertLayout) {
                     canvas.save();
@@ -1886,9 +1913,8 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                     final int backgroundColor = hasCustomBackground ?
                         currentAttachLayout.getCustomBackground() :
                         getActionBarDrawableColor();
-                    shadowDrawable.setAlpha(viewAlpha);
-                    shadowDrawable.setBounds(0, top, getMeasuredWidth(), getMeasuredHeight() + dp(45) + backgroundPaddingTop);
-                    shadowDrawable.draw(canvas);
+                    if (InterfaceStyle.isModern()) clipModernSheet(canvas, top, rad);
+                    drawSheet(canvas, top, getMeasuredHeight() + dp(45) + backgroundPaddingTop, backgroundColor, viewAlpha);
                     if (actionBarType == 2) {
                         Theme.dialogs_onlineCirclePaint.setColor(backgroundColor);
                         Theme.dialogs_onlineCirclePaint.setAlpha(viewAlpha);
@@ -2004,10 +2030,9 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                         currentAttachLayout.getCustomBackground() :
                         getActionBarDrawableColor();
                     boolean drawBackground = !(currentAttachLayout == photoPreviewLayout || nextAttachLayout == photoPreviewLayout || (currentAttachLayout == photoLayout && nextAttachLayout == null));
+                    if (InterfaceStyle.isModern()) clipModernSheet(canvas, top, rad);
                     if (drawBackground) {
-                        shadowDrawable.setAlpha(viewAlpha);
-                        shadowDrawable.setBounds(0, top, getMeasuredWidth(), height);
-                        shadowDrawable.draw(canvas);
+                        drawSheet(canvas, top, height, backgroundColor, viewAlpha);
                         if (actionBarType == 2) {
                             Theme.dialogs_onlineCirclePaint.setColor(backgroundColor);
                             Theme.dialogs_onlineCirclePaint.setAlpha(viewAlpha);
@@ -2193,6 +2218,7 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
             }
         });
         containerView = sizeNotifierFrameLayout;
+        InterfaceStyle.observe(sizeNotifierFrameLayout, sizeNotifierFrameLayout::invalidate);
         containerView.setWillNotDraw(false);
         containerView.setClipChildren(false);
         containerView.setClipToPadding(false);

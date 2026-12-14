@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.AutoBackupUserAgent
 import org.telegram.messenger.KotlinFragmentsManager
@@ -62,7 +63,10 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     const val ANIMATION_CLASSIC = 0
     const val ANIMATION_SPRING = 1
     const val ANIMATION_PIXEL = 2
-    var navigationAnimation by sharedPreferences.int("CG_NavigationAnimation_v2", ANIMATION_SPRING)
+    private var savedNavigationAnimation by sharedPreferences.int("CG_NavigationAnimation_v2", ANIMATION_SPRING)
+    var navigationAnimation: Int
+        get() = if (InterfaceStyle.isModern()) ANIMATION_PIXEL else savedNavigationAnimation
+        set(value) { savedNavigationAnimation = value }
 
     var actionbarCrossfade by sharedPreferences.boolean("CG_ActionbarCrossfade", false)
     var predictiveBack by sharedPreferences.boolean("CG_PredictiveBack", true)

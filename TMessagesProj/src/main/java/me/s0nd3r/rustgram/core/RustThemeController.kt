@@ -4,9 +4,9 @@ import android.content.res.Configuration
 import android.os.Build
 import android.util.SparseIntArray
 import android.view.View
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.messenger.LiteMode
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -16,9 +16,8 @@ import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.INavigationLayout
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.LaunchActivity
+import org.telegram.utils.glass.GlassEngine
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
-import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig
-import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
 
@@ -37,16 +36,17 @@ data class PickerPresetItem(
 object RustThemeController {
 
     const val UI_STYLE_DEFAULT = CherrygramAppearanceConfig.UI_STYLE_DEFAULT
-    const val UI_STYLE_MUIUX = CherrygramAppearanceConfig.UI_STYLE_MUIUX
+    const val UI_STYLE_MIUIX = CherrygramAppearanceConfig.UI_STYLE_MIUIX
     const val UI_STYLE_AIOS = CherrygramAppearanceConfig.UI_STYLE_AIOS
+    const val UI_STYLE_MATERIAL3 = CherrygramAppearanceConfig.UI_STYLE_MATERIAL3
     const val SCHEME_AUTO_RUST = "rust_auto"
 
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
-            UI_STYLE_MUIUX -> getString(R.string.RG_UiStyle_MUIUX)
-            UI_STYLE_AIOS -> getString(R.string.RG_UiStyle_AIOS)
-            else -> getString(R.string.Default)
+            UI_STYLE_MIUIX -> getString(R.string.RG_UiStyle_MIUIX)
+            UI_STYLE_MATERIAL3 -> getString(R.string.RG_UiStyle_Material3)
+            else -> getString(R.string.RG_UiStyle_AIOS)
         }
     }
 
@@ -91,53 +91,12 @@ object RustThemeController {
 
     @JvmStatic
     fun applyUiStyle(styleId: Int, fragment: BaseFragment?) {
-        CherrygramAppearanceConfig.uiStyle = styleId
-        val sheet = RustEventDispatcher.compileStyleSheet(
-            styleId,
-            Theme.isCurrentThemeDark(),
-            CherrygramAppearanceConfig.colorSchemeId,
-            CherrygramAppearanceConfig.customAccentArgb
-        )
-        when (styleId) {
-            UI_STYLE_MUIUX -> {
-                CherrygramAppearanceConfig.centerTitle = false
-                CherrygramAppearanceConfig.oneUI_SwitchStyle = true
-                CherrygramAppearanceConfig.disableDividers = true
-                CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DISABLE
-                CherrygramChatsConfig.centerChatTitle = false
-                CherrygramChatsConfig.unreadBadgeOnBackButton = false
-                CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = false
-                CherrygramChatsConfig.iOSMessageInputField = false
-                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_PIXEL
-                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, false)
-                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, false)
-                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 18, false)
-            }
-            UI_STYLE_AIOS -> {
-                CherrygramAppearanceConfig.centerTitle = true
-                CherrygramAppearanceConfig.oneUI_SwitchStyle = false
-                CherrygramAppearanceConfig.disableDividers = false
-                CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DEFAULT
-                CherrygramChatsConfig.centerChatTitle = true
-                CherrygramChatsConfig.unreadBadgeOnBackButton = true
-                CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = true
-                CherrygramChatsConfig.iOSMessageInputField = true
-                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_SPRING
-                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true)
-                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, true)
-                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 19, false)
-            }
-            else -> {
-                CherrygramAppearanceConfig.centerTitle = true
-                CherrygramAppearanceConfig.oneUI_SwitchStyle = true
-                CherrygramAppearanceConfig.disableDividers = true
-                CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DISABLE
-                CherrygramChatsConfig.centerChatTitle = false
-                CherrygramChatsConfig.iOSMessageInputField = false
-                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, false)
-                applyBubbleRadius(17, false)
-            }
+        CherrygramAppearanceConfig.uiStyle = when (styleId) {
+            UI_STYLE_MIUIX, UI_STYLE_MATERIAL3 -> styleId
+            else -> UI_STYLE_AIOS
         }
+        InterfaceStyle.changed()
+        GlassEngine.getCurrentGlassSettings()
         val activeTheme = Theme.getActiveTheme()
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
@@ -330,20 +289,20 @@ object RustThemeController {
     @JvmStatic
     fun showUiStyleDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
         val context = fragment.context ?: return
-        val keys = ArrayList<String>().apply {
-            add(getString(R.string.Default))
-            add(getString(R.string.RG_UiStyle_MUIUX))
-            add(getString(R.string.RG_UiStyle_AIOS))
-        }
-        val values = arrayListOf(UI_STYLE_DEFAULT, UI_STYLE_MUIUX, UI_STYLE_AIOS)
-        val idx = values.indexOf(CherrygramAppearanceConfig.uiStyle).coerceAtLeast(0)
-        PopupHelper.show(keys, getString(R.string.RG_UiStyle), idx, context) { i ->
-            val selectedStyle = values[i]
+        val selected = if (InterfaceStyle.isModern()) InterfaceStyle.current() else UI_STYLE_AIOS
+        fun select(selectedStyle: Int) {
+            if (selectedStyle == selected) return
             applyUiStyle(selectedStyle, fragment)
             if (view != null) {
                 SettingsHelper.updateButtonValue(view, getUiStyleTitle(selectedStyle))
             }
             onUpdated?.run()
+        }
+        if (InterfaceStyle.isModern() && InterfaceStyle.showPicker(fragment, selected, ::select)) return
+        val values = listOf(UI_STYLE_MIUIX, UI_STYLE_AIOS, UI_STYLE_MATERIAL3)
+        val keys = values.mapTo(ArrayList(), ::getUiStyleTitle)
+        PopupHelper.show(keys, getString(R.string.RG_UiStyle), values.indexOf(selected), context) { i ->
+            select(values[i])
         }
     }
 
@@ -364,10 +323,14 @@ object RustThemeController {
 
     @JvmStatic
     fun applyActiveColorSchemeToSparseArray(colors: SparseIntArray) {
+        val dark = Theme.isCurrentThemeDark()
+        applyRustPalette(colors, dark)
+        if (InterfaceStyle.isModern()) InterfaceStyle.applyColors(colors, dark)
+    }
+
+    private fun applyRustPalette(colors: SparseIntArray, currentDark: Boolean) {
         val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
-        val uiStyle = CherrygramAppearanceConfig.uiStyle
         val customAccent = CherrygramAppearanceConfig.customAccentArgb
-        val currentDark = Theme.isCurrentThemeDark()
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             if (currentDark) "oled_black" else "catppuccin_latte"
         } else {
@@ -384,8 +347,10 @@ object RustThemeController {
         } else {
             currentDark
         }
+        // Explicit schemes and accents retain the same palette across interface styles.
+        val explicitPalette = customAccent != 0 || (rawPresetId.isNotEmpty() && rawPresetId != SCHEME_AUTO_RUST)
         val sheet = RustEventDispatcher.compileStyleSheet(
-            uiStyle,
+            if (explicitPalette) UI_STYLE_AIOS else InterfaceStyle.current(),
             effectiveDark,
             presetId,
             customAccent

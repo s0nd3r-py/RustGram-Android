@@ -5,6 +5,7 @@ import java.time.format.DateTimeFormatter
 
 apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 apply plugin: 'org.telegram.build-plugin'
 apply plugin: 'idea'
 
@@ -71,6 +72,12 @@ static def getCurrentDate() {
 }
 
 dependencies {
+    implementation 'androidx.compose.ui:ui:1.10.5'
+    implementation 'androidx.compose.foundation:foundation:1.10.5'
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    implementation 'androidx.compose.material:material-icons-core:1.7.8'
+    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.0'
+    implementation 'top.yukonga.miuix.kmp:miuix-preference:0.9.0'
     implementation project(':miniapp_contract')
     implementation project(':bot_contract')
     implementation 'org.mozilla:rhino:1.7.15'
@@ -184,6 +191,7 @@ android {
 
     // IWidgetEngine: the widget engine's isolated process (WidgetEngineService).
     buildFeatures {
+        compose true
         aidl true
     }
 

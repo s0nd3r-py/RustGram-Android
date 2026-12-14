@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.3.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.3.21'
+}
+
+def sharedSource = layout.buildDirectory.dir('generated/styleKit')
+def copyStyleKit = tasks.register('copyStyleKit', Sync) {
+    from '../../TMessagesProj/src/main/java/me/s0nd3r/rustgram/design/StyleKit.kt'
+    into sharedSource
+}
+
+android {
+    namespace 'me.s0nd3r.rustgram.stylepreview'
+    compileSdk 36
+    defaultConfig {
+        minSdk 26
+        targetSdk 36
+    }
+    buildFeatures { compose true }
+    sourceSets.debug.java.srcDir sharedSource
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType('release')) { it.enable = false }
+}
+
+tasks.named('preBuild').configure { dependsOn copyStyleKit }
+
+dependencies {
+    implementation 'androidx.activity:activity-compose:1.12.4'
+    implementation 'androidx.compose.ui:ui:1.10.5'
+    implementation 'androidx.compose.foundation:foundation:1.10.5'
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    implementation 'androidx.compose.material:material-icons-core:1.7.8'
+    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.0'
+    implementation 'top.yukonga.miuix.kmp:miuix-preference:0.9.0'
+}

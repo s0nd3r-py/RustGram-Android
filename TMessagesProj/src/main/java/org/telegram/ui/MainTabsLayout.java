@@ -440,6 +440,13 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         this.onTabScrubListener = listener;
     }
 
+    void performTabStationaryLongPress(int index) {
+        View tab = getChildAt(index);
+        if (tab != null && onTabScrubListener != null) {
+            onTabScrubListener.onTabStationaryLongPress(index, tab);
+        }
+    }
+
     private float longPressStartX;
     private boolean hasDraggedInLongPress;
     private boolean childTouchCancelledForLongPress;
