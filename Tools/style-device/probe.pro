@@ -5,6 +5,7 @@
 -keep class org.telegram.ui.ActionBar.BaseFragment { boolean finishFragment(boolean); *** getFragmentView(); }
 -keep interface org.telegram.ui.ActionBar.INavigationLayout
 -keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider
+-keep class org.telegram.ui.ActionBar.Theme { public static void createChatResources(android.content.Context, boolean); }
 -keep class org.telegram.ui.SettingsActivity { <init>(); }
 -keep class org.telegram.ui.ContactsActivity { <init>(android.os.Bundle); void setInitialSearchString(...); }
 -keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); }

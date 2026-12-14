@@ -13,13 +13,13 @@ jobs:
         with:
           name: RustGram-Release-APK
           path: device-app
-          run-id: 49353519012
+          run-id: 49358904556
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: RustGram-Style-Instrumentation
           path: device-probe
-          run-id: 49353519012
+          run-id: 49358904556
           github-token: ${{ github.token }}
       - name: Enable KVM
         run: |
