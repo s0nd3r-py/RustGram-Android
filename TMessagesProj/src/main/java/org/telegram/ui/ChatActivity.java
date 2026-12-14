@@ -8,6 +8,8 @@
 
 package org.telegram.ui;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.lerp;
 import static org.telegram.messenger.LocaleController.formatPluralStringComma;
@@ -4995,8 +4997,20 @@ public class ChatActivity extends BaseFragment implements
         chatInputViewsContainer = new ChatInputViewsContainer(context);
         chatInputViewsContainer.setClipChildren(false);
         chatInputViewsContainer.setWindowInsetsProvider(windowInsetsStateHolder);
-        chatInputViewsContainer.setInputIslandBubbleDrawable(
-            glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider));
+        final ChatInputViewsContainer inputContainer = chatInputViewsContainer;
+        final BlurredBackgroundDrawable originalInput = glassBackgroundDrawableFactory.create(inputContainer, blurredBackgroundColorProvider);
+        InterfaceStyle.observe(inputContainer, new Runnable() {
+            private BlurredBackgroundDrawable flatInput;
+
+            @Override
+            public void run() {
+                if (InterfaceStyle.isModern() && flatInput == null) {
+                    flatInput = ChatActivityEnterView.flatInputBackground(themeDelegate);
+                }
+                inputContainer.setInputIslandBubbleDrawable(InterfaceStyle.isModern() ? flatInput : originalInput);
+                inputContainer.invalidate();
+            }
+        });
         chatInputViewsContainer.setUnderKeyboardBackgroundDrawable(
             glassBackgroundDrawableFactoryFrosted.create(chatInputViewsContainer, blurredBackgroundColorProvider));
 
@@ -6309,7 +6323,7 @@ public class ChatActivity extends BaseFragment implements
                                     cell.getPivotX(), (cell.getHeight() >> 1)
                                 );
                             }
-                            cell.drawBackgroundInternal(canvas, true);
+                            drawCellBackground(canvas, cell);
                             canvas.restore();
                         }
                     } else if (child instanceof ChatActionCell) {
@@ -6463,6 +6477,21 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (child instanceof ChatMessageCell && InterfaceStyle.isModern()) {
+                    MessageObject message = ((ChatMessageCell) child).getMessageObject();
+                    if (message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false)) {
+                        Integer previous = MessageDrawable.pushTextStyle(InterfaceStyle.current());
+                        try {
+                            return drawChatChild(canvas, child, drawingTime);
+                        } finally {
+                            MessageDrawable.popTextStyle(previous);
+                        }
+                    }
+                }
+                return drawChatChild(canvas, child, drawingTime);
+            }
+
+            private boolean drawChatChild(Canvas canvas, View child, long drawingTime) {
                 if (isSkeletonVisible()) {
                     invalidated = false;
                     invalidate();
@@ -6955,6 +6984,7 @@ public class ChatActivity extends BaseFragment implements
         chatListView.setTag(1);
         chatListView.setVerticalScrollBarEnabled(!SharedConfig.chatBlurEnabled());
         chatListView.setAdapter(chatAdapter = new ChatActivityAdapter(context));
+        InterfaceStyle.observe(chatListView, chatListView::invalidateViews);
         chatListView.setClipToPadding(false);
         if (ChatObject.isMonoForum(currentChat) || ChatObject.areTabsEnabled(currentChat)) {
             chatListView.setClipChildren(false);
@@ -18741,7 +18771,7 @@ public class ChatActivity extends BaseFragment implements
                         if (cell.drawBackgroundInParent()) {
                             blurCanvas.save();
                             blurCanvas.translate(0, cell.starsPriceTopPadding);
-                            cell.drawBackgroundInternal(blurCanvas, true);
+                            drawCellBackground(blurCanvas, cell);
                             blurCanvas.restore();
                         }
                         blurCanvas.restore();
@@ -19452,7 +19482,7 @@ public class ChatActivity extends BaseFragment implements
                             if (cell != null && scrimGroup == null && cell.drawBackgroundInParent()) {
                                 canvas.save();
                                 canvas.translate(0, cell.getPaddingTop());
-                                cell.drawBackgroundInternal(canvas, true);
+                                drawCellBackground(canvas, cell);
                                 canvas.restore();
                             }
                             if (cell != null && scrimGroup == null) {
@@ -48709,6 +48739,20 @@ public class ChatActivity extends BaseFragment implements
 
 
     /* */
+
+    private void drawCellBackground(Canvas canvas, ChatMessageCell cell) {
+        MessageObject message = cell.getMessageObject();
+        if (InterfaceStyle.isModern() && message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false)) {
+            Integer previous = MessageDrawable.pushTextStyle(InterfaceStyle.current());
+            try {
+                cell.drawBackgroundInternal(canvas, true);
+            } finally {
+                MessageDrawable.popTextStyle(previous);
+            }
+        } else {
+            cell.drawBackgroundInternal(canvas, true);
+        }
+    }
 
     private float calculateInputIslandHeight(boolean target) {
         final float enterViewIslandHeight = Math.max(

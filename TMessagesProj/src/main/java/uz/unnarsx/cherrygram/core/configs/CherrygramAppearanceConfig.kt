@@ -12,6 +12,7 @@ package uz.unnarsx.cherrygram.core.configs
 import android.app.Activity
 import android.content.SharedPreferences
 import org.telegram.messenger.AccountInstance
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
@@ -80,7 +81,10 @@ object CherrygramAppearanceConfig {
     }
 
     /** Header start */
-    var centerTitle by sharedPreferences.boolean("AP_CenterTitle", true)
+    private var savedCenterTitle by sharedPreferences.boolean("AP_CenterTitle", true)
+    var centerTitle: Boolean
+        get() = !InterfaceStyle.isMiuix() && savedCenterTitle
+        set(value) { savedCenterTitle = value }
     var hideSearchFiled by sharedPreferences.boolean("AP_HideSearchField", true)
     var drawSnowInActionBar by sharedPreferences.boolean("AP_DrawSnowInActionBar_v2", true)
     /** Header finish */
@@ -110,19 +114,39 @@ object CherrygramAppearanceConfig {
         }
     }
 
-    var oneUI_SwitchStyle by sharedPreferences.boolean("AP_OneUI_SwitchStyle_v2", false)
-    var disableDividers by sharedPreferences.boolean("AP_DisableDividers_v2", false)
+    private var savedSwitchStyle by sharedPreferences.boolean("AP_OneUI_SwitchStyle_v2", false)
+    var oneUI_SwitchStyle: Boolean
+        get() = when (InterfaceStyle.current()) {
+            UI_STYLE_MIUIX -> true
+            UI_STYLE_MATERIAL3 -> false
+            else -> savedSwitchStyle
+        }
+        set(value) { savedSwitchStyle = value }
+    private var savedDisableDividers by sharedPreferences.boolean("AP_DisableDividers_v2", false)
+    var disableDividers: Boolean
+        get() = when (InterfaceStyle.current()) {
+            UI_STYLE_MIUIX -> true
+            UI_STYLE_MATERIAL3 -> false
+            else -> savedDisableDividers
+        }
+        set(value) { savedDisableDividers = value }
 
     const val GLARE_EFFECTS_DISABLE = 0
     const val GLARE_EFFECTS_DEFAULT = 1
     const val GLARE_EFFECTS_STROKE = 2
-    var glareEffectsType by sharedPreferences.int("AP_GlareEffect", GLARE_EFFECTS_DEFAULT)
+    private var savedGlareEffectsType by sharedPreferences.int("AP_GlareEffect", GLARE_EFFECTS_DEFAULT)
+    var glareEffectsType: Int
+        get() = if (InterfaceStyle.isModern()) GLARE_EFFECTS_DISABLE else savedGlareEffectsType
+        set(value) { savedGlareEffectsType = value }
 
     const val UI_STYLE_DEFAULT = 0
-    const val UI_STYLE_MUIUX = 1
+    const val UI_STYLE_MIUIX = 1
     const val UI_STYLE_AIOS = 2
+    const val UI_STYLE_MATERIAL3 = 3
     var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
     var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId_v2", "rust_auto")
+    // Material-specific alternative to wallpaper colors. Never replace another style's preset ID.
+    var materialMint by sharedPreferences.boolean("RG_MaterialMint", false)
     var customAccentArgb by sharedPreferences.int("RG_CustomAccentArgb_v1", 0)
     var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")

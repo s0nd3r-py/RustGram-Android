@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.KotlinFragmentsManager
 import org.telegram.messenger.MessageObject
@@ -34,10 +35,19 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     private val sharedPreferences: SharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
 
     /** Appearance start */
-    var centerChatTitle by sharedPreferences.boolean("AP_CenterChatTitle_v2", true)
+    private var savedCenterChatTitle by sharedPreferences.boolean("AP_CenterChatTitle_v2", true)
+    var centerChatTitle: Boolean
+        get() = !InterfaceStyle.isMiuix() && savedCenterChatTitle
+        set(value) { savedCenterChatTitle = value }
     var centerChatTitle_AdaptiveWidth by sharedPreferences.boolean("AP_CenterChatTitle_AdaptiveWidth_v2", true)
-    var unreadBadgeOnBackButton by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton", centerChatTitle)
-    var unreadBadgeOnBackButton_iOS by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton_iOS", centerChatTitle)
+    private var savedUnreadBadge by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton", savedCenterChatTitle)
+    var unreadBadgeOnBackButton: Boolean
+        get() = !InterfaceStyle.isMiuix() && savedUnreadBadge
+        set(value) { savedUnreadBadge = value }
+    private var savedIosUnreadBadge by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton_iOS", savedCenterChatTitle)
+    var unreadBadgeOnBackButton_iOS: Boolean
+        get() = !InterfaceStyle.isMiuix() && savedIosUnreadBadge
+        set(value) { savedIosUnreadBadge = value }
 
     /** Chat shortcuts start */
     var shortcut_JumpToBegin by sharedPreferences.boolean("CP_Shortcut_JumpToBegin", true)
@@ -58,7 +68,10 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     var customWallpapers by sharedPreferences.boolean("CP_CustomWallpapers", true)
     var drawSnowInChat by sharedPreferences.boolean("AP_DrawSnowInChat_v2", true)
     var discussInsteadOfMute by sharedPreferences.boolean("CP_DiscussInsteadOfMute", true)
-    var iOSMessageInputField by sharedPreferences.boolean("CP_iOSMessageInputField", true)
+    private var savedIosInputField by sharedPreferences.boolean("CP_iOSMessageInputField", true)
+    var iOSMessageInputField: Boolean
+        get() = !InterfaceStyle.isMiuix() && savedIosInputField
+        set(value) { savedIosInputField = value }
     var hideSendAsChannel by sharedPreferences.boolean("CP_HideSendAsChannel", false)
     var hideMuteUnmuteButton by sharedPreferences.boolean("CP_HideMuteUnmuteButton", false)
     var slider_RecentEmojisAmplifier by sharedPreferences.int("CP_Slider_RecentEmojisAmplifier", 45)

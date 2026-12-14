@@ -1,0 +1,27 @@
+
+# Appended only in the manual disposable-key build. No probe bytecode in the app.
+-keep class me.s0nd3r.rustgram.core.RustThemeController { public static void applyUiStyle(...); public static void showUiStyleDialog(...); }
+-keep class org.telegram.ui.LaunchActivity { *** getLastFragment(); *** getActionBarLayout(); boolean presentFragment(...); }
+-keep class org.telegram.ui.ActionBar.BaseFragment { boolean finishFragment(boolean); *** getFragmentView(); }
+-keep interface org.telegram.ui.ActionBar.INavigationLayout
+-keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider
+-keep class org.telegram.ui.ActionBar.Theme { public static void createChatResources(android.content.Context, boolean); }
+-keep class org.telegram.ui.SettingsActivity { <init>(); }
+-keep class org.telegram.ui.ContactsActivity { <init>(android.os.Bundle); void setInitialSearchString(...); }
+-keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); }
+-keep class uz.unnarsx.cherrygram.preferences.AppearancePreferencesEntry { <init>(); }
+-keep class org.telegram.ui.DialogsActivity
+-keep class org.telegram.ui.Cells.DialogCell { <init>(...); void setDialog(...); }
+-keep class org.telegram.ui.Cells.DialogCell$CustomDialog { <init>(); <fields>; }
+-keep class org.telegram.ui.Cells.ThemePreviewMessagesCell { <init>(...); }
+-keep class org.telegram.ui.Cells.ChatMessageCell
+-keep class uz.unnarsx.cherrygram.preferences.cells.ChatInputPreviewView { <init>(...); }
+-keep class org.telegram.ui.Components.ChatActivityEnterView { void setFieldText(...); *** getFieldText(); *** getEditField(); void onDestroy(); }
+-keep class me.s0nd3r.rustgram.design.InterfaceStyle { public static int current(); }
+-keep class uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig { public static *** INSTANCE; public boolean getCenterChatTitle(); public boolean getIOSMessageInputField(); public boolean getUnreadBadgeOnBackButton(); public boolean getUnreadBadgeOnBackButton_iOS(); }
+-keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { public static *** INSTANCE; public int getNavigationAnimation(); }
+-keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); }
+-keep class org.telegram.messenger.ContactsController { *** getInstance(int); *** contacts; *** contactsDict; *** usersSectionsDict; *** sortedUsersSectionsArray; }
+-keep class org.telegram.tgnet.TLRPC$User { long id; java.lang.String first_name; java.lang.String last_name; boolean contact; }
+-keep class org.telegram.tgnet.TLRPC$TL_user { <init>(); }
+-keep class org.telegram.tgnet.TLRPC$TL_contact { <init>(); long user_id; }

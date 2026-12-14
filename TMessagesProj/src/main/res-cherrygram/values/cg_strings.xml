@@ -550,7 +550,9 @@
     <string name="RG_AutoUpdateComponents">Auto-update app components</string>
     <string name="RG_AutoUpdateComponents_Desc">Automatically check and update badges, lists, filters and app modules in background.</string>
     <string name="RG_UiStyle">Interface Style</string>
-    <string name="RG_UiStyle_MUIUX">MUIUX (HyperOS)</string>
+    <string name="RG_UiStyle_MIUIX">MIUIX (HyperOS)</string>
+    <string name="RG_UiStyle_Material3">Material You</string>
+    <string name="RG_MaterialMint">Mint</string>
     <string name="RG_UiStyle_AIOS">iOS (Liquid Glass)</string>
     <string name="RG_ColorScheme">Color Scheme</string>
     <string name="RG_ColorScheme_Desc">Warm Rust accent with OLED Black, Tokyo Night, Catppuccin, Dracula, Nord, Gruvbox &amp; Light themes.</string>

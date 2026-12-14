@@ -4876,6 +4876,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         floatingButton3 = new FragmentFloatingButton(context, resourceProvider);
         contentView.addView(floatingButton3, FragmentFloatingButton.createDefaultLayoutParams());
+        if (initialDialogsType != DIALOGS_TYPE_WIDGET) floatingButton3.useMessageAction();
         floatingButton3.setOnClickListener(v -> {
             if (parentLayout != null && parentLayout.isInPreviewMode()) {
                 finishPreviewFragment();
@@ -5551,7 +5552,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             avatarContainer.setOccupyStatusBar(false);
             avatarContainer.setLeftPadding(dp(10));
             actionBar.addView(avatarContainer, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 0, 0, 40, 0));
-            floatingButton3.imageView.setVisibility(View.INVISIBLE);
+            floatingButton3.setPreviewMode(true);
             actionBar.setOccupyStatusBar(false);
             ThemeBind.backgroundColor(actionBar, Theme.key_windowBackgroundWhite, getResourceProvider());
             if (fragmentContextViewWrapper != null) {
@@ -7642,7 +7643,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             actionBar.removeView(avatarContainer);
             avatarContainer = null;
             updateFilterTabs(false, false);
-            floatingButton3.imageView.setVisibility(View.VISIBLE);
+            floatingButton3.setPreviewMode(false);
             if (topPanelLayout != null) {
                 if (fragmentContextViewWrapper != null) {
                     topPanelLayout.addView(fragmentContextViewWrapper);

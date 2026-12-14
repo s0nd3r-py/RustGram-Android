@@ -541,7 +541,9 @@
     <string name="RG_AutoUpdateComponents">Автообновление компонентов приложения</string>
     <string name="RG_AutoUpdateComponents_Desc">Автоматически проверять и обновлять компоненты, списки и модули приложения в фоне.</string>
     <string name="RG_UiStyle">Стиль UI</string>
-    <string name="RG_UiStyle_MUIUX">MUIUX (HyperOS)</string>
+    <string name="RG_UiStyle_MIUIX">MIUIX (HyperOS)</string>
+    <string name="RG_UiStyle_Material3">Material You</string>
+    <string name="RG_MaterialMint">Мята</string>
     <string name="RG_UiStyle_AIOS">iOS (Liquid Glass)</string>
     <string name="RG_ColorScheme">Палитра темы</string>
     <string name="RG_ColorScheme_Desc">Оранжевый акцент Rust, OLED Black, Tokyo Night, Catppuccin, Dracula и светлые темы.</string>

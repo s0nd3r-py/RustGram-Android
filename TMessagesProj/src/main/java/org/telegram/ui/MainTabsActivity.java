@@ -99,6 +99,8 @@ import java.util.HashSet;
 import java.util.Collections;
 import java.util.List;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.StyleNavigation;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import uz.unnarsx.cherrygram.chats.CGChatMenuInjector;
@@ -143,6 +145,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private UpdateLayoutWrapper updateLayoutWrapper;
     private FrameLayout tabsViewWrapper;
     private MainTabsLayout tabsView;
+    private StyleNavigation styleNavigation;
     private BlurredBackgroundDrawable tabsViewBackground;
     private View fadeView;
 
@@ -363,11 +366,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             if (hasPermission) {
                 MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts2", true).apply();
             }
-            if (UserConfig.getInstance(currentAccount).syncContacts && !ContactsController.hasContactsPermission()) {
-                tabs[contactsPos].setCounter("!", true, true);
-            } else {
-                tabs[contactsPos].setCounter(null, true, true);
-            }
+            String badge = UserConfig.getInstance(currentAccount).syncContacts && !hasPermission ? "!" : null;
+            tabs[contactsPos].setCounter(badge, true, styleNavigation == null);
+            if (styleNavigation != null) styleNavigation.badge(contactsPos, badge);
         }
     }
 
@@ -404,6 +405,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
         appliedTabTypes = newTabTypes;
 
+        styleNavigation = null;
         tabsContainer = null;
         searchButton = null;
         searchButtonBackground = null;
@@ -542,7 +544,58 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         updateLayout();
         checkUnreadCount(false);
+        final View root = contentView;
+        InterfaceStyle.observe(root, () -> {
+            if (root == fragmentView && root == contentView) updateNavigationStyle();
+        });
         return contentView;
+    }
+
+    @Override
+    public void clearViews() {
+        super.clearViews();
+        if (styleNavigation != null) {
+            AndroidUtilities.removeFromParent(styleNavigation.getView());
+            styleNavigation = null;
+        }
+    }
+
+    private void updateNavigationStyle() {
+        viewPager.setPixelManualScroll(CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_PIXEL);
+        // Material You skins the existing pager, scrub gestures and separate search target.
+        if (InterfaceStyle.isMiuix()) {
+            if (styleNavigation == null) {
+                List<MainTabsManager.TabType> types = new ArrayList<>(getTabTypes());
+                if (searchButton != null) types.add(MainTabsManager.TabType.SEARCH);
+                styleNavigation = new StyleNavigation(contentView.getContext(), types, index -> {
+                    if (index >= 0 && index < tabs.length) tabs[index].performClick();
+                    else if (index == tabs.length && searchButton != null) searchButton.performClick();
+                }, index -> {
+                    if (index == tabs.length && searchButton != null) searchButton.performLongClick();
+                    else tabsView.performTabStationaryLongPress(index);
+                });
+                // Release page captures once, even for pages without a measured view.
+                if (iBlur3SourceTabGlass != null) {
+                    for (int i = 0; i < fragmentsArr.size(); i++) {
+                        BaseFragment fragment = fragmentsArr.valueAt(i).fragment;
+                        if (fragment instanceof TabFragmentDelegate) fragment.setParentGlass(null, null);
+                    }
+                }
+                contentView.addView(styleNavigation.getView(), contentView.indexOfChild(updateLayoutWrapper),
+                        LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
+                styleNavigation.select(viewPager.getCurrentPosition());
+                checkUnreadCount(false);
+                checkContactsTabBadge();
+            }
+        } else if (styleNavigation != null) {
+            contentView.removeView(styleNavigation.getView());
+            styleNavigation = null;
+            setGestureSelectedOverride(0, false);
+            selectTab(viewPager.getCurrentPosition(), false);
+            blur3_onFragmentGlassCaptured();
+        }
+        checkUi_tabsPosition();
+        checkUi_fadeView();
     }
 
     private void checkUnreadCount(boolean animated) {
@@ -562,12 +615,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         int chatsPos = getTabPosition(MainTabsManager.TabType.CHATS);
         if (chatsPos != -1 && tabsView != null && tabs.length > chatsPos && tabs[chatsPos] != null) {
-            if (unreadCount > 0) {
-                String unreadCountFmt = LocaleController.formatNumber(unreadCount, ',');
-                tabs[chatsPos].setCounter(unreadCountFmt, false, animated);
-            } else {
-                tabs[chatsPos].setCounter(null, false, animated);
-            }
+            String badge = unreadCount > 0 ? LocaleController.formatNumber(unreadCount, ',') : null;
+            tabs[chatsPos].setCounter(badge, false, animated && styleNavigation == null);
+            if (styleNavigation != null) styleNavigation.badge(chatsPos, badge);
         }
 
     }
@@ -1300,7 +1350,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         fadeView.setAlpha(alpha);
         fadeView.setTranslationY(isProfile * dp(48));
-        fadeView.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
+        fadeView.setVisibility(styleNavigation == null && alpha > 0 ? View.VISIBLE : View.GONE);
     }
 
     private void checkUi_tabsPosition() {
@@ -1314,7 +1364,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final int hiddenY = normalY + dp(40);
 
         final float factor = animatorTabsVisible.getFloatValue();
-        final float scale = lerp(0.85f, 1f, factor);
+        if (styleNavigation != null) {
+            // Keep the glass tabs laid out as anchors for the original long-press menus.
+            finalTabsView.setVisibility(View.INVISIBLE);
+            finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
+            finalTabsView = styleNavigation.getView();
+            finalTabsView.setPadding(insetLeft, 0, insetRight, 0);
+        }
 
         finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
         finalTabsView.setClickable(factor > 0.9f);
@@ -1451,6 +1507,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private final Runnable onFragmentGlassCaptured = this::blur3_onFragmentGlassCaptured;
 
     private void blur3_onFragmentGlassCaptured() {
+        if (styleNavigation != null || fragmentView == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabGlass != null) {
             iBlur3SourceTabGlass.invalidateRenderer();
             iBlur3SourceTabFrosted.invalidateRenderer();
@@ -1460,7 +1517,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /** The tabs go to the capture of the page under them: the full width, the place of the shown tabs whatever they do. */
     private void blur3_updateFragmentsGlass() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
+        if (styleNavigation != null || fragmentView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
             return;
         }
 
@@ -1484,6 +1541,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void blur3_invalidateBlur() {
+        if (styleNavigation != null) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || fragmentView == null) {
             return;
         }
@@ -1708,10 +1766,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     public void selectTab(int position, boolean animated) {
+        animated = animated && styleNavigation == null;
         if (tabsView != null && position >= 0 && position < tabs.length) {
             // The layout owns the shared selection pill as well as the tab
             // colors. Updating only the children leaves the pill on the old tab.
             tabsView.setTabSelected(tabs[position], animated);
+            if (styleNavigation != null) styleNavigation.select(position);
         } else {
             for (int a = 0; a < tabs.length; a++) {
                 tabs[a].setSelected(a == position, animated);
@@ -1720,6 +1780,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     public void setGestureSelectedOverride(float value, boolean allow) {
+        if (styleNavigation != null) return;
         for (int a = 0; a < tabs.length; a++) {
             final float visibility = Math.max(0, 1f - Math.abs(a - value));
             tabs[a].setGestureSelectedOverride(visibility, allow);

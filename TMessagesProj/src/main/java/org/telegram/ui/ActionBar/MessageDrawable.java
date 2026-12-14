@@ -31,6 +31,27 @@ import java.util.Arrays;
 
 public class MessageDrawable extends Drawable {
 
+    // Pinned plain text shares TYPE_MEDIA with photos. Scope the override to the cell draw.
+    private static final ThreadLocal<Integer> textStyle = new ThreadLocal<>();
+    private final float[] textRadii = new float[8];
+
+    public static Integer pushTextStyle(int style) {
+        Integer previous = textStyle.get();
+        textStyle.set(style);
+        return previous;
+    }
+
+    public static void popTextStyle(Integer previous) {
+        textStyle.set(previous);
+    }
+
+    private int textGeometry() {
+        Integer style = textStyle.get();
+        if (style == null || (style != 1 && style != 3) || currentType == TYPE_PREVIEW || themePreview
+                || overrideRoundRadius != 0 || overrideRounding > 0) return 0;
+        return style << 5 | (currentType == TYPE_MEDIA ? 16 : 0) | (isOut ? 8 : 0) | (isTopNear ? 4 : 0) | (isBottomNear ? 2 : 0) | (botButtonsBottom ? 1 : 0);
+    }
+
     private Shader gradientShader;
     private int currentBackgroundHeight;
     public Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -348,6 +369,7 @@ public class MessageDrawable extends Drawable {
     }
 
     public Drawable getBackgroundDrawable() {
+        if (textGeometry() != 0) return null;
         int newRad;
         if (overrideRoundRadius != 0) {
             newRad = overrideRoundRadius;
@@ -472,6 +494,7 @@ public class MessageDrawable extends Drawable {
     }
 
     public Drawable getShadowDrawable() {
+        if (textGeometry() != 0) return null;
         if (isCrossfadeBackground || isCompact()) {
             return null;
         }
@@ -588,7 +611,8 @@ public class MessageDrawable extends Drawable {
             return;
         }
         Rect bounds = getBounds();
-        if (paintToUse == null && paint.getStyle() == Paint.Style.FILL && gradientShader == null && overrideRoundRadius == 0 && overrideRounding <= 0) {
+        // Draw the live path for modern text so shared media nine-patches stay untouched.
+        if (paintToUse == null && paint.getStyle() == Paint.Style.FILL && gradientShader == null && overrideRoundRadius == 0 && overrideRounding <= 0 && textGeometry() == 0) {
             Drawable background = getBackgroundDrawable();
             if (background != null) {
                 background.setBounds(bounds);
@@ -637,7 +661,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, textGeometry());
         } else {
             path = this.path;
             invalidatePath = true;
@@ -690,7 +714,7 @@ public class MessageDrawable extends Drawable {
         boolean invalidatePath;
         if (pathDrawCacheParams != null) {
             path = pathDrawCacheParams.path;
-            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop);
+            invalidatePath = pathDrawCacheParams.invalidatePath(bounds, drawFullBottom, drawFullTop, textGeometry());
         } else {
             path = this.path;
             invalidatePath = true;
@@ -703,6 +727,20 @@ public class MessageDrawable extends Drawable {
 
     private void generatePath(Path path, Rect bounds, int padding, int rad, int smallRad, int nearRad, int top, boolean drawFullBottom, boolean drawFullTop, boolean customPaint) {
         path.rewind();
+        int geometry = textGeometry();
+        if (geometry != 0) {
+            float normal = dp((geometry >> 5) == 3 ? 20 : 16);
+            float tight = dp(4);
+            textRadii[0] = textRadii[1] = !isOut && isTopNear ? tight : normal;
+            textRadii[2] = textRadii[3] = isOut && isTopNear ? tight : normal;
+            textRadii[4] = textRadii[5] = botButtonsBottom || (isOut && isBottomNear) ? tight : normal;
+            textRadii[6] = textRadii[7] = botButtonsBottom || (!isOut && isBottomNear) ? tight : normal;
+            int side = currentType == TYPE_TEXT ? dp(8) : padding;
+            rect.set(bounds.left + (isOut ? padding : side), bounds.top + padding,
+                bounds.right - (isOut ? side : padding), bounds.bottom - padding);
+            path.addRoundRect(rect, textRadii, Path.Direction.CW);
+            return;
+        }
         int heightHalf = (bounds.height() - padding) >> 1;
         if (rad > heightHalf) {
             rad = heightHalf;
@@ -844,7 +882,7 @@ public class MessageDrawable extends Drawable {
                 selectedPaint.setAlpha((int) (Color.alpha(getColor(Theme.key_chat_outBubbleGradientSelectedOverlay)) * (alpha / 255.0f)));
             }
         }
-        if (gradientShader == null) {
+        if (gradientShader == null && textGeometry() == 0) {
             Drawable background = getBackgroundDrawable();
             if (background.getAlpha() != alpha) {
                 background.setAlpha(alpha);
@@ -893,8 +931,15 @@ public class MessageDrawable extends Drawable {
         boolean lastDrawFullTop;
         boolean lastDrawFullBottom;
 
+        private int lastGeometry;
+
         public boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop) {
-            boolean invalidate = lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom;
+            return invalidatePath(bounds, drawFullBottom, drawFullTop, 0);
+        }
+
+        private boolean invalidatePath(Rect bounds, boolean drawFullBottom, boolean drawFullTop, int geometry) {
+            boolean invalidate = geometry != lastGeometry || lastRect.isEmpty() || lastRect.top != bounds.top || lastRect.bottom != bounds.bottom || lastRect.right != bounds.right || lastRect.left != bounds.left || lastDrawFullTop != drawFullTop || lastDrawFullBottom != drawFullBottom || !drawFullTop || !drawFullBottom;
+            lastGeometry = geometry;
             lastDrawFullTop = drawFullTop;
             lastDrawFullBottom = drawFullBottom;
             lastRect.set(bounds);

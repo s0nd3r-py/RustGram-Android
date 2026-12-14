@@ -1,0 +1,471 @@
+package me.s0nd3r.rustgram.styledevice;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+/** Runs in the installed target process. Only the instrumentation APK contains fixtures. */
+public final class StyleProbe extends Instrumentation {
+    private static final String UI = "org.telegram.ui.";
+    private static final String PREFS = "uz.unnarsx.cherrygram.preferences.";
+    private static final String TL = "org.telegram.tgnet.TLRPC$";
+    private static final String DRAFT = "Meet at the station at six?";
+    private static final String STYLE = "RG_UiStyle_v2";
+    private static final String[] USER_KEYS = {
+            "AP_CenterTitle", "AP_OneUI_SwitchStyle_v2", "AP_DisableDividers_v2", "AP_GlareEffect",
+            "AP_CenterChatTitle_v2", "AP_CenterChatTitle_AdaptiveWidth_v2", "CP_iOSMessageInputField",
+            "CP_UnreadBadgeOnBackButton", "CP_UnreadBadgeOnBackButton_iOS", "CG_NavigationAnimation_v2",
+            "AP_ShowMainTabs", "AP_MainTabsPosition_New", "AP_ShowMainTabsTitle", "AP_FoldersAtBottom",
+            "useThreeLinesLayout", "lite_mode6", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
+            "CP_BlurMessageMenuBackground", "CP_MsgMenuNativeBlur1", "bubbleRadius", "fons_size", "AP_Icon_Replacements1",
+            "RG_ColorSchemeId_v2", "RG_CustomAccentArgb_v1", "RG_CustomFont_v2", "RG_EmojiPack",
+            "RG_AvatarShape_v2", "RG_MotionBlurType", "RG_MotionBlurIntensity"
+    };
+    private static final String[] NAMES = {"Ada", "Bruno", "Clara", "Daniel"};
+    private Activity activity;
+    private final CountDownLatch resumed = new CountDownLatch(1);
+    private Class<?> base, theme;
+    private Object settings;
+    private ViewGroup content;
+    private LinearLayout cells;
+    private View editor;
+    private File output;
+    private SharedPreferences config;
+    private Map<String, Object> expectedPreferences;
+    private String stage = "launch";
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        start();
+    }
+
+    @Override public void callActivityOnResume(Activity page) {
+        super.callActivityOnResume(page);
+        if (page.getClass().getName().equals(UI + "LaunchActivity")) {
+            activity = page;
+            resumed.countDown();
+        }
+    }
+
+    @Override public void onStart() {
+        Bundle result = new Bundle();
+        try {
+            Context app = getTargetContext();
+            output = new File(app.getFilesDir(), "style-device");
+            require(output.isDirectory() || output.mkdirs());
+            mark("launch");
+            app.startActivity(new Intent(Intent.ACTION_MAIN)
+                    .setClassName(app, UI + "LaunchActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            require(resumed.await(60, TimeUnit.SECONDS));
+            mark("launch-settle");
+            settle();
+            config = app.getSharedPreferences("mainconfig", Context.MODE_PRIVATE);
+            expectedPreferences = userPreferences();
+            boolean hadStyle = config.contains(STYLE);
+            int initialStyle = config.getInt(STYLE, 2);
+            base = type(UI + "ActionBar.BaseFragment");
+            theme = type("me.s0nd3r.rustgram.core.RustThemeController");
+            try {
+                runScreens();
+                checkSavedOverrides();
+            } finally {
+                try {
+                    main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
+                    settle();
+                } finally {
+                    SharedPreferences.Editor restore = config.edit();
+                    if (hadStyle) restore.putInt(STYLE, initialStyle);
+                    else restore.remove(STYLE);
+                    require(restore.commit());
+                }
+            }
+            mark("final-preferences");
+            require(config.contains(STYLE) == hadStyle && config.getInt(STYLE, 2) == initialStyle);
+            main(() -> require(currentStyle() == initialStyle && top() == settings));
+            require(expectedPreferences.equals(userPreferences()));
+            result.putString("probe", "passed");
+            finish(Activity.RESULT_OK, result);
+        } catch (Throwable failure) {
+            while (failure.getCause() != null) failure = failure.getCause();
+            // Only include messages generated by this probe, never app exception text.
+            result.putString("probe", stage + "-" + failure.getClass().getSimpleName()
+                    + (failure instanceof ProbeFailure ? "-" + failure.getMessage() : ""));
+            finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    private void runScreens() throws Exception {
+        mark("fixtures");
+        main(() -> {
+            seedContacts();
+            content = activity.findViewById(android.R.id.content);
+            settings = type(UI + "SettingsActivity").getConstructor().newInstance();
+            present(settings);
+        });
+        settle();
+        mark("chat");
+        main(this::attachCells);
+        mark("chat-first-frame");
+        settle();
+        HashSet<Integer> captured = new HashSet<>();
+        Map<String, Rect> ios = new LinkedHashMap<>();
+        for (int style : new int[]{2, 3, 1, 3, 2}) {
+            apply(style);
+            String name = style + "-cells-draft" + (captured.add(style) ? "" : "-return");
+            mark(name + "-check");
+            main(() -> {
+                require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
+                        .getMethod("getFieldText").invoke(editor)));
+                if (style != 1) checkBounds(ios);
+                else require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
+            });
+            capture(name, settings);
+        }
+        main(() -> {
+            content.removeView(cells);
+            type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
+        });
+        for (int style : new int[]{1, 3, 2}) {
+            apply(style);
+            capture(style + "-settings", settings);
+            screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
+            Bundle contacts = new Bundle();
+            contacts.putBoolean("allowUsernameSearch", false);
+            screen(style, "contacts", UI + "ContactsActivity", contacts);
+            screen(style, "search", UI + "ContactsActivity", contacts);
+            Bundle profile = new Bundle();
+            profile.putLong("user_id", 800001L);
+            screen(style, "profile", UI + "ProfileActivity", profile);
+        }
+    }
+
+    // Fresh emulators normally have no saved overrides. Exercise explicit values after screenshots.
+    private void checkSavedOverrides() throws Exception {
+        mark("seed-overrides");
+        Map<String, Object> original = expectedPreferences;
+        Map<String, Object> overrides = new HashMap<>();
+        overrides.put("AP_CenterChatTitle_v2", true);
+        overrides.put("CP_iOSMessageInputField", true);
+        overrides.put("CP_UnreadBadgeOnBackButton", false);
+        overrides.put("CP_UnreadBadgeOnBackButton_iOS", true);
+        overrides.put("CG_NavigationAnimation_v2", 0);
+        overrides.put("RG_MotionBlurIntensity", 37);
+        overrides.put("RG_CustomAccentArgb_v1", 0xff327451);
+        expectedPreferences = new HashMap<>(original);
+        expectedPreferences.putAll(overrides);
+        try {
+            writeOverrides(overrides, overrides);
+            require(expectedPreferences.equals(userPreferences()));
+            for (int id : new int[]{1, 3, 2}) {
+                apply(id);
+                mark(id + "-effective-overrides");
+                main(() -> {
+                    Class<?> chats = type("uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig");
+                    Object chat = chats.getField("INSTANCE").get(null);
+                    require((Boolean) chats.getMethod("getCenterChatTitle").invoke(chat) == (id != 1));
+                    require((Boolean) chats.getMethod("getIOSMessageInputField").invoke(chat) == (id != 1));
+                    require(!(Boolean) chats.getMethod("getUnreadBadgeOnBackButton").invoke(chat));
+                    require((Boolean) chats.getMethod("getUnreadBadgeOnBackButton_iOS").invoke(chat) == (id != 1));
+                    Class<?> core = type("uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig");
+                    require((Integer) core.getMethod("getNavigationAnimation").invoke(core.getField("INSTANCE").get(null))
+                            == (id == 1 ? 2 : 0));
+                });
+            }
+        } finally {
+            expectedPreferences = original;
+            writeOverrides(overrides, original);
+        }
+    }
+
+    private void writeOverrides(Map<String, Object> keys, Map<String, Object> values) {
+        SharedPreferences.Editor edit = config.edit();
+        for (String key : keys.keySet()) {
+            Object value = values.get(key);
+            if (value == null) edit.remove(key);
+            else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+            else edit.putInt(key, (Integer) value);
+        }
+        require(edit.commit());
+    }
+
+    private Map<String, Object> userPreferences() {
+        Map<String, ?> values = config.getAll();
+        Map<String, Object> snapshot = new HashMap<>();
+        for (String key : USER_KEYS) {
+            if (values.containsKey(key)) snapshot.put(key, values.get(key));
+        }
+        return snapshot;
+    }
+
+    private void apply(int id) throws Exception {
+        mark(id + "-switch");
+        main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, id, settings));
+        settle();
+        checkState(id, settings);
+    }
+
+    private int currentStyle() throws Exception {
+        return (Integer) type("me.s0nd3r.rustgram.design.InterfaceStyle").getMethod("current").invoke(null);
+    }
+
+    private void checkState(int id, Object page) throws Exception {
+        main(() -> require(currentStyle() == id && top() == page &&
+                ((View) base.getMethod("getFragmentView").invoke(page)).isShown()));
+        mark(id + "-saved-style");
+        require(config.getInt(STYLE, -1) == id);
+        mark(id + "-user-preferences");
+        require(expectedPreferences.equals(userPreferences()));
+    }
+
+    private void screen(int id, String name, String className, Bundle args) throws Exception {
+        mark(id + "-" + name);
+        Class<?> cls = type(className);
+        Object[] page = new Object[1];
+        main(() -> {
+            page[0] = args == null ? cls.getConstructor().newInstance() : cls.getConstructor(Bundle.class).newInstance(args);
+            if (name.equals("search")) cls.getMethod("setInitialSearchString", String.class).invoke(page[0], "Ada");
+            present(page[0]);
+        });
+        capture(id + "-" + name, page[0]);
+        if (name.equals("appearance") && id != 2) {
+            mark(id + "-compose-picker");
+            View[] host = new View[1];
+            main(() -> {
+                int children = content.getChildCount();
+                theme.getMethod("showUiStyleDialog", base, View.class, Runnable.class).invoke(null, page[0], null, null);
+                require(content.getChildCount() == children + 1);
+                host[0] = content.getChildAt(children);
+            });
+            capture(stage, page[0]);
+            main(() -> require(host[0].isShown() && host[0].getParent() == content));
+            mark(id + "-dismiss-picker");
+            sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+            settle();
+            main(() -> require(host[0].getParent() == null && !host[0].isAttachedToWindow()));
+            checkState(id, page[0]);
+        }
+        mark(id + "-return-" + name);
+        main(() -> {
+            require(top() == page[0]);
+            require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+        });
+        settle();
+        checkState(id, settings);
+    }
+
+    private Object top() throws Exception {
+        return activity.getClass().getMethod("getLastFragment").invoke(null);
+    }
+
+    private void present(Object page) throws Exception {
+        require((Boolean) activity.getClass().getMethod("presentFragment", base, boolean.class, boolean.class)
+                .invoke(activity, page, false, true));
+    }
+
+    // Populate the in-memory contact indexes only. No UserConfig, login or storage writes.
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void seedContacts() throws Exception {
+        Class<?> messages = type("org.telegram.messenger.MessagesController");
+        Class<?> contacts = type("org.telegram.messenger.ContactsController");
+        Object mc = messages.getMethod("getInstance", int.class).invoke(null, 0);
+        Object cc = contacts.getMethod("getInstance", int.class).invoke(null, 0);
+        for (int i = 0; i < NAMES.length; i++) {
+            long id = 800001L + i;
+            String section = NAMES[i].substring(0, 1);
+            Object user = type(TL + "TL_user").getConstructor().newInstance();
+            set(user, "id", id);
+            set(user, "first_name", NAMES[i]);
+            set(user, "last_name", "River");
+            set(user, "contact", true);
+            messages.getMethod("putUser", type(TL + "User"), boolean.class).invoke(mc, user, true);
+            Object contact = type(TL + "TL_contact").getConstructor().newInstance();
+            set(contact, "user_id", id);
+            ((List) contacts.getField("contacts").get(cc)).add(contact);
+            ((Map) contacts.getField("contactsDict").get(cc)).put(id, contact);
+            ((List) contacts.getField("sortedUsersSectionsArray").get(cc)).add(section);
+            ArrayList<Object> group = new ArrayList<>();
+            group.add(contact);
+            ((Map) contacts.getField("usersSectionsDict").get(cc)).put(section, group);
+        }
+    }
+
+    private void attachCells() throws Exception {
+        // The offline fixture bypasses DialogsActivity, which normally loads message drawables.
+        type(UI + "ActionBar.Theme").getMethod("createChatResources", Context.class, boolean.class)
+                .invoke(null, activity, false);
+        cells = new LinearLayout(activity);
+        cells.setOrientation(LinearLayout.VERTICAL);
+        cells.setBackgroundColor(0xffffffff);
+        cells.setPadding(0, dp(36), 0, 0);
+        Class<?> dialog = type(UI + "Cells.DialogCell");
+        Class<?> data = type(UI + "Cells.DialogCell$CustomDialog");
+        for (int i = 0; i < NAMES.length; i++) {
+            Object row = data.getConstructor().newInstance();
+            set(row, "name", NAMES[i] + " River");
+            set(row, "message", i % 2 == 0 ? "See you this evening!" : "The photos are ready.");
+            set(row, "id", 800001 + i);
+            set(row, "date", (int) (System.currentTimeMillis() / 1000) - i * 3600);
+            set(row, "unread_count", i);
+            View view = (View) dialog.getConstructor(type(UI + "DialogsActivity"), Context.class, boolean.class, boolean.class)
+                    .newInstance(null, activity, false, false);
+            dialog.getMethod("setDialog", data).invoke(view, row);
+            cells.addView(view, -1, -2);
+        }
+        Object layout = activity.getClass().getMethod("getActionBarLayout").invoke(activity);
+        cells.addView((View) type(UI + "Cells.ThemePreviewMessagesCell")
+                .getConstructor(Context.class, type(UI + "ActionBar.INavigationLayout"), int.class)
+                .newInstance(activity, layout, 0), -1, -2);
+        View input = (View) type(PREFS + "cells.ChatInputPreviewView")
+                .getConstructor(Context.class, base, type(UI + "ActionBar.Theme$ResourcesProvider"))
+                .newInstance(activity, settings, null);
+        cells.addView(input, -1, dp(72));
+        content.addView(cells, -1, -1);
+        Class<?> enter = type(UI + "Components.ChatActivityEnterView");
+        editor = find(input, enter);
+        enter.getMethod("setFieldText", CharSequence.class).invoke(editor, DRAFT);
+    }
+
+    // The first pass is iOS. Compare both Material passes and the iOS return to it.
+    private void checkBounds(Map<String, Rect> ios) throws Exception {
+        Map<String, Rect> current = new LinkedHashMap<>();
+        collectRows(current, cells, type(UI + "Cells.DialogCell"), NAMES.length);
+        collectRows(current, (ViewGroup) find(cells, type(UI + "Cells.ThemePreviewMessagesCell")),
+                type(UI + "Cells.ChatMessageCell"), 2);
+        View field = (View) type(UI + "Components.ChatActivityEnterView").getMethod("getEditField").invoke(editor);
+        current.put("draft", bounds("draft", field));
+        if (ios.isEmpty()) {
+            ios.putAll(current);
+            return;
+        }
+        int tolerance = dp(1);
+        for (String key : ios.keySet()) {
+            Rect a = ios.get(key), b = current.get(key);
+            if (Math.abs(a.left - b.left) > tolerance || Math.abs(a.top - b.top) > tolerance
+                    || Math.abs(a.right - b.right) > tolerance || Math.abs(a.bottom - b.bottom) > tolerance) {
+                throw new ProbeFailure(key + " ios=" + a.toShortString() + " actual=" + b.toShortString()
+                        + " tolerance=" + tolerance + "px");
+            }
+        }
+    }
+
+    private static void collectRows(Map<String, Rect> rows, ViewGroup parent, Class<?> type, int expected) {
+        int count = 0;
+        for (int i = 0; parent != null && i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (!type.isInstance(child)) continue;
+            String key = type.getSimpleName() + "[" + count++ + "]";
+            rows.put(key, bounds(key, child));
+        }
+        if (count != expected) throw new ProbeFailure(type.getSimpleName() + " expected=" + expected + " found=" + count);
+    }
+
+    private static Rect bounds(String key, View view) {
+        if (view == null || !view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            throw new ProbeFailure(key + " missing, hidden or empty");
+        }
+        int[] xy = new int[2];
+        view.getLocationInWindow(xy);
+        return new Rect(xy[0], xy[1], xy[0] + view.getWidth(), xy[1] + view.getHeight());
+    }
+
+    private static View find(View v, Class<?> target) {
+        if (target.isInstance(v)) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = find(group.getChildAt(i), target);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private void capture(String name, Object expected) throws Exception {
+        mark(name);
+        settle();
+        main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
+        Bitmap image = getUiAutomation().takeScreenshot();
+        if (image == null) throw new ProbeFailure("no screenshot");
+        try (FileOutputStream file = new FileOutputStream(new File(output, name + ".png"))) {
+            require(image.compress(Bitmap.CompressFormat.PNG, 100, file));
+            checkScreenshot(image);
+        } finally { image.recycle(); }
+    }
+
+    private static void checkScreenshot(Bitmap image) {
+        Bitmap pixels = image.getConfig() == Bitmap.Config.HARDWARE
+                ? image.copy(Bitmap.Config.ARGB_8888, false) : image;
+        if (pixels == null) throw new ProbeFailure("unreadable screenshot");
+        try {
+            // Sample inside system bars. Look for horizontal contrast without assuming a palette.
+            int w = pixels.getWidth(), h = pixels.getHeight();
+            int[] row = new int[w];
+            int edges = 0;
+            for (int y = h / 12; y < h - h / 12; y += Math.max(1, h / 240)) {
+                pixels.getPixels(row, 0, w, 0, y, w, 1);
+                for (int x = Math.max(1, w / 24); x < w - w / 24; x++) {
+                    int a = row[x - 1], b = row[x];
+                    if (Math.abs(Color.red(a) - Color.red(b)) > 16 || Math.abs(Color.green(a) - Color.green(b)) > 16
+                            || Math.abs(Color.blue(a) - Color.blue(b)) > 16) {
+                        if (++edges >= 8) return;
+                    }
+                }
+            }
+            throw new ProbeFailure("blank screenshot " + w + "x" + h + " edges=" + edges);
+        } finally {
+            if (pixels != image) pixels.recycle();
+        }
+    }
+
+    private static final class ProbeFailure extends AssertionError {
+        ProbeFailure(String detail) { super(detail); }
+    }
+
+    private Class<?> type(String name) throws Exception { return getTargetContext().getClassLoader().loadClass(name); }
+    private void mark(String next) {
+        stage = next;
+        Bundle progress = new Bundle();
+        progress.putString("stage", next);
+        sendStatus(1, progress);
+    }
+    private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
+    private static void set(Object target, String field, Object value) throws Exception {
+        target.getClass().getField(field).set(target, value);
+    }
+    private static void require(boolean ok) { if (!ok) throw new AssertionError(); }
+    private void settle() throws Exception {
+        SystemClock.sleep(1100);
+        main(() -> require(!activity.isDestroyed() && !activity.isFinishing()));
+    }
+    private interface Step { void run() throws Exception; }
+    private void main(Step step) throws Exception {
+        FutureTask<Void> work = new FutureTask<>(() -> { step.run(); return null; });
+        require(new Handler(Looper.getMainLooper()).post(work));
+        work.get(30, TimeUnit.SECONDS);
+    }
+}

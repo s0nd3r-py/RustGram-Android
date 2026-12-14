@@ -34,11 +34,13 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.Interpolator;
 
 import androidx.annotation.Keep;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.BaseCell;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.vkryl.android.animator.BoolAnimator;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
@@ -397,9 +399,50 @@ public class Switch extends View implements Theme.Colorable {
         invalidate();
     }
 
+    private boolean isStandardSwitch() {
+        return trackColorKey == Theme.key_switchTrack && trackCheckedColorKey == Theme.key_switchTrackChecked
+                && thumbColorKey == Theme.key_windowBackgroundWhite && thumbCheckedColorKey == Theme.key_windowBackgroundWhite
+                && overrideColorProgress == 0 && iconDrawable == null && drawIconType == 0 && iconAnimator == null;
+    }
+
+    private void drawMaterialSwitch(Canvas canvas) {
+        // Fit the 52 × 32 Material track into the native preference control.
+        final float unit = Math.min(AndroidUtilities.dpf2(0.75f), Math.min(getWidth() / 52f, getHeight() / 32f));
+        final float cx = getWidth() * 0.5f;
+        final float cy = getHeight() * 0.5f;
+        final float t = Math.max(0f, Math.min(1f, progress));
+        final float tx = cx + (20f * t - 10f) * unit;
+        final int track = processColor(Theme.getColor(trackColorKey, resourcesProvider));
+        final int checked = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
+        final int outline = processColor(Theme.getColor(Theme.key_radioBackground, resourcesProvider));
+        final int thumb = processColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon, resourcesProvider));
+        final int onPrimary = processColor(Theme.getColor(Theme.key_checkboxCheck, resourcesProvider));
+
+        rectF.set(cx - 26f * unit, cy - 16f * unit, cx + 26f * unit, cy + 16f * unit);
+        paint.setColor(ColorUtils.blendARGB(outline, checked, t));
+        canvas.drawRoundRect(rectF, 16f * unit, 16f * unit, paint);
+        rectF.inset(2f * unit, 2f * unit);
+        paint.setColor(ColorUtils.blendARGB(track, checked, t));
+        canvas.drawRoundRect(rectF, 14f * unit, 14f * unit, paint);
+
+        if (rippleDrawable != null) {
+            final int radius = AndroidUtilities.dp(18);
+            final int x = Math.round(tx);
+            final int y = Math.round(cy);
+            rippleDrawable.setBounds(x - radius, y - radius, x + radius, y + radius);
+            rippleDrawable.draw(canvas);
+        }
+        paint.setColor(ColorUtils.blendARGB(thumb, onPrimary, t));
+        canvas.drawCircle(tx, cy, (8f + 4f * t) * unit, paint);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (getVisibility() != VISIBLE) {
+            return;
+        }
+        if (isStandardSwitch() && InterfaceStyle.isMaterial()) {
+            drawMaterialSwitch(canvas);
             return;
         }
 

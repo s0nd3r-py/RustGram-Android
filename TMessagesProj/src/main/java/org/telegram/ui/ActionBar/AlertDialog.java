@@ -56,6 +56,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
@@ -645,7 +647,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                             (getHeight() + h) / 2f
                     );
                 } else {
-                    r = dp(20);
+                    r = modernRadius != 0 ? modernRadius : dp(20);
                     AndroidUtilities.rectTmp.set(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getMeasuredHeight() - getPaddingBottom());
                 }
 
@@ -797,7 +799,51 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         return containerView;
     }
 
+    private int modernRadius;
+    private boolean miuixActions;
+
+    private boolean isPlainMessage() {
+        return getClass() == AlertDialog.class && progressViewStyle == ALERT_TYPE_MESSAGE
+                && customView == null && bottomView == null && aboveMessageView == null && items == null
+                && topView == null && topResId == 0 && topAnimationId == 0 && topDrawable == null
+                && !needStarsBalance && !notDrawBackgroundOnTopView && customWidth <= 0
+                && backgroundColorKey == Theme.key_dialogBackground && negative2ButtonText == null;
+    }
+
+    private int actionLabelKey(boolean positive) {
+        return positive ? Theme.key_featuredStickers_buttonText : Theme.key_dialogTextBlack;
+    }
+
+    private int actionFillKey(boolean positive) {
+        return positive ? Theme.key_dialogButton : Theme.key_dialogSearchBackground;
+    }
+
+    private boolean useFilledAction(boolean positive) {
+        if (!miuixActions || dialogButtonColorKey != Theme.key_dialogButton) return false;
+        int fill = getThemedColor(actionFillKey(positive));
+        return android.graphics.Color.alpha(fill) == 255
+                && ColorUtils.calculateContrast(getThemedColor(actionLabelKey(positive)), fill) >= 4.5;
+    }
+
+    private Drawable actionBackground(int color, boolean positive) {
+        // Explicit tints, including destructive actions, keep their own text and ripple color.
+        if (useFilledAction(positive) && color == getThemedColor(actionLabelKey(positive))) {
+            int fill = getThemedColor(actionFillKey(positive));
+            return Theme.createSimpleSelectorRoundRectDrawable(dp(20), fill, ColorUtils.setAlphaComponent(color, 32), fill);
+        }
+        if (modernRadius != 0 && InterfaceStyle.isMaterial()) {
+            return Theme.createSimpleSelectorRoundRectDrawable(dp(20), 0, ColorUtils.setAlphaComponent(color, 36), color);
+        }
+        return Theme.getRoundRectSelectorDrawable(dp(20), color);
+    }
+
     protected View inflateContent(boolean setContent) {
+        if (InterfaceStyle.isModern() && isPlainMessage()) {
+            modernRadius = dp(InterfaceStyle.isMaterial() ? 28 : 32);
+            miuixActions = InterfaceStyle.isMiuix() && neutralButtonText == null;
+            // Keep the original nine-patch padding and window measurements.
+            blurOpacity = 0.97f;
+        }
         containerView = new AlertDialogView(getContext());
         containerView.setOrientation(LinearLayout.VERTICAL);
         if ((blurredBackground || progressViewStyle == ALERT_TYPE_SPINNER) && progressViewStyle != ALERT_TYPE_LOADING) {
@@ -818,7 +864,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 containerView.setPadding(0, 0, 0, 0);
                 containerView.setBackground(shadowDrawable);
 
-                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), dp(20)));
+                containerView.setOutlineProvider(ViewOutlineProviderImpl.boundsWithPaddingRoundRect(dp(8), modernRadius != 0 ? modernRadius : dp(20)));
                 containerView.setClipToOutline(true);
 
                 drawBackground = false;
@@ -1255,17 +1301,19 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     @Override
                     public void setTextColor(int color) {
                         super.setTextColor(color);
-                        setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                        setBackground(actionBackground(color, true));
                     }
                 };
                 textView.setMinWidth(dp(64));
                 textView.setTag(Dialog.BUTTON_POSITIVE);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                ThemeBind.textColor(textView, dialogButtonColorKey, themedColors);
+                ThemeBind.textColor(textView, useFilledAction(true) ? actionLabelKey(true) : dialogButtonColorKey, themedColors);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());
                 textView.setText(positiveButtonText);
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                if (modernRadius == 0) {
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                }
                 textView.setPadding(dp(12), 0, dp(12), 0);
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
@@ -1294,19 +1342,21 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                     @Override
                     public void setTextColor(int color) {
                         super.setTextColor(color);
-                        setBackground(Theme.getRoundRectSelectorDrawable(dp(20), color));
+                        setBackground(actionBackground(color, false));
                     }
                 };
                 textView.setMinWidth(dp(64));
                 textView.setTag(Dialog.BUTTON_NEGATIVE);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-                ThemeBind.textColor(textView, dialogButtonColorKey, themedColors);
+                ThemeBind.textColor(textView, useFilledAction(false) ? actionLabelKey(false) : dialogButtonColorKey, themedColors);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());
                 textView.setEllipsize(TextUtils.TruncateAt.END);
                 textView.setSingleLine(true);
                 textView.setText(negativeButtonText.toString());
-                textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                if (modernRadius == 0) {
+                    textView.setBackground(Theme.getRoundRectSelectorDrawable(dp(20), getThemedColor(dialogButtonColorKey)));
+                }
                 textView.setPadding(dp(12), 0, dp(12), 0);
                 if (verticalButtons) {
                     buttonsLayout.addView(textView, 0, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40, Gravity.FILL_HORIZONTAL));
@@ -1455,7 +1505,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 if (progressViewStyle == ALERT_TYPE_MESSAGE) {
                     blurredNativeBackground = true;
                     window.setBackgroundBlurRadius(50);
-                    float rad = dp(12);
+                    float rad = modernRadius != 0 ? modernRadius : dp(12);
                     ShapeDrawable shapeDrawable = new ShapeDrawable(new RoundRectShape(new float[]{rad, rad, rad, rad, rad, rad, rad, rad}, null, null));
                     shapeDrawable.getPaint().setColor(ColorUtils.setAlphaComponent(backgroundColor, (int) (blurAlpha * 255)));
                     window.setBackgroundDrawable(shapeDrawable);

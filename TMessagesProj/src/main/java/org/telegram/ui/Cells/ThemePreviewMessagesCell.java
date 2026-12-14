@@ -553,6 +553,22 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         }
     }
 
+    @Override
+    protected boolean drawChild(Canvas canvas, android.view.View child, long drawingTime) {
+        if (child instanceof ChatMessageCell cell && me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) {
+            MessageObject message = cell.getMessageObject();
+            if (message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false)) {
+                Integer previous = org.telegram.ui.ActionBar.MessageDrawable.pushTextStyle(me.s0nd3r.rustgram.design.InterfaceStyle.current());
+                try {
+                    return super.drawChild(canvas, child, drawingTime);
+                } finally {
+                    org.telegram.ui.ActionBar.MessageDrawable.popTextStyle(previous);
+                }
+            }
+        }
+        return super.drawChild(canvas, child, drawingTime);
+    }
+
     private Drawable overrideDrawable;
     public void setOverrideBackground(Drawable drawable) {
         overrideDrawable = drawable;

@@ -18,6 +18,7 @@ import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
@@ -61,6 +62,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -1508,6 +1510,31 @@ public class ActionBarMenuItem extends FrameLayout {
         return this;
     }
 
+    private Paint searchSurfacePaint;
+
+    // Draw in the bar so the leading curve fits before the zero-padding cursor and
+    // the surface stays stationary while the filter chips scroll underneath it.
+    void drawSearchSurface(Canvas canvas) {
+        View host = wrappedSearchFrameLayout != null ? wrappedSearchFrameLayout : searchContainer;
+        if (host.getParent() != parentMenu || host.getBackground() != null || searchContainer.getBackground() != null
+                || searchField.getBackground() != null || InterfaceStyle.hasCustomColors()) return;
+        boolean material = InterfaceStyle.isMaterial();
+        float half = Math.min(dp(material ? 22 : 20), host.getHeight() * .5f);
+        float centerY = parentMenu.getY() + host.getY() + host.getHeight() * .5f;
+        float x = parentMenu.getX() + host.getX();
+        float left = Math.max(dp(4), x - dp(12));
+        float right = Math.min(parentMenu.parentActionBar.getWidth() - dp(4), x + host.getWidth());
+        if (right <= left || half <= 0) return;
+        float radius = material ? half : Math.min(half, dp(14));
+        int color = getThemedColor(Theme.key_dialogSearchBackground);
+        if (searchField.isPressed()) {
+            color = ColorUtils.blendARGB(color, searchField.getCurrentTextColor(), material ? .10f : .06f);
+        }
+        if (searchSurfacePaint == null) searchSurfacePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        searchSurfacePaint.setColor(Theme.multAlpha(color, parentMenu.getAlpha() * searchContainer.getAlpha()));
+        canvas.drawRoundRect(left, centerY - half, right, centerY + half, radius, radius, searchSurfacePaint);
+    }
+
     private void checkCreateSearchField() {
         if (searchContainer == null && isSearchField) {
             searchContainer = new FrameLayout(getContext()) {
@@ -1531,6 +1558,9 @@ public class ActionBarMenuItem extends FrameLayout {
                 @Override
                 public void setAlpha(float alpha) {
                     super.setAlpha(alpha);
+                    if (InterfaceStyle.isModern() && parentMenu != null && parentMenu.parentActionBar != null) {
+                        parentMenu.parentActionBar.invalidate();
+                    }
                     if (clearButton != null && clearButton.getTag() != null) {
                         clearButton.setAlpha(alpha);
                         clearButton.setScaleX(alpha);
@@ -1660,6 +1690,14 @@ public class ActionBarMenuItem extends FrameLayout {
             searchFieldCaption.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
 
             searchField = new EditTextBoldCursor(getContext()) {
+
+                @Override
+                protected void drawableStateChanged() {
+                    super.drawableStateChanged();
+                    if (InterfaceStyle.isModern() && parentMenu != null && parentMenu.parentActionBar != null) {
+                        parentMenu.parentActionBar.invalidate();
+                    }
+                }
 
                 @Override
                 protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {

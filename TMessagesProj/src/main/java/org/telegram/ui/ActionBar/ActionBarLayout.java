@@ -826,9 +826,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             scrimPaint = new Paint();
         }
 
-        if (USE_ACTIONBAR_CROSSFADE) {
-            setWillNotDraw(false);
-        }
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
+            int animation = CherrygramCoreConfig.INSTANCE.getNavigationAnimation();
+            USE_SPRING_ANIMATION = animation == CherrygramCoreConfig.ANIMATION_SPRING;
+            USE_PIXEL_ANIMATION = animation == CherrygramCoreConfig.ANIMATION_PIXEL;
+            USE_ACTIONBAR_CROSSFADE = USE_SPRING_ANIMATION && CherrygramCoreConfig.INSTANCE.getActionbarCrossfade();
+            if (USE_ACTIONBAR_CROSSFADE) setWillNotDraw(false);
+        });
 
         ViewCompat.setOnApplyWindowInsetsListener(this, this::onApplyWindowInsets);
     }
@@ -4086,16 +4090,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     /** RustGram start */
     private SpringAnimation currentSpringAnimation;
 
-    private final boolean USE_SPRING_ANIMATION = CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_SPRING;
+    private boolean USE_SPRING_ANIMATION;
     private final float SPRING_STIFFNESS = 700f;
     private final float SPRING_STIFFNESS_PREVIEW = 650f;
     private final float SPRING_STIFFNESS_PREVIEW_OUT = 800f;
     private final float SPRING_STIFFNESS_PREVIEW_EXPAND = 750f;
     private final float SPRING_MULTIPLIER = 1000f;
     private static final float FINISH_EARLY_PROGRESS = 0.90f;
-    private final boolean USE_ACTIONBAR_CROSSFADE = USE_SPRING_ANIMATION && CherrygramCoreConfig.INSTANCE.getActionbarCrossfade();
+    private boolean USE_ACTIONBAR_CROSSFADE;
 
-    private final boolean USE_PIXEL_ANIMATION = CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_PIXEL;
+    private boolean USE_PIXEL_ANIMATION;
     public static final float PIXEL_DURATION = 450f;
     public static final float PIXEL_SHIFT = 0.15f;
     public static final float PIXEL_FADE_DURATION = 110f;

@@ -29,3 +29,4 @@ rustgram-core/target/
 cloudflare-worker/node_modules/
 cloudflare-worker/.wrangler/
 cloudflare-worker/dist/
+.slim/deepwork/

@@ -243,9 +243,10 @@ public class ChatInputPreviewView extends FrameLayout {
 
         BlurredBackgroundColorProvider blurredBackgroundColorProvider = BlurredBackgroundProviderImpl.topPanelChatActivity(resourcesProvider);
 
-        chatInputViewsContainer.setInputIslandBubbleDrawable(
-                glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider)
-        );
+        var originalBubble = glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider);
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () ->
+                chatInputViewsContainer.setInputIslandBubbleDrawable(me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                        ? org.telegram.ui.Components.ChatActivityEnterView.flatInputBackground(resourcesProvider) : originalBubble));
 
         chatInputViewsContainer.setUnderKeyboardBackgroundDrawable(
                 glassBackgroundDrawableFactory.create(chatInputViewsContainer, blurredBackgroundColorProvider)

@@ -33,6 +33,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import me.vkryl.android.animator.BoolAnimator;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.vkryl.android.animator.ListAnimator;
 import me.vkryl.android.util.ClickHelper;
 
@@ -320,10 +321,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     private boolean drawCustomSelector;
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
-        if (drawCustomSelector) {
-            selectorPaint.setColor(Theme.multAlpha(
-                    Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
-        }
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
             if (child.getVisibility() != View.VISIBLE) {
@@ -352,6 +349,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                     selectorRectF.inset(dp(2.5f), dp(3.5f));
                 }
                 final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
+                selectorPaint.setColor(isMaterialMainTabs() ? InterfaceStyle.materialIndicator() :
+                        Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
                 canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
             }
         }
@@ -438,6 +437,13 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
     public void setOnTabScrubListener(OnTabScrubListener listener) {
         this.onTabScrubListener = listener;
+    }
+
+    void performTabStationaryLongPress(int index) {
+        View tab = getChildAt(index);
+        if (tab != null && onTabScrubListener != null) {
+            onTabScrubListener.onTabStationaryLongPress(index, tab);
+        }
     }
 
     private float longPressStartX;
@@ -817,6 +823,10 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
     /** RustGram start */
     private boolean isForMainTabsCG = false;
+
+    public boolean isMaterialMainTabs() {
+        return isForMainTabsCG && InterfaceStyle.isMaterial();
+    }
 
     public void setForMainTabsCG(boolean cherrygramMainTabs) {
         if (isForMainTabsCG != cherrygramMainTabs) {

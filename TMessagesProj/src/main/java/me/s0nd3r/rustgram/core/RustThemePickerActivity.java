@@ -63,6 +63,7 @@ import org.telegram.ui.ThemeActivity;
 
 import java.util.ArrayList;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
 public class RustThemePickerActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
@@ -179,18 +180,25 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         presetEntries.clear();
         boolean darkNow = Theme.isCurrentThemeDark();
         int customAccent = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb();
-        int autoAccent = customAccent != 0 ? customAccent : 0xFFF48444;
+        InterfaceStyle.AutoPreview auto = InterfaceStyle.autoPreview(darkNow);
+        int autoAccent = auto != null ? auto.getAccent() : customAccent != 0 ? customAccent : 0xFFF48444;
         presetEntries.add(new PresetEntry(
                 RustThemeController.SCHEME_AUTO_RUST,
                 getString(R.string.QualityAuto),
                 darkNow,
-                darkNow ? 0xFF0A0A0D : 0xFFE6ECF5,
-                darkNow ? 0xFF1A1412 : 0xFFF5ECE6,
-                darkNow ? 0xFF000000 : 0xFFEFF1F5,
-                darkNow ? 0xFF1C1C20 : 0xFFFFFFFF,
-                darkNow ? 0xFFA84412 : 0xFFFCE8DA,
+                auto != null ? auto.getCanvas() : darkNow ? 0xFF0A0A0D : 0xFFE6ECF5,
+                auto != null ? auto.getCanvas() : darkNow ? 0xFF1A1412 : 0xFFF5ECE6,
+                auto != null ? auto.getCanvas() : darkNow ? 0xFF000000 : 0xFFEFF1F5,
+                auto != null ? auto.getSurface() : darkNow ? 0xFF1C1C20 : 0xFFFFFFFF,
+                auto != null ? auto.getOutgoing() : darkNow ? 0xFFA84412 : 0xFFFCE8DA,
                 autoAccent
         ));
+        if (InterfaceStyle.isMaterial()) {
+            InterfaceStyle.AutoPreview mint = InterfaceStyle.materialPreview(darkNow, false);
+            presetEntries.add(new PresetEntry(RustThemeController.SCHEME_MATERIAL_MINT,
+                    getString(R.string.RG_MaterialMint), darkNow, mint.getCanvas(), mint.getCanvas(),
+                    mint.getCanvas(), mint.getSurface(), mint.getOutgoing(), mint.getAccent()));
+        }
         int sysAccent = customAccent != 0 ? customAccent : 0xFF2481CC;
         presetEntries.add(new PresetEntry(
                 "",
@@ -373,7 +381,9 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             return;
         }
         previewMessagesCell.customAnimation = animated;
-        if (RustThemeController.hasCustomRustScheme()) {
+        if (InterfaceStyle.isModern() && !InterfaceStyle.hasCustomColors()) {
+            previewMessagesCell.setOverrideBackground(new android.graphics.drawable.ColorDrawable(Theme.getColor(Theme.key_chat_wallpaper)));
+        } else if (RustThemeController.hasCustomRustScheme()) {
             int topColor = Theme.getColor(Theme.key_chat_wallpaper_gradient_to1);
             int botColor = Theme.getColor(Theme.key_chat_wallpaper_gradient_to2);
             android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable(
@@ -765,7 +775,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         private final RectF bubbleRect = new RectF();
         private final android.graphics.Path clipPath = new android.graphics.Path();
         private LinearGradient bgGradient;
-        private int cachedW = -1, cachedTop = 0, cachedBottom = 0;
+        private int cachedW = -1, cachedTop = 0, cachedBottom = 0, cachedRadius = -1;
         private String cachedEntryId = "";
         private StaticLayout labelLayout;
 
@@ -804,12 +814,12 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             info.setText(entry.label);
             info.setClassName("android.widget.RadioButton");
             info.setCheckable(true);
-            info.setChecked(TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id));
+            info.setChecked(TextUtils.equals(RustThemeController.selectedPickerId(), entry.id));
         }
 
         void updateSelection(boolean animated) {
             if (entry == null) return;
-            boolean selected = TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id);
+            boolean selected = TextUtils.equals(RustThemeController.selectedPickerId(), entry.id);
             float target = selected ? 1f : 0f;
             if (animator != null) {
                 animator.cancel();
@@ -853,20 +863,22 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             float cardBottom = dp(98);
 
             innerRect.set(cardLeft + dp(3), cardTop + dp(3), cardRight - dp(3), cardBottom - dp(3));
-            if (bgGradient == null || cachedW != w || cachedTop != entry.wpTop || cachedBottom != entry.wpBottom || !TextUtils.equals(cachedEntryId, entry.id)) {
+            int radius = dp(InterfaceStyle.isMaterial() ? 16 : InterfaceStyle.isMiuix() ? 12 : 8);
+            if (bgGradient == null || cachedW != w || cachedRadius != radius || cachedTop != entry.wpTop || cachedBottom != entry.wpBottom || !TextUtils.equals(cachedEntryId, entry.id)) {
                 bgGradient = new LinearGradient(
                         innerRect.left, innerRect.top, innerRect.left, innerRect.bottom,
                         entry.wpTop, entry.wpBottom, Shader.TileMode.CLAMP
                 );
                 clipPath.rewind();
-                clipPath.addRoundRect(innerRect, dp(8), dp(8), android.graphics.Path.Direction.CW);
+                clipPath.addRoundRect(innerRect, radius, radius, android.graphics.Path.Direction.CW);
+                cachedRadius = radius;
                 cachedW = w;
                 cachedTop = entry.wpTop;
                 cachedBottom = entry.wpBottom;
                 cachedEntryId = entry.id;
             }
             cardPaint.setShader(bgGradient);
-            canvas.drawRoundRect(innerRect, dp(8), dp(8), cardPaint);
+            canvas.drawRoundRect(innerRect, radius, radius, cardPaint);
 
             // Top miniature action bar band
             barPaint.setColor(entry.actionBar);
@@ -881,7 +893,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
             // Outgoing pill bubble (right)
             int customAccent = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb();
-            int effectiveAccent = customAccent != 0 && entry.id.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId())
+            boolean selected = TextUtils.equals(RustThemeController.selectedPickerId(), entry.id);
+            int effectiveAccent = customAccent != 0 && selected
                     ? customAccent : entry.accent;
             bubblePaint.setColor(entry.bubbleOut);
             bubbleRect.set(innerRect.right - dp(46), innerRect.top + dp(48), innerRect.right - dp(6), innerRect.top + dp(66));
@@ -895,7 +908,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             // Unselected subtle outline
             strokePaint.setColor(entry.dark ? 0x26FFFFFF : 0x1F000000);
             strokePaint.setStrokeWidth(dp(1));
-            canvas.drawRoundRect(innerRect, dp(8), dp(8), strokePaint);
+            canvas.drawRoundRect(innerRect, radius, radius, strokePaint);
 
             // Selected stock-Telegram ring
             if (selectionProgress > 0f) {
@@ -903,11 +916,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                 strokePaint.setColor(effectiveAccent);
                 strokePaint.setStrokeWidth(dp(2.5f));
                 strokePaint.setAlpha(Math.round(255 * selectionProgress));
-                canvas.drawRoundRect(cardRect, dp(10.5f), dp(10.5f), strokePaint);
+                int outerRadius = InterfaceStyle.isModern() ? radius + dp(3) : dp(10.5f);
+                canvas.drawRoundRect(cardRect, outerRadius, outerRadius, strokePaint);
                 strokePaint.setAlpha(255);
             }
 
-            boolean selected = TextUtils.equals(CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(), entry.id);
             titlePaint.setColor(Theme.getColor(selected ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteGrayText));
             canvas.save();
             int labelTop = Math.min(dp(116) - labelLayout.getLineBaseline(0), getMeasuredHeight() - labelLayout.getHeight());

@@ -60,6 +60,7 @@ public class PopupHelper {
     }
 
     public static void show(ArrayList<? extends CharSequence> entries, String title, int checkedIndex, Context context, OnItemClickListener listener, Theme.ResourcesProvider resourcesProvider) {
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.choices(context, title, entries, null, checkedIndex, false, listener::onClick)) return;
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
         builder.setTitle(title);
         final LinearLayout linearLayout = new LinearLayout(context);
@@ -92,6 +93,7 @@ public class PopupHelper {
             OnItemClickListener listener,
             Theme.ResourcesProvider resourcesProvider
     ) {
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.choices(context, title, prefTitle, prefDesc, checkedIndex, false, listener::onClick)) return;
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
         builder.setTitle(title);
         final LinearLayout linearLayout = new LinearLayout(context);

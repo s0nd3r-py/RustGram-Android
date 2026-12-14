@@ -78,6 +78,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, (item, view, position, x, y) -> handleItemLongClick(listView, item, view, position, x, y));
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
+        listView.adapter.stylePreferences = true;
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
@@ -112,6 +113,14 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         updateActionBarVisible(true, false);
 
         fragmentView = contentView;
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(contentView, () -> {
+            boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+            if (listView.adapter != null) {
+                listView.adapter.notifyDataSetChanged();
+            }
+            actionBarFadeView.setVisibility(modern ? View.GONE : View.VISIBLE);
+            actionBarContainer.setBackgroundColor(modern ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+        });
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
         glassEngine.invalidate();
         return contentView;
@@ -124,16 +133,17 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         var slug = item.slug;
         var key = getKey();
         if (key != null && item.enabled && !TextUtils.isEmpty(slug)) {
+            Runnable copyLink = () -> {
+                if (isDeepLinkSectionSlug(slug)) {
+                    AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s", getMessagesController().linkPrefix, slug));
+                } else {
+                    AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
+                }
+                BulletinFactory.of(this).createCopyLinkBulletin().show();
+            };
             ItemOptions.makeOptions(this, view)
                     .setScrimViewBackground(list.getClipBackground(view))
-                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), () -> {
-                        if (isDeepLinkSectionSlug(slug)) {
-                            AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s", getMessagesController().linkPrefix, slug));
-                        } else {
-                            AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
-                        }
-                        BulletinFactory.of(this).createCopyLinkBulletin().show();
-                    })
+                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), copyLink)
                     .setMinWidth(190)
                     .show();
             return true;
