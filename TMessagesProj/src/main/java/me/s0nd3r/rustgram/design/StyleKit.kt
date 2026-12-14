@@ -217,6 +217,7 @@ internal fun DestinationBar(style: Int, entries: List<Destination>, selected: In
 internal fun StyleSearch(style: Int, value: String, hint: String, change: (String) -> Unit) {
     if (style == 1) {
         MiTextField(value = value, onValueChange = change, label = hint, singleLine = true,
+            textStyle = MiuixTheme.textStyles.main.copy(color = MiuixTheme.colorScheme.onSurface),
             modifier = Modifier.fillMaxWidth(), cornerRadius = 18.dp)
     } else {
         TextField(value = value, onValueChange = change, singleLine = true, modifier = Modifier.fillMaxWidth(),

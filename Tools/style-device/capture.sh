@@ -23,10 +23,14 @@ mapfile -t apps < <(find device-app -name 'RustGram-*-arm64-v8a.apk')
 adb install --abi arm64-v8a "${apps[0]}"
 adb install device-probe/*.apk
 adb shell pm grant me.s0nd3r.rustgram android.permission.READ_CONTACTS
-trap 'adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ || true' EXIT
+collect_failure() {
+    timeout 10s adb exec-out screencap -p > device-results/failure.png || true
+    timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ || true
+}
+trap collect_failure EXIT
 # Only expose the probe's fixed status fields, never application logs.
-timeout 12m adb shell am instrument -w --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe |
-    grep -E '^INSTRUMENTATION_(RESULT: probe=|CODE: )' | tee device-results/status.txt
+timeout 5m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe |
+    grep --line-buffered -E '^INSTRUMENTATION_(STATUS: stage=|RESULT: probe=|CODE: )' | tee device-results/status.txt
 grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
 trap - EXIT

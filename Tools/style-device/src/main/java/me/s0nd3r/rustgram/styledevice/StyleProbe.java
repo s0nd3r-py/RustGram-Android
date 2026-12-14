@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -17,7 +19,9 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 /** Runs in the installed target process. Only the instrumentation APK contains fixtures. */
 public final class StyleProbe extends Instrumentation {
@@ -27,6 +31,7 @@ public final class StyleProbe extends Instrumentation {
     private static final String DRAFT = "Meet at the station at six?";
     private static final String[] NAMES = {"Ada", "Bruno", "Clara", "Daniel"};
     private Activity activity;
+    private final CountDownLatch resumed = new CountDownLatch(1);
     private Class<?> base, theme;
     private Object settings;
     private ViewGroup content;
@@ -40,18 +45,29 @@ public final class StyleProbe extends Instrumentation {
         start();
     }
 
+    @Override public void callActivityOnResume(Activity page) {
+        super.callActivityOnResume(page);
+        if (page.getClass().getName().equals(UI + "LaunchActivity")) {
+            activity = page;
+            resumed.countDown();
+        }
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
             Context app = getTargetContext();
             output = new File(app.getFilesDir(), "style-device");
             require(output.mkdirs());
-            activity = startActivitySync(new Intent(Intent.ACTION_MAIN)
+            mark("launch");
+            app.startActivity(new Intent(Intent.ACTION_MAIN)
                     .setClassName(app, UI + "LaunchActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            require(resumed.await(60, TimeUnit.SECONDS));
+            mark("launch-settle");
             settle();
             base = type(UI + "ActionBar.BaseFragment");
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
-            stage = "fixtures";
+            mark("fixtures");
             main(() -> {
                 seedContacts();
                 content = activity.findViewById(android.R.id.content);
@@ -59,7 +75,7 @@ public final class StyleProbe extends Instrumentation {
                 present(settings);
             });
             settle();
-            stage = "chat";
+            mark("chat");
             main(this::attachCells);
             for (int style : new int[]{1, 3, 2}) {
                 apply(style);
@@ -96,7 +112,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void apply(int id) throws Exception {
-        stage = id + "-switch";
+        mark(id + "-switch");
         main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, id, settings));
         settle();
         main(() -> require(Integer.valueOf(id).equals(type("me.s0nd3r.rustgram.design.InterfaceStyle")
@@ -104,7 +120,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void screen(int id, String name, String className, Bundle args) throws Exception {
-        stage = id + "-" + name;
+        mark(id + "-" + name);
         Class<?> cls = type(className);
         Object[] page = new Object[1];
         main(() -> {
@@ -114,7 +130,7 @@ public final class StyleProbe extends Instrumentation {
         });
         capture(id + "-" + name, page[0]);
         if (name.equals("appearance") && id != 2) {
-            stage = id + "-compose-picker";
+            mark(id + "-compose-picker");
             main(() -> {
                 int children = content.getChildCount();
                 theme.getMethod("showUiStyleDialog", base, View.class, Runnable.class).invoke(null, page[0], null, null);
@@ -214,7 +230,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void capture(String name, Object expected) throws Exception {
-        stage = name;
+        mark(name);
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
         Bitmap image = getUiAutomation().takeScreenshot();
@@ -224,16 +240,25 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private Class<?> type(String name) throws Exception { return getTargetContext().getClassLoader().loadClass(name); }
+    private void mark(String next) {
+        stage = next;
+        Bundle progress = new Bundle();
+        progress.putString("stage", next);
+        sendStatus(1, progress);
+    }
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
     private static void set(Object target, String field, Object value) throws Exception {
         target.getClass().getField(field).set(target, value);
     }
     private static void require(boolean ok) { if (!ok) throw new AssertionError(); }
-    private void settle() { SystemClock.sleep(1100); waitForIdleSync(); }
+    private void settle() throws Exception {
+        SystemClock.sleep(1100);
+        main(() -> require(!activity.isDestroyed() && !activity.isFinishing()));
+    }
     private interface Step { void run() throws Exception; }
     private void main(Step step) throws Exception {
         FutureTask<Void> work = new FutureTask<>(() -> { step.run(); return null; });
-        runOnMainSync(work);
-        work.get();
+        require(new Handler(Looper.getMainLooper()).post(work));
+        work.get(30, TimeUnit.SECONDS);
     }
 }
