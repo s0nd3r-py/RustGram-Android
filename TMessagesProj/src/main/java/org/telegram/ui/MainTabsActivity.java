@@ -1672,10 +1672,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final int w = (width + scale - 1) / scale;
         final int h = (Math.min(contentView.getHeight(), bottom + radius * 2) - origin + scale - 1) / scale;
         if (h <= 0) return false;
-        if (miuixBlurRadius != radius) {
-            source.setBlur(radius / (float) scale);
-            miuixBlurRadius = radius;
-        }
+        source.updateLiveBlur(radius / (float) scale);
+        miuixBlurRadius = radius;
         Canvas strip = source.beginRecording(w, h);
         try {
             strip.drawColor(miuixSurface());

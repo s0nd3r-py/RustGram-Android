@@ -34,6 +34,8 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
     private GlassSource glassCaptureSourceCanvas;
 
     private boolean noClip;
+    private RenderEffect liveBlurA, liveBlurB;
+    private float liveBlurRadius;
 
     public GlassSourceRenderNode(GlassSource fallbackSource) {
         this.fallbackSource = fallbackSource;
@@ -75,11 +77,36 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
 
     @RequiresApi(api = Build.VERSION_CODES.S)
     public void setBlur(float radius) {
+        liveBlurA = liveBlurB = null;
+        liveBlurRadius = 0;
         renderNode.setRenderEffect(radius > 0 ? RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) : null);
+    }
+
+    /** Refresh the filtered snapshot when recording a new frame of a live backdrop. */
+    @RequiresApi(api = Build.VERSION_CODES.S)
+    public void updateLiveBlur(float radius) {
+        // Android 12's RenderNode::updateSnapshotIfRequired keys the cached image on the
+        // filter and clip alone. 12L also checks the source surface generation. Rotate two
+        // equivalent filters on API 31 to invalidate that cache without per-frame allocation.
+        boolean rotate = Build.VERSION.SDK_INT == Build.VERSION_CODES.S;
+        if (liveBlurRadius != radius || liveBlurA == null) {
+            liveBlurRadius = radius;
+            liveBlurA = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
+            if (rotate) liveBlurB = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP);
+        } else if (rotate) {
+            RenderEffect previous = liveBlurA;
+            liveBlurA = liveBlurB;
+            liveBlurB = previous;
+        } else {
+            return;
+        }
+        renderNode.setRenderEffect(liveBlurA);
     }
 
     @RequiresApi(api = Build.VERSION_CODES.S)
     public void setBlur(float radius, RenderEffect effect) {
+        liveBlurA = liveBlurB = null;
+        liveBlurRadius = 0;
         renderNode.setRenderEffect(RenderEffect.createChainEffect(RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP), effect));
     }
 
