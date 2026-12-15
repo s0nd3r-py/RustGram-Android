@@ -11,8 +11,14 @@ printf '%s\n' "$abis" > device-results/abis.txt
 }
 
 # This fresh Google APIs AVD has no accounts. Block external traffic before installation.
-adb root
-adb wait-for-device
+# A fresh AVD can close the transport while adbd restarts. Verify the new shell
+# before setting up the offline environment, even if the root request returned 0.
+for attempt in 1 2 3; do
+    timeout 15s adb root || true
+    timeout 30s adb wait-for-device || continue
+    if [[ $(timeout 10s adb shell id -u) == 0 ]]; then break; fi
+done
+[[ $(timeout 10s adb shell id -u) == 0 ]]
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable

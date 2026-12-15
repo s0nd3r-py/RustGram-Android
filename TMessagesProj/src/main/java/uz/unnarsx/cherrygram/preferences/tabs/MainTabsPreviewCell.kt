@@ -3,8 +3,12 @@ package uz.unnarsx.cherrygram.preferences.tabs
 import android.content.Context
 import android.view.Gravity
 import android.widget.LinearLayout
+import me.s0nd3r.rustgram.design.InterfaceStyle
+import org.telegram.messenger.R
+import org.telegram.messenger.UserConfig
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.LayoutHelper
+import org.telegram.ui.Components.glass.GlassTabView
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import uz.unnarsx.cherrygram.core.ui.mainTabs.MainTabsManager
 
@@ -39,13 +43,19 @@ open class MainTabsPreviewCell(context: Context) : LinearLayout(context) {
             return
         }
         val showTitle = CherrygramAppearanceConfig.showMainTabsTitle
+        val material = InterfaceStyle.isMaterial()
+        val guest = material && !UserConfig.getInstance(currentAccount).isClientActivated
         val hasProfile = tabs.any { it.type == MainTabsManager.TabType.PROFILE && it.enabled }
         for (tab in tabs) {
             if (tab.type == MainTabsManager.TabType.SEARCH && !showSearch) {
                 continue
             }
             val effectiveFromSettings = if (tab.type == MainTabsManager.TabType.SETTINGS && !hasProfile) false else fromSettings
-            val tabView = MainTabsManager.createTabView(
+            val tabView = if (guest && tab.type == MainTabsManager.TabType.PROFILE) {
+                GlassTabView.createStaticTab(context, resourcesProvider, R.drawable.msg_contacts, R.string.MainTabsProfile, showTitle)
+            } else if (guest && tab.type == MainTabsManager.TabType.SETTINGS) {
+                GlassTabView.createStaticTab(context, resourcesProvider, R.drawable.msg_settings, R.string.Settings, showTitle)
+            } else MainTabsManager.createTabView(
                 context,
                 resourcesProvider,
                 currentAccount,
@@ -63,7 +73,12 @@ open class MainTabsPreviewCell(context: Context) : LinearLayout(context) {
                 tabView.alpha = if (tab.enabled) 1.0f else 0.42f
                 onTabsChangedListener?.run()
             }
-            val lp = LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1.0f)
+            val weight = if (material && showTitle) {
+                // Distribute extra space to long labels without shrinking short targets below 48 dp.
+                tabView.setTextSizeDp(10f)
+                (tabView.measureTextWidth() / resources.displayMetrics.density + 10f).coerceIn(48f, 64f)
+            } else 1f
+            val lp = LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, weight)
             lp.gravity = Gravity.CENTER_VERTICAL
             if (!showTitle) {
                 tabView.setPadding(0, 0, 0, 0)

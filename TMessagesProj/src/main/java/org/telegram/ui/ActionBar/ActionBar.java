@@ -1676,7 +1676,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             if (titleTextView[0] != null && titleTextView[0].getVisibility() != GONE || subtitleTextView != null && subtitleTextView.getVisibility() != GONE) {
                 int menuWidth = menu != null ? menu.getMeasuredWidth() : 0;
                 int availableWidth;
-                if (centerTitleAndGlass) {
+                if (menuWidth > 0 && parentFragment instanceof org.telegram.ui.DialogsActivity
+                        && isTitleCentered() && me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()) {
+                    // Mirror the action inset so long titles ellipsize without shifting off center.
+                    availableWidth = width - 2 * Math.max(textLeft, menuWidth + dp(16) + titleRightMargin);
+                } else if (centerTitleAndGlass) {
                     int sideInset = Math.max(textLeft, menuWidth + dp(16) + titleRightMargin);
                     availableWidth = isTitleCentered() ? (width - dp(120)) : width - sideInset * 2;
                 } else {
