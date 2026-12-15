@@ -192,7 +192,11 @@ object InterfaceStyle {
         val outgoing = roles?.outgoing ?: (scheme?.primaryContainer ?: mi.tertiaryContainer).toArgb()
         val outgoingText = roles?.onOutgoing ?: scheme?.onPrimaryContainer?.toArgb() ?: text
         val accentText = Color(primary).readableOn(Color(surface)).toArgb()
-        val outgoingAccent = Color(primary).readableOn(Color(outgoing)).toArgb()
+        val outgoingAccent = when {
+            roles == null || custom != null -> Color(primary).readableOn(Color(outgoing)).toArgb()
+            ColorUtils.calculateContrast(primary, outgoing) >= 4.5 -> primary
+            else -> roles.onOutgoing
+        }
         val divider = roles?.outlineVariant ?: (scheme?.outlineVariant ?: mi.dividerLine).toArgb()
         fun put(color: Int, vararg keys: Int) = keys.forEach { colors.put(it, color) }
         put(canvas, Theme.key_windowBackgroundGray, Theme.key_actionBarDefault, Theme.key_glass_targetMainTopPanel,

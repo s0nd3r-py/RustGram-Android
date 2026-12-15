@@ -2,6 +2,7 @@ package me.s0nd3r.rustgram.design
 
 import android.util.SparseIntArray
 import androidx.core.graphics.ColorUtils.blendARGB
+import androidx.core.graphics.ColorUtils.calculateContrast
 import androidx.core.graphics.ColorUtils.setAlphaComponent
 import org.telegram.ui.ActionBar.Theme.*
 
@@ -11,10 +12,20 @@ internal fun applyNativePalette(colors: SparseIntArray, r: StylePalettes.Roles, 
         for (key in keys) colors.put(key, color)
     }
 
-    val pressed = blendARGB(r.primary, r.onPrimary, .12f)
+    // Keep pressed labels legible even on mid-tone fills. Computed only on palette changes.
+    fun pressedFill(fill: Int, ink: Int): Int {
+        var amount = .12f
+        repeat(3) {
+            val candidate = blendARGB(fill, ink, amount)
+            if (calculateContrast(ink, candidate) >= 4.5) return candidate
+            amount *= .5f
+        }
+        return fill
+    }
+    val pressed = pressedFill(r.primary, r.onPrimary)
     val selector = setAlphaComponent(r.onSurface, if (dark) 31 else 22)
     val track = blendARGB(r.surface, r.primary, .22f)
-    val successPressed = blendARGB(r.tertiaryContainer, r.onTertiaryContainer, .12f)
+    val successPressed = pressedFill(r.tertiaryContainer, r.onTertiaryContainer)
     // Muted badges, archive actions and call banners share ink with their active state.
     val muted = blendARGB(r.primary, r.onSurfaceVariant, .80f)
     val accentText = colors.get(key_windowBackgroundWhiteBlueText, r.primary)
@@ -145,15 +156,16 @@ internal fun applyNativePalette(colors: SparseIntArray, r: StylePalettes.Roles, 
     put(r.tertiaryContainer, key_chat_msgIvButtonSuccessIn)
     put(successPressed, key_chat_msgIvButtonSuccessInPressed)
     put(r.onTertiaryContainer, key_chat_msgIvButtonSuccessInText)
-    put(accentText, key_chat_msgIvButtonDefaultInlineInText)
+    put(if (calculateContrast(accentText, neutralPressed) >= 4.5) accentText else r.onSurface,
+        key_chat_msgIvButtonDefaultInlineInText)
 
-    val outgoingNeutral = blendARGB(r.outgoing, outgoingAccent, .12f)
+    val outgoingNeutral = blendARGB(r.outgoing, outgoingAccent, .06f)
     put(outgoingNeutral, key_chat_msgIvButtonDefaultOut, key_chat_msgIvButtonDefaultInlineOut)
-    put(blendARGB(outgoingNeutral, outFill, .12f), key_chat_msgIvButtonDefaultOutPressed,
+    put(pressedFill(outgoingNeutral, outFill), key_chat_msgIvButtonDefaultOutPressed,
         key_chat_msgIvButtonDefaultInlineOutPressed)
     put(outFill, key_chat_msgIvButtonDefaultOutText, key_chat_msgIvButtonDefaultInlineOutText)
     put(outgoingAccent, key_chat_msgIvButtonPrimaryOut)
-    put(blendARGB(outgoingAccent, r.outgoing, .08f), key_chat_msgIvButtonPrimaryOutPressed)
+    put(pressedFill(outgoingAccent, r.outgoing), key_chat_msgIvButtonPrimaryOutPressed)
     put(r.outgoing, key_chat_msgIvButtonPrimaryOutText)
     put(r.errorContainer, key_chat_msgIvButtonDangerOut)
     put(dangerPressed, key_chat_msgIvButtonDangerOutPressed)

@@ -106,6 +106,18 @@ object RustThemeController {
         InterfaceStyle.changed()
         GlassEngine.getCurrentGlassSettings()
         val activeTheme = Theme.getActiveTheme()
+        val fixedPolarity = resolveStartupDarkOverride()
+        if (fixedPolarity != -1) {
+            val dark = fixedPolarity == 1
+            val target = activeTheme?.takeIf { it.isDark() == dark } ?: Theme.resolveTargetThemeForDark(dark)
+            // ActionBarLayout normally saves the theme during a crossfade. A restored
+            // legacy palette only needs a matching base for this style.
+            if (target != null) {
+                Theme.applyTheme(target, false, dark)
+                animateSmoothCrossfade(fragment, target, dark, alreadyApplied = true)
+                return
+            }
+        }
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
 
@@ -254,7 +266,8 @@ object RustThemeController {
         }
     }
 
-    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean) {
+    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean,
+                                       alreadyApplied: Boolean = false) {
         val theme = targetTheme ?: Theme.getActiveTheme()
         val launch = LaunchActivity.instance
         val layout = fragment?.parentLayout ?: launch?.actionBarLayout
@@ -264,7 +277,7 @@ object RustThemeController {
         }
         val settings = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
             applyTheme = true
-            applyTrulyTheme = true
+            applyTrulyTheme = !alreadyApplied
             duration = 260L
             afterAnimationRunnable = Runnable {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeAccentListUpdated)
@@ -279,7 +292,7 @@ object RustThemeController {
                 if (right !== layout) {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
-                        applyTrulyTheme = true
+                        applyTrulyTheme = !alreadyApplied
                         duration = 260L
                     }
                     right.animateThemedValues(s, null)
@@ -289,7 +302,7 @@ object RustThemeController {
                 if (layers !== layout) {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
-                        applyTrulyTheme = true
+                        applyTrulyTheme = !alreadyApplied
                         duration = 260L
                     }
                     layers.animateThemedValues(s, null)

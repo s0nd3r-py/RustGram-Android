@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -482,6 +483,7 @@ public final class StyleProbe extends Instrumentation {
             boolean ready = !chat || awaitHistory(page[0]);
             // Always save the diagnostic frame, even if history arrives during capture's settle().
             capture(name, page[0]);
+            if ("1-dialogs-blur".equals(name)) compareBackdrop(page[0]);
             if (!ready) throw new java.util.concurrent.TimeoutException();
             main(() -> {
                 View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
@@ -497,6 +499,116 @@ public final class StyleProbe extends Instrumentation {
             });
             settle();
             checkState(id, settings);
+        }
+    }
+
+    private static Rect screenBounds(View view) {
+        int[] xy = new int[2];
+        view.getLocationOnScreen(xy);
+        require(view.isShown() && view.isAttachedToWindow() && view.getAlpha() >= .99f
+                && view.getScaleX() == 1f && view.getScaleY() == 1f && view.getRotation() == 0);
+        return new Rect(xy[0], xy[1], xy[0] + view.getWidth(), xy[1] + view.getHeight());
+    }
+
+    private void compareBackdrop(Object page) throws Exception {
+        mark("blur-differential-geometry");
+        Field pagerField = type(UI + "ViewPagerActivity").getDeclaredField("viewPager");
+        Field navigation = type(UI + "MainTabsActivity").getDeclaredField("styleNavigation");
+        Field capturing = type(UI + "MainTabsActivity").getDeclaredField("miuixCapturing");
+        for (Field field : new Field[]{pagerField, navigation, capturing}) field.setAccessible(true);
+        ViewGroup[] pager = new ViewGroup[1];
+        View[] bar = new View[1];
+        Rect source = new Rect(), target = new Rect();
+        ColorDrawable left = new ColorDrawable(Color.BLACK), right = new ColorDrawable(Color.WHITE);
+        main(() -> {
+            pager[0] = (ViewGroup) pagerField.get(page);
+            Object nav = navigation.get(page);
+            bar[0] = (View) nav.getClass().getMethod("getView").invoke(nav);
+            ViewGroup parent = (ViewGroup) pager[0].getParent();
+            require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
+            source.set(screenBounds(pager[0]));
+            target.set(screenBounds(bar[0]));
+            require(source.contains(target) && Math.abs(target.height() - dp(65)) <= 1 && target.width() >= dp(240));
+            Rect strip = new Rect(target);
+            strip.top -= dp(72);
+            strip.bottom = Math.min(source.bottom, strip.bottom + dp(72));
+            require(source.contains(strip));
+            strip.offset(-source.left, -source.top);
+            left.setBounds(strip.left, strip.top, strip.centerX(), strip.bottom);
+            right.setBounds(strip.centerX(), strip.top, strip.right, strip.bottom);
+        });
+        int[][] samples = new int[2][6];
+        try {
+            for (int state = 0; state < 2; state++) {
+                int index = state;
+                main(() -> {
+                    if (index == 0) {
+                        pager[0].getOverlay().add(left);
+                        pager[0].getOverlay().add(right);
+                    } else {
+                        left.setColor(Color.WHITE);
+                        right.setColor(Color.BLACK);
+                    }
+                    pager[0].invalidate();
+                    ((View) pager[0].getParent()).invalidate();
+                });
+                settle();
+                main(() -> require(top() == page && capturing.getBoolean(page) && pagerField.get(page) == pager[0]
+                        && source.equals(screenBounds(pager[0])) && target.equals(screenBounds(bar[0]))));
+                sampleBackdrop(target, state, samples[state]);
+            }
+        } finally {
+            main(() -> {
+                try { pager[0].getOverlay().remove(left); }
+                finally { pager[0].getOverlay().remove(right); }
+                pager[0].invalidate();
+            });
+        }
+        // Signed changes must reverse across the edge. A uniform surface has no response,
+        // and a plain translucent tint gives the same response near and far from the edge.
+        int[] delta = new int[6];
+        for (int i = 0; i < delta.length; i++) delta[i] = (samples[1][i] - samples[0][i]) * (i % 2 == 0 ? 1 : -1);
+        mark("blur-differential-control-" + delta[0] + "-" + delta[1] + "-far-" + delta[2] + "-" + delta[3]
+                + "-near-" + delta[4] + "-" + delta[5]);
+        for (int i = 0; i < 2; i++) {
+            require(delta[i] >= 180 && delta[2+i] >= 8 && delta[2+i] < delta[i]);
+            require(Math.abs(delta[4+i]) * 4 < delta[2+i] * 3);
+        }
+    }
+
+    private void sampleBackdrop(Rect bar, int state, int[] samples) throws Exception {
+        Bitmap shot = getUiAutomation().takeScreenshot();
+        require(shot != null);
+        Bitmap crop = null;
+        try {
+            // Include the exposed pager above the divider as a positive control.
+            int top = bar.top - dp(32);
+            require(bar.left >= 0 && top >= 0 && bar.right <= shot.getWidth() && bar.bottom <= shot.getHeight());
+            crop = Bitmap.createBitmap(shot, bar.left, top, bar.width(), bar.bottom - top);
+            try (FileOutputStream file = new FileOutputStream(new File(output, "blur-evidence-" + state + ".png"))) {
+                require(crop.compress(Bitmap.CompressFormat.PNG, 100, file));
+            }
+            Bitmap pixels = crop.getConfig() == Bitmap.Config.HARDWARE ? crop.copy(Bitmap.Config.ARGB_8888, false) : crop;
+            try {
+                // The centered icon + spacer + label take at most 55 of 64 dp. Sample
+                // the bottom margin, away from top badges, divider and system insets.
+                for (int i = 0; i < samples.length; i++) {
+                    int x = pixels.getWidth() / 2 + (i % 2 == 0 ? -1 : 1) * dp(i < 4 ? 80 : 5);
+                    int y = i < 2 ? dp(12) : pixels.getHeight() - dp(3);
+                    int sum = 0, count = 0;
+                    for (int row = y - dp(1); row < y + dp(1); row++) {
+                        for (int col = x - dp(2); col < x + dp(2); col++) {
+                            int pixel = pixels.getPixel(col, row);
+                            sum += Color.red(pixel) + Color.green(pixel) + Color.blue(pixel);
+                            count += 3;
+                        }
+                    }
+                    samples[i] = sum / count;
+                }
+            } finally { if (pixels != null && pixels != crop) pixels.recycle(); }
+        } finally {
+            if (crop != null && crop != shot) crop.recycle();
+            shot.recycle();
         }
     }
 

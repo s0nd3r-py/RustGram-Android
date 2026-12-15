@@ -126,6 +126,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     }
 
     private final ArrayList<PresetEntry> presetEntries = new ArrayList<>();
+    private String legacyPresetId;
 
     private RecyclerListView listView;
     private ListAdapter listAdapter;
@@ -183,6 +184,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         boolean styleChanged = catalogStyle != InterfaceStyle.current();
         catalogStyle = InterfaceStyle.current();
         presetEntries.clear();
+        legacyPresetId = null;
         boolean dark = Theme.isCurrentThemeDark();
         boolean russian = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage());
         titlePaint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
@@ -211,6 +213,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         if (!selectedId.isEmpty() && !TextUtils.equals(selectedId, RustThemeController.SCHEME_AUTO_RUST)
                 && StylePalettes.find(catalogStyle, selectedId) == null
                 && RustEventDispatcher.themePreset(selectedId) != null) {
+            legacyPresetId = selectedId;
             // The old Rust model is intentionally not part of the Java catalogue. The
             // active theme still supplies a useful one-off preview while it is selected.
             presetEntries.add(new PresetEntry(
@@ -400,7 +403,10 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             return;
         }
         previewMessagesCell.customAnimation = animated;
-        if (StylePalettes.find(InterfaceStyle.current(), RustThemeController.selectedPickerId()) != null
+        Theme.ThemeInfo activeTheme = Theme.getActiveTheme();
+        if (activeTheme != null && activeTheme.overrideWallpaper != null) {
+            previewMessagesCell.setOverrideBackground(null);
+        } else if (StylePalettes.find(InterfaceStyle.current(), RustThemeController.selectedPickerId()) != null
                 || (InterfaceStyle.isModern() && !InterfaceStyle.hasCustomColors())) {
             previewMessagesCell.setOverrideBackground(new android.graphics.drawable.ColorDrawable(Theme.getColor(Theme.key_chat_wallpaper)));
         } else if (RustThemeController.hasCustomRustScheme()) {
@@ -420,7 +426,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
         boolean darkNow = Theme.isCurrentThemeDark();
-        boolean catalogChanged = darkNow != lastIsDark || catalogStyle != InterfaceStyle.current();
+        boolean catalogChanged = darkNow != lastIsDark || catalogStyle != InterfaceStyle.current()
+                || (legacyPresetId != null && !TextUtils.equals(legacyPresetId, RustThemeController.selectedPickerId()));
         if (darkNow != lastIsDark) {
             lastIsDark = darkNow;
             if (sunDrawable != null && !sunDrawable.isRunning()) {

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Run the Kotlin preference and day/night paths against a restartable preference store."""
+"""Run Kotlin preference and native color checks with a restartable store and host Android stubs."""
 import argparse
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -72,9 +73,40 @@ with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     test = root / 'SettingsTest.kt'
     test.write_text(source)
-    subprocess.run(['javac', '--release', '17', '-d', root, catalog], check=True)
+    native = catalog.with_name('NativePalette.kt')
+    keys = set(re.findall(r'\bkey_\w+', native.read_text()))
+    theme = (java / 'org/telegram/ui/ActionBar/Theme.java').read_text()
+    missing = keys - set(re.findall(r'public static final int (key_\w+)\s*=', theme))
+    if missing:
+        raise ValueError(f'Unknown theme keys: {sorted(missing)}')
+    (root / 'Theme.java').write_text('package org.telegram.ui.ActionBar; public class Theme {\n' + ''.join(
+        f'public static final int {key} = {i};\n' for i, key in enumerate(sorted(keys))) + '}')
+    (root / 'SparseIntArray.kt').write_text('''package android.util
+class SparseIntArray : HashMap<Int, Int>() {
+    fun get(key: Int, default: Int) = get(key) ?: default
+}
+''')
+    (root / 'ColorUtils.kt').write_text('''package androidx.core.graphics
+import me.s0nd3r.rustgram.design.ratio
+object ColorUtils {
+    fun calculateContrast(a: Int, b: Int) = ratio(a, b)
+    fun setAlphaComponent(c: Int, a: Int) = (c and 0xffffff) or (a shl 24)
+    fun blendARGB(a: Int, b: Int, ratio: Float): Int {
+        var out = 0
+        for (shift in 0..24 step 8) {
+            val channel = (a ushr shift and 255) * (1 - ratio) + (b ushr shift and 255) * ratio
+            out = out or (channel.toInt() shl shift)
+        }
+        return out
+    }
+}
+''')
+    subprocess.run(['javac', '--release', '17', '-d', root, catalog, root / 'Theme.java'], check=True)
     stdlib = args.stdlib or Path(shutil.which(args.kotlinc)).resolve().parents[1] / 'lib/kotlin-stdlib.jar'
     if not stdlib.is_file():
         parser.error('Pass --stdlib pointing to kotlin-stdlib.jar for this Kotlin installation')
-    subprocess.run([args.kotlinc, test, '-no-stdlib', '-classpath', f'{root}:{stdlib}', '-d', root / 'test.jar'], check=True)
-    subprocess.run(['java', '-cp', f'{root}:{root}/test.jar:{stdlib}', 'SettingsTestKt'], check=True)
+    check = Path(__file__).with_name('NativePaletteCheck.kt')
+    subprocess.run([args.kotlinc, *root.glob('*.kt'), native, check, '-no-stdlib', '-classpath',
+                    f'{root}:{stdlib}', '-d', root / 'test.jar'], check=True)
+    for main in ('SettingsTestKt', 'me.s0nd3r.rustgram.design.NativePaletteCheckKt'):
+        subprocess.run(['java', '-cp', f'{root}:{root}/test.jar:{stdlib}', main], check=True)

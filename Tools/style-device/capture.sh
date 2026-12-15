@@ -54,6 +54,6 @@ grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
 trap - EXIT
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
 for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
-    {1,3,2}-palettes 1-dialogs-blur dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes}; do
+    {1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes}; do
     test -s "device-results/$shot.png"
 done

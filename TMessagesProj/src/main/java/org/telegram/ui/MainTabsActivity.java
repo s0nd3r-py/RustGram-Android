@@ -43,6 +43,7 @@ import androidx.core.math.MathUtils;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.ContactsController;
@@ -282,15 +283,35 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
 
             private final PagerDrawer pagerDrawer = (canvas, time) -> super.drawChild(canvas, viewPager, time);
+            private final RectF invalidatedBounds = new RectF();
+            private final Utilities.Callback<Boolean> onPowerSaverChanged = enabled -> {
+                if (this == contentView && styleNavigation != null) {
+                    if (enabled && miuixCapturing) releaseTabCaptures();
+                    invalidate();
+                }
+            };
+
+            @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                LiteMode.addOnPowerSaverAppliedListener(onPowerSaverChanged);
+            }
 
             @Override
             public void onDescendantInvalidated(@NonNull View child, @NonNull View target) {
                 super.onDescendantInvalidated(child, target);
-                if (styleNavigation != null && child == viewPager && (miuixCapturing || canBlurMiuixBar())) invalidate();
+                if (styleNavigation == null || child != viewPager || !(miuixCapturing || canBlurMiuixBar())) return;
+                // The live pager node updates independently. Don't re-record the strip for
+                // a blinking caret or animated avatar well outside the sampled region.
+                if (miuixCapturing && target != viewPager && target.getMatrix().isIdentity()
+                        && ViewPositionWatcher.computeRectInParent(target, this, invalidatedBounds)
+                        && invalidatedBounds.bottom < styleNavigation.getView().getY() - dp(72)) return;
+                invalidate();
             }
 
             @Override
             protected void onDetachedFromWindow() {
+                LiteMode.removeOnPowerSaverAppliedListener(onPowerSaverChanged);
                 if (this == contentView && styleNavigation != null) releaseTabCaptures();
                 super.onDetachedFromWindow();
             }
