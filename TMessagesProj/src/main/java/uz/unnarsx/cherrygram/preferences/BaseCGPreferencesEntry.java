@@ -24,6 +24,7 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -53,6 +54,9 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Locale;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.PreferenceAppBar;
+import me.s0nd3r.rustgram.design.ProfileSurface;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
@@ -68,9 +72,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     protected FrameLayout actionBarContainer;
     protected ActionBarMenuItem searchItem;
     private int lastThemeGeneration = -1;
+    private boolean materialPreferenceBar;
 
     @Override
     public View createView(Context context) {
+        materialPreferenceBar = false;
         lastThemeGeneration = ThemeBind.generation();
         contentView = new FrameLayout(context);
         ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray);
@@ -94,7 +100,6 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
 
         actionBarContainer = new FrameLayout(context);
@@ -114,13 +119,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         updateActionBarVisible(true, false);
 
         fragmentView = contentView;
-        me.s0nd3r.rustgram.design.InterfaceStyle.observe(contentView, () -> {
-            boolean modern = me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+        InterfaceStyle.observe(contentView, () -> {
             if (listView.adapter != null) {
                 listView.adapter.notifyDataSetChanged();
             }
-            actionBarFadeView.setVisibility(modern ? View.GONE : View.VISIBLE);
-            actionBarContainer.setBackgroundColor(modern ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+            updateBarSurface();
         });
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
         glassEngine.invalidate();
@@ -132,7 +135,15 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         super.onViewCreated(view);
         // BaseFragmentSimpleGlass has now moved the header into the root and added its bottom gap.
         if (view == contentView && needActionBarPadding() && searchItem == null && actionBarContainer.getChildCount() == 0) {
-            me.s0nd3r.rustgram.design.PreferenceAppBar.bind(contentView, getHeader());
+            boolean standardList = listView != null && listView.getParent() == contentView && listView.getVisibility() == View.VISIBLE;
+            PreferenceAppBar.bind(contentView, getHeader(), standardList, material -> {
+                if (material == materialPreferenceBar) return;
+                materialPreferenceBar = material;
+                int safeTop = Math.max(mSystemInsets.top, AndroidUtilities.statusBarHeight);
+                updateActionBarFadeHeight(safeTop);
+                listView.setPadding(listView.getPaddingLeft(), preferencePaddingTop(safeTop),
+                        listView.getPaddingRight(), listView.getPaddingBottom());
+            });
         }
     }
 
@@ -204,7 +215,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         if (!animated) {
             setActionBarVisibilityFactor(visible ? 1.0f : 0.0f);
         } else {
-            actionBarVisibleAnimator = ValueAnimator.ofFloat(actionBarFadeView.getAlpha(), visible ? 1.0f : 0.0f);
+            actionBarVisibleAnimator = ValueAnimator.ofFloat(barFactor, visible ? 1.0f : 0.0f);
             actionBarVisibleAnimator.addUpdateListener(a -> setActionBarVisibilityFactor((float) a.getAnimatedValue()));
             actionBarVisibleAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
             actionBarVisibleAnimator.setDuration(420);
@@ -212,7 +223,25 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         }
     }
 
+    private float barFactor;
+    private int barSurface, scrolledSurface;
+
+    private void updateBarSurface() {
+        // The glass layout moves the header out of actionBarContainer. Keep the backdrop
+        // beneath both the native search/menu and the replacement Compose title.
+        actionBarFadeView.setVisibility(InterfaceStyle.isMiuix() ? View.GONE : View.VISIBLE);
+        actionBarContainer.setBackgroundColor(InterfaceStyle.isMiuix() ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+        if (InterfaceStyle.isMaterial()) {
+            barSurface = getThemedColor(Theme.key_windowBackgroundGray);
+            scrolledSurface = ProfileSurface.materialContainer();
+        } else {
+            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        }
+        setActionBarVisibilityFactor(barFactor);
+    }
+
     private void setActionBarVisibilityFactor(float factor) {
+        barFactor = factor;
         if (!needActionBarPadding()) {
             if (simpleActionBar != null) {
                 simpleActionBar.setTitlesAlpha(factor);
@@ -220,12 +249,17 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                 actionBar.getTitlesContainer().setAlpha(factor);
             }
         }
-        actionBarFadeView.setAlpha(factor);
+        if (InterfaceStyle.isMaterial()) {
+            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(barSurface, scrolledSurface, factor));
+            actionBarFadeView.setAlpha(needActionBarPadding() ? 1f : factor);
+        } else {
+            actionBarFadeView.setAlpha(factor);
+        }
     }
 
     private void updateActionBarFadeHeight(int safeTop) {
         if (actionBarFadeView == null) return;
-        final int height = safeTop + ActionBar.getCurrentActionBarHeight();
+        final int height = safeTop + currentPreferenceHeight();
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;
@@ -386,13 +420,25 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         return true;
     }
 
+    private int currentPreferenceHeight() {
+        return materialPreferenceBar ? dp(64) : ActionBar.getCurrentActionBarHeight();
+    }
+
+    private int preferencePaddingTop(int safeTop) {
+        // BaseFragment applies a negative margin to capture the area above the list.
+        // Recompute from that margin on every inset/style change, never from old padding.
+        int overscan = -((ViewGroup.MarginLayoutParams) listView.getLayoutParams()).topMargin;
+        return overscan + (materialPreferenceBar ? safeTop : mSystemInsets.top) + currentPreferenceHeight();
+    }
+
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         final int safeTop = Math.max(top, AndroidUtilities.statusBarHeight);
         final int safeBottom = Math.max(bottom, AndroidUtilities.navigationBarHeight) + dp(12);
 
         if (listView != null) {
-            final int padTop = needActionBarPadding() ? listView.getPaddingTop() : (safeTop + dp(16));
+            final int padTop = !needActionBarPadding() ? safeTop + dp(16) :
+                    materialPreferenceBar ? preferencePaddingTop(safeTop) : listView.getPaddingTop();
             listView.setPadding(listView.getPaddingLeft(), padTop, listView.getPaddingRight(), safeBottom);
         }
         updateActionBarFadeHeight(safeTop);
@@ -422,7 +468,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
             contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
         }
         if (actionBarFadeView != null) {
-            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+            updateBarSurface();
         }
         if (simpleActionBar != null) {
             simpleActionBar.updateColors();

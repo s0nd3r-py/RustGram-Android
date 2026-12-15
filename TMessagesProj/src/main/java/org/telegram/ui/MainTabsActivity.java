@@ -84,6 +84,8 @@ import org.telegram.ui.Components.blur3.BlurredBackgroundWithFadeDrawable;
 import org.telegram.ui.Components.blur3.RenderNodeWithHash;
 import org.telegram.ui.Components.blur3.capture.IBlur3Hash;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.utils.glass.GlassEngine;
 import org.telegram.utils.glass.GlassSettings;
@@ -147,6 +149,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private StyleNavigation materialNavigation;
     private MainTabsLayout tabsView;
     private StyleNavigation styleNavigation;
+    // NavigationBarItem (Android) plus Miuix's 0.75 dp divider. Insets are handled here.
+    private static final int MIUIX_BAR_HEIGHT = 65;
+    private BlurredBackgroundProvider materialSearchProvider;
+    private boolean searchBackgroundIsMaterial;
     private BlurredBackgroundDrawable tabsViewBackground;
     private View fadeView;
 
@@ -203,11 +209,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                             hash.addF(fragmentPosition.left);
                             hash.addF(fragmentPosition.top);
                             hash.addF(getAlphaInContentView(fragment.fragmentView));
-                                hash.add(fragment.getClassGuid());
-                            }
+                            hash.add(fragment.getClassGuid());
                         }
                     }
                 }
+            }
 
             @Override
             public void renderNodeUpdateDisplayList(Canvas canvas) {
@@ -216,40 +222,32 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
                 canvas.drawColor(getThemedColor(Theme.key_windowBackgroundWhite));
 
-                // draw the pages in the same z-order and with the same alpha as on screen:
-                    // during the Pixel tab switch both pages overlap, the new one is added last and fades in on top
-                    glassFragments.clear();
-                    for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
-                        final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
-                    if (fragment.fragmentView != null && fragment instanceof TabFragmentDelegate && ((TabFragmentDelegate) fragment).getGlassSource() != null) {
-                            glassFragments.add(fragment);
-                        }
+                // During a Pixel transition the incoming page is added last and fades in on top.
+                glassFragments.clear();
+                for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+                    final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
+                    if (fragment.fragmentView != null && fragment instanceof TabFragmentDelegate
+                            && ((TabFragmentDelegate) fragment).getGlassSource() != null) {
+                        glassFragments.add(fragment);
                     }
-                    Collections.sort(glassFragments, (f1, f2) -> Integer.compare(getPagerChildIndex(f1.fragmentView), getPagerChildIndex(f2.fragmentView)));
+                }
+                Collections.sort(glassFragments, (f1, f2) -> Integer.compare(getPagerChildIndex(f1.fragmentView), getPagerChildIndex(f2.fragmentView)));
 
-                    for (int a = 0, N = glassFragments.size(); a < N; a++) {
+                for (int a = 0, N = glassFragments.size(); a < N; a++) {
                     final BaseFragment fragment = glassFragments.get(a);
-                        if (!ViewPositionWatcher.computeRectInParent(fragment.fragmentView, contentView, fragmentPosition)) {
-                            continue;
-                        }
-                        if (fragmentPosition.right <= 0 || fragmentPosition.left >= fragmentView.getMeasuredWidth()) {
-                            continue;
-                        }
-                        final float alpha = getAlphaInContentView(fragment.fragmentView);
-                        if (alpha <= 0f) {
-                            continue;
-                        }
-
-                    if (fragment instanceof TabFragmentDelegate) {
-                        TabFragmentDelegate delegate = (TabFragmentDelegate) fragment;
-                        final GlassSourceRenderNode pageSource = frosted ? delegate.getFrostedGlassSource() : delegate.getGlassSource();
-                        if (pageSource != null) {
-                            canvas.save();
-                            canvas.translate(fragmentPosition.left, fragmentPosition.top);
-                            pageSource.draw(canvas, 0, 0, width, height);
-                            canvas.restore();
-                        }
+                    if (!ViewPositionWatcher.computeRectInParent(fragment.fragmentView, contentView, fragmentPosition)
+                            || fragmentPosition.right <= 0 || fragmentPosition.left >= width) {
+                        continue;
                     }
+                    final float alpha = getAlphaInContentView(fragment.fragmentView);
+                    if (alpha <= 0f) continue;
+                    TabFragmentDelegate delegate = (TabFragmentDelegate) fragment;
+                    final GlassSourceRenderNode pageSource = frosted ? delegate.getFrostedGlassSource() : delegate.getGlassSource();
+                    if (pageSource == null) continue;
+                    canvas.save();
+                    canvas.translate(fragmentPosition.left, fragmentPosition.top);
+                    pageSource.draw(canvas, 0, 0, width, height);
+                    canvas.restore();
                 }
             }
         });
@@ -274,6 +272,30 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
 
             @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                // The Compose bar is transparent. Draw the captured strip at its z-order, after
+                // the pager and before the bar itself, so page content remains visible beneath it.
+                if (styleNavigation != null && child == styleNavigation.getView()) {
+                    drawMiuixBackground(canvas, child, drawingTime, pagerDrawer);
+                }
+                return super.drawChild(canvas, child, drawingTime);
+            }
+
+            private final PagerDrawer pagerDrawer = (canvas, time) -> super.drawChild(canvas, viewPager, time);
+
+            @Override
+            public void onDescendantInvalidated(@NonNull View child, @NonNull View target) {
+                super.onDescendantInvalidated(child, target);
+                if (styleNavigation != null && child == viewPager && (miuixCapturing || canBlurMiuixBar())) invalidate();
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (this == contentView && styleNavigation != null) releaseTabCaptures();
+                super.onDetachedFromWindow();
+            }
+
+            @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
                 final int color = getEstBackgroundColor();
                 if (insetLeft != 0) {
@@ -284,7 +306,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 }
 
                 super.dispatchDraw(canvas);
-                blur3_invalidateBlur();
+                if (styleNavigation == null) blur3_invalidateBlur();
                 blur3_updateFadeColors();
             }
         };
@@ -383,6 +405,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onPause() {
         super.onPause();
+        if (styleNavigation != null) releaseTabCaptures();
         if (accountSwitchHint != null) {
             accountSwitchHint.hide();
         }
@@ -419,6 +442,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsContainer = null;
         searchButton = null;
         searchButtonBackground = null;
+        materialSearchProvider = null;
+        searchBackgroundIsMaterial = false;
 
         super.createView(context);
         viewPager.setPixelManualScroll(CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_PIXEL);
@@ -520,7 +545,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
             searchButton = GlassTabView.createStaticTab(
                     context,
-                    resourceProvider,
+                    key -> InterfaceStyle.isMaterial() && (key == Theme.key_glass_tabUnselected
+                            || key == Theme.key_glass_tabSelected || key == Theme.key_glass_tabSelectedText)
+                            ? InterfaceStyle.materialOnPrimaryContainer() : Theme.getColor(key, resourceProvider),
                     R.drawable.outline_header_search,
                     R.string.Search,
                     false
@@ -563,6 +590,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     public void clearViews() {
+        if (styleNavigation != null) releaseTabCaptures();
         super.clearViews();
         removeMaterialLayer();
         if (styleNavigation != null) {
@@ -584,6 +612,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (!InterfaceStyle.isMaterial()) removeMaterialLayer();
         if (InterfaceStyle.isMiuix()) {
             if (styleNavigation == null) {
+                releaseTabCaptures();
                 List<MainTabsManager.TabType> types = new ArrayList<>(getTabTypes());
                 if (searchButton != null) types.add(MainTabsManager.TabType.SEARCH);
                 styleNavigation = new StyleNavigation(contentView.getContext(), types, index -> {
@@ -593,20 +622,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                     if (index == tabs.length && searchButton != null) searchButton.performLongClick();
                     else tabsView.performTabStationaryLongPress(index);
                 });
-                // Release page captures once, even for pages without a measured view.
-                if (iBlur3SourceTabGlass != null) {
-                    for (int i = 0; i < fragmentsArr.size(); i++) {
-                        BaseFragment fragment = fragmentsArr.valueAt(i).fragment;
-                        if (fragment instanceof TabFragmentDelegate) fragment.setParentGlass(null, null);
-                    }
-                }
                 contentView.addView(styleNavigation.getView(), contentView.indexOfChild(updateLayoutWrapper),
-                        LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
+                        LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, MIUIX_BAR_HEIGHT, Gravity.BOTTOM));
                 styleNavigation.select(viewPager.getCurrentPosition());
                 checkUnreadCount(false);
                 checkContactsTabBadge();
             }
         } else if (styleNavigation != null) {
+            releaseTabCaptures();
             contentView.removeView(styleNavigation.getView());
             styleNavigation = null;
             setGestureSelectedOverride(0, false);
@@ -630,8 +653,33 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             checkUnreadCount(false);
             checkContactsTabBadge();
         }
+        updateSearchSurface();
         checkUi_tabsPosition();
         checkUi_fadeView();
+    }
+
+    private void updateSearchSurface() {
+        if (searchButton == null) return;
+        if (searchButtonBackground == null) return;
+        if (InterfaceStyle.isMaterial() && !searchBackgroundIsMaterial) {
+            if (materialSearchProvider == null) {
+                materialSearchProvider = new BlurredBackgroundProviderBuilder(resourceProvider)
+                        .setBackgroundColor((r, dark) -> InterfaceStyle.materialPrimaryContainer())
+                        .setStrokeColorTop(0x18000000, 0x20FFFFFF)
+                        .setStrokeColorBottom(0x22000000, 0x18FFFFFF)
+                        .setShadowColor(0x24000000, 0x08000000)
+                        .setShadowLayer(dp(2.667f), 0, dp(0.85f))
+                        .setStrokeWidth(dp(0.4f), dp(0.4f))
+                        .build();
+            }
+            searchButtonBackground.setColorProvider(materialSearchProvider);
+            searchBackgroundIsMaterial = true;
+        } else if (!InterfaceStyle.isMaterial() && searchBackgroundIsMaterial) {
+            searchButtonBackground.setColorProvider(BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
+            searchBackgroundIsMaterial = false;
+        }
+        searchButtonBackground.updateColors();
+        searchButton.updateColorsLottie();
     }
 
     private void checkUnreadCount(boolean animated) {
@@ -639,15 +687,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return;
         }
 
-        if (CherrygramAppearanceConfig.INSTANCE.getTabsNoUnread()) return;
-
-        final int unreadCount = MessagesStorage.getInstance(currentAccount).getMainUnreadCount();
-        /*if (unreadCount > 0) {
-            final String unreadCountFmt = LocaleController.formatNumber(unreadCount, ',');
-            tabs[INDEX_CHATS].setCounter(unreadCountFmt, false, animated);
-        } else {
-            tabs[INDEX_CHATS].setCounter(null, false, animated);
-        }*/
+        final int unreadCount = CherrygramAppearanceConfig.INSTANCE.getTabsNoUnread() ? 0
+                : MessagesStorage.getInstance(currentAccount).getMainUnreadCount();
 
         int chatsPos = getTabPosition(MainTabsManager.TabType.CHATS);
         if (chatsPos != -1 && tabsView != null && tabs.length > chatsPos && tabs[chatsPos] != null) {
@@ -1351,6 +1392,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     public void onFragmentDestroy() {
+        if (styleNavigation != null) releaseTabCaptures();
         Bulletin.removeDelegate(this);
         Bulletin.removeDelegate(contentView);
 
@@ -1407,6 +1449,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
             finalTabsView = styleNavigation.getView();
             finalTabsView.setPadding(insetLeft, 0, insetRight, 0);
+            if (factor <= 0 && finalTabsView.getVisibility() != View.GONE) releaseTabCaptures();
+            contentView.invalidate();
         }
 
         finalTabsView.setTranslationY(lerp(hiddenY, normalY, factor));
@@ -1537,6 +1581,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     /** The one the tabs draw now; null with the blur off, they are on the color then. */
     @Nullable
     private GlassSourceRenderNode getActiveTabSource() {
+        if (styleNavigation != null) return canBlurMiuixBar() ? iBlur3SourceTabFrosted : null;
         final GlassSettings settings = GlassEngine.getCurrentGlassSettings();
         if (!settings.isBlurEnabled) {
             return null;
@@ -1547,9 +1592,121 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private final RectF fragmentPosition = new RectF();
     private final RectF tabsCapturePosition = new RectF();
     private final Runnable onFragmentGlassCaptured = this::blur3_onFragmentGlassCaptured;
+    private boolean miuixCapturing;
+    private int miuixBlurRadius;
+
+    private void releaseTabCaptures() {
+        miuixCapturing = false;
+        if (iBlur3SourceTabFrosted == null) return;
+        if (miuixBlurRadius != 0) {
+            iBlur3SourceTabFrosted.setBlur(0);
+            // Drop the reference to the pager display list when leaving this capture path.
+            if (!iBlur3SourceTabFrosted.inRecording()) {
+                iBlur3SourceTabFrosted.beginRecording(1, 1);
+                iBlur3SourceTabFrosted.endRecording();
+            }
+            miuixBlurRadius = 0;
+        }
+        for (int i = 0; i < fragmentsArr.size(); i++) {
+            BaseFragment fragment = fragmentsArr.valueAt(i).fragment;
+            if (fragment instanceof TabFragmentDelegate) fragment.setParentGlass(null, null);
+        }
+        iBlur3SourceTabFrosted.invalidateRenderer();
+    }
+
+    private boolean canBlurMiuixBar() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabFrosted != null
+                && contentView != null && contentView.isAttachedToWindow() && contentView.isHardwareAccelerated()
+                && !isPaused() && animatorTabsVisible.getFloatValue() > 0f
+                && SharedConfig.canBlurChat() && (LiteMode.getValue() & LiteMode.FLAG_CHAT_BLUR) != 0;
+    }
+
+    private int miuixSurface() {
+        // Use the navigation surface mapped by the active palette.
+        return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_glass_targetMainTabs), 255);
+    }
+
+    private interface PagerDrawer {
+        void draw(Canvas canvas, long drawingTime);
+    }
+
+    // The modern style disables the fragments' own glass sources. Reference the pager's live
+    // hardware display list instead. It contains only attached pages, with their transition transforms.
+    @RequiresApi(Build.VERSION_CODES.S)
+    private boolean drawMiuixStrip(Canvas canvas, int top, int bottom, int width, long drawingTime, PagerDrawer pagerDrawer) {
+        final GlassSourceRenderNode source = getActiveTabSource();
+        if (source == null || source.inRecording() || viewPager == null || !viewPager.isShown()
+                || viewPager.getAlpha() <= 0 || width <= 0 || bottom <= top) return false;
+        boolean visible = false;
+        for (int i = 0; i < fragmentsArr.size(); i++) {
+            View page = fragmentsArr.valueAt(i).fragment.fragmentView;
+            if (page != null && page.isAttachedToWindow() && page.isShown() && getPagerChildIndex(page) >= 0
+                    && getAlphaInContentView(page) > 0
+                    && ViewPositionWatcher.computeRectInParent(page, contentView, fragmentPosition)
+                    && fragmentPosition.intersects(0, top, width, bottom)) {
+                visible = true;
+                break;
+            }
+        }
+        if (!visible) return false;
+
+        final int scale = 4;
+        final int radius = dp(36);
+        final int origin = Math.max(0, top - radius * 2);
+        final int w = (width + scale - 1) / scale;
+        final int h = (Math.min(contentView.getHeight(), bottom + radius * 2) - origin + scale - 1) / scale;
+        if (h <= 0) return false;
+        if (miuixBlurRadius != radius) {
+            source.setBlur(radius / (float) scale);
+            miuixBlurRadius = radius;
+        }
+        Canvas strip = source.beginRecording(w, h);
+        try {
+            strip.drawColor(miuixSurface());
+            strip.scale(1f / scale, 1f / scale);
+            strip.translate(0, -origin);
+            // Reuse the pager node drawn earlier in this pass. Never record the bar or its parent.
+            pagerDrawer.draw(strip, drawingTime);
+        } finally {
+            source.endRecording();
+        }
+        if (source.needUpdateDisplayList(w, h)) return false;
+        canvas.save();
+        canvas.translate(0, origin);
+        canvas.scale(scale, scale);
+        source.draw(canvas, 0, 0, w, h);
+        canvas.restore();
+        return true;
+    }
+
+    private void drawMiuixBackground(Canvas canvas, View bar, long drawingTime, PagerDrawer pagerDrawer) {
+        final float alpha = bar.getAlpha();
+        if (alpha <= 0 || bar.getHeight() == 0 || !bar.isShown()) {
+            if (miuixCapturing) releaseTabCaptures();
+            return;
+        }
+        final int surface = miuixSurface();
+        final int top = Math.round(bar.getY());
+        final int bottom = updateLayoutWrapper.isUpdateLayoutVisible() ? top + bar.getHeight() : contentView.getHeight();
+        final int width = contentView.getWidth();
+        final int save = canvas.save();
+        canvas.clipRect(0, top, width, bottom);
+        if (alpha < 1f) canvas.saveLayerAlpha(0, top, width, bottom, Math.round(alpha * 255));
+        miuixCapturing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()
+                && drawMiuixStrip(canvas, top, bottom, width, drawingTime, pagerDrawer);
+        if (miuixCapturing) {
+            // Match BlurredBackgroundProviderImpl.mainTabs(): the frosted source remains visible
+            // through a 74% surface tint (rather than faking blur with an opaque fill).
+            canvas.drawColor(ColorUtils.setAlphaComponent(surface, Math.round(255 * 0.74f)));
+        } else {
+            if (miuixBlurRadius != 0) releaseTabCaptures();
+            canvas.drawColor(surface);
+        }
+        canvas.restoreToCount(save);
+    }
 
     private void blur3_onFragmentGlassCaptured() {
-        if (styleNavigation != null || fragmentView == null) return;
+        if (fragmentView == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && iBlur3SourceTabGlass != null) {
             iBlur3SourceTabGlass.invalidateRenderer();
             iBlur3SourceTabFrosted.invalidateRenderer();
@@ -1559,12 +1716,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /** The tabs go to the capture of the page under them: the full width, the place of the shown tabs whatever they do. */
     private void blur3_updateFragmentsGlass() {
-        if (styleNavigation != null || fragmentView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
+        if (fragmentView == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || contentView == null) {
             return;
         }
 
+        if (styleNavigation != null) return;
         final int updateLayoutHeight = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        final int bottom = contentView.getHeight() - navigationBarHeight - updateLayoutHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
+        final int barBottom = contentView.getHeight() - navigationBarHeight - updateLayoutHeight;
+        final int bottom = barBottom - dp(DialogsActivity.MAIN_TABS_MARGIN);
         final int top = bottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
 
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
@@ -1583,7 +1742,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void blur3_invalidateBlur() {
-        if (styleNavigation != null) return;
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || iBlur3SourceTabGlass == null || fragmentView == null) {
             return;
         }
@@ -1591,6 +1749,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final int width = fragmentView.getMeasuredWidth();
         final int height = fragmentView.getMeasuredHeight();
 
+        if (styleNavigation != null) {
+            if (contentView != null) contentView.invalidate();
+            return;
+        }
         blur3_updateFragmentsGlass();
         final GlassSourceRenderNode source = getActiveTabSource();
         if (source != null) {
@@ -1632,10 +1794,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 tabView.updateColorsLottie();
             }
         }
-        if (searchButton != null) {
-            searchButton.invalidate();
-            searchButton.updateColorsLottie();
-        }
+        updateSearchSurface();
+        if (styleNavigation != null && contentView != null) contentView.invalidate();
     }
 
     @Override

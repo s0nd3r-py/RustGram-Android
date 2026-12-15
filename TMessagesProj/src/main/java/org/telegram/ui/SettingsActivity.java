@@ -26,6 +26,7 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
+import android.graphics.Typeface;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
@@ -156,7 +157,9 @@ import me.vkryl.android.animator.FactorAnimator;
 import java.util.HashSet;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.ProfileSurface;
 import me.s0nd3r.rustgram.design.SettingsRow;
+import me.s0nd3r.rustgram.core.RustFontController;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
@@ -414,7 +417,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        final Drawable glassFade = getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView);
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         contentView.addView(simpleActionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
@@ -512,14 +515,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         titleView = new TextView(context);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
-        titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine();
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         subtitleView.setGravity(Gravity.CENTER);
         subtitleView.setSingleLine();
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -559,7 +560,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarVisible(true, false);
         listView.adapter.update(false);
         setInfo();
-        updateColors();
+        InterfaceStyle.observe(contentView, () -> {
+            boolean material = InterfaceStyle.isMaterial();
+            // Preserve the avatar/banner at rest. The existing title animation also raises
+            // this surface when the profile collapses or the search field opens.
+            if (!material) {
+                actionBarFadeView.setBackground(glassFade);
+            }
+            Typeface titleTypeface = material ? RustFontController.getRegularTypefaceOrNull() : AndroidUtilities.bold();
+            titleView.setTypeface(titleTypeface != null ? titleTypeface : Typeface.DEFAULT);
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? 14 : 13);
+            updateColors();
+        });
         checkUi_menuItems();
 
         simpleActionBar.setBackground(null);
@@ -642,12 +654,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
 
     private int lastNavigationBarColor;
+    private float materialBarFactor;
+    private int materialBarSurface;
+    private int materialScrolledSurface;
 
     public void updateColors() {
         // The lower part of the banner fades to the current settings surface behind both labels.
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
+        if (InterfaceStyle.isMaterial() && actionBarFadeView != null) {
+            materialBarSurface = getThemedColor(Theme.key_windowBackgroundGray);
+            materialScrolledSurface = ProfileSurface.materialContainer();
+            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
+                    materialBarSurface, materialScrolledSurface, materialBarFactor));
+        }
 
         final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
         if (navigationBar.getBackground() == null || navigationBarColor != lastNavigationBarColor) {
@@ -682,9 +703,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             visible = true;
         } else if (listView != null && listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
+            // Include the negative glass overscan when comparing against the pinned bar.
+            float listOffset = InterfaceStyle.isMaterial() ? listView.getY() : 0;
             visible = firstChild != null && (
                     listView.getChildAdapterPosition(firstChild) > 0 ||
-                            firstChild.getY() + firstChild.getHeight() < simpleActionBar.getHeight()
+                            firstChild.getY() + firstChild.getHeight() + listOffset < simpleActionBar.getHeight()
             );
         } else {
             visible = false;
@@ -733,8 +756,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void setActionBarVisibilityFactor(float factor) {
+        materialBarFactor = factor;
         simpleActionBar.setTitlesAlpha(factor);
         if (actionBarFadeView != null) {
+            if (InterfaceStyle.isMaterial()) {
+                actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
+                        materialBarSurface, materialScrolledSurface, factor));
+            }
             actionBarFadeView.setAlpha(factor);
         }
     }

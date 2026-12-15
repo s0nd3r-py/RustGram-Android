@@ -337,7 +337,9 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     private boolean materialContent;
 
     public void setMaterialContent(boolean visible) {
+        if (materialContent == visible) return;
         materialContent = visible;
+        requestLayout();
         invalidate();
     }
 
@@ -860,6 +862,11 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         final int maxTotalWidthForTabs = Math.max(dp(120), effectiveWidth - getPaddingLeft() - getPaddingRight());
         final int minTotalWidthForTabs = Math.min(maxTotalWidthForTabs, Math.max(dp(220), (int) (maxTotalWidthForTabs * 0.92f)));
 
+        if (materialContent) {
+            measureMaterialSlots(maxTotalWidthForTabs, height, tabHeight);
+            return;
+        }
+
         int chosenPass = PASS_TEXT_SIZES_DP.length - 1;
         float lastMeasuredTextSize = -1;
         for (int pass = 0; pass < PASS_TEXT_SIZES_DP.length; pass++) {
@@ -959,6 +966,35 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY));
         }
 
+        calculateTotalSizesAfterMeasure();
+    }
+
+    // Compose draws the destinations, while these views own touch, scrubbing and menu anchors.
+    private void measureMaterialSlots(int available, int height, int tabHeight) {
+        final boolean labels = CherrygramAppearanceConfig.INSTANCE.getShowMainTabsTitle();
+        measureTabTexts(12f);
+        final int count = Math.max(1, visibleChildCount);
+        final float minimum = Math.min(dp(56), available / (float) count);
+        float extra = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (tabsTextWidth[i] < 0) continue;
+            // A single long translation must not squeeze adjacent touch targets.
+            final float desired = labels ? Math.min(dp(120), tabsTextWidth[i] + dp(10)) : minimum;
+            tabsTextWidthWithMargin[i] = Math.max(0, desired - minimum);
+            extra += tabsTextWidthWithMargin[i];
+        }
+        final float spare = Math.max(0, available - minimum * count);
+        final float scale = extra > spare ? spare / extra : 1f;
+        final float base = minimum + Math.max(0, spare - extra) / count;
+        float edge = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            tabsLeftPos[i] = Math.round(edge);
+            if (tabsTextWidth[i] >= 0) edge += base + tabsTextWidthWithMargin[i] * scale;
+            tabsWidth[i] = Math.round(edge) - tabsLeftPos[i];
+            getChildAt(i).measure(MeasureSpec.makeMeasureSpec(tabsWidth[i], MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY));
+        }
+        setMeasuredDimension(available + getPaddingLeft() + getPaddingRight(), height);
         calculateTotalSizesAfterMeasure();
     }
 

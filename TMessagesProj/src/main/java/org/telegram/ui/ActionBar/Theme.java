@@ -6321,6 +6321,7 @@ public class Theme {
         applyCalculatedArticleCodeColors(currentColorsNoAccent, colors, currentTheme.isDark());
         shouldDrawGradientIcons = gradientIcons;
         final SparseIntArray styled = me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()
                 ? new StyleColors(colors) : colors;
         me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(styled);
         currentColors = styled;

@@ -15,12 +15,10 @@ import android.animation.ObjectAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
-import android.graphics.Shader;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -39,6 +37,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -64,6 +63,7 @@ import org.telegram.ui.ThemeActivity;
 import java.util.ArrayList;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.StylePalettes;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
 public class RustThemePickerActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
@@ -102,25 +102,27 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     private static class PresetEntry {
         final String id;
         final String label;
-        final boolean dark;
-        final int wpTop;
-        final int wpBottom;
-        final int actionBar;
-        final int bubbleIn;
-        final int bubbleOut;
-        final int accent;
+        final int background, surface, ink, primary, onPrimary, secondary, tertiary;
+        final StaticLayout title;
 
-        PresetEntry(String id, String label, boolean dark, int wpTop, int wpBottom, int actionBar, int bubbleIn, int bubbleOut, int accent) {
+        PresetEntry(String id, String label, int background, int surface, int ink,
+                    int primary, int onPrimary, int secondary, int tertiary, TextPaint titlePaint) {
             this.id = id;
             this.label = label;
-            this.dark = dark;
-            this.wpTop = wpTop;
-            this.wpBottom = wpBottom;
-            this.actionBar = actionBar;
-            this.bubbleIn = bubbleIn;
-            this.bubbleOut = bubbleOut;
-            this.accent = accent;
+            this.background = background;
+            this.surface = surface;
+            this.ink = ink;
+            this.primary = primary;
+            this.onPrimary = onPrimary;
+            this.secondary = secondary;
+            this.tertiary = tertiary;
+            title = StaticLayout.Builder.obtain(label, 0, label.length(), titlePaint, dp(124))
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER).build();
         }
+    }
+
+    private static int contrastingInk(int color) {
+        return ColorUtils.calculateLuminance(color) > 0.179 ? Color.BLACK : Color.WHITE;
     }
 
     private final ArrayList<PresetEntry> presetEntries = new ArrayList<>();
@@ -136,10 +138,13 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     private RLottieDrawable sunDrawable;
     private ActionBarMenuItem dayNightItem;
     private boolean lastIsDark;
-    private boolean initialIsDark;
+    private int catalogStyle = -1;
+    private int presetHeight;
+    private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
     private int previewRow;
     private int presetsRow;
+    private int accentHeaderRow;
     private int accentsRow;
     private int schemeInfoRow;
     private int optionsHeaderRow;
@@ -163,8 +168,6 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     public boolean onFragmentCreate() {
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.didSetNewTheme);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.needSetDayNightTheme);
-        initialIsDark = Theme.isCurrentThemeDark();
-        rebuildPresetEntries();
         updateRows(false);
         return super.onFragmentCreate();
     }
@@ -176,77 +179,86 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         super.onFragmentDestroy();
     }
 
-    private void rebuildPresetEntries() {
+    private void rebuildPresetEntries(Context context) {
+        boolean styleChanged = catalogStyle != InterfaceStyle.current();
+        catalogStyle = InterfaceStyle.current();
         presetEntries.clear();
-        boolean darkNow = Theme.isCurrentThemeDark();
-        int customAccent = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb();
-        InterfaceStyle.AutoPreview auto = InterfaceStyle.autoPreview(darkNow);
-        int autoAccent = auto != null ? auto.getAccent() : customAccent != 0 ? customAccent : 0xFFF48444;
-        presetEntries.add(new PresetEntry(
-                RustThemeController.SCHEME_AUTO_RUST,
-                getString(R.string.QualityAuto),
-                darkNow,
-                auto != null ? auto.getCanvas() : darkNow ? 0xFF0A0A0D : 0xFFE6ECF5,
-                auto != null ? auto.getCanvas() : darkNow ? 0xFF1A1412 : 0xFFF5ECE6,
-                auto != null ? auto.getCanvas() : darkNow ? 0xFF000000 : 0xFFEFF1F5,
-                auto != null ? auto.getSurface() : darkNow ? 0xFF1C1C20 : 0xFFFFFFFF,
-                auto != null ? auto.getOutgoing() : darkNow ? 0xFFA84412 : 0xFFFCE8DA,
-                autoAccent
-        ));
-        if (InterfaceStyle.isMaterial()) {
-            InterfaceStyle.AutoPreview mint = InterfaceStyle.materialPreview(darkNow, false);
-            presetEntries.add(new PresetEntry(RustThemeController.SCHEME_MATERIAL_MINT,
-                    getString(R.string.RG_MaterialMint), darkNow, mint.getCanvas(), mint.getCanvas(),
-                    mint.getCanvas(), mint.getSurface(), mint.getOutgoing(), mint.getAccent()));
-        }
-        int sysAccent = customAccent != 0 ? customAccent : 0xFF2481CC;
-        presetEntries.add(new PresetEntry(
-                "",
-                "Telegram",
-                darkNow,
-                darkNow ? 0xFF1A2634 : 0xFFCADBF0,
-                darkNow ? 0xFF111923 : 0xFFDAE8D5,
-                darkNow ? 0xFF212D3B : 0xFF517DA2,
-                darkNow ? 0xFF233040 : 0xFFFFFFFF,
-                darkNow ? 0xFF3E6189 : 0xFFEEFFDE,
-                sysAccent
-        ));
+        boolean dark = Theme.isCurrentThemeDark();
+        boolean russian = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage());
+        titlePaint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                13, context.getResources().getDisplayMetrics()));
+        titlePaint.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
 
-        ArrayList<PickerPresetItem> raw = new ArrayList<>(RustThemeController.getPickerPresetItems());
-        // Keep stable polarity grouping anchored to initialIsDark so tapping themes does not jump card order
-        for (int pass = 0; pass < 2; pass++) {
-            boolean targetDark = pass == 0 ? initialIsDark : !initialIsDark;
-            for (PickerPresetItem p : raw) {
-                if (p.getDark() != targetDark) continue;
-                int top = p.getCanvasArgb();
-                int bot = ColorUtils.blendARGB(p.getSurfaceArgb(), p.getAccentArgb(), 0.16f);
-                presetEntries.add(new PresetEntry(
-                        p.getId(),
-                        compactLabel(p.getName()),
-                        p.getDark(),
-                        top,
-                        bot,
-                        p.getActionBarArgb(),
-                        p.getBubbleInArgb(),
-                        p.getBubbleOutArgb(),
-                        p.getAccentArgb()
-                ));
+        InterfaceStyle.AutoPreview auto = InterfaceStyle.autoPreview(dark);
+        int accent = auto != null ? auto.getAccent() : 0xFFF48444;
+        int surface = auto != null ? auto.getSurface() : dark ? 0xFF1C1C20 : Color.WHITE;
+        presetEntries.add(new PresetEntry(RustThemeController.SCHEME_AUTO_RUST,
+                getString(InterfaceStyle.isMaterial() && android.os.Build.VERSION.SDK_INT >= 31
+                        ? R.string.RG_MaterialDynamic : R.string.QualityAuto),
+                auto != null ? auto.getCanvas() : dark ? 0xFF0A0A0D : 0xFFEFF1F5,
+                surface, contrastingInk(surface), accent, contrastingInk(accent),
+                auto != null ? auto.getOutgoing() : dark ? 0xFFA84412 : 0xFFFCE8DA,
+                surface, titlePaint));
+        for (StylePalettes.Preset preset : StylePalettes.forStyle(catalogStyle)) {
+            StylePalettes.Roles colors = preset.colors(dark);
+            presetEntries.add(new PresetEntry(preset.id, russian ? preset.ruName : preset.name,
+                    colors.background, colors.surface, colors.onSurface, colors.primary,
+                    colors.onPrimary, colors.secondary, colors.tertiary, titlePaint));
+        }
+        // Keep a previously selected Rust preset visible just long enough to let the
+        // user replace it. Do not put the legacy catalogue back into the picker.
+        String selectedId = RustThemeController.selectedPickerId();
+        if (!selectedId.isEmpty() && !TextUtils.equals(selectedId, RustThemeController.SCHEME_AUTO_RUST)
+                && StylePalettes.find(catalogStyle, selectedId) == null
+                && RustEventDispatcher.themePreset(selectedId) != null) {
+            // The old Rust model is intentionally not part of the Java catalogue. The
+            // active theme still supplies a useful one-off preview while it is selected.
+            presetEntries.add(new PresetEntry(
+                    selectedId, RustThemeController.getActiveSchemeName(),
+                    Theme.getColor(Theme.key_chat_wallpaper),
+                    Theme.getColor(Theme.key_windowBackgroundWhite),
+                    Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
+                    Theme.getColor(Theme.key_windowBackgroundWhiteBlueButton),
+                    contrastingInk(Theme.getColor(Theme.key_windowBackgroundWhiteBlueButton)),
+                    Theme.getColor(Theme.key_chat_inBubble),
+                    Theme.getColor(Theme.key_chat_outBubble), titlePaint));
+        }
+        // Measure all labels, including offscreen choices, so the strip never jumps while scrolling.
+        int tallest = 0;
+        for (PresetEntry entry : presetEntries) tallest = Math.max(tallest, entry.title.getHeight());
+        presetHeight = dp(144) + tallest;
+        if (presetsRecyclerView != null) {
+            ViewGroup.LayoutParams params = presetsRecyclerView.getLayoutParams();
+            if (params.height != presetHeight) {
+                params.height = presetHeight;
+                presetsRecyclerView.requestLayout();
             }
+            presetsAdapter.notifyDataSetChanged();
+            if (styleChanged) revealCurrentPreset();
         }
     }
 
-    private static String compactLabel(String name) {
-        return name.replace(" (Light)", "").trim();
+    private void revealCurrentPreset() {
+        String selected = RustThemeController.selectedPickerId();
+        int position = 0;
+        for (int i = 0; i < presetEntries.size(); i++) {
+            if (TextUtils.equals(presetEntries.get(i).id, selected)) {
+                position = i;
+                break;
+            }
+        }
+        ((LinearLayoutManager) presetsRecyclerView.getLayoutManager()).scrollToPositionWithOffset(position, 0);
     }
 
     private void updateRows(boolean notify) {
         rowCount = 0;
+        uiStyleRow = rowCount++;
         previewRow = rowCount++;
         presetsRow = rowCount++;
+        accentHeaderRow = rowCount++;
         accentsRow = rowCount++;
         schemeInfoRow = rowCount++;
         optionsHeaderRow = rowCount++;
-        uiStyleRow = rowCount++;
         browseTelegramThemesRow = rowCount++;
         autoNightRow = rowCount++;
         lastShadowRow = rowCount++;
@@ -258,6 +270,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     @Override
     public View createView(Context context) {
         setHasOwnBackground(true);
+        rebuildPresetEntries(context);
         lastIsDark = Theme.isCurrentThemeDark();
 
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
@@ -324,9 +337,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         listView.setAdapter(listAdapter = new ListAdapter(context));
         listView.setOnItemClickListener((view, position) -> {
             if (position == uiStyleRow) {
-                RustThemeController.showUiStyleDialog(this, view, () -> {
-                    if (listAdapter != null) listAdapter.notifyItemChanged(uiStyleRow);
-                });
+                RustThemeController.showUiStyleDialog(this, view, this::onThemeColorsChanged);
             } else if (position == browseTelegramThemesRow) {
                 presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_THEMES_BROWSER));
             } else if (position == autoNightRow) {
@@ -335,6 +346,9 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         });
 
         root.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        InterfaceStyle.observe(root, () -> {
+            if (catalogStyle != InterfaceStyle.current()) onThemeColorsChanged();
+        });
         return fragmentView;
     }
 
@@ -360,6 +374,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     @Override
     public void onResume() {
         super.onResume();
+        if (fragmentView != null) rebuildPresetEntries(fragmentView.getContext());
         // The night settings screen can change the schedule without switching the current theme.
         if (listAdapter != null) {
             listAdapter.notifyItemChanged(autoNightRow);
@@ -369,6 +384,10 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.didSetNewTheme || id == NotificationCenter.needSetDayNightTheme) {
+            // Dynamic system colors can change without a change in polarity or style.
+            if (id == NotificationCenter.didSetNewTheme && fragmentView != null && InterfaceStyle.isMaterial()) {
+                rebuildPresetEntries(fragmentView.getContext());
+            }
             onThemeColorsChanged();
             if (listAdapter != null) {
                 listAdapter.notifyItemChanged(autoNightRow);
@@ -381,7 +400,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             return;
         }
         previewMessagesCell.customAnimation = animated;
-        if (InterfaceStyle.isModern() && !InterfaceStyle.hasCustomColors()) {
+        if (StylePalettes.find(InterfaceStyle.current(), RustThemeController.selectedPickerId()) != null
+                || (InterfaceStyle.isModern() && !InterfaceStyle.hasCustomColors())) {
             previewMessagesCell.setOverrideBackground(new android.graphics.drawable.ColorDrawable(Theme.getColor(Theme.key_chat_wallpaper)));
         } else if (RustThemeController.hasCustomRustScheme()) {
             int topColor = Theme.getColor(Theme.key_chat_wallpaper_gradient_to1);
@@ -400,16 +420,14 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
         boolean darkNow = Theme.isCurrentThemeDark();
+        boolean catalogChanged = darkNow != lastIsDark || catalogStyle != InterfaceStyle.current();
         if (darkNow != lastIsDark) {
             lastIsDark = darkNow;
             if (sunDrawable != null && !sunDrawable.isRunning()) {
                 sunDrawable.setCurrentFrame(darkNow ? sunDrawable.getFramesCount() - 1 : 0);
             }
         }
-        rebuildPresetEntries();
-        if (presetsAdapter != null) {
-            presetsAdapter.notifyDataSetChanged();
-        }
+        if (catalogChanged && fragmentView != null) rebuildPresetEntries(fragmentView.getContext());
         if (accentsAdapter != null) {
             accentsAdapter.notifyDataSetChanged();
         }
@@ -528,7 +546,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         public int getItemViewType(int position) {
-            if (position == optionsHeaderRow) return TYPE_HEADER;
+            if (position == optionsHeaderRow || position == accentHeaderRow) return TYPE_HEADER;
             if (position == previewRow) return TYPE_PREVIEW;
             if (position == presetsRow) return TYPE_PRESETS;
             if (position == accentsRow) return TYPE_ACCENTS;
@@ -585,8 +603,9 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     presetsRecyclerView.setPadding(dp(11), dp(8), dp(11), dp(8));
                     presetsRecyclerView.setLayoutManager(new LinearLayoutManager(mContext, LinearLayoutManager.HORIZONTAL, false));
                     presetsRecyclerView.setAdapter(presetsAdapter = new PresetsAdapter(mContext));
+                    revealCurrentPreset();
                     view = presetsRecyclerView;
-                    view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(152)));
+                    view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, presetHeight));
                     break;
                 }
                 case TYPE_ACCENTS: {
@@ -647,7 +666,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             switch (holder.getItemViewType()) {
                 case TYPE_HEADER: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
-                    cell.setText(getString(R.string.OtherSettings));
+                    cell.setText(getString(position == accentHeaderRow ? R.string.ColorPickerMainColor : R.string.OtherSettings));
                     break;
                 }
                 case TYPE_INFO: {
@@ -659,7 +678,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     if (position == uiStyleRow) {
                         cell.setTextAndValueAndIcon(
                                 getString(R.string.RG_UiStyle),
-                                RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()),
+                                RustThemeController.getUiStyleTitle(InterfaceStyle.current()),
                                 R.drawable.msg_theme,
                                 true
                         );
@@ -724,9 +743,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         if (presetsRecyclerView != null && v != null) {
             smoothScrollCenter(presetsRecyclerView, v);
         }
-        if (!TextUtils.equals(entry.id, RustThemeController.SCHEME_AUTO_RUST)) {
-            CherrygramAppearanceConfig.INSTANCE.setCustomAccentArgb(0);
-        }
+        // Reapplying the current choice also restores its original accent.
         RustThemeController.applyColorScheme(entry.id, RustThemePickerActivity.this, v, true);
         if (presetsRecyclerView != null) {
             for (int i = 0; i < presetsRecyclerView.getChildCount(); i++) {
@@ -766,19 +783,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
     private class PresetCardView extends FrameLayout {
         private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bubblePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF cardRect = new RectF();
-        private final RectF innerRect = new RectF();
-        private final RectF bubbleRect = new RectF();
-        private final android.graphics.Path clipPath = new android.graphics.Path();
-        private LinearGradient bgGradient;
-        private int cachedW = -1, cachedTop = 0, cachedBottom = 0, cachedRadius = -1;
-        private String cachedEntryId = "";
-        private StaticLayout labelLayout;
-
+        private final RectF rect = new RectF();
         private PresetEntry entry;
         private float selectionProgress;
         private ObjectAnimator animator;
@@ -788,20 +794,10 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             setFocusable(true);
             setWillNotDraw(false);
             strokePaint.setStyle(Paint.Style.STROKE);
-            strokePaint.setStrokeWidth(dp(2.5f));
-            titlePaint.setTextSize(dp(11.5f));
-            titlePaint.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
         }
 
         void bind(PresetEntry e) {
-            if (entry == null || !TextUtils.equals(entry.label, e.label)) {
-                labelLayout = StaticLayout.Builder.obtain(e.label, 0, e.label.length(), titlePaint, dp(86) - dp(4))
-                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                        .setIncludePad(false)
-                        .setMaxLines(2)
-                        .setEllipsize(TextUtils.TruncateAt.END)
-                        .build();
-            }
             this.entry = e;
             updateSelection(false);
             invalidate();
@@ -821,10 +817,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             if (entry == null) return;
             boolean selected = TextUtils.equals(RustThemeController.selectedPickerId(), entry.id);
             float target = selected ? 1f : 0f;
-            if (animator != null) {
-                animator.cancel();
-            }
-            if (animated && isAttachedToWindow()) {
+            if (animator != null) animator.cancel();
+            if (animated && selectionProgress != target && isAttachedToWindow()) {
                 animator = ObjectAnimator.ofFloat(this, "selectionProgress", target);
                 animator.setDuration(220);
                 animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
@@ -847,85 +841,78 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            super.onMeasure(
-                    MeasureSpec.makeMeasureSpec(dp(86), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(dp(136), MeasureSpec.EXACTLY)
-            );
+            setMeasuredDimension(dp(136), presetHeight - 2 * dp(8));
+        }
+
+        private void swatch(Canvas canvas, int x, int color) {
+            cardPaint.setColor(color);
+            canvas.drawCircle(dp(x), dp(27), dp(8), cardPaint);
+            canvas.drawCircle(dp(x), dp(27), dp(8), strokePaint);
         }
 
         @Override
         protected void onDraw(@NonNull Canvas canvas) {
             if (entry == null) return;
-            int w = getMeasuredWidth();
-            float cardLeft = dp(4);
-            float cardTop = dp(4);
-            float cardRight = w - dp(4);
-            float cardBottom = dp(98);
-
-            innerRect.set(cardLeft + dp(3), cardTop + dp(3), cardRight - dp(3), cardBottom - dp(3));
-            int radius = dp(InterfaceStyle.isMaterial() ? 16 : InterfaceStyle.isMiuix() ? 12 : 8);
-            if (bgGradient == null || cachedW != w || cachedRadius != radius || cachedTop != entry.wpTop || cachedBottom != entry.wpBottom || !TextUtils.equals(cachedEntryId, entry.id)) {
-                bgGradient = new LinearGradient(
-                        innerRect.left, innerRect.top, innerRect.left, innerRect.bottom,
-                        entry.wpTop, entry.wpBottom, Shader.TileMode.CLAMP
-                );
-                clipPath.rewind();
-                clipPath.addRoundRect(innerRect, radius, radius, android.graphics.Path.Direction.CW);
-                cachedRadius = radius;
-                cachedW = w;
-                cachedTop = entry.wpTop;
-                cachedBottom = entry.wpBottom;
-                cachedEntryId = entry.id;
-            }
-            cardPaint.setShader(bgGradient);
-            canvas.drawRoundRect(innerRect, radius, radius, cardPaint);
-
-            // Top miniature action bar band
-            barPaint.setColor(entry.actionBar);
-            canvas.save();
-            canvas.clipPath(clipPath);
-            canvas.drawRect(innerRect.left, innerRect.top, innerRect.right, innerRect.top + dp(14), barPaint);
-
-            // Incoming pill bubble (left)
-            bubblePaint.setColor(entry.bubbleIn);
-            bubbleRect.set(innerRect.left + dp(6), innerRect.top + dp(24), innerRect.left + dp(46), innerRect.top + dp(42));
-            canvas.drawRoundRect(bubbleRect, dp(8), dp(8), bubblePaint);
-
-            // Outgoing pill bubble (right)
-            int customAccent = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb();
+            strokePaint.setAlpha(255);
             boolean selected = TextUtils.equals(RustThemeController.selectedPickerId(), entry.id);
-            int effectiveAccent = customAccent != 0 && selected
-                    ? customAccent : entry.accent;
-            bubblePaint.setColor(entry.bubbleOut);
-            bubbleRect.set(innerRect.right - dp(46), innerRect.top + dp(48), innerRect.right - dp(6), innerRect.top + dp(66));
-            canvas.drawRoundRect(bubbleRect, dp(8), dp(8), bubblePaint);
+            int custom = selected ? CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb() : 0;
+            int accent = custom != 0 ? custom : entry.primary;
+            int onAccent = custom != 0 ? contrastingInk(custom) : entry.onPrimary;
+            boolean material = InterfaceStyle.isMaterial();
+            int radius = dp(material ? 22 : InterfaceStyle.isMiuix() ? 17 : 13);
+            strokePaint.setColor(ColorUtils.setAlphaComponent(contrastingInk(entry.background), 34));
+            strokePaint.setStrokeWidth(dp(0.5f));
+            rect.set(dp(8), dp(7), dp(128), dp(117));
+            cardPaint.setColor(entry.background);
+            canvas.drawRoundRect(rect, radius, radius, cardPaint);
+            canvas.drawRoundRect(rect, radius, radius, strokePaint);
+            swatch(canvas, 28, accent);
+            swatch(canvas, 48, entry.secondary);
+            swatch(canvas, 68, entry.tertiary);
 
-            // Tiny subtle accent pill accent bottom-right of bubble
-            bubblePaint.setColor(effectiveAccent);
-            canvas.drawCircle(innerRect.left + dp(12), innerRect.bottom - dp(10), dp(4.5f), bubblePaint);
-            canvas.restore();
+            // Miniature surface with two lines of text and a primary action.
+            rect.set(dp(18), dp(45), dp(118), dp(107));
+            int innerRadius = dp(material ? 14 : 9);
+            cardPaint.setColor(entry.surface);
+            canvas.drawRoundRect(rect, innerRadius, innerRadius, cardPaint);
+            canvas.drawRoundRect(rect, innerRadius, innerRadius, strokePaint);
+            strokePaint.setColor(entry.ink);
+            strokePaint.setStrokeWidth(dp(5));
+            canvas.drawLine(dp(31), dp(59), dp(74), dp(59), strokePaint);
+            strokePaint.setAlpha(90);
+            strokePaint.setStrokeWidth(dp(3));
+            canvas.drawLine(dp(30), dp(69), dp(93), dp(69), strokePaint);
+            strokePaint.setAlpha(255);
+            rect.set(dp(65), dp(78), dp(109), dp(99));
+            int buttonRadius = dp(material ? 11 : 7);
+            cardPaint.setColor(accent);
+            canvas.drawRoundRect(rect, buttonRadius, buttonRadius, cardPaint);
+            strokePaint.setStrokeWidth(dp(1.8f));
+            strokePaint.setColor(onAccent);
+            canvas.drawLine(dp(80), dp(88), dp(94), dp(88), strokePaint);
+            canvas.drawLine(dp(89), dp(83), dp(94), dp(88), strokePaint);
+            canvas.drawLine(dp(89), dp(93), dp(94), dp(88), strokePaint);
 
-            // Unselected subtle outline
-            strokePaint.setColor(entry.dark ? 0x26FFFFFF : 0x1F000000);
-            strokePaint.setStrokeWidth(dp(1));
-            canvas.drawRoundRect(innerRect, radius, radius, strokePaint);
-
-            // Selected stock-Telegram ring
             if (selectionProgress > 0f) {
-                cardRect.set(cardLeft, cardTop, cardRight, cardBottom);
-                strokePaint.setColor(effectiveAccent);
+                rect.set(dp(4), dp(3), dp(132), dp(121));
+                strokePaint.setColor(accent);
                 strokePaint.setStrokeWidth(dp(2.5f));
                 strokePaint.setAlpha(Math.round(255 * selectionProgress));
-                int outerRadius = InterfaceStyle.isModern() ? radius + dp(3) : dp(10.5f);
-                canvas.drawRoundRect(cardRect, outerRadius, outerRadius, strokePaint);
-                strokePaint.setAlpha(255);
+                canvas.drawRoundRect(rect, radius + dp(4), radius + dp(4), strokePaint);
+                canvas.save();
+                canvas.scale(selectionProgress, selectionProgress, dp(107), dp(27));
+                canvas.drawCircle(dp(107), dp(27), dp(10), cardPaint);
+                strokePaint.setColor(onAccent);
+                strokePaint.setStrokeWidth(dp(2));
+                canvas.drawLine(dp(102), dp(27), dp(106), dp(31), strokePaint);
+                canvas.drawLine(dp(106), dp(31), dp(112), dp(23), strokePaint);
+                canvas.restore();
             }
-
-            titlePaint.setColor(Theme.getColor(selected ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteGrayText));
+            strokePaint.setAlpha(255);
+            titlePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             canvas.save();
-            int labelTop = Math.min(dp(116) - labelLayout.getLineBaseline(0), getMeasuredHeight() - labelLayout.getHeight());
-            canvas.translate((w - labelLayout.getWidth()) / 2f, labelTop);
-            labelLayout.draw(canvas);
+            canvas.translate((getWidth() - entry.title.getWidth()) / 2f, dp(126));
+            entry.title.draw(canvas);
             canvas.restore();
         }
     }

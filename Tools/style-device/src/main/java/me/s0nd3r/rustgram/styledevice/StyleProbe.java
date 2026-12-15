@@ -13,6 +13,7 @@ import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
@@ -21,6 +22,7 @@ import android.widget.LinearLayout;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,14 +44,18 @@ public final class StyleProbe extends Instrumentation {
     private final List<String> missing = new ArrayList<>();
     private static final String DRAFT = "Meet at the station at six?";
     private static final String STYLE = "RG_UiStyle_v2";
+    private static final String PALETTE = "RG_Palette_v1_", ACCENT = "RG_PaletteAccent_v1_";
+    private static final String[] PRESETS = {null, "miuix_jade", "ios_coral", "material_lavender"};
+    private static final String[] PALETTE_KEYS = {PALETTE + 1, PALETTE + 2, PALETTE + 3,
+            ACCENT + 1, ACCENT + 2, ACCENT + 3, "RG_ColorSchemeId_v2", "RG_MaterialMint", "RG_CustomAccentArgb_v1"};
     private static final String[] USER_KEYS = {
             "AP_CenterTitle", "AP_OneUI_SwitchStyle_v2", "AP_DisableDividers_v2", "AP_GlareEffect",
             "AP_CenterChatTitle_v2", "AP_CenterChatTitle_AdaptiveWidth_v2", "CP_iOSMessageInputField",
             "CP_UnreadBadgeOnBackButton", "CP_UnreadBadgeOnBackButton_iOS", "CG_NavigationAnimation_v2",
             "AP_ShowMainTabs", "AP_MainTabsPosition_New", "AP_ShowMainTabsTitle", "AP_FoldersAtBottom",
-            "useThreeLinesLayout", "lite_mode6", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
+            "useThreeLinesLayout", "lite_mode6", "overrideDevicePerformanceClass", "lite_mode_battery_level", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
             "CP_BlurMessageMenuBackground", "CP_MsgMenuNativeBlur1", "bubbleRadius", "fons_size", "AP_Icon_Replacements1",
-            "RG_ColorSchemeId_v2", "RG_CustomAccentArgb_v1", "RG_CustomFont_v2", "RG_EmojiPack",
+            "RG_CustomFont_v2", "RG_EmojiPack",
             "RG_AvatarShape_v2", "RG_MotionBlurType", "RG_MotionBlurIntensity"
     };
     private static final String[] NAMES = {"Ada", "Bruno", "Clara", "Daniel"};
@@ -100,8 +106,7 @@ public final class StyleProbe extends Instrumentation {
             try {
                 runScreens();
                 checkSavedOverrides();
-                runLiveScreens();
-                runDarkScreens();
+                runPaletteScreens();
             } finally {
                 try {
                     main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
@@ -174,10 +179,110 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    private void runPaletteScreens() throws Exception {
+        Map<String, Object> original = expectedPreferences;
+        Map<String, Object> keys = new HashMap<>();
+        for (String key : PALETTE_KEYS) keys.put(key, null);
+        expectedPreferences = new HashMap<>(original);
+        try {
+            // Legacy Material Mint must remain readable before any per-style selection.
+            mark("legacy-mint");
+            for (String key : PALETTE_KEYS) expectedPreferences.remove(key);
+            expectedPreferences.put("RG_ColorSchemeId_v2", "rust_auto");
+            expectedPreferences.put("RG_MaterialMint", true);
+            writeOverrides(keys, expectedPreferences);
+            apply(3);
+            main(() -> require("material_mint".equals(theme.getMethod("selectedPickerId").invoke(null))));
+            writeOverrides(keys, original);
+            expectedPreferences = new HashMap<>(original);
+            runLiveScreens();
+            runDarkScreens();
+            for (int id : new int[]{1, 3, 2}) {
+                apply(id);
+                checkPalette(id);
+            }
+            apply(1);
+            attempt("1-dialogs-blur", this::captureDialogsBlur);
+        } finally {
+            expectedPreferences = original;
+            writeOverrides(keys, original);
+        }
+    }
+
+    private void captureDialogsBlur() throws Exception {
+        Class<?> shared = type(MESSENGER + "SharedConfig");
+        Class<?> lite = type(MESSENGER + "LiteMode");
+        Field performanceOverride = shared.getDeclaredField("overrideDevicePerformanceClass");
+        Field liteValue = lite.getDeclaredField("value");
+        performanceOverride.setAccessible(true);
+        liteValue.setAccessible(true);
+        int high = shared.getField("PERFORMANCE_CLASS_HIGH").getInt(null);
+        int flag = lite.getField("FLAG_CHAT_BLUR").getInt(null);
+        int[] original = new int[2];
+        main(() -> {
+            seedHistory(true);
+            original[0] = (Integer) lite.getMethod("getValue", boolean.class).invoke(null, true);
+            original[1] = performanceOverride.getInt(null);
+        });
+        try {
+            main(() -> {
+                // Both public setters write preferences. Only change the two live fields.
+                performanceOverride.setInt(null, high);
+                liteValue.setInt(null, original[0] | flag);
+                verifyBlurPrerequisites(lite, flag, high, "before-create");
+            });
+            conversation(1, false, "1-dialogs-blur");
+        } finally {
+            main(() -> {
+                try {
+                    liteValue.setInt(null, original[0]);
+                } finally {
+                    performanceOverride.setInt(null, original[1]);
+                }
+                require(liteValue.getInt(null) == original[0] && performanceOverride.getInt(null) == original[1]);
+            });
+        }
+    }
+
+    private void verifyBlurPrerequisites(Class<?> lite, int flag, int high, String when) throws Exception {
+        int stored = (Integer) lite.getMethod("getValue", boolean.class).invoke(null, true);
+        int effective = (Integer) lite.getMethod("getValue").invoke(null);
+        boolean litePowerSave = (Boolean) lite.getMethod("isPowerSaverApplied").invoke(null);
+        PowerManager power = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+        require(power != null);
+        boolean systemPowerSave = power.isPowerSaveMode();
+        int performance = (Integer) type(MESSENGER + "SharedConfig").getMethod("getDevicePerformanceClass").invoke(null);
+        mark("1-dialogs-blur-runtime-" + when + "-value-" + stored + "-effective-" + effective
+                + "-lite-power-save-" + litePowerSave + "-system-power-save-" + systemPowerSave
+                + "-performance-" + performance);
+        require(performance == high && (stored & flag) != 0 && (effective & flag) != 0
+                && !litePowerSave && !systemPowerSave);
+    }
+
+    private void checkPalette(int id) throws Exception {
+        mark((darkPass ? "dark-" : "light-") + id + "-selected");
+        main(() -> {
+            require(PRESETS[id].equals(theme.getMethod("selectedPickerId").invoke(null)));
+            require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null) == darkPass);
+        });
+    }
+
+    private void selectPalette(int id) throws Exception {
+        mark(id + "-apply-palette");
+        main(() -> theme.getMethod("applyColorScheme", String.class, base, View.class, boolean.class)
+                .invoke(null, PRESETS[id], settings, null, false));
+        settle();
+        expectedPreferences.put(PALETTE + id, PRESETS[id]);
+        expectedPreferences.put(ACCENT + id, 0);
+        checkState(id, settings);
+        checkPalette(id);
+    }
+
     private void runLiveScreens() throws Exception {
-        attempt("history", () -> main(this::seedHistory));
+        attempt("history", () -> main(() -> seedHistory(false)));
         for (int id : new int[]{1, 3, 2}) {
             apply(id);
+            selectPalette(id);
             if (id != 2) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
@@ -194,6 +299,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void liveScreens(int id) {
+        attempt(id + "-palettes", () -> screen(id, "palettes", "me.s0nd3r.rustgram.core.RustThemePickerActivity", null));
         attempt(id + "-dialog", () -> modal(id, false));
         attempt(id + "-bottom-sheet", () -> modal(id, true));
         attempt(id + "-dialogs", () -> conversation(id, false));
@@ -219,8 +325,11 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night);
             });
             darkPass = true;
-            for (int id : new int[]{1, 3}) {
+            for (int id : new int[]{1, 3, 2}) {
                 apply(id);
+                // Verify restoration before any explicit selection could hide a lost palette.
+                checkPalette(id);
+                selectPalette(id);
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
@@ -251,7 +360,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     // Disposable, disconnected AVD only. Queue already-read messages before opening chat.
-    private void seedHistory() throws Exception {
+    private void seedHistory(boolean extra) throws Exception {
         Class<?> storage = type(MESSENGER + "MessagesStorage");
         Class<?> controller = type(MESSENGER + "MessagesController");
         Class<?> wrapper = type(MESSENGER + "MessageObject");
@@ -262,8 +371,16 @@ public final class StyleProbe extends Instrumentation {
                 "Sure.", "I'll wait next to the clock.", "Perfect", "See you there!"};
         int now = (int) (System.currentTimeMillis() / 1000) - 60;
         Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
-        for (int i = 0; i < NAMES.length; i++) {
+        String[] more = {"Eva", "Felix", "Grace", "Hugo", "Iris", "Jonas", "Kai", "Lena", "Marco", "Nora", "Owen", "Pia"};
+        for (int i = extra ? NAMES.length : 0; i < NAMES.length + (extra ? more.length : 0); i++) {
             long uid = ADA + i;
+            if (extra) {
+                Object user = type(TL + "TL_user").getConstructor().newInstance();
+                set(user, "id", uid);
+                set(user, "first_name", more[i - NAMES.length]);
+                set(user, "last_name", "River");
+                controller.getMethod("putUser", type(TL + "User"), boolean.class).invoke(mc, user, true);
+            }
             int baseId = 901 - i;
             Object peer = type(TL + "TL_peerUser").getConstructor().newInstance();
             set(peer, "user_id", uid);
@@ -344,6 +461,10 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void conversation(int id, boolean chat) throws Exception {
+        conversation(id, chat, id + (chat ? "-chat" : "-dialogs"));
+    }
+
+    private void conversation(int id, boolean chat, String name) throws Exception {
         Object[] page = new Object[1], fragment = new Object[1];
         try {
             main(() -> {
@@ -360,7 +481,7 @@ public final class StyleProbe extends Instrumentation {
             });
             boolean ready = !chat || awaitHistory(page[0]);
             // Always save the diagnostic frame, even if history arrives during capture's settle().
-            capture(id + (chat ? "-chat" : "-dialogs"), page[0]);
+            capture(name, page[0]);
             if (!ready) throw new java.util.concurrent.TimeoutException();
             main(() -> {
                 View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
@@ -460,6 +581,7 @@ public final class StyleProbe extends Instrumentation {
         for (String key : keys.keySet()) {
             Object value = values.get(key);
             if (value == null) edit.remove(key);
+            else if (value instanceof String) edit.putString(key, (String) value);
             else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
             else edit.putInt(key, (Integer) value);
         }
@@ -470,6 +592,9 @@ public final class StyleProbe extends Instrumentation {
         Map<String, ?> values = config.getAll();
         Map<String, Object> snapshot = new HashMap<>();
         for (String key : USER_KEYS) {
+            if (values.containsKey(key)) snapshot.put(key, values.get(key));
+        }
+        for (String key : PALETTE_KEYS) {
             if (values.containsKey(key)) snapshot.put(key, values.get(key));
         }
         return snapshot;
@@ -670,6 +795,19 @@ public final class StyleProbe extends Instrumentation {
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
         if (darkPass) main(() -> require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null)));
+        if ("1-dialogs-blur".equals(name)) {
+            main(() -> {
+                Class<?> lite = type(MESSENGER + "LiteMode");
+                int flag = lite.getField("FLAG_CHAT_BLUR").getInt(null);
+                int high = type(MESSENGER + "SharedConfig").getField("PERFORMANCE_CLASS_HIGH").getInt(null);
+                verifyBlurPrerequisites(lite, flag, high, "frame");
+                Field capturing = type(UI + "MainTabsActivity").getDeclaredField("miuixCapturing");
+                capturing.setAccessible(true);
+                boolean result = capturing.getBoolean(expected);
+                mark("1-dialogs-blur-miuix-capturing-" + result);
+                require(result);
+            });
+        }
         Bitmap image = getUiAutomation().takeScreenshot();
         if (image == null) throw new ProbeFailure("no screenshot");
         try (FileOutputStream file = new FileOutputStream(new File(output, name + ".png"))) {

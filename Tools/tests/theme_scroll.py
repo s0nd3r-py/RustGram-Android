@@ -134,6 +134,8 @@ class RecyclerView extends View {
     void stopNestedScroll(int type) {}
     void cancelScroll() { mScrollState = 0; }
     void onChildAttachedToWindow(View v) {}
+    int getChildCount() { return 0; }
+    View getChildAt(int i) { throw new AssertionError(); }
 ''' + block(recycler, intercept) + r'''
 }
 class RecyclerListView extends RecyclerView {
@@ -167,30 +169,39 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
     }
     static class CherrygramAppearanceConfig {
         static final CherrygramAppearanceConfig INSTANCE = new CherrygramAppearanceConfig();
-        String scheme = "mocha";
+        String scheme = "material_violet";
         int accent;
         String getColorSchemeId() { return scheme; }
         int getCustomAccentArgb() { return accent; }
     }
     static class RustThemeController {
         static String selectedPickerId() { return CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(); }
+        static void applyColorScheme(String id, ThemeScroll page, View anchor, boolean reveal) {
+            page.selections++;
+            page.appliedId = id;
+        }
     }
 ''' + palette + r'''
     record PresetEntry(String id, String label) {}
     static class PresetCardView extends View {
         PresetEntry entry;
         void bind(PresetEntry e) { entry = e; }
+        void updateSelection(boolean animated) {}
 ''' + node('PresetCardView') + r'''
     }
     static class AccentDotView extends View {
         int accentArgb;
         void setColorArgb(int argb) { accentArgb = argb; }
+        void updateCheckedState(boolean animated) {}
 ''' + node('AccentDotView') + r'''
     }
     final java.util.List<PresetEntry> presetEntries = java.util.List.of(
-        new PresetEntry("mocha", "Catppuccin Mocha"), new PresetEntry("", "Telegram"));
+        new PresetEntry("material_violet", "Dynamic Violet"), new PresetEntry("rust_auto", "System colors"));
     int selections;
-    void onPresetSelected(PresetEntry entry, View v) { selections++; }
+    String appliedId;
+    RecyclerListView presetsRecyclerView, accentsRecyclerView;
+    void smoothScrollCenter(RecyclerListView rv, View child) {}
+''' + block(picker, 'private void onPresetSelected(').replace('RustThemePickerActivity.this', 'this') + r'''
     void onAccentSelected(int argb, View v) { selections++; }
     class Presets { ''' + binding('Presets') + r''' }
     class Accents { ''' + binding('Accents') + r''' }
@@ -254,11 +265,22 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         Presets presets = new Presets();
         RecyclerView.ViewHolder card = new RecyclerView.ViewHolder(0, new PresetCardView());
         presets.onBindViewHolder(card, 0);
-        checkNode(card.itemView, "Catppuccin Mocha", true);
+        checkNode(card.itemView, "Dynamic Violet", true);
         presets.onBindViewHolder(card, 1);
-        checkNode(card.itemView, "Telegram", false);
-        CherrygramAppearanceConfig.INSTANCE.scheme = "";
-        checkNode(card.itemView, "Telegram", true);
+        checkNode(card.itemView, "System colors", false);
+        CherrygramAppearanceConfig.INSTANCE.scheme = "rust_auto";
+        checkNode(card.itemView, "System colors", true);
+        // A second tap must still reach the controller, which owns the accent reset.
+        CherrygramAppearanceConfig.INSTANCE.accent = 0xFF2481CC;
+        for (int i = 0; i < presetEntries.size(); i++) {
+            String id = presetEntries.get(i).id;
+            CherrygramAppearanceConfig.INSTANCE.scheme = id;
+            presets.onBindViewHolder(card, i);
+            selections = 0;
+            card.itemView.click.accept(card.itemView);
+            if (selections != 1 || !id.equals(appliedId)) errors.append("missed reapply for ").append(id).append('\n');
+        }
+        CherrygramAppearanceConfig.INSTANCE.accent = 0;
         ((PresetCardView) card.itemView).bind(new PresetEntry("material_mint", "Mint"));
         checkNode(card.itemView, "Mint", false);
         CherrygramAppearanceConfig.INSTANCE.scheme = "material_mint";

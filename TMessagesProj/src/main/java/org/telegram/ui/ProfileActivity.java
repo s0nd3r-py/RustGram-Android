@@ -360,6 +360,7 @@ import me.vkryl.core.reference.ReferenceList;
 
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
+import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.ProfileSurface;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
@@ -5887,7 +5888,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         // The animated header scales these base sizes again as the avatar expands.
         InterfaceStyle.observe(nameTextView, () -> {
             boolean material = InterfaceStyle.isMaterial();
-            nameTextView.setTypeface(material ? Typeface.DEFAULT : AndroidUtilities.bold());
+            Typeface regular = RustFontController.getRegularTypefaceOrNull();
+            if (regular == null) regular = Typeface.DEFAULT;
+            nameTextView.setTypeface(material ? regular : AndroidUtilities.bold());
+            onlineTextView.setTypeface(regular);
             nameTextView.setTextSizePx(dp(material ? 20f : InterfaceStyle.isMiuix() ? 18f : 17.5f));
             onlineTextView.setTextSizePx(dp(InterfaceStyle.isModern() ? 14f : 13.5f));
         });
@@ -9490,10 +9494,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         float nameScale = 1.0f + 0.12f;
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) nameTextView.getLayoutParams();
-        nameX = listView.getMeasuredWidth() / 2f - (params.leftMargin + nameTextView.getExactWidth() * nameScale * 0.5f);
+        nameX = listView.getMeasuredWidth() / 2f - (params.leftMargin + Math.min(nameTextView.getExactWidth(), params.width) * nameScale * 0.5f);
         params = (FrameLayout.LayoutParams) onlineTextView.getLayoutParams();
-        onlineX = listView.getMeasuredWidth() / 2f - (params.leftMargin + (hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft()) + onlineTextView.getExactWidth() * 0.5f);
-        onlineTextRatingPadding = hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft();
+        float onlineWidth = onlineTextView.getExactWidth();
+        onlineTextRatingPadding = !hasFallbackPhoto && onlineWidth <= params.width - onlineTextView.getPaddingLeft() - onlineTextView.getPaddingRight() ? onlineTextView.getPaddingLeft() : 0;
+        onlineX = listView.getMeasuredWidth() / 2f - (params.leftMargin + onlineTextRatingPadding + Math.min(onlineWidth, params.width) * 0.5f);
 
         if (playProfileAnimation != 2)
             storyView.setAlpha(1f);
