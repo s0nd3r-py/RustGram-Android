@@ -46,8 +46,9 @@
 -keepclassmembers class org.telegram.utils.glass.source.GlassSourceRenderNode { public boolean isRecordingCanvas(android.graphics.Canvas); }
 -keep class org.telegram.ui.ViewPagerActivity { protected *** viewPager; }
 -keep class me.s0nd3r.rustgram.design.StyleNavigation { public *** getView(); }
--keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); public *** getHeaderItem(); private void openAttachMenu(); public *** chatAttachAlert; }
--keep class org.telegram.ui.ActionBar.ActionBarMenuItem { public void toggleSubMenu(); public boolean isSubMenuShowing(); public void closeSubMenu(); }
+-keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); public *** getHeaderItem(); public *** getAvatarContainer(); private void openAttachMenu(); public *** chatAttachAlert; }
+-keep class org.telegram.ui.Components.ChatAvatarContainer { public *** getAvatarImageView(); }
+-keep class org.telegram.ui.ActionBar.ActionBarMenuItem { public boolean isSubMenuShowing(); public void closeSubMenu(); }
 -keep class org.telegram.ui.Cells.DialogCell { <init>(...); void setDialog(...); long getDialogId(); }
 -keep class org.telegram.ui.Cells.DialogCell$CustomDialog { <init>(); <fields>; }
 -keep class org.telegram.ui.Cells.ThemePreviewMessagesCell { <init>(...); }

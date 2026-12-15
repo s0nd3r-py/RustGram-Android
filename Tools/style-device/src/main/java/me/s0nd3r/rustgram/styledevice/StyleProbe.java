@@ -698,9 +698,14 @@ public final class StyleProbe extends Instrumentation {
                 checkOffline();
                 require(top() == chat && content.hasWindowFocus());
                 header[0] = (View) type(UI + "ChatActivity").getMethod("getHeaderItem").invoke(chat);
-                bounds("overflow-anchor", header[0]);
+                View anchor = header[0];
+                if (!anchor.isShown()) {
+                    Object avatar = type(UI + "ChatActivity").getMethod("getAvatarContainer").invoke(chat);
+                    anchor = (View) type(UI + "Components.ChatAvatarContainer").getMethod("getAvatarImageView").invoke(avatar);
+                }
+                bounds("overflow-anchor", anchor);
                 require(!(Boolean) showing.invoke(header[0]));
-                item.getMethod("toggleSubMenu").invoke(header[0]);
+                require(anchor.performClick());
             });
             capture("3-chat-overflow", chat);
             main(() -> {
