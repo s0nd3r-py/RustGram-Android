@@ -278,7 +278,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(getString(R.string.ColorTheme));
-        actionBar.setAllowOverlayTitle(true);
+        actionBar.setAllowOverlayTitle(false);
         ActionBarMenu menu = actionBar.createMenu();
         sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
         sunDrawable.setPlayInDirectionOfCustomEndFrame(true);

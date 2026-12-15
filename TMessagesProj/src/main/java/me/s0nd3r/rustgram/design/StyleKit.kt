@@ -323,6 +323,10 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
         }
     } else {
         FloatingActionButton(onClick = click, shape = MaterialTheme.shapes.large,
+            // The native host fits the button exactly and clips any outer shadow.
+            elevation = FloatingActionButtonDefaults.elevation(
+                defaultElevation = 0.dp, pressedElevation = 0.dp,
+                focusedElevation = 0.dp, hoveredElevation = 0.dp),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Icon(Icons.Default.Edit, label) }
     }

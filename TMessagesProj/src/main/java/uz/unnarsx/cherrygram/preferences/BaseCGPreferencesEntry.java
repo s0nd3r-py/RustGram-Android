@@ -234,7 +234,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         if (InterfaceStyle.isMaterial()) {
             barSurface = getThemedColor(Theme.key_windowBackgroundGray);
             scrolledSurface = ProfileSurface.materialContainer();
-        } else {
+        } else if (!Theme.isAnimatingColor() || actionBarFadeView.getBackground() == null) {
             actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
         }
         setActionBarVisibilityFactor(barFactor);
@@ -461,6 +461,20 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         }
     }
 
+    // The theme delegate runs on every animation frame. Rebind rows once the last
+    // interpolated color has been committed, including interrupted transitions.
+    private final Runnable rebindThemedRows = new Runnable() {
+        @Override public void run() {
+            if (listView == null || !listView.isAttachedToWindow()) return;
+            if (Theme.isAnimatingColor() || listView.isComputingLayout()) {
+                listView.postOnAnimation(this);
+                return;
+            }
+            if (actionBarFadeView != null) updateBarSurface();
+            if (listView.adapter != null) listView.adapter.notifyDataSetChanged();
+        }
+    };
+
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
@@ -480,9 +494,8 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                     ((Theme.Colorable) child).updateColors();
                 }
             }
-            if (listView.adapter != null) {
-                listView.adapter.notifyDataSetChanged();
-            }
+            listView.removeCallbacks(rebindThemedRows);
+            if (listView.isAttachedToWindow()) listView.postOnAnimation(rebindThemedRows);
             listView.invalidate();
         }
         glassEngine.invalidate();

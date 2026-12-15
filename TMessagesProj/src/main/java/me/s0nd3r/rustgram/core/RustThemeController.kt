@@ -91,7 +91,7 @@ object RustThemeController {
                     CherrygramAppearanceConfig.customAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
                 return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
             }
-            return if (Theme.isCurrentThemeDark()) "OLED Black (Auto)" else "Catppuccin Latte (Auto)"
+            return getString(R.string.QualityAuto)
         }
         if (id.isEmpty()) {
             return getString(R.string.Default)

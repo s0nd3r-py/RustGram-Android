@@ -277,12 +277,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 // The Compose bar is transparent. Draw the captured strip at its z-order, after
                 // the pager and before the bar itself, so page content remains visible beneath it.
                 if (styleNavigation != null && child == styleNavigation.getView()) {
-                    drawMiuixBackground(canvas, child, drawingTime, pagerDrawer);
+                    drawMiuixBackground(canvas, child);
                 }
                 return super.drawChild(canvas, child, drawingTime);
             }
 
-            private final PagerDrawer pagerDrawer = (canvas, time) -> super.drawChild(canvas, viewPager, time);
             private final RectF invalidatedBounds = new RectF();
             private final Utilities.Callback<Boolean> onPowerSaverChanged = enabled -> {
                 if (this == contentView && styleNavigation != null) {
@@ -1647,14 +1646,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_glass_targetMainTabs), 255);
     }
 
-    private interface PagerDrawer {
-        void draw(Canvas canvas, long drawingTime);
-    }
-
-    // The modern style disables the fragments' own glass sources. Reference the pager's live
-    // hardware display list instead. It contains only attached pages, with their transition transforms.
+    // Record the pager directly. Replaying its cached parent node in a second render tree
+    // can leave the filtered layer stale when content changes below the navigation bar.
     @RequiresApi(Build.VERSION_CODES.S)
-    private boolean drawMiuixStrip(Canvas canvas, int top, int bottom, int width, long drawingTime, PagerDrawer pagerDrawer) {
+    private boolean drawMiuixStrip(Canvas canvas, int top, int bottom, int width) {
         final GlassSourceRenderNode source = getActiveTabSource();
         if (source == null || source.inRecording() || viewPager == null || !viewPager.isShown()
                 || viewPager.getAlpha() <= 0 || width <= 0 || bottom <= top) return false;
@@ -1685,9 +1680,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         try {
             strip.drawColor(miuixSurface());
             strip.scale(1f / scale, 1f / scale);
-            strip.translate(0, -origin);
-            // Reuse the pager node drawn earlier in this pass. Never record the bar or its parent.
-            pagerDrawer.draw(strip, drawingTime);
+            strip.translate(viewPager.getLeft(), viewPager.getTop() - origin);
+            strip.concat(viewPager.getMatrix());
+            strip.clipRect(0, 0, viewPager.getWidth(), viewPager.getHeight());
+            // ViewGroup.draw records the current child nodes and its overlay without
+            // drawing the sibling navigation controls or re-entering the parent.
+            viewPager.draw(strip);
         } finally {
             source.endRecording();
         }
@@ -1700,7 +1698,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         return true;
     }
 
-    private void drawMiuixBackground(Canvas canvas, View bar, long drawingTime, PagerDrawer pagerDrawer) {
+    private void drawMiuixBackground(Canvas canvas, View bar) {
         final float alpha = bar.getAlpha();
         if (alpha <= 0 || bar.getHeight() == 0 || !bar.isShown()) {
             if (miuixCapturing) releaseTabCaptures();
@@ -1714,7 +1712,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         canvas.clipRect(0, top, width, bottom);
         if (alpha < 1f) canvas.saveLayerAlpha(0, top, width, bottom, Math.round(alpha * 255));
         miuixCapturing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()
-                && drawMiuixStrip(canvas, top, bottom, width, drawingTime, pagerDrawer);
+                && drawMiuixStrip(canvas, top, bottom, width);
         if (miuixCapturing) {
             // Match BlurredBackgroundProviderImpl.mainTabs(): the frosted source remains visible
             // through a 74% surface tint (rather than faking blur with an opaque fill).

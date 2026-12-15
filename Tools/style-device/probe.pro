@@ -27,7 +27,13 @@
 }
 -keep class org.telegram.ui.ActionBar.AlertDialog$Builder { <init>(android.content.Context); *** setTitle(java.lang.CharSequence); *** setItems(java.lang.CharSequence[],android.content.DialogInterface$OnClickListener); *** create(); }
 -keep class org.telegram.ui.ActionBar.BottomSheet$Builder { <init>(android.content.Context,boolean); *** setTitle(java.lang.CharSequence); *** setItems(java.lang.CharSequence[],android.content.DialogInterface$OnClickListener); *** create(); }
--keep class org.telegram.ui.SettingsActivity { <init>(); }
+-keep class org.telegram.ui.SettingsActivity { <init>(); private *** titleView; private *** subtitleView; private *** avatarView; }
+-keep class org.telegram.messenger.UserConfig { public static int selectedAccount; public static *** getInstance(int); public boolean isClientActivated(); }
+-keep class org.telegram.ui.Components.AvatarDrawable { <init>(org.telegram.tgnet.TLRPC$User); }
+-keep class org.telegram.ui.Components.BackupImageView { *** getImageReceiver(); void setImageDrawable(android.graphics.drawable.Drawable); }
+-keep class org.telegram.messenger.ImageReceiver { *** getStaticThumb(); }
+-keep class org.telegram.ui.Components.glass.GlassTabView { *** getBackupImageView(); }
+-keepclassmembers class org.telegram.ui.MainTabsActivity { public *** tabs; }
 -keep class org.telegram.ui.ContactsActivity { <init>(android.os.Bundle); void setInitialSearchString(...); }
 -keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); }
 -keep class uz.unnarsx.cherrygram.preferences.AppearancePreferencesEntry { <init>(); }

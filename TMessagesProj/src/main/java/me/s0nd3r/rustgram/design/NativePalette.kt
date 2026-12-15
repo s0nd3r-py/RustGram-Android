@@ -38,7 +38,7 @@ internal fun applyNativePalette(colors: SparseIntArray, r: StylePalettes.Roles, 
         key_dialogEmptyImage, key_emptyListPlaceholder, key_pollCreateIcons, key_stickers_menu,
         key_actionBarDefaultArchivedSearchPlaceholder, key_groupcreate_hintText, key_groupcreate_sectionText,
         key_picker_disabledButton, key_actionBarActionModeReactionText)
-    put(accentText, key_dialogTextBlue4, key_picker_enabledButton, key_featuredStickers_removeButtonText,
+    put(accentText, key_telegram_color_dialogsLogo, key_dialogTextBlue4, key_picker_enabledButton, key_featuredStickers_removeButtonText,
         key_share_linkText, key_share_icon)
     put(r.surfaceVariant, key_buttonNeutral, key_actionBarActionModeReaction, key_share_linkBackground,
         key_dialog_inlineProgressBackground, key_sharedMedia_linkPlaceholder, key_sharedMedia_photoPlaceholder)

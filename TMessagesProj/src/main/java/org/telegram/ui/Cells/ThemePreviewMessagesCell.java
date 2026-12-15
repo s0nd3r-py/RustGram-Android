@@ -377,7 +377,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             message.peer_id.user_id = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
             message2 = new MessageObject(UserConfig.selectedAccount, message, true, false);
             if (type == 0) {
-//                message2.customReplyName = LocaleController.getString(R.string.FontSizePreviewName);
+                message2.customReplyName = LocaleController.getString(R.string.FontSizePreviewName);
             } else {
                 message2.customReplyName = LocaleController.getString(R.string.NewThemePreviewName);
             }

@@ -20,6 +20,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -64,6 +65,9 @@ public final class StyleProbe extends Instrumentation {
     private final CountDownLatch resumed = new CountDownLatch(1);
     private Class<?> base, theme;
     private Object settings;
+    private static final String LOCAL_NAME = "Alex Morgan";
+    private Object localUser;
+    private final List<Step> restoreHeader = new ArrayList<>();
     private ViewGroup content;
     private LinearLayout cells;
     private View editor;
@@ -104,6 +108,8 @@ public final class StyleProbe extends Instrumentation {
             int initialStyle = config.getInt(STYLE, 2);
             base = type(UI + "ActionBar.BaseFragment");
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
+            mark("offline-identity-guard");
+            main(this::checkOffline);
             try {
                 runScreens();
                 checkSavedOverrides();
@@ -116,7 +122,8 @@ public final class StyleProbe extends Instrumentation {
                     SharedPreferences.Editor restore = config.edit();
                     if (hadStyle) restore.putInt(STYLE, initialStyle);
                     else restore.remove(STYLE);
-                    require(restore.commit());
+                    try { require(restore.commit()); }
+                    finally { main(this::clearIdentity); }
                 }
             }
             mark("final-preferences");
@@ -135,13 +142,60 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    private void checkOffline() throws Exception {
+        Class<?> configType = type(MESSENGER + "UserConfig");
+        require(configType.getField("selectedAccount").getInt(null) == 0);
+        require(!(Boolean) configType.getMethod("isClientActivated").invoke(
+                configType.getMethod("getInstance", int.class).invoke(null, 0)));
+    }
+
+    private Step bindAvatar(Object image) throws Exception {
+        Class<?> view = type(UI + "Components.BackupImageView");
+        Object receiver = view.getMethod("getImageReceiver").invoke(image);
+        Object previous = type(MESSENGER + "ImageReceiver").getMethod("getStaticThumb").invoke(receiver);
+        Object avatar = type(UI + "Components.AvatarDrawable").getConstructor(type(TL + "User")).newInstance(localUser);
+        var setter = view.getMethod("setImageDrawable", android.graphics.drawable.Drawable.class);
+        setter.invoke(image, avatar);
+        return () -> setter.invoke(image, previous);
+    }
+
+    private void bindHeader() throws Exception {
+        checkOffline();
+        Class<?> cls = type(UI + "SettingsActivity");
+        Field title = cls.getDeclaredField("titleView"), subtitle = cls.getDeclaredField("subtitleView");
+        Field avatar = cls.getDeclaredField("avatarView");
+        for (Field field : new Field[]{title, subtitle, avatar}) field.setAccessible(true);
+        TextView name = (TextView) title.get(settings), phone = (TextView) subtitle.get(settings);
+        CharSequence oldName = name.getText(), oldPhone = phone.getText();
+        restoreHeader.add(() -> { name.setText(oldName); phone.setText(oldPhone); });
+        restoreHeader.add(bindAvatar(avatar.get(settings)));
+        name.setText(LOCAL_NAME);
+        phone.setText("+1 202 555 0142"); // Reserved fictional number.
+    }
+
+    private void clearIdentity() throws Exception {
+        try {
+            for (int i = restoreHeader.size() - 1; i >= 0; i--) restoreHeader.get(i).run();
+        } finally {
+            restoreHeader.clear();
+            localUser = null;
+            checkOffline();
+        }
+    }
+
     private void runScreens() throws Exception {
         mark("fixtures");
         main(() -> {
+            // UserConfig treats any currentUser as authenticated. Keep this object view-local.
+            localUser = type(TL + "TL_user").getConstructor().newInstance();
+            set(localUser, "id", 800100L);
+            set(localUser, "first_name", "Alex");
+            set(localUser, "last_name", "Morgan");
             seedContacts();
             content = activity.findViewById(android.R.id.content);
             settings = type(UI + "SettingsActivity").getConstructor().newInstance();
             present(settings);
+            bindHeader();
         });
         settle();
         mark("chat");
@@ -467,6 +521,7 @@ public final class StyleProbe extends Instrumentation {
 
     private void conversation(int id, boolean chat, String name) throws Exception {
         Object[] page = new Object[1], fragment = new Object[1];
+        List<Step> restoreTabs = new ArrayList<>();
         try {
             main(() -> {
                 if (chat) {
@@ -479,6 +534,17 @@ public final class StyleProbe extends Instrumentation {
                     fragment[0] = tabs.getMethod("prepareDialogsActivity", Bundle.class).invoke(page[0], new Bundle());
                 }
                 present(page[0]);
+                if (!chat) {
+                    checkOffline();
+                    Object[] tabs = (Object[]) type(UI + "MainTabsActivity").getField("tabs").get(page[0]);
+                    if (tabs == null || tabs.length == 0) return;
+                    var image = type(UI + "Components.glass.GlassTabView").getMethod("getBackupImageView");
+                    for (Object tab : tabs) {
+                        if (tab == null) continue;
+                        Object avatar = image.invoke(tab);
+                        if (avatar != null) restoreTabs.add(bindAvatar(avatar));
+                    }
+                }
             });
             boolean ready = !chat || awaitHistory(page[0]);
             // Always save the diagnostic frame, even if history arrives during capture's settle().
@@ -493,8 +559,12 @@ public final class StyleProbe extends Instrumentation {
             });
         } finally {
             main(() -> {
-                if (page[0] != null && top() == page[0]) {
-                    require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+                try {
+                    for (Step restore : restoreTabs) restore.run();
+                } finally {
+                    if (page[0] != null && top() == page[0]) {
+                        require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+                    }
                 }
             });
             settle();
@@ -902,6 +972,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void capture(String name, Object expected) throws Exception {
+        if (name.endsWith("-settings")) main(this::bindHeader);
         if (darkPass) name = "dark-" + name;
         mark(name);
         settle();
