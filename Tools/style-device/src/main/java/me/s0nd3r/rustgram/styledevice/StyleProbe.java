@@ -126,6 +126,13 @@ public final class StyleProbe extends Instrumentation {
                 runScreens();
                 checkSavedOverrides();
                 runPaletteScreens();
+                // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
+                if (android.os.Build.VERSION.SDK_INT >= 36) {
+                    for (int style : new int[]{3, 2, 1}) {
+                        apply(style);
+                        contactScreens(style);
+                    }
+                }
             } finally {
                 try {
                     main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
@@ -282,14 +289,18 @@ public final class StyleProbe extends Instrumentation {
             apply(style);
             capture(style + "-settings", settings);
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
-            Bundle contacts = new Bundle();
-            contacts.putBoolean("allowUsernameSearch", false);
-            screen(style, "contacts", UI + "ContactsActivity", contacts);
-            screen(style, "search", UI + "ContactsActivity", contacts);
+            if (android.os.Build.VERSION.SDK_INT < 36) contactScreens(style);
             Bundle profile = new Bundle();
             profile.putLong("user_id", 800001L);
             screen(style, "profile", UI + "ProfileActivity", profile);
         }
+    }
+
+    private void contactScreens(int style) throws Exception {
+        Bundle contacts = new Bundle();
+        contacts.putBoolean("allowUsernameSearch", false);
+        screen(style, "contacts", UI + "ContactsActivity", contacts);
+        screen(style, "search", UI + "ContactsActivity", contacts);
     }
 
     private void runPaletteScreens() throws Exception {

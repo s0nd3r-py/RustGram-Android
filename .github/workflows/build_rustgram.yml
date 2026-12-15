@@ -888,6 +888,8 @@ jobs:
             suffix: '-Compact'
           - viewport: android16
             api: 36
+            # Emulator 37.3.10 loses its ADB transport during the API 36 contacts scenario.
+            emulator: '15004761'
             suffix: '-Android16'
     timeout-minutes: 30
     steps:
@@ -908,6 +910,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.emulator || '' }}
           target: google_apis
           arch: x86_64
           profile: pixel_4

@@ -61,7 +61,7 @@ timeout 15m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.sty
     grep --line-buffered -E '^INSTRUMENTATION_(STATUS: stage=|RESULT: probe=|CODE: )' | tee device-results/status.txt |
     while IFS= read -r line; do
         printf '%s\n' "$line"
-        if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|apply-palette|material-variants)$ ]]; then
+        if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|profile|apply-palette|material-variants|return-appearance|return-chat)$ ]]; then
             # Preserve completed frames separately if the AVD disconnects. Only the final pull counts for validation.
             last_checkpoint=$line
             mkdir -p device-checkpoint
