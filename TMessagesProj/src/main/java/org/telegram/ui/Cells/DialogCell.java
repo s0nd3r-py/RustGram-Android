@@ -9,6 +9,7 @@
 package org.telegram.ui.Cells;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
@@ -747,9 +748,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     public DialogCell(DialogsActivity fragment, Context context, boolean needCheck, boolean forceThreeLines, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
         miuixHeight = InterfaceStyle.isMiuix();
+        materialRow = InterfaceStyle.isMaterial();
         InterfaceStyle.observe(this, () -> {
-            if (miuixHeight != InterfaceStyle.isMiuix()) {
+            if (miuixHeight != InterfaceStyle.isMiuix() || materialRow != InterfaceStyle.isMaterial()) {
                 miuixHeight = InterfaceStyle.isMiuix();
+                materialRow = InterfaceStyle.isMaterial();
+                rowStyleChanged = true;
                 updateLayout = true;
                 requestLayout();
             }
@@ -1084,6 +1088,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     }
 
     private boolean miuixHeight;
+    private boolean materialRow, rowStyleChanged;
     private TextPaint miuixNamePaint;
     private boolean regularAvatar;
 
@@ -1332,21 +1337,24 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
         if (isDialogCell) {
             boolean needUpdate = updateHelper.update();
-            if (!needUpdate && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
+            if (!needUpdate && !rowStyleChanged && currentDialogFolderId == 0 && currentDialogCommunityId == 0 && encryptedChat == null) {
                 return;
             }
         }
 
+        rowStyleChanged = false;
         if (useForceThreeLines || SharedConfig.useThreeLinesLayout || true) {
             Theme.dialogs_namePaint[0].setTextSize(dp(17));
             Theme.dialogs_nameEncryptedPaint[0].setTextSize(dp(17));
             Theme.dialogs_messagePaint[0].setTextSize(dp(16));
             Theme.dialogs_messagePrintingPaint[0].setTextSize(dp(16));
 
-            Theme.dialogs_namePaint[1].setTextSize(dp(16));
-            Theme.dialogs_nameEncryptedPaint[1].setTextSize(dp(16));
-            Theme.dialogs_messagePaint[1].setTextSize(dp(15));
-            Theme.dialogs_messagePrintingPaint[1].setTextSize(dp(15));
+            int titleSize = dp(materialRow ? MaterialExpressiveTokens.TITLE_MEDIUM : 16);
+            int previewSize = dp(materialRow ? MaterialExpressiveTokens.BODY_MEDIUM : 15);
+            Theme.dialogs_namePaint[1].setTextSize(titleSize);
+            Theme.dialogs_nameEncryptedPaint[1].setTextSize(titleSize);
+            Theme.dialogs_messagePaint[1].setTextSize(previewSize);
+            Theme.dialogs_messagePrintingPaint[1].setTextSize(previewSize);
 
             Theme.dialogs_messagePaint[1].setColor(Theme.dialogs_messagePaint[1].linkColor = Theme.getColor(Theme.key_chats_message_threeLines, resourcesProvider));
             paintIndex = 1;
@@ -4731,7 +4739,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         int x = mentionLeft;
                         rect.set(x, countTop, x + mentionWidth + dp(BADGE_TEXT_PADDING * 2), countTop + dp(BADGE_SIZE));
                         Paint paint = drawCounterMuted && folderId != 0 ? Theme.dialogs_countGrayPaint : Theme.dialogs_countPaint;
-                        canvas.drawRoundRect(rect, rect.height() / 2f, rect.height() / 2f, paint);
+                        float radius = materialRow ? dp(MaterialExpressiveTokens.SMALL) : rect.height() / 2f;
+                        canvas.drawRoundRect(rect, radius, radius, paint);
                         Theme.dialogs_countTextPaint2.setAlpha((int) ((1.0f - reorderIconProgress) * 255));
 
                         canvas.save();
@@ -5445,6 +5454,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private void drawCounter(Canvas canvas, boolean drawCounterMuted, int countTop, int countLeftLocal, int countLeftOld, float globalScale, boolean outline) {
         final boolean drawBubble = isForumCell() || isFolderCell();
         if (drawCount && drawCount2 || countChangeProgress != 1f) {
+            final float badgeRadius = dp(materialRow ? MaterialExpressiveTokens.SMALL : 11.5f);
             final float progressFinal = (unreadCount == 0 && !markUnread) ? 1f - countChangeProgress : countChangeProgress;
             Paint paint;
             int fillPaintAlpha = 255;
@@ -5511,9 +5521,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         canvas.drawPath(counterPath, counterPaintOutline);
                     }
                 } else {
-                    canvas.drawRoundRect(rect, dp(11.5f), dp(11.5f), paint);
+                    canvas.drawRoundRect(rect, badgeRadius, badgeRadius, paint);
                     if (outline) {
-                        canvas.drawRoundRect(rect, dp(11.5f), dp(11.5f), counterPaintOutline);
+                        canvas.drawRoundRect(rect, badgeRadius, badgeRadius, counterPaintOutline);
                     }
                 }
                 if (drawLayout != null) {
@@ -5563,9 +5573,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         canvas.drawPath(counterPath, counterPaintOutline);
                     }
                 } else {
-                    canvas.drawRoundRect(rect, dp(11.5f), dp(11.5f), paint);
+                    canvas.drawRoundRect(rect, badgeRadius, badgeRadius, paint);
                     if (outline) {
-                        canvas.drawRoundRect(rect, dp(11.5f), dp(11.5f), counterPaintOutline);
+                        canvas.drawRoundRect(rect, badgeRadius, badgeRadius, counterPaintOutline);
                     }
                 }
                 if (countAnimationStableLayout != null) {

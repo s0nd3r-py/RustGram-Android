@@ -9,6 +9,7 @@
 package org.telegram.ui.Components;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import org.telegram.ui.Components.inset.WindowInsetsProvider;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
@@ -4986,11 +4987,11 @@ public class ChatActivityEnterView extends FrameLayout implements
         return new FlatInputDrawable(provider, insets);
     }
 
-    private static final class FlatInputDrawable extends BlurredBackgroundDrawable {
+    private static final class FlatInputDrawable extends BlurredBackgroundDrawable implements ChatInputViewsContainer.InputStateDrawable {
         private final Theme.ResourcesProvider provider;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Rect body = new Rect();
-        private boolean pressed;
+        private boolean focused, pressed, recording;
         private final WindowInsetsProvider insets;
         private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -5002,18 +5003,29 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
 
         @Override
+        public void setInputState(boolean focused, boolean pressed, boolean recording) {
+            this.focused = focused;
+            this.pressed = pressed;
+            this.recording = recording;
+        }
+
+        @Override
         public void draw(Canvas canvas) {
             body.set(getBounds());
             body.inset(dp(7), dp(7));
             if (body.isEmpty()) return;
             // Keep the single-line corners as replies and additional lines grow the island.
             boolean material = InterfaceStyle.isMaterial();
-            float radius = Math.min(body.height() / 2f, dp(material ? ChatInputViewsContainer.INPUT_BUBBLE_RADIUS : 14));
+            float radius = Math.min(body.height() / 2f, dp(material ? MaterialExpressiveTokens.FIELD : 14));
             int color = Theme.getColor(Theme.key_chat_messagePanelBackground, provider);
             // Follow the keyboard's own animation, including interactive dismissal.
             float progress = insets == null ? 0f : Math.max(0f, Math.min(1f, insets.getAnimatedKeyboardVisibility()));
-            int accent = Theme.getColor(Theme.key_chat_messagePanelCursor, provider);
-            if (material) color = ColorUtils.blendARGB(color, accent, .07f * progress);
+            int accent = Theme.getColor(material && recording ? Theme.key_chat_recordedVoiceDot : Theme.key_chat_messagePanelCursor, provider);
+            if (material) {
+                // Hardware keyboard focus has no IME inset. Recording takes precedence over focus.
+                progress = recording ? 1f : focused ? .65f + .35f * progress : 0f;
+                color = ColorUtils.blendARGB(color, accent, (recording ? .12f : .08f) * progress);
+            }
             if (pressed) {
                 color = ColorUtils.blendARGB(color, Theme.getColor(Theme.key_chat_messagePanelText, provider), material ? .10f : .06f);
             }
@@ -5021,11 +5033,11 @@ public class ChatActivityEnterView extends FrameLayout implements
             fill.setAlpha(Color.alpha(color) * getAlpha() / 255);
             canvas.drawRoundRect(body.left, body.top, body.right, body.bottom, radius, radius, fill);
 
-            float stroke = AndroidUtilities.density * (material ? 1f : 1f + progress);
+            float stroke = AndroidUtilities.density * (1f + progress);
             float half = stroke * .5f;
             outline.setStrokeWidth(stroke);
             outline.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_chat_messagePanelIcons, provider), accent, progress));
-            outline.setAlpha(Math.round(getAlpha() * (material ? .38f + .42f * progress : .8f * progress)));
+            outline.setAlpha(Math.round(getAlpha() * (material ? .24f + .76f * progress : .8f * progress)));
             canvas.drawRoundRect(body.left + half, body.top + half, body.right - half, body.bottom - half,
                     radius - half, radius - half, outline);
         }
@@ -6193,12 +6205,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             protected void drawableStateChanged() {
                 super.drawableStateChanged();
-                if (chatInputViewsContainer != null && chatInputViewsContainer.blurredBackgroundDrawable instanceof FlatInputDrawable) {
-                    FlatInputDrawable background = (FlatInputDrawable) chatInputViewsContainer.blurredBackgroundDrawable;
-                    if (background.pressed != isPressed()) {
-                        background.pressed = isPressed();
-                        chatInputViewsContainer.invalidate();
-                    }
+                if (chatInputViewsContainer != null) {
+                    chatInputViewsContainer.setInputState(isFocused(), isPressed(), recordInterfaceState != 0);
                 }
             }
 
@@ -9625,6 +9633,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             createRecordAudioPanel();
             recordInterfaceState = 1;
+            syncComposerState();
             if (emojiView != null) {
                 emojiView.setEnabled(false);
             }
@@ -9825,6 +9834,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             accountInstance.getMessagesController().sendTyping(dialog_id, getThreadMessageId(), 2, 0);
             recordInterfaceState = 0;
+            syncComposerState();
             if (emojiView != null) {
                 emojiView.setEnabled(true);
             }
@@ -16773,6 +16783,14 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     public void setChatInputViewsContainer(ChatInputViewsContainer chatInputViewsContainer) {
         this.chatInputViewsContainer = chatInputViewsContainer;
+        syncComposerState();
+    }
+
+    private void syncComposerState() {
+        if (chatInputViewsContainer != null) {
+            chatInputViewsContainer.setInputState(messageEditText != null && messageEditText.isFocused(),
+                    messageEditText != null && messageEditText.isPressed(), recordInterfaceState != 0);
+        }
     }
 
     public boolean iOSMessageInputFieldAvailable() {

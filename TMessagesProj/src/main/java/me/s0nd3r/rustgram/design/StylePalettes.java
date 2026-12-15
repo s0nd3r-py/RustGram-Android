@@ -55,7 +55,7 @@ public final class StylePalettes {
         public final int error, onError, errorContainer, onErrorContainer;
         public final int selected, onSelected, unread, onUnread, incoming, onIncoming, outgoing, onOutgoing;
 
-        private Roles(int style, boolean dark,
+        Roles(int style, boolean dark,
                       int primary, int onPrimary, int primaryContainer, int onPrimaryContainer,
                       int secondary, int onSecondary, int secondaryContainer, int onSecondaryContainer,
                       int tertiary, int onTertiary, int tertiaryContainer, int onTertiaryContainer,

@@ -22,6 +22,7 @@ import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.Insets;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
@@ -39,6 +40,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -61,6 +63,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.FileLog;
@@ -1221,7 +1225,8 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 ThemeBind.textColor(textView, Theme.key_featuredStickers_buttonText, resourcesProvider);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
                 textView.setTypeface(AndroidUtilities.bold());
-                textView.setBackground(Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton), 6));
+                textView.setBackground(Theme.AdaptiveRipple.filledRect(getThemedColor(Theme.key_featuredStickers_addButton),
+                        InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.FIELD : 6));
                 addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, 16, 16, 16, 16));
             }
         }
@@ -1548,6 +1553,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             AndroidUtilities.setLightNavigationBar(this, false);
         }
 
+        final boolean materialList = getClass() == BottomSheet.class && containerView == null && customView == null
+                && items != null && cellType == 0 && backgroundColorKey == Theme.key_dialogBackground
+                && InterfaceStyle.isMaterial() && shadowDrawable != null && shadowDrawable.getColorFilter() == themedBackgroundFilter;
         if (containerView == null) {
             containerView = new FrameLayout(getContext()) {
                 @Override
@@ -1565,6 +1573,18 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 }
             };
             containerView.setBackgroundDrawable(shadowDrawable);
+            if (materialList) {
+                // Extend the outline below the viewport so the bottom edge stays square.
+                containerView.setOutlineProvider(new ViewOutlineProvider() {
+                    @Override
+                    public void getOutline(View view, Outline outline) {
+                        int radius = dp(MaterialExpressiveTokens.EXTRA_LARGE);
+                        outline.setRoundRect(backgroundPaddingLeft, backgroundPaddingTop,
+                                view.getWidth() - backgroundPaddingLeft, view.getHeight() + radius, radius);
+                    }
+                });
+                containerView.setClipToOutline(true);
+            }
             containerView.setPadding(backgroundPaddingLeft, (applyTopPadding ? dp(8) : 0) + backgroundPaddingTop - 1, backgroundPaddingLeft, (applyBottomPadding ? dp(8) : 0));
         }
         containerView.setVisibility(View.INVISIBLE);
@@ -1601,12 +1621,15 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
             titleView.setText(title);
             if (bigTitle) {
                 ThemeBind.textColor(titleView, Theme.key_dialogTextBlack, resourcesProvider);
-                titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+                titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, materialList ? MaterialExpressiveTokens.TITLE_LARGE : 20);
                 titleView.setTypeface(AndroidUtilities.bold());
                 titleView.setPadding(dp(21), dp(multipleLinesTitle ? 14 : 6), dp(21), dp(8));
             } else {
                 ThemeBind.textColor(titleView, Theme.key_dialogTextGray2, resourcesProvider);
                 titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+                if (materialList) {
+                    titleView.setTypeface(AndroidUtilities.bold());
+                }
                 titleView.setPadding(dp(16), dp(multipleLinesTitle ? 8 : 0), dp(16), dp(8));
             }
             if (multipleLinesTitle) {

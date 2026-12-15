@@ -111,11 +111,8 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
             if (tab >= 0 && !keyboard) {
                 if (style == 1) Box(Modifier.fillMaxWidth().height(72.dp)) {
                     MiuixDestinationBar(tabs, tab, mapOf(0 to "5"), { navigate(tabScreens[it]) }, {})
-                } else NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                    tabs.forEachIndexed { index, entry ->
-                        NavigationBarItem(selected = index == tab, onClick = { navigate(tabScreens[index]) },
-                            icon = { Icon(entry.icon, null) }, label = { Text(entry.label) })
-                    }
+                } else Box(Modifier.fillMaxWidth().height(72.dp).padding(6.dp)) {
+                    MaterialDestinationBar(tabs, tab, mapOf(0 to "5"), emptyList(), true) { navigate(tabScreens[it]) }
                 }
             }
         }

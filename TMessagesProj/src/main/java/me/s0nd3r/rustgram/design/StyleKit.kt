@@ -2,6 +2,14 @@ package me.s0nd3r.rustgram.design
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -33,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +65,8 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
 import top.yukonga.miuix.kmp.extra.WindowBottomSheet
 import top.yukonga.miuix.kmp.extra.WindowDialog
+
+private const val MATERIAL_STYLE = 3
 
 internal val DestinationChatIcon: ImageVector by lazy {
     ImageVector.Builder("RustGramChats", 24.dp, 24.dp, 24f, 24f).apply {
@@ -186,6 +197,7 @@ internal fun Color.readableOn(background: Color): Color {
 @Composable
 internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent: Color? = null,
                          surface: Color? = null, miuix: top.yukonga.miuix.kmp.theme.Colors? = null,
+                         materialFamily: FontFamily? = null,
                          content: @Composable () -> Unit) {
     if (style == 1) {
         val base = miuix ?: remember(dark, accent, surface) {
@@ -213,6 +225,12 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
             )
         }
         MiuixTheme(colors = base, content = content)
+    } else if (style == MATERIAL_STYLE) {
+        val typography = remember(materialFamily) {
+            MaterialExpressiveTokens.typography(materialFamily ?: FontFamily.SansSerif)
+        }
+        MaterialTheme(colorScheme = requireNotNull(colors), typography = typography,
+            shapes = MaterialExpressiveTokens.shapes, content = content)
     } else {
         MaterialTheme(colorScheme = requireNotNull(colors), typography = rustType, shapes = rustShapes, content = content)
     }
@@ -301,6 +319,25 @@ internal fun StyleSearch(style: Int, value: String, hint: String, change: (Strin
                 expanded = expanded, onExpandedChange = { expanded = it },
                 onSearch = { expanded = false }, modifier = Modifier.fillMaxWidth())
         }
+    } else if (style == MATERIAL_STYLE) {
+        val colors = MaterialTheme.colorScheme
+        val source = remember { MutableInteractionSource() }
+        val focused by source.collectIsFocusedAsState()
+        val field = colors.surfaceContainerHighest
+        val hintInk = colors.onSurfaceVariant.readableOn(field)
+        val accent = colors.primary.readableOn(field)
+        val outline by animateColorAsState(if (focused) accent else accent.copy(alpha = 0f),
+            MaterialExpressiveTokens.effects(), label = "Search focus")
+        val shape = RoundedCornerShape(MaterialExpressiveTokens.FIELD.dp)
+        TextField(value = value, onValueChange = change, singleLine = true, interactionSource = source,
+            modifier = Modifier.fillMaxWidth().border(2.dp, outline, shape).semantics { contentDescription = hint },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface.readableOn(field)),
+            placeholder = { Text(hint, Modifier.clearAndSetSemantics {}, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(Icons.Default.Search, null) }, shape = shape,
+            colors = TextFieldDefaults.colors(focusedContainerColor = field, unfocusedContainerColor = field,
+                focusedPlaceholderColor = hintInk, unfocusedPlaceholderColor = hintInk, cursorColor = accent,
+                focusedLeadingIconColor = accent, unfocusedLeadingIconColor = hintInk,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
     } else {
         val colors = MaterialTheme.colorScheme
         val field = colors.surfaceContainerHighest
@@ -321,6 +358,19 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
         MiFab(onClick = click, modifier = Modifier.size(56.dp), minWidth = 56.dp, minHeight = 56.dp) {
             MiIcon(Icons.Default.Add, label, tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
         }
+    } else if (style == MATERIAL_STYLE) {
+        val colors = MaterialTheme.colorScheme
+        val source = remember { MutableInteractionSource() }
+        val pressed by source.collectIsPressedAsState()
+        val radius by animateDpAsState(
+            if (pressed) MaterialExpressiveTokens.MEDIUM.dp else MaterialExpressiveTokens.LARGE_INCREASED.dp,
+            MaterialExpressiveTokens.spatial(), label = "Compose corner")
+        FloatingActionButton(onClick = click, interactionSource = source, shape = RoundedCornerShape(radius),
+            modifier = Modifier.size(MaterialExpressiveTokens.TOUCH.dp),
+            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer.readableOn(colors.primaryContainer)) {
+            Icon(Icons.Default.Edit, label, Modifier.size(MaterialExpressiveTokens.ICON.dp))
+        }
     } else {
         FloatingActionButton(onClick = click, shape = MaterialTheme.shapes.large,
             // The native host fits the button exactly and clips any outer shadow.
@@ -337,6 +387,23 @@ internal fun PreferenceToggle(style: Int, title: String, summary: String?, check
                               enabled: Boolean, change: ((Boolean) -> Unit)?) {
     if (style == 1) {
         SuperSwitch(checked = checked, onCheckedChange = change ?: {}, title = title, summary = summary, enabled = enabled)
+    } else if (style == MATERIAL_STYLE) {
+        val colors = MaterialTheme.colorScheme
+        val disabled = colors.onSurface.copy(alpha = 0.38f)
+        val track = colors.primary.readableOn(colors.surfaceContainer)
+        val thumb = colors.onPrimary.readableOn(track)
+        // Native preference rows already own click handling and accessibility.
+        ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, onValueChange = change),
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium,
+                color = if (enabled) colors.onSurface.readableOn(colors.surfaceContainer) else disabled) },
+            supportingContent = summary?.let { { Text(it, style = MaterialTheme.typography.bodyMedium,
+                color = if (enabled) colors.onSurfaceVariant.readableOn(colors.surfaceContainer) else disabled) } },
+            trailingContent = {
+                Switch(checked = checked, enabled = enabled, onCheckedChange = null,
+                    colors = SwitchDefaults.colors(checkedTrackColor = track, checkedThumbColor = thumb, checkedIconColor = track),
+                    thumbContent = if (checked) { { Icon(Icons.Default.Check, null, Modifier.size(SwitchDefaults.IconSize)) } } else null)
+            })
     } else {
         val disabledInk = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         ListItem(modifier = if (change == null) Modifier else Modifier.toggleable(checked, enabled, Role.Switch, onValueChange = change),
@@ -380,6 +447,9 @@ private fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Stri
                     endActions = { if (checked) MiIcon(Icons.Default.Check, null, tint = primary) },
                     onClick = { choose(index) }
                 )
+            } else if (style == MATERIAL_STYLE) {
+                MaterialChoice(label, detail, index == selected, position == 0,
+                    position == (matches?.size ?: labels.size) - 1) { choose(index) }
             } else {
                 val checked = index == selected
                 val colors = MaterialTheme.colorScheme
@@ -398,6 +468,33 @@ private fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Stri
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MaterialChoice(label: String, detail: String?, checked: Boolean, first: Boolean,
+                           last: Boolean, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val edge = MaterialExpressiveTokens.GROUP_EDGE.dp
+    val join = MaterialExpressiveTokens.GROUP_JOIN.dp
+    val top = if (first) edge else join
+    val bottom = if (last) edge else join
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
+    val fill by animateColorAsState(if (checked) colors.secondaryContainer else colors.surfaceContainerLow,
+        MaterialExpressiveTokens.effects(), label = "Choice selection")
+    val title = if (checked) colors.onSecondaryContainer else colors.onSurface
+    Row(Modifier.fillMaxWidth().padding(bottom = if (last) 0.dp else 2.dp).clip(shape).background(fill)
+        .selectable(checked, role = Role.RadioButton, onClick = choose).heightIn(min = 56.dp)
+        .padding(horizontal = MaterialExpressiveTokens.GUTTER.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = checked, onClick = null, colors = RadioButtonDefaults.colors(
+            selectedColor = colors.primary.readableOn(fill), unselectedColor = colors.onSurfaceVariant.readableOn(fill)))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(label, style = if (checked) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                color = title.readableOn(fill))
+            if (!detail.isNullOrEmpty()) Text(detail, style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant.readableOn(fill))
         }
     }
 }
@@ -427,6 +524,7 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
         else Column {
             var query by remember { mutableStateOf("") }
             StyleSearch(style, query, searchHint) { query = it }
+            if (style == MATERIAL_STYLE) Spacer(Modifier.height(12.dp))
             val term = remember(query) { query.trim() }
             val matches = remember(term, labels) {
                 if (term.isEmpty()) null else labels.indices.filter { labels[it].contains(term, ignoreCase = true) }
@@ -444,6 +542,33 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
             }
         } else WindowDialog(show = visible, title = title, onDismissRequest = requestDismiss, onDismissFinished = finish) {
             Column { choices(); MiButton(text = cancel, modifier = Modifier.fillMaxWidth(), onClick = requestDismiss) }
+        }
+    } else if (style == MATERIAL_STYLE) {
+        val colors = MaterialTheme.colorScheme
+        val surface = colors.surfaceContainerHigh
+        val heading: @Composable () -> Unit = {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+                color = colors.onSurface.readableOn(surface))
+        }
+        val cancelAction: @Composable () -> Unit = {
+            TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = MaterialExpressiveTokens.TOUCH.dp)) {
+                Text(cancel, style = MaterialTheme.typography.labelLarge, color = colors.primary.readableOn(surface))
+            }
+        }
+        if (sheet) {
+            val radius = MaterialExpressiveTokens.EXTRA_LARGE.dp
+            ModalBottomSheet(onDismissRequest = dismiss, containerColor = surface, tonalElevation = 0.dp,
+                shape = RoundedCornerShape(topStart = radius, topEnd = radius)) {
+                Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) { heading() }
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = MaterialExpressiveTokens.GUTTER.dp)) {
+                    choices()
+                }
+                Box(Modifier.align(Alignment.End).padding(horizontal = 16.dp, vertical = 8.dp)) { cancelAction() }
+            }
+        } else {
+            AlertDialog(onDismissRequest = dismiss, title = heading, text = choices,
+                shape = MaterialTheme.shapes.extraLarge, containerColor = surface, tonalElevation = 0.dp,
+                confirmButton = cancelAction)
         }
     } else if (sheet) {
         ModalBottomSheet(onDismissRequest = dismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,

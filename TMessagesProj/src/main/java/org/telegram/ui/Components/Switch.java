@@ -433,7 +433,8 @@ public class Switch extends View implements Theme.Colorable {
             rippleDrawable.draw(canvas);
         }
         paint.setColor(ColorUtils.blendARGB(thumb, onPrimary, t));
-        canvas.drawCircle(tx, cy, (8f + 4f * t) * unit, paint);
+        final float thumbRadius = drawRipple || isPressed() ? 14f : 8f + 4f * t;
+        canvas.drawCircle(tx, cy, thumbRadius * unit, paint);
     }
 
     @Override

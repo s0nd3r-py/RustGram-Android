@@ -77,6 +77,8 @@ import androidx.core.math.MathUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import me.s0nd3r.rustgram.core.RustFormatsStage8;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Bitmaps;
@@ -8041,7 +8043,7 @@ public class Theme {
         }
 
         dialogs_countTextPaint.setTextSize(dp(12));
-        dialogs_countTextPaint2.setTextSize(dp(13));
+        dialogs_countTextPaint2.setTextSize(dp(InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.LABEL_MEDIUM : 13));
     }
 
     public static void createDialogsResources(Context context) {
@@ -8161,10 +8163,8 @@ public class Theme {
         }
 
         dialogs_messageNamePaint.setTextSize(dp(14));
-        dialogs_timePaint.setTextSize(dp(12));
-        dialogs_timePaintBold.setTextSize(dp(12));
+        updateDialogLabelSizes();
         dialogs_timePaintBold.setTypeface(AndroidUtilities.bold());
-        dialogs_timePaintBoldAccent.setTextSize(dp(12));
         dialogs_timePaintBoldAccent.setTypeface(AndroidUtilities.bold());
         dialogs_archiveTextPaint.setTextSize(dp(13));
         dialogs_archiveTextPaintSmall.setTextSize(dp(11));
@@ -8175,10 +8175,20 @@ public class Theme {
         dialogs_searchNameEncryptedPaint.setTextSize(dp(16));
     }
 
+    private static void updateDialogLabelSizes() {
+        boolean material = InterfaceStyle.isMaterial();
+        int timeSize = dp(material ? MaterialExpressiveTokens.LABEL_SMALL : 12);
+        dialogs_timePaint.setTextSize(timeSize);
+        dialogs_timePaintBold.setTextSize(timeSize);
+        dialogs_timePaintBoldAccent.setTextSize(timeSize);
+        dialogs_countTextPaint2.setTextSize(dp(material ? MaterialExpressiveTokens.LABEL_MEDIUM : 13));
+    }
+
     public static void applyDialogsTheme() {
         if (dialogs_namePaint == null) {
             return;
         }
+        updateDialogLabelSizes();
         for (int a = 0; a < 2; a++) {
             dialogs_namePaint[a].setColor(getColor(key_chats_name));
             dialogs_nameEncryptedPaint[a].setColor(getColor(key_chats_secretName));
@@ -8295,6 +8305,7 @@ public class Theme {
             final float[] emojiSizePercents = new float[] {.68f, .46f, .34f, .28f, .22f, .19f};
             Typeface regular = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
             Typeface bold = AndroidUtilities.bold();
+            if (regular == null && InterfaceStyle.isMaterial()) regular = Typeface.SANS_SERIF;
             chat_msgTextPaint.setTypeface(regular);
             chat_msgGameTextPaint.setTypeface(regular);
             chat_msgBotButtonPaint.setTypeface(bold);
@@ -8394,6 +8405,16 @@ public class Theme {
             chat_topicTextPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
             chat_topicTextPaint.setTypeface(AndroidUtilities.bold());
             chat_titleLabelTextPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
+            // The full chat initializer replaces these paints after common message setup.
+            if (InterfaceStyle.isMaterial()) {
+                Typeface body = chat_msgTextPaint.getTypeface();
+                chat_timePaint.setTypeface(body);
+                chat_adminPaint.setTypeface(body);
+                chat_ephemeralPaint.setTypeface(body);
+                chat_forwardNamePaint.setTypeface(body);
+                chat_replyTextPaint.setTypeface(body);
+                chat_titleLabelTextPaint.setTypeface(body);
+            }
             chat_commentTextPaint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
             chat_instantViewPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             chat_instantViewPaint.setTypeface(AndroidUtilities.bold());

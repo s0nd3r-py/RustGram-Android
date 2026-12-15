@@ -21,6 +21,9 @@ import androidx.annotation.Keep;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 public class CheckBoxSquare extends View {
 
     private RectF rectF;
@@ -93,7 +96,7 @@ public class CheckBoxSquare extends View {
 
     private void animateToCheckedState(boolean newCheckedState) {
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
-        checkAnimator.setDuration(300);
+        checkAnimator.setDuration(InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.FAST_MS : 300);
         checkAnimator.start();
     }
 
@@ -161,16 +164,24 @@ public class CheckBoxSquare extends View {
         if (isDisabled) {
             Theme.checkboxSquare_backgroundPaint.setColor(getThemedColor(isAlert ? Theme.key_dialogCheckboxSquareDisabled : Theme.key_checkboxSquareDisabled));
         }
-        float bounce = AndroidUtilities.dp(1) * bounceProgress;
+        final boolean material = InterfaceStyle.isMaterial();
+        float bounce = material ? 0f : AndroidUtilities.dp(1) * bounceProgress;
         rectF.set(bounce, bounce, AndroidUtilities.dp(18) - bounce, AndroidUtilities.dp(18) - bounce);
 
         drawBitmap.eraseColor(0);
-        drawCanvas.drawRoundRect(rectF, AndroidUtilities.dp(4), AndroidUtilities.dp(4), Theme.checkboxSquare_backgroundPaint);
+        float corner = material ? AndroidUtilities.dpf2(2f + 2f * progress) : AndroidUtilities.dp(4);
+        drawCanvas.drawRoundRect(rectF, corner, corner, Theme.checkboxSquare_backgroundPaint);
 
         if (checkProgress != 1) {
             float rad = Math.min(AndroidUtilities.dp(7), AndroidUtilities.dp(7) * checkProgress + bounce);
-            rectF.set(AndroidUtilities.dp(1.33f) + rad, AndroidUtilities.dp(1.33f) + rad, AndroidUtilities.dp(16.66f) - rad, AndroidUtilities.dp(16.66f) - rad);
-            drawCanvas.drawRoundRect(rectF, AndroidUtilities.dp(3), AndroidUtilities.dp(3), Theme.checkboxSquare_eraserPaint);
+            if (material) {
+                rectF.set(AndroidUtilities.dpf2(2) + rad, AndroidUtilities.dpf2(2) + rad,
+                        AndroidUtilities.dpf2(16) - rad, AndroidUtilities.dpf2(16) - rad);
+            } else {
+                rectF.set(AndroidUtilities.dp(1.33f) + rad, AndroidUtilities.dp(1.33f) + rad, AndroidUtilities.dp(16.66f) - rad, AndroidUtilities.dp(16.66f) - rad);
+            }
+            float innerCorner = material ? AndroidUtilities.dpf2(1) : AndroidUtilities.dp(3);
+            drawCanvas.drawRoundRect(rectF, innerCorner, innerCorner, Theme.checkboxSquare_eraserPaint);
         }
 
         if (progress > 0.5f) {

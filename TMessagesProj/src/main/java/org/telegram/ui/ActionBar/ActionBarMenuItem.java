@@ -63,6 +63,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -1516,10 +1517,10 @@ public class ActionBarMenuItem extends FrameLayout {
     // the surface stays stationary while the filter chips scroll underneath it.
     void drawSearchSurface(Canvas canvas) {
         View host = wrappedSearchFrameLayout != null ? wrappedSearchFrameLayout : searchContainer;
-        if (host.getParent() != parentMenu || host.getBackground() != null || searchContainer.getBackground() != null
-                || searchField.getBackground() != null || InterfaceStyle.hasCustomColors()) return;
         boolean material = InterfaceStyle.isMaterial();
-        float half = Math.min(dp(material ? 22 : 20), host.getHeight() * .5f);
+        if (host.getParent() != parentMenu || host.getBackground() != null || searchContainer.getBackground() != null
+                || searchField.getBackground() != null || (!material && InterfaceStyle.hasCustomColors())) return;
+        float half = Math.min(dp(material ? MaterialExpressiveTokens.FIELD : 20), host.getHeight() * .5f);
         float centerY = parentMenu.getY() + host.getY() + host.getHeight() * .5f;
         float x = parentMenu.getX() + host.getX();
         float left = Math.max(dp(4), x - dp(12));

@@ -1621,6 +1621,15 @@ public class FilterTabsView extends FrameLayout {
                         indicatorX = lerp(prevX, newX, animatingIndicatorProgress) - (x - holder.itemView.getLeft()) + dp(TAB_PADDING_WIDTH / 2f);
                     }
                     indicatorWidth = lerp(prevW, newW, animatingIndicatorProgress);
+                    if (InterfaceStyle.isMaterial()) {
+                        // Let the leading edge travel first. Follow the pager directly so
+                        // reversing a drag also reverses the stretch without a second clock.
+                        float progress = animatingIndicatorProgress;
+                        float distance = Math.abs(newX - prevX + (newW - prevW) * .5f);
+                        float stretch = Math.min(dp(8), distance * .12f) * 4 * progress * (1 - progress);
+                        indicatorX -= stretch;
+                        indicatorWidth += 2 * stretch;
+                    }
                     counterVisible = lerp(prevH, newH, animatingIndicatorProgress);
                 }
             }

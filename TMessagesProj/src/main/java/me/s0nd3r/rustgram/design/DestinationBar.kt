@@ -1,6 +1,8 @@
 package me.s0nd3r.rustgram.design
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.*
@@ -8,7 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -23,46 +26,56 @@ internal fun MaterialDestinationBar(entries: List<Destination>, selected: Int, b
     val direction = LocalLayoutDirection.current
     val scheme = MaterialTheme.colorScheme
     val surface = scheme.surfaceContainer
-    val itemColors = NavigationBarItemDefaults.colors(
+    val itemColors = ShortNavigationBarItemDefaults.colors(
         selectedIconColor = scheme.onSecondaryContainer.readableOn(scheme.secondaryContainer),
-        indicatorColor = scheme.secondaryContainer,
+        selectedIndicatorColor = scheme.secondaryContainer,
         selectedTextColor = scheme.onSurface.readableOn(surface),
         unselectedIconColor = scheme.onSurfaceVariant.readableOn(surface),
         unselectedTextColor = scheme.onSurfaceVariant.readableOn(surface)
     )
-    // MainTabsActivity already accounts for the system bars and the 6 dp outer margin.
-    NavigationBar(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)), containerColor = surface,
-        tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
+    // Insets are already consumed by MainTabsActivity. ShortNavigationBar's equal-width
+    // policy would move icons away from their native long-press and scrub targets.
+    Surface(Modifier.fillMaxSize(), color = surface,
+        shape = RoundedCornerShape(MaterialExpressiveTokens.LARGE_INCREASED.dp)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 4.dp).selectableGroup()) {
                 entries.forEachIndexed { index, entry ->
-                    // NavigationBarItem adds equal weight internally. Give each one its measured slot.
-                    Row(Modifier.weight(widths.getOrNull(index)?.coerceAtLeast(1)?.toFloat() ?: 1f)) {
-                        // Reset M3's animated foreground when the host swaps the surface instantly.
-                        key(surface) {
-                            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                                NavigationBarItem(selected = selected == index, onClick = { click(index) },
-                                    colors = itemColors, alwaysShowLabel = true,
-                                    icon = {
-                                        BadgedBox(badge = {
-                                            badges[index]?.takeIf { it.isNotBlank() }?.let { count ->
-                                                Badge {
-                                                    Text(count.destinationBadge(), maxLines = 1, lineHeight = 1.15.em,
-                                                        modifier = Modifier.heightIn(max = 16.dp),
-                                                        autoSize = TextAutoSize.StepBased(8.sp, 11.sp))
-                                                }
+                    val active = selected == index
+                    val weight = widths.getOrNull(index)?.coerceAtLeast(1)?.toFloat() ?: 1f
+                    val scale = animateFloatAsState(if (active) 1f else .92f,
+                        MaterialExpressiveTokens.spatial(), label = "Destination icon")
+                    key(surface) {
+                        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                            ShortNavigationBarItem(
+                                modifier = Modifier.weight(weight).fillMaxHeight(),
+                                selected = active, onClick = { click(index) }, colors = itemColors,
+                                icon = {
+                                    BadgedBox(badge = {
+                                        badges[index]?.takeIf { it.isNotBlank() }?.let { count ->
+                                            Badge {
+                                                Text(count.destinationBadge(), maxLines = 1, lineHeight = 1.15.em,
+                                                    modifier = Modifier.heightIn(max = 16.dp),
+                                                    autoSize = TextAutoSize.StepBased(8.sp, 11.sp))
                                             }
-                                        }) { Icon(entry.icon, if (labels) null else entry.label) }
-                                    },
-                                    label = if (labels) ({
-                                        // Leave room for the 32 dp indicator, the gap and outer padding.
-                                        Text(entry.label, Modifier.heightIn(max = 20.dp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            lineHeight = 1.3.em,
-                                            autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp),
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }) else null)
-                            }
+                                        }
+                                    }) {
+                                        Icon(entry.icon, if (labels) null else entry.label,
+                                            Modifier.size(MaterialExpressiveTokens.ICON.dp).graphicsLayer {
+                                                scaleX = scale.value
+                                                scaleY = scale.value
+                                            })
+                                    }
+                                },
+                                label = if (labels) ({
+                                    // M3 starts the label at 42 dp in the 60 dp host.
+                                    Text(entry.label, Modifier.heightIn(max = 18.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        lineHeight = 1.3.em,
+                                        autoSize = TextAutoSize.StepBased(10.sp, MaterialExpressiveTokens.LABEL_MEDIUM.sp, .5.sp),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }) else null
+                            )
                         }
                     }
                 }
