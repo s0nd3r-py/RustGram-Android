@@ -51,6 +51,13 @@ timeout 10m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.sty
     done
 grep -qx 'INSTRUMENTATION_RESULT: probe=passed' device-results/status.txt
 grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
+for phase in prepare verify; do
+    adb shell am force-stop me.s0nd3r.rustgram
+    timeout 2m adb shell am instrument -w -r --abi arm64-v8a -e restart "$phase" me.s0nd3r.rustgram.styledevice/.StyleProbe |
+        grep -E '^INSTRUMENTATION_(STATUS: stage=|RESULT: probe=|CODE: )' | tee "device-results/restart-$phase.txt"
+    grep -qx "INSTRUMENTATION_RESULT: probe=restart-$phase-passed" "device-results/restart-$phase.txt"
+    grep -qx 'INSTRUMENTATION_CODE: -1' "device-results/restart-$phase.txt"
+done
 trap - EXIT
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
 for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \

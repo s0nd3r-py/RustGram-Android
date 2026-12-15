@@ -38,7 +38,8 @@
 -keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); }
 -keep class uz.unnarsx.cherrygram.preferences.AppearancePreferencesEntry { <init>(); }
 -keep class org.telegram.ui.DialogsActivity
--keep class org.telegram.ui.MainTabsActivity { <init>(); *** prepareDialogsActivity(android.os.Bundle); private boolean miuixCapturing; private *** styleNavigation; }
+-keep class org.telegram.ui.MainTabsActivity { <init>(); *** prepareDialogsActivity(android.os.Bundle); private boolean miuixCapturing; private *** styleNavigation; private *** iBlur3SourceTabFrosted; }
+-keepclassmembers class org.telegram.utils.glass.source.GlassSourceRenderNode { public boolean isRecordingCanvas(android.graphics.Canvas); }
 -keep class org.telegram.ui.ViewPagerActivity { protected *** viewPager; }
 -keep class me.s0nd3r.rustgram.design.StyleNavigation { public *** getView(); }
 -keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); }

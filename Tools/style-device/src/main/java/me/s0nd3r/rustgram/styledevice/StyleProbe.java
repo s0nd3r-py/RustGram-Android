@@ -8,7 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
@@ -19,6 +21,7 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -75,10 +78,12 @@ public final class StyleProbe extends Instrumentation {
     private SharedPreferences config;
     private Map<String, Object> expectedPreferences;
     private boolean darkPass;
+    private String restartPhase;
     private String stage = "launch";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        restartPhase = args == null ? null : args.getString("restart");
         start();
     }
 
@@ -110,6 +115,13 @@ public final class StyleProbe extends Instrumentation {
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
             mark("offline-identity-guard");
             main(this::checkOffline);
+            if (restartPhase != null) {
+                checkRestart(app);
+                main(this::checkOffline);
+                result.putString("probe", "restart-" + restartPhase + "-passed");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             try {
                 runScreens();
                 checkSavedOverrides();
@@ -139,6 +151,52 @@ public final class StyleProbe extends Instrumentation {
             result.putString("probe", stage + "-" + failure.getClass().getSimpleName()
                     + (failure instanceof ProbeFailure ? "-" + failure.getMessage() : ""));
             finish(Activity.RESULT_CANCELED, result);
+        }
+    }
+
+    // Two separate instrumentation processes on the disposable offline emulator.
+    private void checkRestart(Context app) throws Exception {
+        SharedPreferences backup = app.getSharedPreferences("style-probe-restart", Context.MODE_PRIVATE);
+        mark("restart-" + restartPhase);
+        if ("prepare".equals(restartPhase)) {
+            require(!backup.contains("pid"));
+            SharedPreferences.Editor save = backup.edit().putInt("pid", android.os.Process.myPid());
+            if (config.contains(STYLE)) save.putInt(STYLE, config.getInt(STYLE, 2));
+            for (int id = 1; id <= 3; id++) {
+                if (config.contains(PALETTE + id)) save.putString(PALETTE + id, config.getString(PALETTE + id, null));
+                if (config.contains(ACCENT + id)) save.putInt(ACCENT + id, config.getInt(ACCENT + id, 0));
+            }
+            require(save.commit());
+            main(() -> {
+                settings = type(UI + "SettingsActivity").getConstructor().newInstance();
+                present(settings);
+            });
+            settle();
+            for (int id : new int[]{2, 3, 1}) {
+                apply(id);
+                selectPalette(id);
+            }
+            require(config.edit().commit());
+            return;
+        }
+        require("verify".equals(restartPhase) && backup.contains("pid")
+                && backup.getInt("pid", -1) != android.os.Process.myPid());
+        try {
+            // Read before the first call that could switch a style or write a palette.
+            require(config.getInt(STYLE, -1) == 1);
+            main(() -> require(currentStyle() == 1 && PRESETS[1].equals(theme.getMethod("selectedPickerId").invoke(null))));
+            for (int id = 1; id <= 3; id++) {
+                require(PRESETS[id].equals(config.getString(PALETTE + id, null)) && config.getInt(ACCENT + id, -1) == 0);
+            }
+        } finally {
+            SharedPreferences.Editor restore = config.edit().remove(STYLE);
+            if (backup.contains(STYLE)) restore.putInt(STYLE, backup.getInt(STYLE, 2));
+            for (int id = 1; id <= 3; id++) {
+                restore.remove(PALETTE + id).remove(ACCENT + id);
+                if (backup.contains(PALETTE + id)) restore.putString(PALETTE + id, backup.getString(PALETTE + id, null));
+                if (backup.contains(ACCENT + id)) restore.putInt(ACCENT + id, backup.getInt(ACCENT + id, 0));
+            }
+            require(restore.commit() && backup.edit().clear().commit());
         }
     }
 
@@ -549,7 +607,7 @@ public final class StyleProbe extends Instrumentation {
             boolean ready = !chat || awaitHistory(page[0]);
             // Always save the diagnostic frame, even if history arrives during capture's settle().
             capture(name, page[0]);
-            if ("1-dialogs-blur".equals(name)) compareBackdrop(page[0]);
+            if ("1-dialogs-blur".equals(name)) compareBackdrop(page[0], fragment[0]);
             if (!ready) throw new java.util.concurrent.TimeoutException();
             main(() -> {
                 View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
@@ -580,16 +638,32 @@ public final class StyleProbe extends Instrumentation {
         return new Rect(xy[0], xy[1], xy[0] + view.getWidth(), xy[1] + view.getHeight());
     }
 
-    private void compareBackdrop(Object page) throws Exception {
+    private void compareBackdrop(Object page, Object dialogs) throws Exception {
         mark("blur-differential-geometry");
         Field pagerField = type(UI + "ViewPagerActivity").getDeclaredField("viewPager");
         Field navigation = type(UI + "MainTabsActivity").getDeclaredField("styleNavigation");
         Field capturing = type(UI + "MainTabsActivity").getDeclaredField("miuixCapturing");
-        for (Field field : new Field[]{pagerField, navigation, capturing}) field.setAccessible(true);
+        Field frosted = type(UI + "MainTabsActivity").getDeclaredField("iBlur3SourceTabFrosted");
+        for (Field field : new Field[]{pagerField, navigation, capturing, frosted}) field.setAccessible(true);
+        Object node = frosted.get(page);
+        var recording = node.getClass().getMethod("isRecordingCanvas", Canvas.class);
         ViewGroup[] pager = new ViewGroup[1];
+        FrameLayout[] wrapper = new FrameLayout[1];
         View[] bar = new View[1];
-        Rect source = new Rect(), target = new Rect();
-        ColorDrawable left = new ColorDrawable(Color.BLACK), right = new ColorDrawable(Color.WHITE);
+        Rect source = new Rect(), target = new Rect(), strip = new Rect();
+        int[] stateIndex = {0}, draws = new int[2], records = new int[2];
+        View[] pattern = new View[1];
+        // A transparent witness observes the pager's own draw pass. The actual stimulus
+        // is an ordinary page child, so it travels through the same nodes as the chats.
+        ColorDrawable witness = new ColorDrawable(Color.TRANSPARENT) {
+            @Override public void draw(Canvas canvas) {
+                try {
+                    if ((Boolean) recording.invoke(node, canvas) && canvas.getClipBounds().contains(getBounds())) {
+                        records[stateIndex[0]]++;
+                    }
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            }
+        };
         main(() -> {
             pager[0] = (ViewGroup) pagerField.get(page);
             Object nav = navigation.get(page);
@@ -599,39 +673,55 @@ public final class StyleProbe extends Instrumentation {
             source.set(screenBounds(pager[0]));
             target.set(screenBounds(bar[0]));
             require(source.contains(target) && Math.abs(target.height() - dp(65)) <= 1 && target.width() >= dp(240));
-            Rect strip = new Rect(target);
+            View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
+            wrapper[0] = (FrameLayout) root.getParent();
+            require(wrapper[0].getParent() == pager[0] && root.isShown());
+            strip.set(target);
             strip.top -= dp(72);
             strip.bottom = Math.min(source.bottom, strip.bottom + dp(72));
-            require(source.contains(strip));
-            strip.offset(-source.left, -source.top);
-            left.setBounds(strip.left, strip.top, strip.centerX(), strip.bottom);
-            right.setBounds(strip.centerX(), strip.top, strip.right, strip.bottom);
+            require(source.contains(strip) && screenBounds(wrapper[0]).contains(strip));
+            witness.setBounds(target.left - source.left, target.top - source.top,
+                    target.right - source.left, target.bottom - source.top);
+            pattern[0] = new View(activity) {
+                private final Paint paint = new Paint();
+                @Override protected void onDraw(Canvas canvas) {
+                    int state = stateIndex[0];
+                    draws[state]++;
+                    paint.setColor(state == 0 ? Color.BLACK : Color.WHITE);
+                    canvas.drawRect(0, 0, getWidth() / 2, getHeight(), paint);
+                    paint.setColor(state == 0 ? Color.WHITE : Color.BLACK);
+                    canvas.drawRect(getWidth() / 2, 0, getWidth(), getHeight(), paint);
+                }
+            };
         });
         int[][] samples = new int[2][6];
         try {
             for (int state = 0; state < 2; state++) {
                 int index = state;
                 main(() -> {
+                    stateIndex[0] = index;
                     if (index == 0) {
-                        pager[0].getOverlay().add(left);
-                        pager[0].getOverlay().add(right);
-                    } else {
-                        left.setColor(Color.WHITE);
-                        right.setColor(Color.BLACK);
+                        Rect bounds = screenBounds(wrapper[0]);
+                        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(strip.width(), strip.height(),
+                                android.view.Gravity.LEFT | android.view.Gravity.TOP);
+                        params.leftMargin = strip.left - bounds.left;
+                        params.topMargin = strip.top - bounds.top;
+                        wrapper[0].addView(pattern[0], params);
+                        pager[0].getOverlay().add(witness);
                     }
-                    pager[0].invalidate();
-                    ((View) pager[0].getParent()).invalidate();
+                    pattern[0].invalidate();
                 });
                 settle();
                 main(() -> require(top() == page && capturing.getBoolean(page) && pagerField.get(page) == pager[0]
-                        && source.equals(screenBounds(pager[0])) && target.equals(screenBounds(bar[0]))));
+                        && strip.equals(screenBounds(pattern[0])) && source.equals(screenBounds(pager[0]))
+                        && target.equals(screenBounds(bar[0])) && draws[index] > 0));
+                mark("blur-page-" + index + "-draws-" + draws[index] + "-strip-records-" + records[index]);
                 sampleBackdrop(target, state, samples[state]);
             }
         } finally {
             main(() -> {
-                try { pager[0].getOverlay().remove(left); }
-                finally { pager[0].getOverlay().remove(right); }
-                pager[0].invalidate();
+                try { pager[0].getOverlay().remove(witness); }
+                finally { wrapper[0].removeView(pattern[0]); }
             });
         }
         // Signed changes must reverse across the edge. A uniform surface has no response,
