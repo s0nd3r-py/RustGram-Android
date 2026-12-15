@@ -881,9 +881,14 @@ jobs:
       matrix:
         include:
           - viewport: default
+            api: 31
             suffix: ''
           - viewport: compact
+            api: 31
             suffix: '-Compact'
+          - viewport: android16
+            api: 36
+            suffix: '-Android16'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -902,7 +907,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 31
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_4

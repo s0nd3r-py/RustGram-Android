@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.SparseIntArray
 import android.view.View
 import me.s0nd3r.rustgram.design.InterfaceStyle
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens
 import me.s0nd3r.rustgram.design.StylePalettes
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.AndroidUtilities
@@ -275,10 +276,15 @@ object RustThemeController {
             Theme.refreshThemeColors(true, false)
             return
         }
+        val transitionDuration = when {
+            !InterfaceStyle.isMaterial() -> 260L
+            Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled() -> 0L
+            else -> MaterialExpressiveTokens.STANDARD_MS.toLong()
+        }
         val settings = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
             applyTheme = true
             applyTrulyTheme = !alreadyApplied
-            duration = 260L
+            duration = transitionDuration
             afterAnimationRunnable = Runnable {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeAccentListUpdated)
                 launch?.checkSystemBarColors(false, true, true)
@@ -293,7 +299,7 @@ object RustThemeController {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
                         applyTrulyTheme = !alreadyApplied
-                        duration = 260L
+                        duration = transitionDuration
                     }
                     right.animateThemedValues(s, null)
                 }
@@ -303,7 +309,7 @@ object RustThemeController {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
                         applyTrulyTheme = !alreadyApplied
-                        duration = 260L
+                        duration = transitionDuration
                     }
                     layers.animateThemedValues(s, null)
                 }

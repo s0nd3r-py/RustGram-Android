@@ -8,6 +8,9 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 import android.content.Context;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
@@ -76,7 +79,9 @@ public class EmptyTextProgressView extends FrameLayout {
         textViewLayout.addView(lottieImageView, LayoutHelper.createLinear(150, 150, Gravity.CENTER, 0, 0, 0, 20));
 
         textView = new TextView(context);
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+        boolean material = InterfaceStyle.isMaterial();
+        textView.setTextSize(material ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP,
+                material ? MaterialExpressiveTokens.BODY_LARGE : 20);
         ThemeBind.textColor(textView, Theme.key_emptyListPlaceholder, resourcesProvider);
         textView.setGravity(Gravity.CENTER_HORIZONTAL);
         textView.setText(LocaleController.getString(R.string.NoResult));

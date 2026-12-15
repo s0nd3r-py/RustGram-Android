@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p device-results
-[[ $(adb shell getprop ro.kernel.qemu) == 1 ]]
+[[ $(adb shell getprop ro.kernel.qemu) == 1 || $(adb shell getprop ro.boot.qemu) == 1 ]]
+adb shell getprop ro.build.version.sdk > device-results/api.txt
 abis=$(adb shell getprop ro.product.cpu.abilist)
 printf '%s\n' "$abis" > device-results/abis.txt
 [[ ,$abis, == *,arm64-v8a,* && ,$abis, == *,x86_64,* ]] || {

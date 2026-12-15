@@ -1,5 +1,8 @@
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.content.Context;
@@ -33,9 +36,11 @@ public class Tooltip extends TextView {
     public Tooltip(Context context, ViewGroup parentView, int backgroundColor, int textColor) {
         super(context);
 
-        setBackgroundDrawable(Theme.createRoundRectDrawable(AndroidUtilities.dp(3), backgroundColor));
+        boolean material = InterfaceStyle.isMaterial();
+        setBackgroundDrawable(Theme.createRoundRectDrawable(AndroidUtilities.dp(material ? MaterialExpressiveTokens.SMALL : 3), backgroundColor));
         setTextColor(textColor);
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        setTextSize(material ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP,
+                material ? MaterialExpressiveTokens.BODY_MEDIUM : 14);
         setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(7), AndroidUtilities.dp(8), AndroidUtilities.dp(7));
         setGravity(Gravity.CENTER_VERTICAL);
 

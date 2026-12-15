@@ -1,5 +1,8 @@
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.Utilities.dist;
@@ -834,7 +837,7 @@ public class Bulletin {
         }
 
         protected void setBackground(int color) {
-            setBackground(color, 16);
+            setBackground(color, InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.MEDIUM : 16);
         }
 
         public void setBackground(int color, int rounding) {
