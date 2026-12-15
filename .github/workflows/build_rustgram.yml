@@ -911,6 +911,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_4
+          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swiftshader -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           script: bash Tools/style-device/capture.sh ${{ matrix.viewport }}
       - uses: actions/upload-artifact@v4
         if: always()

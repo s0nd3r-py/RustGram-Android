@@ -37,6 +37,7 @@ adb install --abi arm64-v8a "${apps[0]}"
 adb install device-probe/*.apk
 adb shell pm grant me.s0nd3r.rustgram android.permission.READ_CONTACTS
 collect_failure() {
+    if [[ -d device-checkpoint ]]; then mv device-checkpoint device-results/checkpoint; fi
     timeout 10s adb exec-out screencap -p > device-results/failure.png || true
     timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ || true
 }
@@ -54,10 +55,18 @@ collect_metrics() {
     ' > device-results/meminfo-aggregate.txt || true
 }
 # Only expose the probe's fixed status fields, never application logs.
+viewport=${1:-default}
+last_checkpoint=''
 timeout 15m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe |
     grep --line-buffered -E '^INSTRUMENTATION_(STATUS: stage=|RESULT: probe=|CODE: )' | tee device-results/status.txt |
     while IFS= read -r line; do
         printf '%s\n' "$line"
+        if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|apply-palette|material-variants)$ ]]; then
+            # Preserve completed frames separately if the AVD disconnects. Only the final pull counts for validation.
+            last_checkpoint=$line
+            mkdir -p device-checkpoint
+            timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-checkpoint/ </dev/null >/dev/null 2>&1 || true
+        fi
         if [[ $line == 'INSTRUMENTATION_STATUS: stage=1-dialogs-blur-miuix-capturing-'* ]]; then
             collect_metrics
         fi

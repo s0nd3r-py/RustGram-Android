@@ -767,6 +767,10 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
             for (ChatMessageCell messageCell : cell.getCells()) {
                 final MessageObject msg = messageCell.getMessageObject();
                 if (msg == null) continue;
+                if (user == anonymousPreview && user != null) {
+                    msg.customName = user.first_name;
+                    msg.customReplyName = user.first_name;
+                }
                 msg.messageOwner.flags |= TLRPC.MESSAGE_FLAG_EDITED;
                 msg.messageOwner.edit_date = msg.messageOwner.date;
 
