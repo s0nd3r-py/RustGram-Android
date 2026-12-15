@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
@@ -36,10 +37,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiNavigationBarItem
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.Search
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiNavigationBar
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.Text as MiText
@@ -182,9 +185,10 @@ internal fun Color.readableOn(background: Color): Color {
 
 @Composable
 internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent: Color? = null,
-                         surface: Color? = null, content: @Composable () -> Unit) {
+                         surface: Color? = null, miuix: top.yukonga.miuix.kmp.theme.Colors? = null,
+                         content: @Composable () -> Unit) {
     if (style == 1) {
-        val base = remember(dark, accent, surface) {
+        val base = miuix ?: remember(dark, accent, surface) {
             val defaults = if (dark) miDark() else miLight()
             if (accent == null && surface == null) return@remember defaults
             val container = surface?.compositeOver(defaults.surfaceContainer) ?: defaults.surfaceContainer
@@ -216,33 +220,72 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
 
 internal data class Destination(val label: String, val icon: ImageVector)
 
+// Keep the exact count in accessibility descriptions and only shorten the visible badge.
+internal fun String.destinationBadge(): String = if (count { it.isDigit() } > 2) "99+" else this
+
+private val miChat by lazy {
+    ImageVector.Builder("Conversation", 26.dp, 26.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color.Black), pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd) {
+            moveTo(12f, 2f)
+            curveTo(5.6f, 2f, 2f, 5.6f, 2f, 11f)
+            curveTo(2f, 14f, 3f, 16f, 5f, 17.6f)
+            lineTo(4.2f, 21f)
+            curveTo(4f, 22f, 4.6f, 22.3f, 5.5f, 21.9f)
+            lineTo(10f, 20f)
+            curveTo(17.5f, 21f, 22f, 17f, 22f, 11f)
+            curveTo(22f, 5.6f, 18.4f, 2f, 12f, 2f)
+            close()
+            for (x in listOf(7.5f, 12f, 16.5f)) {
+                moveTo(x - 1.25f, 11f)
+                curveTo(x - 1.25f, 9.3f, x + 1.25f, 9.3f, x + 1.25f, 11f)
+                curveTo(x + 1.25f, 12.7f, x - 1.25f, 12.7f, x - 1.25f, 11f)
+                close()
+            }
+        }
+    }.build()
+}
+
 @Composable
 internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badges: Map<Int, String>,
                                  click: (Int) -> Unit, hold: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    MiNavigationBar(modifier = Modifier.fillMaxSize().selectableGroup(), defaultWindowInsetsPadding = false) {
+    val ink = colors.onSurfaceContainer.readableOn(colors.surface)
+    val muted = ink.copy(alpha = .68f).compositeOver(colors.surface).readableOn(colors.surface)
+    // The host draws the glass and consumes system insets. Reserve 64 dp below the divider.
+    MiNavigationBar(modifier = Modifier.fillMaxWidth().height(65.dp).selectableGroup(),
+        color = Color.Transparent, showDivider = true, defaultWindowInsetsPadding = false) {
         entries.forEachIndexed { index, item ->
             val active = selected == index
             val badge = badges[index]?.takeIf { it.isNotBlank() }
-            // 0.8.7 accepts an ImageVector, with no badge slot or long-click callback.
-            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                Row(Modifier.fillMaxWidth().clearAndSetSemantics { }) {
-                    MiNavigationBarItem(selected = active, onClick = { click(index) },
-                        icon = item.icon, label = item.label)
+            val tint = if (active) ink else muted
+            val icon = when (item.icon) {
+                DestinationChatIcon -> miChat
+                Icons.Default.Search -> MiuixIcons.Basic.Search
+                else -> item.icon
+            }
+            // MIUIX 0.8.7's stock item fixes inactive alpha at .4 and has no long press or badge slot.
+            Box(Modifier.weight(1f).height(64.dp).semantics {
+                contentDescription = item.label
+                this.selected = active
+                if (badge != null) stateDescription = badge
+            }.combinedClickable(role = Role.Tab, onLongClick = { hold(index) }, onClick = { click(index) }),
+                contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxWidth().clearAndSetSemantics { },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    MiIcon(icon, null, Modifier.size(26.dp), tint = tint)
+                    Spacer(Modifier.height(3.dp))
+                    MiText(item.label, Modifier.padding(horizontal = 2.dp).heightIn(max = 26.dp),
+                        color = tint, autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp),
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        lineHeight = 1.33.em, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (badge != null) {
-                    MiText(badge, Modifier.align(Alignment.TopCenter).offset(13.dp, 6.dp)
-                        .clearAndSetSemantics { }.background(colors.error, CircleShape)
-                        .widthIn(min = 18.dp).padding(horizontal = 5.dp),
-                        color = colors.onError, fontSize = 11.sp, lineHeight = 18.sp,
-                        textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
+                    MiText(badge.destinationBadge(), Modifier.align(Alignment.TopCenter).offset(10.dp, 2.dp)
+                        .clearAndSetSemantics { }.padding(horizontal = 10.dp).background(colors.error, CircleShape)
+                        .widthIn(min = 18.dp).heightIn(max = 20.dp).padding(horizontal = 4.dp),
+                        color = colors.onError, autoSize = TextAutoSize.StepBased(8.sp, 11.sp),
+                        lineHeight = 1.6.em, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
-                Box(Modifier.matchParentSize().semantics {
-                    contentDescription = item.label
-                    this.selected = active
-                    if (badge != null) stateDescription = badge
-                }.combinedClickable(role = Role.Tab,
-                    onLongClick = { hold(index) }, onClick = { click(index) }))
             }
         }
     }
@@ -280,6 +323,10 @@ internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
         }
     } else {
         FloatingActionButton(onClick = click, shape = MaterialTheme.shapes.large,
+            // The native host fits the button exactly and clips any outer shadow.
+            elevation = FloatingActionButtonDefaults.elevation(
+                defaultElevation = 0.dp, pressedElevation = 0.dp,
+                focusedElevation = 0.dp, hoveredElevation = 0.dp),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer) { Icon(Icons.Default.Edit, label) }
     }

@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   style-preview:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -166,6 +166,8 @@ jobs:
           echo "a8cfc1d62cd4d0de4d04f42575e40135bd620588c17d568a20eb9c7c259af14f  $RUNNER_TEMP/kotlin-compiler.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/kotlin-compiler.zip" -d "$RUNNER_TEMP/rustgram-kotlin"
           python3 Tools/tests/vault_identity.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
+      - name: Verify per-style palette migration and day/night persistence
+        run: python3 Tools/tests/palette_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify upload cancellation, failure and replacement accounting
         run: pwsh -File Tools/tests/file_loader_upload.ps1
       - name: Verify native dialog ordering bridge
@@ -220,7 +222,7 @@ jobs:
       - name: Verify media delivery and Android controls
         run: |
           failed=0
-          for suite in request_callbacks download_recovery peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll; do
+          for suite in request_callbacks download_recovery peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes; do
             echo "::group::$suite"
             python3 "Tools/tests/$suite.py" || failed=1
             echo '::endgroup::'
@@ -766,7 +768,7 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
         run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
@@ -860,10 +862,10 @@ jobs:
           retention-days: 1
 
       - name: Build isolated instrumentation with the disposable app key
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
         run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
         with:
           name: RustGram-Style-Instrumentation
           path: Tools/style-device/build/outputs/apk/release/*.apk
@@ -871,7 +873,7 @@ jobs:
           retention-days: 2
 
   style-device:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
     needs: build-android
     runs-on: ubuntu-latest
     timeout-minutes: 30

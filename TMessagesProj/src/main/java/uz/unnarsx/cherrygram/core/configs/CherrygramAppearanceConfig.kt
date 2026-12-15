@@ -144,10 +144,28 @@ object CherrygramAppearanceConfig {
     const val UI_STYLE_AIOS = 2
     const val UI_STYLE_MATERIAL3 = 3
     var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
-    var colorSchemeId by sharedPreferences.string("RG_ColorSchemeId_v2", "rust_auto")
-    // Material-specific alternative to wallpaper colors. Never replace another style's preset ID.
-    var materialMint by sharedPreferences.boolean("RG_MaterialMint", false)
-    var customAccentArgb by sharedPreferences.int("RG_CustomAccentArgb_v1", 0)
+    // Build 224 stored one global choice. Keep that choice as a read-only fallback for
+    // each style until the user edits that style. A style switch never writes a palette.
+    private val paletteStyle get() = when (val style = uiStyle) {
+        UI_STYLE_MIUIX, UI_STYLE_MATERIAL3 -> style
+        else -> UI_STYLE_AIOS
+    }
+    val colorSchemeId: String get() {
+        val style = paletteStyle
+        sharedPreferences.getString("RG_Palette_v1_$style", null)?.let { return it }
+        val legacy = sharedPreferences.getString("RG_ColorSchemeId_v2", null) ?: "rust_auto"
+        return if (style == UI_STYLE_MATERIAL3 && legacy == "rust_auto" &&
+            sharedPreferences.getBoolean("RG_MaterialMint", false) && customAccentArgb == 0
+        ) "material_mint" else legacy
+    }
+    val customAccentArgb: Int get() = sharedPreferences.getInt("RG_PaletteAccent_v1_$paletteStyle",
+        sharedPreferences.getInt("RG_CustomAccentArgb_v1", 0))
+
+    fun savePalette(id: String, accent: Int) {
+        val style = paletteStyle
+        sharedPreferences.edit().putString("RG_Palette_v1_$style", id)
+            .putInt("RG_PaletteAccent_v1_$style", accent).apply()
+    }
     var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
     var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)

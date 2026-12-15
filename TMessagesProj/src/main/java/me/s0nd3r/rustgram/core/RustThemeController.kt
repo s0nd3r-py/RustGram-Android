@@ -5,6 +5,8 @@ import android.os.Build
 import android.util.SparseIntArray
 import android.view.View
 import me.s0nd3r.rustgram.design.InterfaceStyle
+import me.s0nd3r.rustgram.design.StylePalettes
+import org.telegram.messenger.LocaleController
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.LocaleController.getString
@@ -40,16 +42,16 @@ object RustThemeController {
     const val UI_STYLE_AIOS = CherrygramAppearanceConfig.UI_STYLE_AIOS
     const val UI_STYLE_MATERIAL3 = CherrygramAppearanceConfig.UI_STYLE_MATERIAL3
     const val SCHEME_AUTO_RUST = "rust_auto"
-    // Picker-only ID. Day/night follows Auto, and the preference is scoped to Material.
+    // Also resolves Build 224's Material-only Mint preference.
     const val SCHEME_MATERIAL_MINT = "material_mint"
 
     @JvmStatic
-    fun selectedPickerId(): String {
-        val id = CherrygramAppearanceConfig.colorSchemeId
-        return if (id == SCHEME_AUTO_RUST && InterfaceStyle.isMaterial() &&
-            CherrygramAppearanceConfig.materialMint && CherrygramAppearanceConfig.customAccentArgb == 0
-        ) SCHEME_MATERIAL_MINT else id
-    }
+    fun selectedPickerId(): String = CherrygramAppearanceConfig.colorSchemeId
+
+    private fun family(id: String) = StylePalettes.find(InterfaceStyle.current(), id)
+
+    private fun displayName(preset: StylePalettes.Preset) =
+        if (LocaleController.getInstance().currentLocale.language == "ru") preset.ruName else preset.name
 
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
@@ -71,30 +73,25 @@ object RustThemeController {
 
     @JvmStatic
     fun getPickerPresetItems(): List<PickerPresetItem> {
-        return getAvailablePresets().map {
-            PickerPresetItem(
-                id = it.id,
-                name = it.name,
-                dark = it.dark,
-                canvasArgb = it.canvasArgb.toInt(),
-                surfaceArgb = it.surfaceArgb.toInt(),
-                actionBarArgb = it.actionBarArgb.toInt(),
-                bubbleInArgb = it.bubbleInArgb.toInt(),
-                bubbleOutArgb = it.bubbleOutArgb.toInt(),
-                accentArgb = it.accentArgb.toInt()
-            )
+        val dark = Theme.isCurrentThemeDark()
+        return StylePalettes.forStyle(InterfaceStyle.current()).map {
+            val r = it.colors(dark)
+            PickerPresetItem(it.id, displayName(it), dark, r.background, r.surface, r.background,
+                r.incoming, r.outgoing, r.primary)
         }
     }
 
     @JvmStatic
     fun getActiveSchemeName(): String {
         val id = CherrygramAppearanceConfig.colorSchemeId
+        family(id)?.let { return displayName(it) }
         if (id == SCHEME_AUTO_RUST) {
-            if (InterfaceStyle.isModern() && CherrygramAppearanceConfig.customAccentArgb == 0) {
-                val label = if (selectedPickerId() == SCHEME_MATERIAL_MINT) R.string.RG_MaterialMint else R.string.QualityAuto
+            if (InterfaceStyle.isModern()) {
+                val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31 &&
+                    CherrygramAppearanceConfig.customAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
                 return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
             }
-            return if (Theme.isCurrentThemeDark()) "OLED Black (Auto)" else "Catppuccin Latte (Auto)"
+            return getString(R.string.QualityAuto)
         }
         if (id.isEmpty()) {
             return getString(R.string.Default)
@@ -109,13 +106,25 @@ object RustThemeController {
         InterfaceStyle.changed()
         GlassEngine.getCurrentGlassSettings()
         val activeTheme = Theme.getActiveTheme()
+        val fixedPolarity = resolveStartupDarkOverride()
+        if (fixedPolarity != -1) {
+            val dark = fixedPolarity == 1
+            val target = activeTheme?.takeIf { it.isDark() == dark } ?: Theme.resolveTargetThemeForDark(dark)
+            // ActionBarLayout normally saves the theme during a crossfade. A restored
+            // legacy palette only needs a matching base for this style.
+            if (target != null) {
+                Theme.applyTheme(target, false, dark)
+                animateSmoothCrossfade(fragment, target, dark, alreadyApplied = true)
+                return
+            }
+        }
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
 
     @JvmStatic
     fun resolveStartupDarkOverride(): Int {
         val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
-        if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST) {
+        if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST || family(rawPresetId) != null) {
             return -1
         }
         val preset = RustEventDispatcher.themePreset(rawPresetId) ?: return -1
@@ -135,15 +144,14 @@ object RustThemeController {
 
     @JvmStatic
     fun clearCustomSchemeForStockTheme() {
-        CherrygramAppearanceConfig.colorSchemeId = ""
-        CherrygramAppearanceConfig.customAccentArgb = 0
+        CherrygramAppearanceConfig.savePalette("", 0)
     }
 
     @JvmStatic
     fun prepareForDayNightToggle() {
         val id = CherrygramAppearanceConfig.colorSchemeId
-        if (id.isNotEmpty() && id != SCHEME_AUTO_RUST) {
-            CherrygramAppearanceConfig.colorSchemeId = SCHEME_AUTO_RUST
+        if (id.isNotEmpty() && id != SCHEME_AUTO_RUST && family(id) == null) {
+            CherrygramAppearanceConfig.savePalette(SCHEME_AUTO_RUST, CherrygramAppearanceConfig.customAccentArgb)
         }
     }
 
@@ -161,17 +169,19 @@ object RustThemeController {
     @JvmStatic
     @JvmOverloads
     fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView: View?, useReveal: Boolean = true) {
-        val mint = presetId == SCHEME_MATERIAL_MINT
-        if (mint && !InterfaceStyle.isMaterial()) return
-        if (mint || (presetId == SCHEME_AUTO_RUST && InterfaceStyle.isMaterial())) {
-            CherrygramAppearanceConfig.materialMint = mint
-            CherrygramAppearanceConfig.customAccentArgb = 0
-        }
-        CherrygramAppearanceConfig.colorSchemeId = if (mint) SCHEME_AUTO_RUST else presetId
+        val paired = family(presetId) != null
+        val keepDayNight = paired || (presetId == SCHEME_AUTO_RUST && InterfaceStyle.isModern())
+        if (!paired && presetId.isNotEmpty() && presetId != SCHEME_AUTO_RUST &&
+            RustEventDispatcher.themePreset(presetId) == null) return
+        CherrygramAppearanceConfig.savePalette(presetId, 0)
         val targetDark: Boolean
         val targetTheme: Theme.ThemeInfo?
-        if (presetId.isEmpty()) {
-            CherrygramAppearanceConfig.customAccentArgb = 0
+        if (keepDayNight) {
+            // Palette and day/night policy are independent. Preserve the current theme's
+            // wallpaper, schedule and manual day/night choice when switching families.
+            targetDark = Theme.isCurrentThemeNight()
+            targetTheme = Theme.getActiveTheme()
+        } else if (presetId.isEmpty()) {
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
             Theme.saveAutoNightThemeConfig()
             targetDark = Theme.isCurrentThemeDark()
@@ -180,7 +190,7 @@ object RustThemeController {
             } else {
                 Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
             }
-        } else if (presetId == SCHEME_AUTO_RUST || mint) {
+        } else if (presetId == SCHEME_AUTO_RUST) {
             Theme.selectedAutoNightType = if (Build.VERSION.SDK_INT >= 29) {
                 Theme.AUTO_NIGHT_TYPE_SYSTEM
             } else {
@@ -207,7 +217,7 @@ object RustThemeController {
                 Theme.setCurrentDayTheme(targetTheme)
             }
         }
-        if (targetTheme != null) {
+        if (!keepDayNight && targetTheme != null) {
             ApplicationLoader.applicationContext
                 ?.getSharedPreferences("themeconfig", android.content.Context.MODE_PRIVATE)
                 ?.edit()
@@ -229,10 +239,7 @@ object RustThemeController {
 
     @JvmStatic
     fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
-        CherrygramAppearanceConfig.customAccentArgb = accentArgb
-        if (CherrygramAppearanceConfig.colorSchemeId.isEmpty()) {
-            CherrygramAppearanceConfig.colorSchemeId = SCHEME_AUTO_RUST
-        }
+        CherrygramAppearanceConfig.savePalette(selectedPickerId().ifEmpty { SCHEME_AUTO_RUST }, accentArgb)
         val activeTheme = Theme.getActiveTheme() ?: Theme.resolveTargetThemeForDark(Theme.isCurrentThemeDark()) ?: return
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
@@ -259,7 +266,8 @@ object RustThemeController {
         }
     }
 
-    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean) {
+    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean,
+                                       alreadyApplied: Boolean = false) {
         val theme = targetTheme ?: Theme.getActiveTheme()
         val launch = LaunchActivity.instance
         val layout = fragment?.parentLayout ?: launch?.actionBarLayout
@@ -269,7 +277,7 @@ object RustThemeController {
         }
         val settings = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
             applyTheme = true
-            applyTrulyTheme = true
+            applyTrulyTheme = !alreadyApplied
             duration = 260L
             afterAnimationRunnable = Runnable {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeAccentListUpdated)
@@ -284,7 +292,7 @@ object RustThemeController {
                 if (right !== layout) {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
-                        applyTrulyTheme = true
+                        applyTrulyTheme = !alreadyApplied
                         duration = 260L
                     }
                     right.animateThemedValues(s, null)
@@ -294,7 +302,7 @@ object RustThemeController {
                 if (layers !== layout) {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
-                        applyTrulyTheme = true
+                        applyTrulyTheme = !alreadyApplied
                         duration = 260L
                     }
                     layers.animateThemedValues(s, null)
@@ -341,7 +349,11 @@ object RustThemeController {
     @JvmStatic
     fun applyActiveColorSchemeToSparseArray(colors: SparseIntArray) {
         val dark = Theme.isCurrentThemeDark()
-        if (InterfaceStyle.isModern() && CherrygramAppearanceConfig.colorSchemeId == SCHEME_AUTO_RUST &&
+        val id = selectedPickerId()
+        val paired = family(id)
+        if (paired != null) {
+            InterfaceStyle.applyColors(colors, dark, paired.colors(dark), CherrygramAppearanceConfig.customAccentArgb)
+        } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST &&
             CherrygramAppearanceConfig.customAccentArgb == 0) {
             InterfaceStyle.applyColors(colors, dark)
         } else {

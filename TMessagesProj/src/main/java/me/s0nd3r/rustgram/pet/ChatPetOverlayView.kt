@@ -13,6 +13,7 @@ import android.view.ViewConfiguration
 import me.s0nd3r.rustgram.core.RustNativeBridge
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.Cells.ChatActionCell
 import org.telegram.ui.Cells.ChatMessageCell
 import org.telegram.ui.Components.RecyclerListView
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
@@ -493,7 +494,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
-    private fun collectBubbles(): Int {
+    private fun collectBubbles(pixelSize: Float): Int {
         if (previewMode) {
             val cells = previewMessageCells
             val host = previewContainer
@@ -528,11 +529,31 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         val offsetY = (listWindowLoc[1] - selfWindowLoc[1]).toFloat()
 
         val childCount = listView.childCount
+        // Allow for the magnifier below the feet and rounding at the bubble edge.
+        val footClearance = 3.5f * pixelSize
         var count = 0
         for (i in 0 until childCount) {
             if (count >= MAX_BUBBLES) break
             val child = listView.getChildAt(i)
-            if (child !is ChatMessageCell || child.visibility != VISIBLE) continue
+            if (child.visibility != VISIBLE) continue
+            if (child is ChatActionCell) {
+                val date = child.messageObject ?: continue
+                if (!date.isDateObject || child.height <= 0) continue
+                // Include the date in native headroom checks, even before its first draw.
+                val left = child.boundsLeft
+                val right = child.boundsRight
+                val x = offsetX + child.x
+                val y = offsetY + child.y
+                val base = count * 4
+                bubblesFloatBuf.put(base, x + if (right > left) left else 0)
+                bubblesFloatBuf.put(base + 1, y - footClearance)
+                bubblesFloatBuf.put(base + 2, x + if (right > left) right else child.width)
+                bubblesFloatBuf.put(base + 3, y + child.height)
+                bubbleIdsIntBuf.put(count, Int.MIN_VALUE or date.stableId)
+                count++
+                continue
+            }
+            if (child !is ChatMessageCell) continue
             val msgObj = child.messageObject
             if (msgObj != null && (msgObj.shouldDrawWithoutBackground() || msgObj.isDateObject)) {
                 continue
@@ -564,7 +585,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             }
             val base = count * 4
             bubblesFloatBuf.put(base, bLeft)
-            bubblesFloatBuf.put(base + 1, bTop)
+            bubblesFloatBuf.put(base + 1, bTop - footClearance)
             bubblesFloatBuf.put(base + 2, bRight)
             bubblesFloatBuf.put(base + 3, bBottom)
             bubbleIdsIntBuf.put(count, msgObj?.getId() ?: (count + 1))
@@ -575,13 +596,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     private fun stepSimulation(dtSec: Float): Boolean {
         if (nativeHandle == 0L || width <= 0 || height <= 0) return false
-        val bubbleCount = collectBubbles()
+        val pixelSize = resolvePixelSize()
+        val bubbleCount = collectBubbles(pixelSize)
         val scrollDy = pendingScrollDy
         pendingScrollDy = 0f
 
         val topInset = topInsetProvider?.invoke() ?: 0f
         val bottomInset = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
-        val pixelSize = resolvePixelSize()
         val paletteMode = CherrygramAppearanceConfig.clawdPetColor
         val accent = resolveAccentArgb()
 

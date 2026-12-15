@@ -2517,19 +2517,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 miuixNamePaint.setTextSize(dp(17));
                 titlePaint = miuixNamePaint;
             }
-            CharSequence nameStringFinal = nameString;
+            // Measure the same emoji replacement spans that StaticLayout will draw.
+            CharSequence nameStringFinal = Emoji.replaceEmoji(nameString, titlePaint.getFontMetricsInt(), false);
+            float titleWidth = Layout.getDesiredWidth(nameStringFinal, titlePaint);
             if (nameLayoutEllipsizeByGradient) {
-                nameLayoutFits = nameStringFinal.length() == TextUtils.ellipsize(nameStringFinal, titlePaint, ellipsizeWidth, TextUtils.TruncateAt.END).length();
+                nameLayoutFits = titleWidth <= ellipsizeWidth;
                 ellipsizeWidth += dp(48);
                 channelShouldUseLineWidth = nameLayoutFits;
             } else if (isForChannelSubscriberCell) {
-                channelShouldUseLineWidth = nameStringFinal.length() == TextUtils.ellipsize(nameStringFinal, titlePaint, ellipsizeWidth, TextUtils.TruncateAt.END).length();
+                channelShouldUseLineWidth = titleWidth <= ellipsizeWidth;
             }
-            nameIsEllipsized = titlePaint.measureText(nameStringFinal.toString()) > ellipsizeWidth;
+            nameIsEllipsized = titleWidth > ellipsizeWidth;
             if (!twoLinesForName) {
                 nameStringFinal = TextUtils.ellipsize(nameStringFinal, titlePaint, ellipsizeWidth, TextUtils.TruncateAt.END);
             }
-            nameStringFinal = Emoji.replaceEmoji(nameStringFinal, titlePaint.getFontMetricsInt(), false);
             if (message != null && message.hasHighlightedWords()) {
                 CharSequence s = AndroidUtilities.highlightText(nameStringFinal, message.highlightedWords, resourcesProvider);
                 if (s != null) {
@@ -2541,8 +2542,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             } else {
                 nameLayout = new StaticLayout(nameStringFinal, titlePaint, Math.max(ellipsizeWidth, nameWidth), Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
             }
-            nameLayoutTranslateX = nameLayoutEllipsizeByGradient && nameLayout.isRtlCharAt(0) ? -dp(36) : 0;
-            nameLayoutEllipsizeLeft = nameLayout.isRtlCharAt(0);
+            nameLayoutEllipsizeLeft = nameLayout.getText().length() > 0 && nameLayout.isRtlCharAt(0);
+            nameLayoutTranslateX = nameLayoutEllipsizeByGradient && nameLayoutEllipsizeLeft ? -dp(36) : 0;
         } catch (Exception e) {
             FileLog.e(e);
         }
@@ -2906,7 +2907,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 messageNameString = null;
                 currentMessagePaint = Theme.dialogs_messagePaint[paintIndex];
             } else if (!useForceThreeLines && !SharedConfig.useThreeLinesLayout || hasTags() || messageNameString != null || ChatObject.isMonoForum(chat) && ChatObject.canManageMonoForum(currentAccount, chat)) {
-                if (!isForumCell() && messageString instanceof Spanned && ((Spanned) messageString).getSpans(0, messageString.length(), FixedWidthSpan.class).length <= 0) {
+                if (thumbsCount > 0 && !isForumCell() && messageString instanceof Spanned && ((Spanned) messageString).getSpans(0, messageString.length(), FixedWidthSpan.class).length <= 0) {
                     messageStringFinal = TextUtils.ellipsize(messageString, currentMessagePaint, messageWidth - dp(12 + (thumbsCount * (thumbSize + 2) - 2) + 5), TextUtils.TruncateAt.END);
                 } else {
                     messageStringFinal = TextUtils.ellipsize(messageString, currentMessagePaint, messageWidth - dp(12), TextUtils.TruncateAt.END);

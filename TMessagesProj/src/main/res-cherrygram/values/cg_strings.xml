@@ -555,7 +555,8 @@
     <string name="RG_MaterialMint">Mint</string>
     <string name="RG_UiStyle_AIOS">iOS (Liquid Glass)</string>
     <string name="RG_ColorScheme">Color Scheme</string>
-    <string name="RG_ColorScheme_Desc">Warm Rust accent with OLED Black, Tokyo Night, Catppuccin, Dracula, Nord, Gruvbox &amp; Light themes.</string>
+    <string name="RG_ColorScheme_Desc">Each interface style remembers its own palette. All 14 palettes have light and dark variants.</string>
+    <string name="RG_MaterialDynamic">System colors</string>
     <string name="RG_BubbleRadius">Message Bubble Corner Radius</string>
     <string name="RG_RustCategory">Rust Core Engine</string>
     <string name="RG_RustPerfBoost">Rust Zero-GC Performance Boost</string>

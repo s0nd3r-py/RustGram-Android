@@ -8,19 +8,26 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,14 +49,18 @@ public final class StyleProbe extends Instrumentation {
     private final List<String> missing = new ArrayList<>();
     private static final String DRAFT = "Meet at the station at six?";
     private static final String STYLE = "RG_UiStyle_v2";
+    private static final String PALETTE = "RG_Palette_v1_", ACCENT = "RG_PaletteAccent_v1_";
+    private static final String[] PRESETS = {null, "miuix_jade", "ios_coral", "material_lavender"};
+    private static final String[] PALETTE_KEYS = {PALETTE + 1, PALETTE + 2, PALETTE + 3,
+            ACCENT + 1, ACCENT + 2, ACCENT + 3, "RG_ColorSchemeId_v2", "RG_MaterialMint", "RG_CustomAccentArgb_v1"};
     private static final String[] USER_KEYS = {
             "AP_CenterTitle", "AP_OneUI_SwitchStyle_v2", "AP_DisableDividers_v2", "AP_GlareEffect",
             "AP_CenterChatTitle_v2", "AP_CenterChatTitle_AdaptiveWidth_v2", "CP_iOSMessageInputField",
             "CP_UnreadBadgeOnBackButton", "CP_UnreadBadgeOnBackButton_iOS", "CG_NavigationAnimation_v2",
             "AP_ShowMainTabs", "AP_MainTabsPosition_New", "AP_ShowMainTabsTitle", "AP_FoldersAtBottom",
-            "useThreeLinesLayout", "lite_mode6", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
+            "useThreeLinesLayout", "lite_mode6", "overrideDevicePerformanceClass", "lite_mode_battery_level", "useNewBlur", "photoViewerBlur", "RG_BlurBehindMessage",
             "CP_BlurMessageMenuBackground", "CP_MsgMenuNativeBlur1", "bubbleRadius", "fons_size", "AP_Icon_Replacements1",
-            "RG_ColorSchemeId_v2", "RG_CustomAccentArgb_v1", "RG_CustomFont_v2", "RG_EmojiPack",
+            "RG_CustomFont_v2", "RG_EmojiPack",
             "RG_AvatarShape_v2", "RG_MotionBlurType", "RG_MotionBlurIntensity"
     };
     private static final String[] NAMES = {"Ada", "Bruno", "Clara", "Daniel"};
@@ -57,6 +68,9 @@ public final class StyleProbe extends Instrumentation {
     private final CountDownLatch resumed = new CountDownLatch(1);
     private Class<?> base, theme;
     private Object settings;
+    private static final String LOCAL_NAME = "Alex Morgan";
+    private Object localUser;
+    private final List<Step> restoreHeader = new ArrayList<>();
     private ViewGroup content;
     private LinearLayout cells;
     private View editor;
@@ -64,10 +78,12 @@ public final class StyleProbe extends Instrumentation {
     private SharedPreferences config;
     private Map<String, Object> expectedPreferences;
     private boolean darkPass;
+    private String restartPhase;
     private String stage = "launch";
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        restartPhase = args == null ? null : args.getString("restart");
         start();
     }
 
@@ -97,11 +113,19 @@ public final class StyleProbe extends Instrumentation {
             int initialStyle = config.getInt(STYLE, 2);
             base = type(UI + "ActionBar.BaseFragment");
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
+            mark("offline-identity-guard");
+            main(this::checkOffline);
+            if (restartPhase != null) {
+                checkRestart(app);
+                main(this::checkOffline);
+                result.putString("probe", "restart-" + restartPhase + "-passed");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             try {
                 runScreens();
                 checkSavedOverrides();
-                runLiveScreens();
-                runDarkScreens();
+                runPaletteScreens();
             } finally {
                 try {
                     main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
@@ -110,7 +134,8 @@ public final class StyleProbe extends Instrumentation {
                     SharedPreferences.Editor restore = config.edit();
                     if (hadStyle) restore.putInt(STYLE, initialStyle);
                     else restore.remove(STYLE);
-                    require(restore.commit());
+                    try { require(restore.commit()); }
+                    finally { main(this::clearIdentity); }
                 }
             }
             mark("final-preferences");
@@ -129,13 +154,106 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    // Two separate instrumentation processes on the disposable offline emulator.
+    private void checkRestart(Context app) throws Exception {
+        SharedPreferences backup = app.getSharedPreferences("style-probe-restart", Context.MODE_PRIVATE);
+        mark("restart-" + restartPhase);
+        if ("prepare".equals(restartPhase)) {
+            require(!backup.contains("pid"));
+            SharedPreferences.Editor save = backup.edit().putInt("pid", android.os.Process.myPid());
+            if (config.contains(STYLE)) save.putInt(STYLE, config.getInt(STYLE, 2));
+            for (int id = 1; id <= 3; id++) {
+                if (config.contains(PALETTE + id)) save.putString(PALETTE + id, config.getString(PALETTE + id, null));
+                if (config.contains(ACCENT + id)) save.putInt(ACCENT + id, config.getInt(ACCENT + id, 0));
+            }
+            require(save.commit());
+            main(() -> {
+                settings = type(UI + "SettingsActivity").getConstructor().newInstance();
+                present(settings);
+            });
+            settle();
+            for (int id : new int[]{2, 3, 1}) {
+                apply(id);
+                selectPalette(id);
+            }
+            require(config.edit().commit());
+            return;
+        }
+        require("verify".equals(restartPhase) && backup.contains("pid")
+                && backup.getInt("pid", -1) != android.os.Process.myPid());
+        try {
+            // Read before the first call that could switch a style or write a palette.
+            require(config.getInt(STYLE, -1) == 1);
+            main(() -> require(currentStyle() == 1 && PRESETS[1].equals(theme.getMethod("selectedPickerId").invoke(null))));
+            for (int id = 1; id <= 3; id++) {
+                require(PRESETS[id].equals(config.getString(PALETTE + id, null)) && config.getInt(ACCENT + id, -1) == 0);
+            }
+        } finally {
+            SharedPreferences.Editor restore = config.edit().remove(STYLE);
+            if (backup.contains(STYLE)) restore.putInt(STYLE, backup.getInt(STYLE, 2));
+            for (int id = 1; id <= 3; id++) {
+                restore.remove(PALETTE + id).remove(ACCENT + id);
+                if (backup.contains(PALETTE + id)) restore.putString(PALETTE + id, backup.getString(PALETTE + id, null));
+                if (backup.contains(ACCENT + id)) restore.putInt(ACCENT + id, backup.getInt(ACCENT + id, 0));
+            }
+            require(restore.commit() && backup.edit().clear().commit());
+        }
+    }
+
+    private void checkOffline() throws Exception {
+        Class<?> configType = type(MESSENGER + "UserConfig");
+        require(configType.getField("selectedAccount").getInt(null) == 0);
+        require(!(Boolean) configType.getMethod("isClientActivated").invoke(
+                configType.getMethod("getInstance", int.class).invoke(null, 0)));
+    }
+
+    private Step bindAvatar(Object image) throws Exception {
+        Class<?> view = type(UI + "Components.BackupImageView");
+        Object receiver = view.getMethod("getImageReceiver").invoke(image);
+        Object previous = type(MESSENGER + "ImageReceiver").getMethod("getStaticThumb").invoke(receiver);
+        Object avatar = type(UI + "Components.AvatarDrawable").getConstructor(type(TL + "User")).newInstance(localUser);
+        var setter = view.getMethod("setImageDrawable", android.graphics.drawable.Drawable.class);
+        setter.invoke(image, avatar);
+        return () -> setter.invoke(image, previous);
+    }
+
+    private void bindHeader() throws Exception {
+        checkOffline();
+        Class<?> cls = type(UI + "SettingsActivity");
+        Field title = cls.getDeclaredField("titleView"), subtitle = cls.getDeclaredField("subtitleView");
+        Field avatar = cls.getDeclaredField("avatarView");
+        for (Field field : new Field[]{title, subtitle, avatar}) field.setAccessible(true);
+        TextView name = (TextView) title.get(settings), phone = (TextView) subtitle.get(settings);
+        CharSequence oldName = name.getText(), oldPhone = phone.getText();
+        restoreHeader.add(() -> { name.setText(oldName); phone.setText(oldPhone); });
+        restoreHeader.add(bindAvatar(avatar.get(settings)));
+        name.setText(LOCAL_NAME);
+        phone.setText("+1 202 555 0142"); // Reserved fictional number.
+    }
+
+    private void clearIdentity() throws Exception {
+        try {
+            for (int i = restoreHeader.size() - 1; i >= 0; i--) restoreHeader.get(i).run();
+        } finally {
+            restoreHeader.clear();
+            localUser = null;
+            checkOffline();
+        }
+    }
+
     private void runScreens() throws Exception {
         mark("fixtures");
         main(() -> {
+            // UserConfig treats any currentUser as authenticated. Keep this object view-local.
+            localUser = type(TL + "TL_user").getConstructor().newInstance();
+            set(localUser, "id", 800100L);
+            set(localUser, "first_name", "Alex");
+            set(localUser, "last_name", "Morgan");
             seedContacts();
             content = activity.findViewById(android.R.id.content);
             settings = type(UI + "SettingsActivity").getConstructor().newInstance();
             present(settings);
+            bindHeader();
         });
         settle();
         mark("chat");
@@ -174,10 +292,110 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    private void runPaletteScreens() throws Exception {
+        Map<String, Object> original = expectedPreferences;
+        Map<String, Object> keys = new HashMap<>();
+        for (String key : PALETTE_KEYS) keys.put(key, null);
+        expectedPreferences = new HashMap<>(original);
+        try {
+            // Legacy Material Mint must remain readable before any per-style selection.
+            mark("legacy-mint");
+            for (String key : PALETTE_KEYS) expectedPreferences.remove(key);
+            expectedPreferences.put("RG_ColorSchemeId_v2", "rust_auto");
+            expectedPreferences.put("RG_MaterialMint", true);
+            writeOverrides(keys, expectedPreferences);
+            apply(3);
+            main(() -> require("material_mint".equals(theme.getMethod("selectedPickerId").invoke(null))));
+            writeOverrides(keys, original);
+            expectedPreferences = new HashMap<>(original);
+            runLiveScreens();
+            runDarkScreens();
+            for (int id : new int[]{1, 3, 2}) {
+                apply(id);
+                checkPalette(id);
+            }
+            apply(1);
+            attempt("1-dialogs-blur", this::captureDialogsBlur);
+        } finally {
+            expectedPreferences = original;
+            writeOverrides(keys, original);
+        }
+    }
+
+    private void captureDialogsBlur() throws Exception {
+        Class<?> shared = type(MESSENGER + "SharedConfig");
+        Class<?> lite = type(MESSENGER + "LiteMode");
+        Field performanceOverride = shared.getDeclaredField("overrideDevicePerformanceClass");
+        Field liteValue = lite.getDeclaredField("value");
+        performanceOverride.setAccessible(true);
+        liteValue.setAccessible(true);
+        int high = shared.getField("PERFORMANCE_CLASS_HIGH").getInt(null);
+        int flag = lite.getField("FLAG_CHAT_BLUR").getInt(null);
+        int[] original = new int[2];
+        main(() -> {
+            seedHistory(true);
+            original[0] = (Integer) lite.getMethod("getValue", boolean.class).invoke(null, true);
+            original[1] = performanceOverride.getInt(null);
+        });
+        try {
+            main(() -> {
+                // Both public setters write preferences. Only change the two live fields.
+                performanceOverride.setInt(null, high);
+                liteValue.setInt(null, original[0] | flag);
+                verifyBlurPrerequisites(lite, flag, high, "before-create");
+            });
+            conversation(1, false, "1-dialogs-blur");
+        } finally {
+            main(() -> {
+                try {
+                    liteValue.setInt(null, original[0]);
+                } finally {
+                    performanceOverride.setInt(null, original[1]);
+                }
+                require(liteValue.getInt(null) == original[0] && performanceOverride.getInt(null) == original[1]);
+            });
+        }
+    }
+
+    private void verifyBlurPrerequisites(Class<?> lite, int flag, int high, String when) throws Exception {
+        int stored = (Integer) lite.getMethod("getValue", boolean.class).invoke(null, true);
+        int effective = (Integer) lite.getMethod("getValue").invoke(null);
+        boolean litePowerSave = (Boolean) lite.getMethod("isPowerSaverApplied").invoke(null);
+        PowerManager power = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+        require(power != null);
+        boolean systemPowerSave = power.isPowerSaveMode();
+        int performance = (Integer) type(MESSENGER + "SharedConfig").getMethod("getDevicePerformanceClass").invoke(null);
+        mark("1-dialogs-blur-runtime-" + when + "-value-" + stored + "-effective-" + effective
+                + "-lite-power-save-" + litePowerSave + "-system-power-save-" + systemPowerSave
+                + "-performance-" + performance);
+        require(performance == high && (stored & flag) != 0 && (effective & flag) != 0
+                && !litePowerSave && !systemPowerSave);
+    }
+
+    private void checkPalette(int id) throws Exception {
+        mark((darkPass ? "dark-" : "light-") + id + "-selected");
+        main(() -> {
+            require(PRESETS[id].equals(theme.getMethod("selectedPickerId").invoke(null)));
+            require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null) == darkPass);
+        });
+    }
+
+    private void selectPalette(int id) throws Exception {
+        mark(id + "-apply-palette");
+        main(() -> theme.getMethod("applyColorScheme", String.class, base, View.class, boolean.class)
+                .invoke(null, PRESETS[id], settings, null, false));
+        settle();
+        expectedPreferences.put(PALETTE + id, PRESETS[id]);
+        expectedPreferences.put(ACCENT + id, 0);
+        checkState(id, settings);
+        checkPalette(id);
+    }
+
     private void runLiveScreens() throws Exception {
-        attempt("history", () -> main(this::seedHistory));
+        attempt("history", () -> main(() -> seedHistory(false)));
         for (int id : new int[]{1, 3, 2}) {
             apply(id);
+            selectPalette(id);
             if (id != 2) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
@@ -194,6 +412,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void liveScreens(int id) {
+        attempt(id + "-palettes", () -> screen(id, "palettes", "me.s0nd3r.rustgram.core.RustThemePickerActivity", null));
         attempt(id + "-dialog", () -> modal(id, false));
         attempt(id + "-bottom-sheet", () -> modal(id, true));
         attempt(id + "-dialogs", () -> conversation(id, false));
@@ -219,8 +438,11 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night);
             });
             darkPass = true;
-            for (int id : new int[]{1, 3}) {
+            for (int id : new int[]{1, 3, 2}) {
                 apply(id);
+                // Verify restoration before any explicit selection could hide a lost palette.
+                checkPalette(id);
+                selectPalette(id);
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
@@ -251,7 +473,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     // Disposable, disconnected AVD only. Queue already-read messages before opening chat.
-    private void seedHistory() throws Exception {
+    private void seedHistory(boolean extra) throws Exception {
         Class<?> storage = type(MESSENGER + "MessagesStorage");
         Class<?> controller = type(MESSENGER + "MessagesController");
         Class<?> wrapper = type(MESSENGER + "MessageObject");
@@ -262,8 +484,16 @@ public final class StyleProbe extends Instrumentation {
                 "Sure.", "I'll wait next to the clock.", "Perfect", "See you there!"};
         int now = (int) (System.currentTimeMillis() / 1000) - 60;
         Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
-        for (int i = 0; i < NAMES.length; i++) {
+        String[] more = {"Eva", "Felix", "Grace", "Hugo", "Iris", "Jonas", "Kai", "Lena", "Marco", "Nora", "Owen", "Pia"};
+        for (int i = extra ? NAMES.length : 0; i < NAMES.length + (extra ? more.length : 0); i++) {
             long uid = ADA + i;
+            if (extra) {
+                Object user = type(TL + "TL_user").getConstructor().newInstance();
+                set(user, "id", uid);
+                set(user, "first_name", more[i - NAMES.length]);
+                set(user, "last_name", "River");
+                controller.getMethod("putUser", type(TL + "User"), boolean.class).invoke(mc, user, true);
+            }
             int baseId = 901 - i;
             Object peer = type(TL + "TL_peerUser").getConstructor().newInstance();
             set(peer, "user_id", uid);
@@ -344,7 +574,12 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void conversation(int id, boolean chat) throws Exception {
+        conversation(id, chat, id + (chat ? "-chat" : "-dialogs"));
+    }
+
+    private void conversation(int id, boolean chat, String name) throws Exception {
         Object[] page = new Object[1], fragment = new Object[1];
+        List<Step> restoreTabs = new ArrayList<>();
         try {
             main(() -> {
                 if (chat) {
@@ -357,10 +592,22 @@ public final class StyleProbe extends Instrumentation {
                     fragment[0] = tabs.getMethod("prepareDialogsActivity", Bundle.class).invoke(page[0], new Bundle());
                 }
                 present(page[0]);
+                if (!chat) {
+                    checkOffline();
+                    Object[] tabs = (Object[]) type(UI + "MainTabsActivity").getField("tabs").get(page[0]);
+                    if (tabs == null || tabs.length == 0) return;
+                    var image = type(UI + "Components.glass.GlassTabView").getMethod("getBackupImageView");
+                    for (Object tab : tabs) {
+                        if (tab == null) continue;
+                        Object avatar = image.invoke(tab);
+                        if (avatar != null) restoreTabs.add(bindAvatar(avatar));
+                    }
+                }
             });
             boolean ready = !chat || awaitHistory(page[0]);
             // Always save the diagnostic frame, even if history arrives during capture's settle().
-            capture(id + (chat ? "-chat" : "-dialogs"), page[0]);
+            capture(name, page[0]);
+            if ("1-dialogs-blur".equals(name)) compareBackdrop(page[0], fragment[0]);
             if (!ready) throw new java.util.concurrent.TimeoutException();
             main(() -> {
                 View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
@@ -370,12 +617,158 @@ public final class StyleProbe extends Instrumentation {
             });
         } finally {
             main(() -> {
-                if (page[0] != null && top() == page[0]) {
-                    require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+                try {
+                    for (Step restore : restoreTabs) restore.run();
+                } finally {
+                    if (page[0] != null && top() == page[0]) {
+                        require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+                    }
                 }
             });
             settle();
             checkState(id, settings);
+        }
+    }
+
+    private static Rect screenBounds(View view) {
+        int[] xy = new int[2];
+        view.getLocationOnScreen(xy);
+        require(view.isShown() && view.isAttachedToWindow() && view.getAlpha() >= .99f
+                && view.getScaleX() == 1f && view.getScaleY() == 1f && view.getRotation() == 0);
+        return new Rect(xy[0], xy[1], xy[0] + view.getWidth(), xy[1] + view.getHeight());
+    }
+
+    private void compareBackdrop(Object page, Object dialogs) throws Exception {
+        mark("blur-differential-geometry");
+        Field pagerField = type(UI + "ViewPagerActivity").getDeclaredField("viewPager");
+        Field navigation = type(UI + "MainTabsActivity").getDeclaredField("styleNavigation");
+        Field capturing = type(UI + "MainTabsActivity").getDeclaredField("miuixCapturing");
+        Field frosted = type(UI + "MainTabsActivity").getDeclaredField("iBlur3SourceTabFrosted");
+        for (Field field : new Field[]{pagerField, navigation, capturing, frosted}) field.setAccessible(true);
+        Object node = frosted.get(page);
+        var recording = node.getClass().getMethod("isRecordingCanvas", Canvas.class);
+        ViewGroup[] pager = new ViewGroup[1];
+        FrameLayout[] wrapper = new FrameLayout[1];
+        View[] bar = new View[1];
+        Rect source = new Rect(), target = new Rect(), strip = new Rect();
+        int[] stateIndex = {0}, draws = new int[2], records = new int[2];
+        View[] pattern = new View[1];
+        // A transparent witness observes the pager's own draw pass. The actual stimulus
+        // is an ordinary page child, so it travels through the same nodes as the chats.
+        ColorDrawable witness = new ColorDrawable(Color.TRANSPARENT) {
+            @Override public void draw(Canvas canvas) {
+                try {
+                    if ((Boolean) recording.invoke(node, canvas) && canvas.getClipBounds().contains(getBounds())) {
+                        records[stateIndex[0]]++;
+                    }
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            }
+        };
+        main(() -> {
+            pager[0] = (ViewGroup) pagerField.get(page);
+            Object nav = navigation.get(page);
+            bar[0] = (View) nav.getClass().getMethod("getView").invoke(nav);
+            ViewGroup parent = (ViewGroup) pager[0].getParent();
+            require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
+            source.set(screenBounds(pager[0]));
+            target.set(screenBounds(bar[0]));
+            require(source.contains(target) && Math.abs(target.height() - dp(65)) <= 1 && target.width() >= dp(240));
+            View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
+            wrapper[0] = (FrameLayout) root.getParent();
+            require(wrapper[0].getParent() == pager[0] && root.isShown());
+            strip.set(target);
+            strip.top -= dp(72);
+            strip.bottom = Math.min(source.bottom, strip.bottom + dp(72));
+            require(source.contains(strip) && screenBounds(wrapper[0]).contains(strip));
+            witness.setBounds(target.left - source.left, target.top - source.top,
+                    target.right - source.left, target.bottom - source.top);
+            pattern[0] = new View(activity) {
+                private final Paint paint = new Paint();
+                @Override protected void onDraw(Canvas canvas) {
+                    int state = stateIndex[0];
+                    draws[state]++;
+                    paint.setColor(state == 0 ? Color.BLACK : Color.WHITE);
+                    canvas.drawRect(0, 0, getWidth() / 2, getHeight(), paint);
+                    paint.setColor(state == 0 ? Color.WHITE : Color.BLACK);
+                    canvas.drawRect(getWidth() / 2, 0, getWidth(), getHeight(), paint);
+                }
+            };
+        });
+        int[][] samples = new int[2][6];
+        try {
+            for (int state = 0; state < 2; state++) {
+                int index = state;
+                main(() -> {
+                    stateIndex[0] = index;
+                    if (index == 0) {
+                        Rect bounds = screenBounds(wrapper[0]);
+                        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(strip.width(), strip.height(),
+                                android.view.Gravity.LEFT | android.view.Gravity.TOP);
+                        params.leftMargin = strip.left - bounds.left;
+                        params.topMargin = strip.top - bounds.top;
+                        wrapper[0].addView(pattern[0], params);
+                        pager[0].getOverlay().add(witness);
+                    }
+                    pattern[0].invalidate();
+                });
+                settle();
+                main(() -> require(top() == page && capturing.getBoolean(page) && pagerField.get(page) == pager[0]
+                        && strip.equals(screenBounds(pattern[0])) && source.equals(screenBounds(pager[0]))
+                        && target.equals(screenBounds(bar[0])) && draws[index] > 0));
+                mark("blur-page-" + index + "-draws-" + draws[index] + "-strip-records-" + records[index]);
+                sampleBackdrop(target, state, samples[state]);
+            }
+        } finally {
+            main(() -> {
+                try { pager[0].getOverlay().remove(witness); }
+                finally { wrapper[0].removeView(pattern[0]); }
+            });
+        }
+        // Signed changes must reverse across the edge. A uniform surface has no response,
+        // and a plain translucent tint gives the same response near and far from the edge.
+        int[] delta = new int[6];
+        for (int i = 0; i < delta.length; i++) delta[i] = (samples[1][i] - samples[0][i]) * (i % 2 == 0 ? 1 : -1);
+        mark("blur-differential-control-" + delta[0] + "-" + delta[1] + "-far-" + delta[2] + "-" + delta[3]
+                + "-near-" + delta[4] + "-" + delta[5]);
+        for (int i = 0; i < 2; i++) {
+            require(delta[i] >= 180 && delta[2+i] >= 8 && delta[2+i] < delta[i]);
+            require(Math.abs(delta[4+i]) * 4 < delta[2+i] * 3);
+        }
+    }
+
+    private void sampleBackdrop(Rect bar, int state, int[] samples) throws Exception {
+        Bitmap shot = getUiAutomation().takeScreenshot();
+        require(shot != null);
+        Bitmap crop = null;
+        try {
+            // Include the exposed pager above the divider as a positive control.
+            int top = bar.top - dp(32);
+            require(bar.left >= 0 && top >= 0 && bar.right <= shot.getWidth() && bar.bottom <= shot.getHeight());
+            crop = Bitmap.createBitmap(shot, bar.left, top, bar.width(), bar.bottom - top);
+            try (FileOutputStream file = new FileOutputStream(new File(output, "blur-evidence-" + state + ".png"))) {
+                require(crop.compress(Bitmap.CompressFormat.PNG, 100, file));
+            }
+            Bitmap pixels = crop.getConfig() == Bitmap.Config.HARDWARE ? crop.copy(Bitmap.Config.ARGB_8888, false) : crop;
+            try {
+                // The centered icon + spacer + label take at most 55 of 64 dp. Sample
+                // the bottom margin, away from top badges, divider and system insets.
+                for (int i = 0; i < samples.length; i++) {
+                    int x = pixels.getWidth() / 2 + (i % 2 == 0 ? -1 : 1) * dp(i < 4 ? 80 : 5);
+                    int y = i < 2 ? dp(12) : pixels.getHeight() - dp(3);
+                    int sum = 0, count = 0;
+                    for (int row = y - dp(1); row < y + dp(1); row++) {
+                        for (int col = x - dp(2); col < x + dp(2); col++) {
+                            int pixel = pixels.getPixel(col, row);
+                            sum += Color.red(pixel) + Color.green(pixel) + Color.blue(pixel);
+                            count += 3;
+                        }
+                    }
+                    samples[i] = sum / count;
+                }
+            } finally { if (pixels != null && pixels != crop) pixels.recycle(); }
+        } finally {
+            if (crop != null && crop != shot) crop.recycle();
+            shot.recycle();
         }
     }
 
@@ -460,6 +853,7 @@ public final class StyleProbe extends Instrumentation {
         for (String key : keys.keySet()) {
             Object value = values.get(key);
             if (value == null) edit.remove(key);
+            else if (value instanceof String) edit.putString(key, (String) value);
             else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
             else edit.putInt(key, (Integer) value);
         }
@@ -470,6 +864,9 @@ public final class StyleProbe extends Instrumentation {
         Map<String, ?> values = config.getAll();
         Map<String, Object> snapshot = new HashMap<>();
         for (String key : USER_KEYS) {
+            if (values.containsKey(key)) snapshot.put(key, values.get(key));
+        }
+        for (String key : PALETTE_KEYS) {
             if (values.containsKey(key)) snapshot.put(key, values.get(key));
         }
         return snapshot;
@@ -665,11 +1062,25 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void capture(String name, Object expected) throws Exception {
+        if (name.endsWith("-settings")) main(this::bindHeader);
         if (darkPass) name = "dark-" + name;
         mark(name);
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
         if (darkPass) main(() -> require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null)));
+        if ("1-dialogs-blur".equals(name)) {
+            main(() -> {
+                Class<?> lite = type(MESSENGER + "LiteMode");
+                int flag = lite.getField("FLAG_CHAT_BLUR").getInt(null);
+                int high = type(MESSENGER + "SharedConfig").getField("PERFORMANCE_CLASS_HIGH").getInt(null);
+                verifyBlurPrerequisites(lite, flag, high, "frame");
+                Field capturing = type(UI + "MainTabsActivity").getDeclaredField("miuixCapturing");
+                capturing.setAccessible(true);
+                boolean result = capturing.getBoolean(expected);
+                mark("1-dialogs-blur-miuix-capturing-" + result);
+                require(result);
+            });
+        }
         Bitmap image = getUiAutomation().takeScreenshot();
         if (image == null) throw new ProbeFailure("no screenshot");
         try (FileOutputStream file = new FileOutputStream(new File(output, name + ".png"))) {

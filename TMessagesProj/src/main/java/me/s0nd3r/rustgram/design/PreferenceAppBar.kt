@@ -15,15 +15,20 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar as MaterialTopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.util.Consumer
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.LocaleController
 import org.telegram.messenger.R
@@ -38,10 +43,14 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 
 object PreferenceAppBar {
-    @JvmStatic fun bind(container: FrameLayout, header: View) {
-        if (header.parent !== container || header.visibility != View.VISIBLE) return
+    @JvmStatic fun bind(container: FrameLayout, header: View, standardList: Boolean, onMaterialBar: Consumer<Boolean>) {
+        // Once Compose owns the row the native header is intentionally INVISIBLE. Keep
+        // observing it so a live iOS/MIUIX/Material switch can hand the row back without
+        // requiring a fragment recreation.
+        if (header.parent !== container) return
         val back = when (header) {
             is ActionBar -> header.backButton
             is SimpleActionBar -> header.backButton
@@ -59,6 +68,7 @@ object PreferenceAppBar {
                     container.removeView(it)
                     if (header.visibility == View.INVISIBLE) header.visibility = View.VISIBLE
                     host = null
+                    onMaterialBar.accept(false)
                 }
                 return
             }
@@ -69,8 +79,13 @@ object PreferenceAppBar {
                 else -> false
             }
             val inset = if (occupiesStatusBar) AndroidUtilities.statusBarHeight else 0
-            val barHeight = inset + ActionBar.getCurrentActionBarHeight()
-            val backgroundColor = Theme.getColor(Theme.key_actionBarDefault)
+            val materialBar = standardList && InterfaceStyle.isMaterial()
+            val rowHeight = if (materialBar) AndroidUtilities.dp(64f) else ActionBar.getCurrentActionBarHeight()
+            val barHeight = inset + rowHeight
+            onMaterialBar.accept(materialBar)
+            // The native backdrop paints the same scroll transition under plain and searchable bars.
+            val backgroundColor = if (InterfaceStyle.isMaterial()) android.graphics.Color.TRANSPARENT
+                else Theme.getColor(Theme.key_actionBarDefault)
             val current = host
             if (current != null) {
                 current.setBackgroundColor(backgroundColor)
@@ -149,11 +164,25 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
             }
         )
     } else if (InterfaceStyle.isMaterial()) {
-        CenterAlignedTopAppBar(
-            modifier = Modifier.fillMaxSize(),
-            windowInsets = WindowInsets(0, 0, 0, 0),
-            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(arrow, backLabel) } }
+        val scheme = MaterialTheme.colorScheme
+        val colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
+            titleContentColor = scheme.onSurface,
+            navigationIconContentColor = scheme.onSurface,
+            actionIconContentColor = scheme.onSurfaceVariant
         )
+        val heading: @Composable () -> Unit = {
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val back: @Composable () -> Unit = { IconButton(onClick = onBack) { Icon(arrow, backLabel) } }
+        val insets = WindowInsets(0, 0, 0, 0)
+        if (CherrygramAppearanceConfig.centerTitle) {
+            CenterAlignedTopAppBar(title = heading, navigationIcon = back, colors = colors,
+                modifier = Modifier.fillMaxSize(), windowInsets = insets)
+        } else {
+            MaterialTopAppBar(title = heading, navigationIcon = back, colors = colors,
+                modifier = Modifier.fillMaxSize(), windowInsets = insets)
+        }
     }
 }
