@@ -47,6 +47,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     private var nativeHandle: Long = 0L
+    private var hostActive: Boolean = false
     private var choreographerRunning: Boolean = false
     private var lastFrameNs: Long = 0L
     private var lastStepNs: Long = 0L
@@ -152,12 +153,10 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            if (!choreographerRunning || !isAttachedToWindow) {
-                return
-            }
-            if (!shouldRender()) {
-                choreographerRunning = false
-                if (lastRectCount != 0) {
+            if (!choreographerRunning) return
+            if (!canRunTicker()) {
+                stopTicker()
+                if (!shouldRender() && lastRectCount != 0) {
                     lastRectCount = 0
                     invalidate()
                 }
@@ -171,15 +170,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                     lastStepNs = 0L
                 }
                 lastMeasuredBottomInset = curBottom
-                val minInterval = when {
-                    scrollSettling -> FLING_STEP_INTERVAL_NS
-                    isSettledIdle -> IDLE_STEP_INTERVAL_NS
-                    else -> 0L
-                }
-                if (minInterval > 0L && lastStepNs != 0L && (frameTimeNanos - lastStepNs) < minInterval) {
-                    Choreographer.getInstance().postFrameCallback(this)
-                    return
-                }
             }
 
             val refNs = if (lastStepNs != 0L) lastStepNs else lastFrameNs
@@ -195,7 +185,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             if (needsDraw) {
                 invalidate()
             }
-            Choreographer.getInstance().postFrameCallback(this)
+            val intervalNs = when {
+                isAnyDragging || abs(pendingScrollDy) >= 0.01f -> 0L
+                scrollSettling -> FLING_STEP_INTERVAL_NS
+                isSettledIdle -> IDLE_STEP_INTERVAL_NS
+                else -> 0L
+            }
+            Choreographer.getInstance().postFrameCallbackDelayed(this, intervalNs / 1_000_000L)
         }
     }
 
@@ -269,6 +265,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             // RecyclerView dy > 0 moves list contents UP on screen (-dy)
             pendingScrollDy -= dy.toFloat()
             isSettledIdle = false
+            startTicker()
         }
     }
 
@@ -441,18 +438,17 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
         isSettledIdle = false
         lastStepNs = 0L
+        startTicker()
         invalidate()
     }
 
     fun refreshVisibility() {
         val active = shouldRender()
         visibility = if (active || previewMode) VISIBLE else GONE
-        if (active && isAttachedToWindow) {
-            isSettledIdle = false
-            lastStepNs = 0L
-            startTicker()
-        } else if (!active) {
-            stopTicker()
+        isSettledIdle = false
+        lastStepNs = 0L
+        updateTickerVisibility()
+        if (!active) {
             lastRectCount = 0
             invalidate()
         }
@@ -818,7 +814,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!shouldRender() || lastRectCount <= 0) {
+        if (!canRunTicker() || lastRectCount <= 0) {
             return false
         }
         val slopHit = AndroidUtilities.dp(12f).toFloat()
@@ -974,15 +970,54 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Owners must forward resume/pause, including their current state when creating this view late.
+     * Attachment and visibility never override this state; new views stay inactive until resumed.
+     */
+    fun setHostActive(active: Boolean) {
+        if (hostActive == active) return
+        hostActive = active
+        lastFrameNs = 0L
+        lastStepNs = 0L
+        isSettledIdle = false
+        updateTickerVisibility()
+    }
+
+    private fun isSurfaceVisible(): Boolean =
+        isAttachedToWindow && isShown && windowVisibility == VISIBLE
+
+    private fun canRunTicker(): Boolean =
+        hostActive && isSurfaceVisible() && shouldRender() &&
+            (!previewMode || CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF)
+
+    private fun updateTickerVisibility() {
+        if (canRunTicker()) {
+            startTicker()
+        } else {
+            stopTicker()
+            // Keep the disabled settings preview visible at its configured alpha, without animating.
+            if (hostActive && previewMode && isSurfaceVisible() && shouldRender() && width > 0 && height > 0) {
+                ensureHandle()
+                stepSimulation(0.016f)
+                invalidate()
+            }
+        }
+    }
+
     private fun startTicker() {
-        if (!isAttachedToWindow || !shouldRender()) return
+        if (!canRunTicker()) {
+            stopTicker()
+            return
+        }
         ensureHandle()
         if (!choreographerRunning) {
             choreographerRunning = true
             lastFrameNs = 0L
             lastStepNs = 0L
-            Choreographer.getInstance().postFrameCallback(frameCallback)
         }
+        // An interaction must not wait behind an already scheduled idle callback.
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     private fun stopTicker() {
@@ -997,17 +1032,24 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         if (w > 0 && h > 0 && shouldRender()) {
             isSettledIdle = false
             lastStepNs = 0L
-            startTicker()
+            updateTickerVisibility()
             invalidate()
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        ensureHandle()
-        if (shouldRender()) {
-            startTicker()
-        }
+        updateTickerVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        updateTickerVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateTickerVisibility()
     }
 
     override fun onDetachedFromWindow() {

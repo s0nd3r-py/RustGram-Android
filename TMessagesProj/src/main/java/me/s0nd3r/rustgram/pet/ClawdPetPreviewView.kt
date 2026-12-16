@@ -67,6 +67,11 @@ class ClawdPetPreviewView(
         return super.onInterceptTouchEvent(ev)
     }
 
+    /** Forward the owning fragment's resume/pause state, including after late creation. */
+    fun setHostActive(active: Boolean) {
+        overlayView.setHostActive(active)
+    }
+
     fun updateState() {
         val enabled = CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF
         val companionPreview = enabled && CherrygramAppearanceConfig.clawdCompanionMode != CherrygramAppearanceConfig.CLAWD_COMPANION_OFF
