@@ -1,8 +1,8 @@
 # December 2026 upstream integration
 
 This document records the integration target and its verification limits. It is
-not a release-completion statement. Android compilation, native linking and
-device acceptance remain pending until the source lanes are reconciled.
+not a release-completion statement. Source lanes are reconciled; Android
+compilation, complete native linking and device acceptance remain pending.
 
 ## Source correspondence
 
@@ -53,6 +53,8 @@ alone does not prevent collisions among static Rust runtimes.
 | Widget renderer | `fc24c4ebaf8cbdf4ffb4efa9b5ef2fbe504c11f4` |
 | Widget sandbox | `e4601ae1873e5421d46eb4020124241531460adf` |
 | Nova | `a0d05eaabffd719627c9e7304604d60af04acb32` at `nova-safe` |
+| tinyasr | `70dc7786290e6481693242ab9f296b6e446576e1` |
+| tinylid | `5fea3f090665ecec763589a5b1c5af43595e3e6d` |
 | Media | Retain `09b6c97c0d691c50cd4541e1573995d4066d6f5c` and existing Gradle inclusion |
 | jlatexmath | Target `7f5bf74af829081093b01155dbdd85acd2ee7c90`, retaining its existing directory |
 
@@ -85,6 +87,10 @@ rather than the obsolete `nova` directory.
 - Pet overlays require an explicit resumed host as well as visible attachment.
   Screen lifecycle hooks and the default-inactive view API must land together.
 
+The three pet hosts now supply resume/pause and late-creation state. Menu popup
+glass uses the existing renderer, with a local adapter for a helper omitted by
+the public source. The legacy round-camera caller uses the new owned PiP API.
+
 ## Feature integration and public-source limits
 
 The feature lane covers settings search, launcher locking, sender/type search,
@@ -92,6 +98,11 @@ direct replies and timecodes, shared-media tab ordering, maximum video quality,
 Gemini proxy/mirror settings, Uzbek resources and snow controls. A setting or
 class being present is not proof that its screen and runtime caller work.
 Cross-lane callers and resource references must be checked after integration.
+The bounded caller audit confirmed local-search pagination/cancellation,
+timecode dispatch, settings-search navigation, shared-media ordering and News
+availability. It also found and repaired compact-menu direct-reply removal and
+CameraX quality settings that were not consumed by the actual binding path.
+CameraX profile negotiation and menu rendering still require device checks.
 
 CherryGram's public target omits several current chat, profile and camera
 implementations. RustGram retains and adapts its local implementations where
@@ -104,6 +115,11 @@ must accompany the covered changes. The widget renderer's BSD-3-Clause and
 Nova's MPL-2.0 notices were found at the selected pins. No grant for
 sandbox-authored code was found in the sandbox root or inspected package
 manifests; that source-license evidence gap remains unresolved for distribution.
+An exact-pin follow-up found no general grant in the sandbox README, root/core
+package manifests or Rust manifests. Its QuickJS MIT declaration and third-party
+notices cover named components. The official GitHub license endpoint queried
+with this pin returned 404; current repository metadata reports a null license.
+These observations do not establish permission for sandbox-authored code.
 
 ## Verification recorded so far
 
@@ -116,6 +132,14 @@ manifests; that source-license evidence gap remains unresolved for distribution.
 | Calling coordinator host tests | 16 tests, exit 0 with ASan/UBSan | LeakSanitizer unsupported under this Termux tracing environment; leak scan disabled for the successful execution |
 | Chat-message cell port | 58 upstream hunks accounted for, 10 geometry cases and 20 entity cases pass | Parsing and geometry stubs do not resolve all Android types or rendering |
 | Pet lifecycle fixture | Extracted Kotlin compiles; pause/visibility/preview checks pass | Simulated scheduling, not device power or frame-time measurements |
+| Reconciled UI source | 408 Java and 3 Kotlin syntax parses; 38 XML files; 185 typed-config references checked | All 468 committed UI paths match the integrated tree; full Android type resolution pending |
+| DB181–185 to DB186 and feed/index faults | Settled production-JNI fixture exit 0; all 13 new DDL/version failure positions and retry covered | Android scheduling and account predicates use doubles |
+| Offer/feed recovery | Five focused recovery/schema cases exit 0; offer IDs, message/state bytes and NULL preserved | Host recovery harness; no account-bearing device corruption |
+| Speech and image follow-up | Two isolated aarch64 archives and combined shared link pass; image ASan/UBSan fixture passes | Local Rust 1.96.0/Termux LLVM; production Rust 1.96.1/NDK 27.2 and ARMv7 linking pending CI |
+| Compact direct reply | 16 actual-injector Kotlin combinations pass | Clipboard and menu rendering unverified on device |
+| CameraX quality | Both changed Kotlin sources compile against CameraX 1.6.2/SDK36; size/profile fallback fixtures pass | Application collaborators use scaffolding; physical camera negotiation unverified |
+| Settled Rust library tests | 196 tests passed; remaining layer assertion passed after updating expected 233 to 237 | Original full run exited 101 on that stale assertion; focused final rerun exits 0, with production sources unchanged |
+| Settled banner and font regression reruns | Both suites exit 0, including fresh-JVM owner migration and warmed native cache | First local compiler invocation lacked kotlin-reflect; corrected classpath and reran both suites successfully |
 
 The settled build must run relevant Rust/storage checks and produce an Android
 APK with the official signing identity. Device acceptance must then cover
