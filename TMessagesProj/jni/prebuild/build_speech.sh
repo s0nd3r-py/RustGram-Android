@@ -30,9 +30,15 @@ sysroot=$("$RUSTC" --print sysroot)
 unset RUSTFLAGS
 export CARGO_INCREMENTAL=0
 for abi in $ABIS; do
+    target_flags=()
     case "$abi" in
         arm64-v8a) target=aarch64-linux-android ;;
-        armeabi-v7a) target=armv7-linux-androideabi ;;
+        armeabi-v7a)
+            target=armv7-linux-androideabi
+            # The pinned speech kernels use ARMv7 NEON inline assembly. Rust's
+            # generic ARMv7 target does not enable NEON, unlike our NDK baseline.
+            target_flags+=('-Ctarget-feature=+neon')
+            ;;
         x86_64) target=x86_64-linux-android ;;
         x86) target=i686-linux-android ;;
         *) echo "ERROR: unsupported ABI $abi" >&2; exit 1 ;;
@@ -43,7 +49,8 @@ for abi in $ABIS; do
         "--remap-path-prefix=$JNI_DIR=/jni" \
         "--remap-path-prefix=$target_dir=/speech-target" \
         "--remap-path-prefix=$sysroot=/rust-sysroot" \
-        '-Cpanic=abort' '-Cdebuginfo=0' '-Clto=off' '-Cembed-bitcode=no')
+        '-Cpanic=abort' '-Cdebuginfo=0' '-Clto=off' '-Cembed-bitcode=no' \
+        "${target_flags[@]}")
     CARGO_ENCODED_RUSTFLAGS=${CARGO_ENCODED_RUSTFLAGS%$'\037'}
     "${cargo_command[@]}" rustc --manifest-path "$source_dir/Cargo.toml" \
         --offline --release --lib --no-default-features --features std,c-api \
@@ -56,6 +63,7 @@ for abi in $ABIS; do
         echo "revision=$revision"
         echo "abi=$abi"
         echo "target=$target"
+        printf 'target_flags=%s\n' "${target_flags[*]}"
         echo "features=std,c-api"
         echo "panic=abort"
         echo "isolation=whole-archive-relocatable-localize-${crate}_"
