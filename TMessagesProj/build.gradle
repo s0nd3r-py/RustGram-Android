@@ -93,6 +93,7 @@ dependencies {
     implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0' // Do not update - breaks animation
     implementation "androidx.sharetarget:sharetarget:1.2.0"
     implementation 'androidx.interpolator:interpolator:1.0.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.2.0'
     implementation 'androidx.biometric:biometric:1.4.0'
     implementation 'androidx.webkit:webkit:1.17.0'
 

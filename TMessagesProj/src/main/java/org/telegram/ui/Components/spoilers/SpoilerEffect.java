@@ -389,10 +389,11 @@ public class SpoilerEffect extends Drawable {
             rustRectParams[5] = insetTop;
             rustRectParams[6] = insetRight;
             rustRectParams[7] = insetBottom;
-            rustRectParams[8] = visibleLeft;
-            rustRectParams[9] = visibleTop;
-            rustRectParams[10] = visibleRight;
-            rustRectParams[11] = visibleBottom;
+            // The bitmap factory renders the whole tile, including wrapped edge points.
+            rustRectParams[8] = Float.NEGATIVE_INFINITY;
+            rustRectParams[9] = Float.NEGATIVE_INFINITY;
+            rustRectParams[10] = Float.POSITIVE_INFINITY;
+            rustRectParams[11] = Float.POSITIVE_INFINITY;
             if (RustNativeBridge.nativeStepSpoilerParticles(
                     rustParticlesBuf,
                     rustState,

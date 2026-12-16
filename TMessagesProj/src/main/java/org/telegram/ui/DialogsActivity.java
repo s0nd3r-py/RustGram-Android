@@ -4705,8 +4705,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         }
                         if (contentView != null) {
                             contentView.setScrollSettling(false);
-                            contentView.invalidateBlur();
-                            contentView.updateBlurContent();
+                            contentView.invalidate();
                         }
                         wasManualScroll = false;
                         disableActionBarScrolling = false;

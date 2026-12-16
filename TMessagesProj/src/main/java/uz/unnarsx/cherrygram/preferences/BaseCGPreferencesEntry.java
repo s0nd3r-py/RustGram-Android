@@ -14,6 +14,8 @@
 
 package uz.unnarsx.cherrygram.preferences;
 
+import android.graphics.Color;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 

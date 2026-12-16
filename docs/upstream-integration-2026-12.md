@@ -1,8 +1,9 @@
 # December 2026 upstream integration
 
 This document records the integration target and its verification limits. It is
-not a release-completion statement. Source lanes are reconciled; Android
-compilation, complete native linking and device acceptance remain pending.
+not a release-completion statement. Source lanes are reconciled; native CI has
+built both packaged ABIs. Android Java compilation and device acceptance remain
+pending.
 
 ## Source correspondence
 
@@ -90,6 +91,11 @@ rather than the obsolete `nova` directory.
 The three pet hosts now supply resume/pause and late-creation state. Menu popup
 glass uses the existing renderer, with a local adapter for a helper omitted by
 the public source. The legacy round-camera caller uses the new owned PiP API.
+Its Camera2 session and five round-blur shaders are retained from Build 245,
+along with per-account encoding preferences and server updates. Profile gifts
+read the new typed configuration directly. Scroll listeners invalidate the
+current glass capture instead of calling the removed legacy blur API. Snow
+pause cancels pending frame callbacks and resets its animation clock on resume.
 
 ## Feature integration and public-source limits
 
@@ -128,18 +134,22 @@ These observations do not establish permission for sandbox-authored code.
 | Banner ownership regression, legacy seed and fresh-process restart | Compiler and all phases exit 0 | Preference/network fakes; no real upload or logout reproduction |
 | Effective-font switching with extracted production cache/controller | Java/Kotlin compilation and regression exit 0 | Android resource/typeface runtime represented by fakes |
 | Inline font and emoji metric fixtures | 96 checks, exit 0 | Synthetic font metrics; device placement still required |
-| New calling cohort | 44 JNI signatures and 1365 CMake source paths checked | No Android native compilation/linking yet |
+| New calling cohort | 44 JNI signatures and 1365 CMake source paths checked; both native CI jobs passed at `f224dc0e4` | Physical calling behavior remains unverified |
 | Calling coordinator host tests | 16 tests, exit 0 with ASan/UBSan | LeakSanitizer unsupported under this Termux tracing environment; leak scan disabled for the successful execution |
 | Chat-message cell port | 58 upstream hunks accounted for, 10 geometry cases and 20 entity cases pass | Parsing and geometry stubs do not resolve all Android types or rendering |
 | Pet lifecycle fixture | Extracted Kotlin compiles; pause/visibility/preview checks pass | Simulated scheduling, not device power or frame-time measurements |
 | Reconciled UI source | 408 Java and 3 Kotlin syntax parses; 38 XML files; 185 typed-config references checked | All 468 committed UI paths match the integrated tree; full Android type resolution pending |
 | DB181–185 to DB186 and feed/index faults | Settled production-JNI fixture exit 0; all 13 new DDL/version failure positions and retry covered | Android scheduling and account predicates use doubles |
 | Offer/feed recovery | Five focused recovery/schema cases exit 0; offer IDs, message/state bytes and NULL preserved | Host recovery harness; no account-bearing device corruption |
-| Speech and image follow-up | Two isolated aarch64 archives and combined shared link pass; image ASan/UBSan fixture passes | Local Rust 1.96.0/Termux LLVM; production Rust 1.96.1/NDK 27.2 and ARMv7 linking pending CI |
+| Speech and image follow-up | Two isolated aarch64 archives and combined shared link pass; image ASan/UBSan fixture passes; both production native CI jobs passed at `f224dc0e4` after ARMv7 NEON and Breakpad C++20 repairs | Physical speech/image behavior remains unverified |
 | Compact direct reply | 16 actual-injector Kotlin combinations pass | Clipboard and menu rendering unverified on device |
 | CameraX quality | Both changed Kotlin sources compile against CameraX 1.6.2/SDK36; size/profile fallback fixtures pass | Application collaborators use scaffolding; physical camera negotiation unverified |
 | Settled Rust library tests | 196 tests passed; remaining layer assertion passed after updating expected 233 to 237 | Original full run exited 101 on that stale assertion; focused final rerun exits 0, with production sources unchanged |
 | Settled banner and font regression reruns | Both suites exit 0, including fresh-JVM owner migration and warmed native cache | First local compiler invocation lacked kotlin-reflect; corrected classpath and reran both suites successfully |
+| GitHub CI build 249, run `49824602400`, `f224dc0e4` | `verify`, `verify-media`, `verify-worker`, both WAMR x86 jobs, Rust/wallet and both native ABI jobs passed | `build-android` failed Java compilation with 51 diagnostics for missing integration APIs/resources; no APK published |
+| Compiler repair focused checks | Restored Camera2 class compiles against SDK36; actual snow pause/scheduling bodies pass cancellation/resume and retained-callback checks; 12 changed/restored Java files parse | Application camera collaborators use doubles; complete Android type resolution and APK packaging remain CI checks |
+| Bottom-folder bulletin offset | Entire modified Kotlin helper compiles against SDK36; Java caller and 16 hidden/top/bottom/translation/pre-layout cases pass | Host geometry doubles; device placement remains unverified |
+| Retained recorder/account contracts | Actual extracted production preference loads, server updates, restart, aspect preference and network callback pass; invalid numeric values and bitrate multiplication overflow are rejected | Host application/preference doubles; no real account or camera invocation |
 
 The settled build must run relevant Rust/storage checks and produce an Android
 APK with the official signing identity. Device acceptance must then cover

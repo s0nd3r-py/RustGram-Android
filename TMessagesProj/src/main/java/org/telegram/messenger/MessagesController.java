@@ -551,6 +551,10 @@ public class MessagesController extends BaseController implements NotificationCe
         return getUserConfig().isPremium() ? config.messageLengthLimitPremium.get() : config.messageLengthLimitDefault.get();
     }
     public int maxCaptionLength;
+    // Retained Camera1/Camera2 recorder settings; the new recorder has its own settings.
+    public int roundVideoSize;
+    public int roundVideoBitrate;
+    public int roundAudioBitrate;
     public boolean blockedCountry;
     public boolean preloadFeaturedStickers;
     public boolean showFiltersTooltip;
@@ -1852,6 +1856,9 @@ public class MessagesController extends BaseController implements NotificationCe
         maxFolderPinnedDialogsCountPremium = mainPreferences.getInt("maxFolderPinnedDialogsCountPremium", 100);
         maxMessageLength = mainPreferences.getInt("maxMessageLength", 4096);
         maxCaptionLength = mainPreferences.getInt("maxCaptionLength", 1024);
+        roundVideoSize = mainPreferences.getInt("roundVideoSize", CherrygramCameraConfig.INSTANCE.getVideoMessagesResolution());
+        roundVideoBitrate = mainPreferences.getInt("roundVideoBitrate", 1000);
+        roundAudioBitrate = mainPreferences.getInt("roundAudioBitrate", 64);
         mapProvider = mainPreferences.getInt("mapProvider", 0);
         availableMapProviders = mainPreferences.getInt("availableMapProviders", 3);
         mapKey = mainPreferences.getString("pk", null);
@@ -2781,6 +2788,49 @@ public class MessagesController extends BaseController implements NotificationCe
         for (int a = 0, N = object.value.size(); a < N; a++) {
             TLRPC.TL_jsonObjectValue value = object.value.get(a);
             switch (value.key) {
+                case "round_video_encoding": {
+                    if (value.value instanceof TLRPC.TL_jsonObject) {
+                        for (TLRPC.TL_jsonObjectValue setting : ((TLRPC.TL_jsonObject) value.value).value) {
+                            if (!(setting.value instanceof TLRPC.TL_jsonNumber)) {
+                                continue;
+                            }
+                            final double rawNumber = ((TLRPC.TL_jsonNumber) setting.value).value;
+                            if (!Double.isFinite(rawNumber) || rawNumber <= 0 || rawNumber > Integer.MAX_VALUE
+                                    || rawNumber != Math.rint(rawNumber)) {
+                                continue;
+                            }
+                            final int number = (int) rawNumber;
+                            if (("video_bitrate".equals(setting.key) || "audio_bitrate".equals(setting.key))
+                                    && number > Integer.MAX_VALUE / 1024) {
+                                continue;
+                            }
+                            switch (setting.key) {
+                                case "diameter":
+                                    if (roundVideoSize != number) {
+                                        roundVideoSize = number;
+                                        editor.putInt("roundVideoSize", number);
+                                        changed = true;
+                                    }
+                                    break;
+                                case "video_bitrate":
+                                    if (roundVideoBitrate != number) {
+                                        roundVideoBitrate = number;
+                                        editor.putInt("roundVideoBitrate", number);
+                                        changed = true;
+                                    }
+                                    break;
+                                case "audio_bitrate":
+                                    if (roundAudioBitrate != number) {
+                                        roundAudioBitrate = number;
+                                        editor.putInt("roundAudioBitrate", number);
+                                        changed = true;
+                                    }
+                                    break;
+                            }
+                        }
+                    }
+                    break;
+                }
                 case "lite_app_options": {
                     if (value.value instanceof TLRPC.TL_jsonObject) {
                         liteAppOptions = (TLRPC.TL_jsonObject) value.value;

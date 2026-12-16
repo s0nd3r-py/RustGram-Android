@@ -71,6 +71,10 @@ public class CameraXUtils {
         return !isCurrentCameraCameraX();
     }
 
+    public static boolean isCurrentCameraCamera2() {
+        return isCameraXSupported() && CherrygramCameraConfig.INSTANCE.getCameraType() == CherrygramCameraConfig.CAMERA_2;
+    }
+
     /*public static int getDefaultCamera() { // Used for Config
         return isCameraXSupported() ? CherrygramCameraConfig.CAMERA_X : CherrygramCameraConfig.TELEGRAM_CAMERA;
     }*/

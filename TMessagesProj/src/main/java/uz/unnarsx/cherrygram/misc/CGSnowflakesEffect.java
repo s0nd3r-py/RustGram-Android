@@ -62,6 +62,7 @@ public class CGSnowflakesEffect {
     private final ArrayList<Particle> freeParticles = new ArrayList<>();
 
     private long lastAnimationTime;
+    private boolean paused;
     private float spawnProgress;
 
     private View invalidateTarget;
@@ -69,7 +70,7 @@ public class CGSnowflakesEffect {
     private long invalidateScheduledTime;
     private final Runnable invalidateRunnable = () -> {
         invalidateScheduled = false;
-        if (invalidateTarget != null) {
+        if (!paused && invalidateTarget != null) {
             invalidateTarget.invalidate();
         }
     };
@@ -139,6 +140,10 @@ public class CGSnowflakesEffect {
             return;
         }
         updateColors();
+        if (paused) {
+            drawParticles(canvas);
+            return;
+        }
 
         final long now = System.currentTimeMillis();
         if (lastAnimationTime != 0 && now - lastAnimationTime < SAME_FRAME_MS) {
@@ -152,6 +157,21 @@ public class CGSnowflakesEffect {
 
         drawParticles(canvas);
         scheduleInvalidate(parent, now);
+    }
+
+    public void setPaused(boolean paused) {
+        if (this.paused == paused) {
+            return;
+        }
+        this.paused = paused;
+        lastAnimationTime = 0;
+        if (invalidateTarget != null) {
+            invalidateTarget.removeCallbacks(invalidateRunnable);
+            if (!paused) {
+                invalidateTarget.invalidate();
+            }
+        }
+        invalidateScheduled = false;
     }
 
     private void drawParticles(Canvas canvas) {

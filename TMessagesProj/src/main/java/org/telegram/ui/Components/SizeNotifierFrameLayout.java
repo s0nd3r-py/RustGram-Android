@@ -687,6 +687,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             if (snowflakesEffect == null) {
                 snowflakesEffect = new CGSnowflakesEffect(1);
                 snowflakesEffect.setForcedColor(0xFFFFFFFF);
+                snowflakesEffect.setPaused(paused);
             }
             snowflakesEffect.onDraw(backgroundView, canvas);
         }

@@ -7494,8 +7494,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                     if (contentView != null) {
                         contentView.setScrollSettling(false);
-                        contentView.invalidateBlur();
-                        contentView.updateBlurContent();
+                        contentView.invalidate();
                     }
                     if (petOverlayView != null) {
                         petOverlayView.setScrollSettling(false);
@@ -7619,7 +7618,7 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (dy != 0) {
                     if (recyclerView.getScrollState() != RecyclerView.SCROLL_STATE_SETTLING) {
-                        contentView.invalidateBlur();
+                        invalidateBlurCaptures(GlassEngine.FLAG_INVALIDATED_SCROLL);
                     }
                     hideHints(true);
                 }
