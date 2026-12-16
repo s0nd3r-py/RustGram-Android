@@ -831,6 +831,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
         tab.imageView.setColorFilter(new PorterDuffColorFilter(tab.colorDefault, PorterDuff.Mode.SRC_IN));
 
+        if (showTitle && InterfaceStyle.isMaterial()) tab.textView.setTextColor(tab.colorDefault);
         tab.updateColors();
         return tab;
     }

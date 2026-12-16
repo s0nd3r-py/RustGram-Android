@@ -57,6 +57,7 @@ import androidx.annotation.Nullable;
 import androidx.core.graphics.ColorUtils;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -839,11 +840,12 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
     protected View inflateContent(boolean setContent) {
         if (InterfaceStyle.isModern() && isPlainMessage()) {
-            modernRadius = dp(InterfaceStyle.isMaterial() ? 28 : 32);
+            modernRadius = dp(InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.EXTRA_LARGE : 32);
             miuixActions = InterfaceStyle.isMiuix() && neutralButtonText == null;
             // Keep the original nine-patch padding and window measurements.
             blurOpacity = 0.97f;
         }
+        final boolean materialMessage = modernRadius != 0 && InterfaceStyle.isMaterial() && secondTitle == null;
         containerView = new AlertDialogView(getContext());
         containerView.setOrientation(LinearLayout.VERTICAL);
         if ((blurredBackground || progressViewStyle == ALERT_TYPE_SPINNER) && progressViewStyle != ALERT_TYPE_LOADING) {
@@ -969,7 +971,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             titleTextView.cacheType = AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW;
             titleTextView.setText(title);
             titleTextView.setTextColor(lastTitleTextColor = getThemedColor(Theme.key_dialogTextBlack)); // re-applied in updateThemeColors unless customTextColor
-            titleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
+            titleTextView.setTextSize(materialMessage ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP,
+                    materialMessage ? MaterialExpressiveTokens.TITLE_LARGE : 20);
             titleTextView.setTypeface(AndroidUtilities.bold());
             titleTextView.setGravity((topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP);
             titleContainer.addView(titleTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, (topAnimationIsNew ? Gravity.CENTER_HORIZONTAL : LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP, 0, 19, 0, topAnimationIsNew ? 4 : (subtitle != null ? 2 : (items != null ? 14 : 10))));
@@ -1030,7 +1033,8 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
         messageTextView = new EffectsTextView(getContext());
         NotificationCenter.listenEmojiLoading(messageTextView);
         messageTextView.setTextColor(lastMessageTextColor = getThemedColor(topAnimationIsNew ? Theme.key_windowBackgroundWhiteGrayText : Theme.key_dialogTextBlack)); // re-applied in updateThemeColors unless customTextColor
-        messageTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        messageTextView.setTextSize(materialMessage ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP,
+                materialMessage ? MaterialExpressiveTokens.BODY_LARGE : 16);
         messageTextView.setMovementMethod(new AndroidUtilities.LinkMovementMethodMy());
         ThemeBind.linkTextColor(messageTextView, Theme.key_dialogTextLink, themedColors);
         if (!messageTextViewClickable) {
@@ -1111,10 +1115,13 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
             scrollContainer.addView(customView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, customViewHeight));
         }
         if (hasButtons) {
+            final int actionSize = materialMessage ? MaterialExpressiveTokens.LABEL_LARGE : 16;
+            final int actionUnit = materialMessage ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP;
             if (!verticalButtons) {
                 int buttonsWidth = 0;
                 TextPaint paint = new TextPaint();
-                paint.setTextSize(dp(16));
+                paint.setTextSize(materialMessage ? TypedValue.applyDimension(actionUnit, actionSize,
+                        getContext().getResources().getDisplayMetrics()) : dp(16));
                 paint.setTypeface(AndroidUtilities.bold());
                 if (positiveButtonText != null) {
                     if (buttonsWidth > 0) buttonsWidth += dp(8);
@@ -1306,7 +1313,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 };
                 textView.setMinWidth(dp(64));
                 textView.setTag(Dialog.BUTTON_POSITIVE);
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+                textView.setTextSize(actionUnit, actionSize);
                 ThemeBind.textColor(textView, useFilledAction(true) ? actionLabelKey(true) : dialogButtonColorKey, themedColors);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());
@@ -1347,7 +1354,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 };
                 textView.setMinWidth(dp(64));
                 textView.setTag(Dialog.BUTTON_NEGATIVE);
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+                textView.setTextSize(actionUnit, actionSize);
                 ThemeBind.textColor(textView, useFilledAction(false) ? actionLabelKey(false) : dialogButtonColorKey, themedColors);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());
@@ -1390,7 +1397,7 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
                 };
                 textView.setMinWidth(dp(64));
                 textView.setTag(Dialog.BUTTON_NEUTRAL);
-                textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+                textView.setTextSize(actionUnit, actionSize);
                 ThemeBind.textColor(textView, dialogButtonColorKey, themedColors);
                 textView.setGravity(Gravity.CENTER);
                 textView.setTypeface(AndroidUtilities.bold());

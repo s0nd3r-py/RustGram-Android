@@ -24,6 +24,8 @@
     public static int key_actionBarDefault;
     public static int key_dialogBackground;
     public static int key_chat_messagePanelBackground;
+    public static int key_windowBackgroundWhiteBlueText;
+    public static int key_chat_outBubble;
 }
 -keep class org.telegram.ui.ActionBar.AlertDialog$Builder { <init>(android.content.Context); *** setTitle(java.lang.CharSequence); *** setItems(java.lang.CharSequence[],android.content.DialogInterface$OnClickListener); *** create(); }
 -keep class org.telegram.ui.ActionBar.BottomSheet$Builder { <init>(android.content.Context,boolean); *** setTitle(java.lang.CharSequence); *** setItems(java.lang.CharSequence[],android.content.DialogInterface$OnClickListener); *** create(); }
@@ -37,12 +39,16 @@
 -keep class org.telegram.ui.ContactsActivity { <init>(android.os.Bundle); void setInitialSearchString(...); }
 -keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); }
 -keep class uz.unnarsx.cherrygram.preferences.AppearancePreferencesEntry { <init>(); }
+-keep class uz.unnarsx.cherrygram.preferences.MessagesAndProfilesPreferencesEntry { <init>(); }
+-keep class uz.unnarsx.cherrygram.preferences.tabs.MainTabsPreferencesEntry { <init>(); }
 -keep class org.telegram.ui.DialogsActivity
 -keep class org.telegram.ui.MainTabsActivity { <init>(); *** prepareDialogsActivity(android.os.Bundle); private boolean miuixCapturing; private *** styleNavigation; private *** iBlur3SourceTabFrosted; }
 -keepclassmembers class org.telegram.utils.glass.source.GlassSourceRenderNode { public boolean isRecordingCanvas(android.graphics.Canvas); }
 -keep class org.telegram.ui.ViewPagerActivity { protected *** viewPager; }
 -keep class me.s0nd3r.rustgram.design.StyleNavigation { public *** getView(); }
--keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); }
+-keep class org.telegram.ui.ChatActivity { <init>(android.os.Bundle); public *** getHeaderItem(); public *** getAvatarContainer(); private void openAttachMenu(); public *** chatAttachAlert; }
+-keep class org.telegram.ui.Components.ChatAvatarContainer { public *** getAvatarImageView(); }
+-keep class org.telegram.ui.ActionBar.ActionBarMenuItem { public boolean isSubMenuShowing(); public void closeSubMenu(); }
 -keep class org.telegram.ui.Cells.DialogCell { <init>(...); void setDialog(...); long getDialogId(); }
 -keep class org.telegram.ui.Cells.DialogCell$CustomDialog { <init>(); <fields>; }
 -keep class org.telegram.ui.Cells.ThemePreviewMessagesCell { <init>(...); }
@@ -54,6 +60,7 @@
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { public static *** INSTANCE; public int getNavigationAnimation(); }
 -keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); boolean updateInterfaceWithMessages(long,java.util.ArrayList,int); }
 -keep class org.telegram.messenger.SharedConfig {
+    public static boolean inappCamera;
     private static int overrideDevicePerformanceClass;
     public static int PERFORMANCE_CLASS_HIGH;
     public static *** getDevicePerformanceClass();

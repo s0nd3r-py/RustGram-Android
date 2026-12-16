@@ -8,6 +8,9 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -284,7 +287,8 @@ public class GroupCreateSpan extends View implements Theme.Colorable {
 
     private void updateColorsInternal() {
         int color = avatarDrawable.getColor();
-        int back = Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.05f);
+        int back = InterfaceStyle.isMaterial() ? Theme.getColor(Theme.key_groupcreate_spanBackground, resourcesProvider)
+                : Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.05f);
         int delete = Theme.getColor(Theme.key_groupcreate_spanDelete, resourcesProvider);
         colors[0] = Color.red(back);
         colors[1] = Color.red(color);
@@ -375,7 +379,8 @@ public class GroupCreateSpan extends View implements Theme.Colorable {
         canvas.save();
         rect.set(0, 0, getMeasuredWidth(), dp(small ? 28 : 32));
         backPaint.setColor(Color.argb(colors[6] + (int) ((colors[7] - colors[6]) * progress), colors[0] + (int) ((colors[1] - colors[0]) * progress), colors[2] + (int) ((colors[3] - colors[2]) * progress), colors[4] + (int) ((colors[5] - colors[4]) * progress)));
-        canvas.drawRoundRect(rect, dp(small ? 14 : 16), dp(small ? 14 : 16), backPaint);
+        int corner = dp(InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.MEDIUM : small ? 14 : 16);
+        canvas.drawRoundRect(rect, corner, corner, backPaint);
         if (progress != 1f) {
             imageReceiver.draw(canvas);
         }

@@ -103,6 +103,7 @@ import java.util.Collections;
 import java.util.List;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import me.s0nd3r.rustgram.design.StyleNavigation;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
@@ -692,9 +693,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                         .setStrokeWidth(dp(0.4f), dp(0.4f))
                         .build();
             }
+            searchButtonBackground.setRadius(dp(MaterialExpressiveTokens.LARGE_INCREASED));
             searchButtonBackground.setColorProvider(materialSearchProvider);
             searchBackgroundIsMaterial = true;
         } else if (!InterfaceStyle.isMaterial() && searchBackgroundIsMaterial) {
+            searchButtonBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
             searchButtonBackground.setColorProvider(BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
             searchBackgroundIsMaterial = false;
         }

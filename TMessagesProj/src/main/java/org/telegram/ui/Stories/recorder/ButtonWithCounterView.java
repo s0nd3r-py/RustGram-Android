@@ -26,6 +26,8 @@ import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 
 import org.telegram.messenger.AndroidUtilities;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
@@ -43,7 +45,13 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
 
     private Theme.ResourcesProvider resourcesProvider;
 
-    private int radiusDp = 8;
+    private int radiusDp;
+    private boolean explicitRadius;
+
+    private int defaultRadius() {
+        return getClass() == ButtonWithCounterView.class && InterfaceStyle.isMaterial()
+                ? MaterialExpressiveTokens.FIELD : 8;
+    }
 
     private final Paint paint;
     public final AnimatedTextView.AnimatedTextDrawable text;
@@ -83,6 +91,12 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
     }
 
     public void setRoundRadius(int radiusDp) {
+        explicitRadius = true;
+        applyRadius(radiusDp);
+        updateColors();
+    }
+
+    private void applyRadius(int radiusDp) {
         this.radiusDp = radiusDp;
         if (filled) {
             setFilledBackground();
@@ -98,7 +112,7 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
             }
         }
         rippleView.setBackground(null); // new radius: recreate the ripple
-        updateColors();
+        if (flickeringLoadingDrawable != null) flickeringLoadingDrawable.setRadiiDp(radiusDp);
     }
 
     public void setFilled(boolean filled) {
@@ -124,6 +138,7 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         this.filled = filled;
         this.useStroke = useStroke;
         this.resourcesProvider = resourcesProvider;
+        radiusDp = defaultRadius();
 
         ScaleStateListAnimator.apply(this, .02f, 1.2f);
 
@@ -131,13 +146,13 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
         addView(rippleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         if (filled) {
-            ThemeBind.fillBackground(this, Theme.createRoundRectDrawable(dp(8), backgroundColor = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
+            ThemeBind.fillBackground(this, Theme.createRoundRectDrawable(dp(radiusDp), backgroundColor = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider)), ThemeBind.of(Theme.key_featuredStickers_addButton), resourcesProvider);
         }
 
         if (useStroke) {
             GradientDrawable drawable = new GradientDrawable();
             drawable.setShape(GradientDrawable.RECTANGLE);
-            drawable.setCornerRadius(dp(8));
+            drawable.setCornerRadius(dp(radiusDp));
             drawable.setColor(Color.TRANSPARENT);
             drawable.setStroke(dp(1), Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
             setBackground(drawable);
@@ -228,6 +243,7 @@ public class ButtonWithCounterView extends FrameLayout implements Loadable, Them
     /** also called on every theme update (Theme.Colorable): colors set by setTextColor / setColor are kept */
     @Override
     public void updateColors() {
+        if (!explicitRadius && radiusDp != defaultRadius()) applyRadius(defaultRadius());
         if (!customBackgroundColor) {
             backgroundColor = Theme.getColor(neutral ? Theme.key_buttonNeutral : Theme.key_featuredStickers_addButton, resourcesProvider);
         }

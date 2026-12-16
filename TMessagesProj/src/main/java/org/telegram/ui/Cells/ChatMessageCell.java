@@ -4015,6 +4015,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             compactHeaderTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         }
         compactHeaderBoldPaint.setTextSize(Theme.chat_replyNamePaint.getTextSize());
+        compactHeaderTextPaint.setTypeface(me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()
+                ? Theme.chat_replyTextPaint.getTypeface() : null);
         compactHeaderTextPaint.setTextSize(Theme.chat_replyTextPaint.getTextSize());
         final int maxWidth = getCompactContentWidth();
 
@@ -20781,6 +20783,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     private CompactHeaderRow compactCommentRow;
     private StaticLayout compactCommentLayout;
     private String compactCommentText;
+    private Typeface compactCommentFont;
+    private float compactCommentSize;
+    private int compactCommentWidth;
 
     // compact mode: comments are a single muted line at the bottom, like the reply row
     private void drawCompactCommentRow(Canvas canvas) {
@@ -20799,9 +20804,17 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         compactHeaderTextPaint.setTextSize(Theme.chat_replyTextPaint.getTextSize());
         final int count = getRepliesCount();
         final String text = isRepliesChat ? getString(R.string.ViewInChat) : count == 0 ? getString(R.string.LeaveAComment) : formatPluralString("CommentsCount", count);
-        if (compactCommentLayout == null || !text.equals(compactCommentText)) {
+        final Typeface font = me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()
+                ? Theme.chat_replyTextPaint.getTypeface() : null;
+        final int contentWidth = getCompactContentWidth();
+        if (compactHeaderTextPaint.getTypeface() != font) compactHeaderTextPaint.setTypeface(font);
+        if (compactCommentLayout == null || !text.equals(compactCommentText) || compactCommentFont != font
+                || compactCommentSize != compactHeaderTextPaint.getTextSize() || compactCommentWidth != contentWidth) {
+            compactCommentFont = font;
+            compactCommentSize = compactHeaderTextPaint.getTextSize();
+            compactCommentWidth = contentWidth;
             compactCommentText = text;
-            compactCommentLayout = makeCompactHeaderLine(text, compactHeaderTextPaint, getCompactContentWidth());
+            compactCommentLayout = makeCompactHeaderLine(text, compactHeaderTextPaint, contentWidth);
         }
         // comments are a call to action: accent colored, unlike the muted reply row
         final int color = getThemedColor(Theme.key_chat_inPreviewInstantText);

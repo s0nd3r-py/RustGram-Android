@@ -159,7 +159,8 @@ import java.util.HashSet;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.ProfileSurface;
 import me.s0nd3r.rustgram.design.SettingsRow;
-import me.s0nd3r.rustgram.core.RustFontController;
+import me.s0nd3r.rustgram.design.SettingsTypography;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
@@ -372,6 +373,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
+        listView.adapter.styleSettingsHeaders = true;
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight);
@@ -560,6 +562,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarVisible(true, false);
         listView.adapter.update(false);
         setInfo();
+        final Typeface originalSubtitleFont = subtitleView.getTypeface();
         InterfaceStyle.observe(contentView, () -> {
             boolean material = InterfaceStyle.isMaterial();
             // Preserve the avatar/banner at rest. The existing title animation also raises
@@ -567,9 +570,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (!material) {
                 actionBarFadeView.setBackground(glassFade);
             }
-            Typeface titleTypeface = material ? RustFontController.getRegularTypefaceOrNull() : AndroidUtilities.bold();
-            titleView.setTypeface(titleTypeface != null ? titleTypeface : Typeface.DEFAULT);
-            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? 14 : 13);
+            titleView.setTypeface(material ? SettingsTypography.title() : AndroidUtilities.bold());
+            subtitleView.setTypeface(material ? SettingsTypography.body() : originalSubtitleFont);
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? MaterialExpressiveTokens.BODY_MEDIUM : 13);
+            if (material) {
+                // onPrimary for the camera's featuredStickers_addButton fill.
+                cameraImageView.setColorFilter(getThemedColor(Theme.key_featuredStickers_buttonText), PorterDuff.Mode.SRC_IN);
+            } else {
+                cameraImageView.clearColorFilter();
+            }
             updateColors();
         });
         checkUi_menuItems();

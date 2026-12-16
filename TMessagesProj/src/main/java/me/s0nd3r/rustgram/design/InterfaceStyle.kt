@@ -11,6 +11,8 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
+import me.s0nd3r.rustgram.core.RustFontController
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.ColorUtils
@@ -162,7 +164,21 @@ object InterfaceStyle {
                 surfaceVariant = raised, surfaceContainerHigh = tone(.08f), surfaceContainerHighest = raised,
                 onSurface = ink, onSurfaceVariant = secondary)
         } else null
+        if (scheme != null) {
+            applyMaterialRoles(colors, scheme, dark, colors.get(Theme.key_chat_inBubble, scheme.surfaceContainer.toArgb()))
+        }
         palette = Palette(dark, true, scheme)
+    }
+
+    private fun applyMaterialRoles(colors: SparseIntArray, scheme: ColorScheme, dark: Boolean, incoming: Int) {
+        applyNativePalette(colors, scheme.nativeRoles(dark, incoming), dark, Appearance.UI_STYLE_MATERIAL3)
+        val canvas = Color(colors.get(Theme.key_windowBackgroundGray, scheme.surface.toArgb()))
+        colors.put(Theme.key_telegram_color_text, scheme.primary.readableOn(canvas).toArgb())
+        colors.put(Theme.key_undo_background, scheme.inverseSurface.toArgb())
+        colors.put(Theme.key_undo_infoColor, scheme.inverseOnSurface.toArgb())
+        colors.put(Theme.key_undo_cancelColor, scheme.inversePrimary.readableOn(scheme.inverseSurface).toArgb())
+        colors.put(Theme.key_chat_gifSaveHintBackground, scheme.inverseSurface.toArgb())
+        colors.put(Theme.key_chat_gifSaveHintText, scheme.inverseOnSurface.toArgb())
     }
 
     @JvmStatic fun applyColors(colors: SparseIntArray, dark: Boolean, roles: StylePalettes.Roles? = null, accent: Int = 0) {
@@ -278,7 +294,9 @@ object InterfaceStyle {
         put(0, Theme.key_chat_outBubbleGradient1, Theme.key_chat_outBubbleGradient2, Theme.key_chat_outBubbleGradient3,
             Theme.key_chat_inBubbleShadow, Theme.key_chat_outBubbleShadow, Theme.key_chat_wallpaper_gradient_to1,
             Theme.key_chat_wallpaper_gradient_to2, Theme.key_chat_wallpaper_gradient_to3, Theme.key_chat_compact_backgroundGradient)
-        if (roles != null) {
+        if (scheme != null) {
+            applyMaterialRoles(colors, scheme, dark, roles?.incoming ?: surface)
+        } else if (roles != null) {
             applyNativePalette(colors, roles, dark, style)
             if (custom != null) {
                 put(primary, Theme.key_chats_unreadCounter, Theme.key_switchTrackChecked, Theme.key_checkbox,
@@ -331,7 +349,11 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     val primary = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText)) else null
     val surface = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhite)) else null
     val scheme = InterfaceStyle.composeColors(dark)
-    DesignTheme(style, dark, scheme, primary, surface, InterfaceStyle.miuixColors(dark), content)
+    val family = if (style == Appearance.UI_STYLE_MATERIAL3) {
+        remember(InterfaceStyle.revision) { RustFontController.getRegularTypefaceOrNull()?.let { FontFamily(it) } }
+    } else null
+    DesignTheme(style, dark, scheme, primary, surface, InterfaceStyle.miuixColors(dark),
+        materialFamily = family, content = content)
 }
 
 class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer, longPress: IntConsumer) {

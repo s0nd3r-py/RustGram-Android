@@ -126,6 +126,13 @@ public final class StyleProbe extends Instrumentation {
                 runScreens();
                 checkSavedOverrides();
                 runPaletteScreens();
+                // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
+                if (android.os.Build.VERSION.SDK_INT >= 36) {
+                    for (int style : new int[]{3, 2, 1}) {
+                        apply(style);
+                        contactScreens(style);
+                    }
+                }
             } finally {
                 try {
                     main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
@@ -282,14 +289,18 @@ public final class StyleProbe extends Instrumentation {
             apply(style);
             capture(style + "-settings", settings);
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
-            Bundle contacts = new Bundle();
-            contacts.putBoolean("allowUsernameSearch", false);
-            screen(style, "contacts", UI + "ContactsActivity", contacts);
-            screen(style, "search", UI + "ContactsActivity", contacts);
+            if (android.os.Build.VERSION.SDK_INT < 36) contactScreens(style);
             Bundle profile = new Bundle();
             profile.putLong("user_id", 800001L);
             screen(style, "profile", UI + "ProfileActivity", profile);
         }
+    }
+
+    private void contactScreens(int style) throws Exception {
+        Bundle contacts = new Bundle();
+        contacts.putBoolean("allowUsernameSearch", false);
+        screen(style, "contacts", UI + "ContactsActivity", contacts);
+        screen(style, "search", UI + "ContactsActivity", contacts);
     }
 
     private void runPaletteScreens() throws Exception {
@@ -373,22 +384,71 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void checkPalette(int id) throws Exception {
+        checkPalette(id, PRESETS[id]);
+    }
+
+    private void checkPalette(int id, String preset) throws Exception {
         mark((darkPass ? "dark-" : "light-") + id + "-selected");
         main(() -> {
-            require(PRESETS[id].equals(theme.getMethod("selectedPickerId").invoke(null)));
+            require(preset.equals(theme.getMethod("selectedPickerId").invoke(null)));
             require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null) == darkPass);
         });
     }
 
     private void selectPalette(int id) throws Exception {
+        selectPalette(id, PRESETS[id]);
+    }
+
+    private void selectPalette(int id, String preset) throws Exception {
         mark(id + "-apply-palette");
         main(() -> theme.getMethod("applyColorScheme", String.class, base, View.class, boolean.class)
-                .invoke(null, PRESETS[id], settings, null, false));
+                .invoke(null, preset, settings, null, false));
         settle();
-        expectedPreferences.put(PALETTE + id, PRESETS[id]);
+        expectedPreferences.put(PALETTE + id, preset);
         expectedPreferences.put(ACCENT + id, 0);
         checkState(id, settings);
-        checkPalette(id);
+        checkPalette(id, preset);
+    }
+
+    private List<Integer> materialRoles(String preset) throws Exception {
+        checkPalette(3, preset);
+        List<Integer> roles = new ArrayList<>();
+        main(() -> {
+            Class<?> colors = type(UI + "ActionBar.Theme");
+            for (String key : new String[]{"windowBackgroundWhite", "dialogBackground", "windowBackgroundWhiteBlueText",
+                    "chat_outBubble", "chat_messagePanelBackground", "actionBarDefault"}) {
+                int index = colors.getField("key_" + key).getInt(null);
+                int actual = (Integer) colors.getMethod("getColor", int.class).invoke(null, index);
+                if (actual == 0 || actual != (Integer) colors.getMethod("getCurrentColor", int.class).invoke(null, index))
+                    throw new ProbeFailure("native-" + key);
+                roles.add(actual);
+            }
+        });
+        mark((darkPass ? "dark-" : "light-") + preset + "-roles-" + roles.hashCode());
+        require(!roles.get(0).equals(roles.get(2)));
+        return roles;
+    }
+
+    private void materialVariants() throws Exception {
+        List<Integer> baseline = materialRoles(PRESETS[3]);
+        HashSet<List<Integer>> seen = new HashSet<>();
+        seen.add(baseline);
+        try {
+            for (String preset : new String[]{"rust_auto", "material_monochrome", "material_mint"}) {
+                String prefix = "3-" + preset;
+                attempt(prefix, () -> {
+                    selectPalette(3, preset);
+                    List<Integer> roles = materialRoles(preset);
+                    if (!seen.add(roles)) throw new ProbeFailure("duplicate-native-roles");
+                    capture(prefix + "-settings", settings);
+                    conversation(3, true, prefix + "-chat");
+                    require(roles.equals(materialRoles(preset)));
+                });
+            }
+        } finally {
+            selectPalette(3);
+            require(baseline.equals(materialRoles(PRESETS[3])));
+        }
     }
 
     private void runLiveScreens() throws Exception {
@@ -417,6 +477,10 @@ public final class StyleProbe extends Instrumentation {
         attempt(id + "-bottom-sheet", () -> modal(id, true));
         attempt(id + "-dialogs", () -> conversation(id, false));
         attempt(id + "-chat", () -> conversation(id, true));
+        if (id == 3) {
+            attempt("3-appearance-nested", () -> screen(3, "appearance-nested", PREFS + "AppearancePreferencesEntry", null));
+            attempt("3-material-variants", this::materialVariants);
+        }
     }
 
     private void runDarkScreens() throws Exception {
@@ -468,7 +532,8 @@ public final class StyleProbe extends Instrumentation {
             Throwable root = failure;
             while (root.getCause() != null) root = root.getCause();
             missing.add(name);
-            mark(name + "-missing-" + root.getClass().getSimpleName());
+            mark(name + "-missing-" + root.getClass().getSimpleName()
+                    + (root instanceof ProbeFailure ? "-" + root.getMessage() : ""));
         }
     }
 
@@ -481,7 +546,8 @@ public final class StyleProbe extends Instrumentation {
         Object mc = controller.getMethod("getInstance", int.class).invoke(null, 0);
         String[] exchange = {"Still free this evening?", "I found a quiet place by the river with a terrace.",
                 "Sounds good!", "My train arrives at six. Can we meet at the station by the main entrance?",
-                "Sure.", "I'll wait next to the clock.", "Perfect", "See you there!"};
+                "Sure.", "Буду ждать у больших часов рядом с главным входом на вокзал 🕕 Если задержишься, напиши 😊",
+                "Perfect", "See you there!"};
         int now = (int) (System.currentTimeMillis() / 1000) - 60;
         Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
         String[] more = {"Eva", "Felix", "Grace", "Hugo", "Iris", "Jonas", "Kai", "Lena", "Marco", "Nora", "Owen", "Pia"};
@@ -615,6 +681,10 @@ public final class StyleProbe extends Instrumentation {
                 require(hasAdaRows(root, chat));
                 if (chat) bounds("input", find(root, type(UI + "Components.ChatActivityEnterView")));
             });
+            if ("3-chat".equals(name)) {
+                attempt("3-chat-overflow", () -> chatOverflow(page[0]));
+                attempt("3-chat-attachment", () -> chatAttachment(page[0]));
+            }
         } finally {
             main(() -> {
                 try {
@@ -628,6 +698,91 @@ public final class StyleProbe extends Instrumentation {
             settle();
             checkState(id, settings);
         }
+    }
+
+    private void chatOverflow(Object chat) throws Exception {
+        Class<?> item = type(UI + "ActionBar.ActionBarMenuItem");
+        var showing = item.getMethod("isSubMenuShowing");
+        View[] header = new View[1];
+        try {
+            main(() -> {
+                checkOffline();
+                require(top() == chat && content.hasWindowFocus());
+                header[0] = (View) type(UI + "ChatActivity").getMethod("getHeaderItem").invoke(chat);
+                View anchor = header[0];
+                if (!anchor.isShown()) {
+                    Object avatar = type(UI + "ChatActivity").getMethod("getAvatarContainer").invoke(chat);
+                    anchor = (View) type(UI + "Components.ChatAvatarContainer").getMethod("getAvatarImageView").invoke(avatar);
+                }
+                bounds("overflow-anchor", anchor);
+                require(!(Boolean) showing.invoke(header[0]));
+                require(anchor.performClick());
+            });
+            capture("3-chat-overflow", chat);
+            main(() -> {
+                if (!(Boolean) showing.invoke(header[0])) throw new ProbeFailure("overflow-not-showing");
+            });
+        } finally {
+            main(() -> {
+                if (header[0] != null && (Boolean) showing.invoke(header[0])) item.getMethod("closeSubMenu").invoke(header[0]);
+            });
+            settle();
+        }
+        main(() -> require(!(Boolean) showing.invoke(header[0]) && content.hasWindowFocus()));
+        checkState(3, chat);
+    }
+
+    private void guardMedia() throws Exception {
+        checkOffline();
+        for (String permission : new String[]{"CAMERA", "READ_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES",
+                "READ_MEDIA_VIDEO", "READ_MEDIA_VISUAL_USER_SELECTED", "READ_MEDIA_AUDIO", "RECORD_AUDIO"}) {
+            if (activity.checkSelfPermission("android.permission." + permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                throw new ProbeFailure("media-permission-" + permission);
+        }
+    }
+
+    private void chatAttachment(Object chat) throws Exception {
+        Class<?> cls = type(UI + "ChatActivity");
+        var open = cls.getDeclaredMethod("openAttachMenu");
+        open.setAccessible(true);
+        Field alert = cls.getField("chatAttachAlert");
+        Field camera = type(MESSENGER + "SharedConfig").getField("inappCamera");
+        boolean[] previous = new boolean[1];
+        main(() -> {
+            guardMedia();
+            require(top() == chat && content.hasWindowFocus());
+            previous[0] = camera.getBoolean(null);
+        });
+        try {
+            main(() -> {
+                // Prevent the automatic camera permission request at animation end.
+                camera.setBoolean(null, false);
+                open.invoke(chat);
+            });
+            capture("3-chat-attachment", chat);
+            main(() -> {
+                Dialog sheet = (Dialog) alert.get(chat);
+                if (sheet == null || !sheet.isShowing() || !sheet.getWindow().getDecorView().hasWindowFocus())
+                    throw new ProbeFailure("attachment-not-focused");
+                guardMedia();
+            });
+        } finally {
+            try {
+                main(() -> {
+                    Dialog sheet = (Dialog) alert.get(chat);
+                    if (sheet != null && sheet.isShowing()) sheet.dismiss();
+                });
+                settle();
+            } finally {
+                main(() -> {
+                    camera.setBoolean(null, previous[0]);
+                    require(camera.getBoolean(null) == previous[0]);
+                    guardMedia();
+                });
+            }
+        }
+        main(() -> require(content.hasWindowFocus() && (alert.get(chat) == null || !((Dialog) alert.get(chat)).isShowing())));
+        checkState(3, chat);
     }
 
     private static Rect screenBounds(View view) {
@@ -893,6 +1048,10 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void screen(int id, String name, String className, Bundle args) throws Exception {
+        screen(id, name, className, args, settings);
+    }
+
+    private void screen(int id, String name, String className, Bundle args, Object parent) throws Exception {
         mark(id + "-" + name);
         Class<?> cls = type(className);
         Object[] page = new Object[1];
@@ -905,6 +1064,10 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             capture(id + "-" + name, page[0]);
             if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
+            if (name.equals("appearance-nested")) {
+                attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));
+                attempt("3-appearance-messages", () -> screen(id, "appearance-messages", PREFS + "MessagesAndProfilesPreferencesEntry", null, page[0]));
+            }
             mark(id + "-return-" + name);
         } finally {
             main(() -> {
@@ -912,7 +1075,7 @@ public final class StyleProbe extends Instrumentation {
                 require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
             });
             settle();
-            checkState(id, settings);
+            checkState(id, parent);
         }
     }
 

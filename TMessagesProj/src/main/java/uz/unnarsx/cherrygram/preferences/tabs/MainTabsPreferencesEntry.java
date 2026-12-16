@@ -120,7 +120,9 @@ public class MainTabsPreferencesEntry extends BaseCGPreferencesEntry {
         });
         tabsView.setTabs(tabs, getContext(), getResourceProvider(), currentAccount, true, true);
 
-        previewContainer.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.CENTER, dp(6), 0, dp(6), 0));
+        // createFrame converts dp to pixels itself. Keep the existing inset in the other styles.
+        int previewInset = me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial() ? 8 : dp(6);
+        previewContainer.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 58, Gravity.CENTER, previewInset, 0, previewInset, 0));
 
         if (CherrygramAppearanceConfig.INSTANCE.getShowMainTabs()) {
             items.add(UItem.asShadow(null));

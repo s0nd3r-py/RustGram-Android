@@ -29,6 +29,9 @@ import org.telegram.ui.Components.blur3.utils.NinePatchBuilder;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 public class MessageDrawable extends Drawable {
 
     // Pinned plain text shares TYPE_MEDIA with photos. Scope the override to the cell draw.
@@ -46,10 +49,16 @@ public class MessageDrawable extends Drawable {
     }
 
     private int textGeometry() {
-        Integer style = textStyle.get();
-        if (style == null || (style != 1 && style != 3) || currentType == TYPE_PREVIEW || themePreview
-                || overrideRoundRadius != 0 || overrideRounding > 0) return 0;
-        return style << 5 | (currentType == TYPE_MEDIA ? 16 : 0) | (isOut ? 8 : 0) | (isTopNear ? 4 : 0) | (isBottomNear ? 2 : 0) | (botButtonsBottom ? 1 : 0);
+        if (overrideRoundRadius != 0 || overrideRounding > 0) return 0;
+        // Thumbnail draws have no enclosing ChatMessageCell to push the style.
+        Integer style = currentType == TYPE_PREVIEW || (themePreview && currentType == TYPE_TEXT)
+                ? Integer.valueOf(InterfaceStyle.current()) : textStyle.get();
+        if (style == null || (style != 1 && style != 3)
+                || (style == 1 && (currentType == TYPE_PREVIEW || themePreview))) return 0;
+        int radiusKey = style == 3 ? SharedConfig.bubbleRadius << 8 : 0;
+        return radiusKey | (currentType == TYPE_PREVIEW ? 128 : 0) | style << 5
+                | (currentType == TYPE_MEDIA ? 16 : 0) | (isOut ? 8 : 0) | (isTopNear ? 4 : 0)
+                | (isBottomNear ? 2 : 0) | (botButtonsBottom ? 1 : 0);
     }
 
     private Shader gradientShader;
@@ -729,16 +738,16 @@ public class MessageDrawable extends Drawable {
         path.rewind();
         int geometry = textGeometry();
         if (geometry != 0) {
-            boolean material = (geometry >> 5) == 3;
-            float normal = dp(material ? 20 : 13);
-            float tight = dp(material ? 4 : 6);
-            // MIUIX marks the start of a run at the sender's upper corner.
-            float leading = material ? normal : dp(9);
+            boolean material = ((geometry >> 5) & 3) == 3;
+            float normal = dp(material ? SharedConfig.bubbleRadius : 13);
+            float tight = material ? Math.min(normal, dp(MaterialExpressiveTokens.GROUP_JOIN)) : dp(6);
+            // Mark the start of a run on the sender's side, then tighten only shared edges.
+            float leading = material ? Math.min(normal, dp(MaterialExpressiveTokens.SMALL)) : dp(9);
             textRadii[0] = textRadii[1] = isOut ? normal : (isTopNear ? tight : leading);
             textRadii[2] = textRadii[3] = !isOut ? normal : (isTopNear ? tight : leading);
             textRadii[4] = textRadii[5] = botButtonsBottom || (isOut && isBottomNear) ? tight : normal;
             textRadii[6] = textRadii[7] = botButtonsBottom || (!isOut && isBottomNear) ? tight : normal;
-            int side = currentType == TYPE_TEXT ? dp(8) : padding;
+            int side = currentType == TYPE_MEDIA ? padding : dp(8);
             rect.set(bounds.left + (isOut ? padding : side), bounds.top + padding,
                 bounds.right - (isOut ? side : padding), bounds.bottom - padding);
             path.addRoundRect(rect, textRadii, Path.Direction.CW);
@@ -887,7 +896,7 @@ public class MessageDrawable extends Drawable {
         }
         if (gradientShader == null && textGeometry() == 0) {
             Drawable background = getBackgroundDrawable();
-            if (background.getAlpha() != alpha) {
+            if (background != null && background.getAlpha() != alpha) {
                 background.setAlpha(alpha);
             }
         }

@@ -1,7 +1,9 @@
 package me.s0nd3r.rustgram.design
 
 import android.content.Context
+import android.graphics.Typeface
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
@@ -14,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -25,12 +28,53 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import me.s0nd3r.rustgram.core.RustFontController
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.ui.Cells.HeaderCell
 import org.telegram.ui.Components.RecyclerListView
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.extra.SuperArrow
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+object SettingsTypography {
+    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+    @JvmStatic fun title(): Typeface = RustFontController.getBoldTypefaceOrNull() ?: medium
+    @JvmStatic fun body(): Typeface = RustFontController.getRegularTypefaceOrNull() ?: Typeface.SANS_SERIF
+
+    // Keep native headers inside their group, including the existing heading semantics and theme binding.
+    @JvmStatic fun bindHeader(cell: HeaderCell) {
+        val text = cell.textView ?: return
+        val margins = text.layoutParams as FrameLayout.LayoutParams
+        val originalInset = margins.leftMargin
+        val originalSize = text.textSize
+        val originalFont = text.typeface
+        val originalEnd = margins.rightMargin
+        var applied = false
+        InterfaceStyle.observe(cell) {
+            val material = InterfaceStyle.isMaterial()
+            if (material || applied) {
+                if (material) {
+                    text.typeface = title()
+                    text.setTextSize(TypedValue.COMPLEX_UNIT_SP, MaterialExpressiveTokens.TITLE_MEDIUM.toFloat())
+                } else {
+                    text.typeface = originalFont
+                    text.setTextSize(TypedValue.COMPLEX_UNIT_PX, originalSize)
+                }
+                val inset = if (material) AndroidUtilities.dp(MaterialExpressiveTokens.GUTTER.toFloat()) else originalInset
+                val end = if (material) inset else originalEnd
+                if (margins.leftMargin != inset || margins.rightMargin != end) {
+                    margins.leftMargin = inset
+                    margins.rightMargin = end
+                    text.layoutParams = margins
+                }
+                applied = material
+            }
+        }
+    }
+}
 
 class PreferenceHeader(context: Context) : FrameLayout(context) {
     private var title by mutableStateOf("")
@@ -152,7 +196,9 @@ private fun PreferenceLink(miuix: Boolean, title: String, value: String?, icon: 
             modifier = Modifier.alpha(if (enabled) 1f else 0.38f),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = leading,
-            headlineContent = { Text(title) },
+            headlineContent = {
+                if (InterfaceStyle.isMaterial()) Text(title, style = MaterialTheme.typography.titleMedium) else Text(title)
+            },
             supportingContent = value?.let { { Text(it) } },
             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
         )

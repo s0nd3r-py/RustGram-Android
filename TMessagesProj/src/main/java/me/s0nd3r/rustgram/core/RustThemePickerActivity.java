@@ -63,6 +63,7 @@ import org.telegram.ui.ThemeActivity;
 import java.util.ArrayList;
 
 import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import me.s0nd3r.rustgram.design.StylePalettes;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
@@ -104,9 +105,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         final String label;
         final int background, surface, ink, primary, onPrimary, secondary, tertiary;
         final StaticLayout title;
+        final MiniChat light, dark;
 
         PresetEntry(String id, String label, int background, int surface, int ink,
-                    int primary, int onPrimary, int secondary, int tertiary, TextPaint titlePaint) {
+                    int primary, int onPrimary, int secondary, int tertiary, TextPaint titlePaint,
+                    MiniChat light, MiniChat dark) {
             this.id = id;
             this.label = label;
             this.background = background;
@@ -116,8 +119,36 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             this.onPrimary = onPrimary;
             this.secondary = secondary;
             this.tertiary = tertiary;
-            title = StaticLayout.Builder.obtain(label, 0, label.length(), titlePaint, dp(124))
+            this.light = light;
+            this.dark = dark;
+            title = StaticLayout.Builder.obtain(label, 0, label.length(), titlePaint, dp(light == null ? 124 : 152))
                     .setAlignment(Layout.Alignment.ALIGN_CENTER).build();
+        }
+    }
+
+    private static final class MiniChat {
+        final int background, ink, incoming, onIncoming, outgoing, onOutgoing, action, onAction;
+
+        MiniChat(StylePalettes.Roles colors) {
+            background = colors.container;
+            ink = colors.onSurface;
+            incoming = colors.incoming;
+            onIncoming = colors.onIncoming;
+            outgoing = colors.outgoing;
+            onOutgoing = colors.onOutgoing;
+            action = colors.primary;
+            onAction = colors.onPrimary;
+        }
+
+        MiniChat(InterfaceStyle.AutoPreview colors) {
+            background = colors.getSurface();
+            ink = contrastingInk(background);
+            incoming = colors.getCanvas();
+            onIncoming = contrastingInk(incoming);
+            outgoing = colors.getOutgoing();
+            onOutgoing = contrastingInk(outgoing);
+            action = colors.getAccent();
+            onAction = contrastingInk(action);
         }
     }
 
@@ -142,6 +173,8 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
     private int catalogStyle = -1;
     private int presetHeight;
     private final TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint modePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private String lightLabel, darkLabel;
 
     private int previewRow;
     private int presetsRow;
@@ -186,12 +219,24 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         presetEntries.clear();
         legacyPresetId = null;
         boolean dark = Theme.isCurrentThemeDark();
+        boolean material = InterfaceStyle.isMaterial();
         boolean russian = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage());
         titlePaint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
-                13, context.getResources().getDisplayMetrics()));
+                material ? MaterialExpressiveTokens.LABEL_LARGE : 13, context.getResources().getDisplayMetrics()));
         titlePaint.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
+        if (material) {
+            lightLabel = getString(R.string.ThemeDay);
+            darkLabel = getString(R.string.ThemeNight);
+            modePaint.setTypeface(titlePaint.getTypeface());
+            modePaint.setTextAlign(Paint.Align.CENTER);
+            modePaint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                    MaterialExpressiveTokens.LABEL_MEDIUM, context.getResources().getDisplayMetrics()));
+            float widest = Math.max(modePaint.measureText(lightLabel), modePaint.measureText(darkLabel));
+            modePaint.setTextSize(Math.min(dp(16), modePaint.getTextSize() * Math.min(1f, dp(61) / widest)));
+        }
 
-        InterfaceStyle.AutoPreview auto = InterfaceStyle.autoPreview(dark);
+        InterfaceStyle.AutoPreview auto = material ? InterfaceStyle.materialPreview(dark, true) : InterfaceStyle.autoPreview(dark);
+        InterfaceStyle.AutoPreview opposite = material ? InterfaceStyle.materialPreview(!dark, true) : null;
         int accent = auto != null ? auto.getAccent() : 0xFFF48444;
         int surface = auto != null ? auto.getSurface() : dark ? 0xFF1C1C20 : Color.WHITE;
         presetEntries.add(new PresetEntry(RustThemeController.SCHEME_AUTO_RUST,
@@ -200,12 +245,15 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                 auto != null ? auto.getCanvas() : dark ? 0xFF0A0A0D : 0xFFEFF1F5,
                 surface, contrastingInk(surface), accent, contrastingInk(accent),
                 auto != null ? auto.getOutgoing() : dark ? 0xFFA84412 : 0xFFFCE8DA,
-                surface, titlePaint));
+                surface, titlePaint, material ? new MiniChat(dark ? opposite : auto) : null,
+                material ? new MiniChat(dark ? auto : opposite) : null));
         for (StylePalettes.Preset preset : StylePalettes.forStyle(catalogStyle)) {
             StylePalettes.Roles colors = preset.colors(dark);
             presetEntries.add(new PresetEntry(preset.id, russian ? preset.ruName : preset.name,
                     colors.background, colors.surface, colors.onSurface, colors.primary,
-                    colors.onPrimary, colors.secondary, colors.tertiary, titlePaint));
+                    colors.onPrimary, colors.secondary, colors.tertiary, titlePaint,
+                    material ? new MiniChat(preset.colors(false)) : null,
+                    material ? new MiniChat(preset.colors(true)) : null));
         }
         // Keep a previously selected Rust preset visible just long enough to let the
         // user replace it. Do not put the legacy catalogue back into the picker.
@@ -224,12 +272,12 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     Theme.getColor(Theme.key_windowBackgroundWhiteBlueButton),
                     contrastingInk(Theme.getColor(Theme.key_windowBackgroundWhiteBlueButton)),
                     Theme.getColor(Theme.key_chat_inBubble),
-                    Theme.getColor(Theme.key_chat_outBubble), titlePaint));
+                    Theme.getColor(Theme.key_chat_outBubble), titlePaint, null, null));
         }
         // Measure all labels, including offscreen choices, so the strip never jumps while scrolling.
         int tallest = 0;
         for (PresetEntry entry : presetEntries) tallest = Math.max(tallest, entry.title.getHeight());
-        presetHeight = dp(144) + tallest;
+        presetHeight = dp(material ? 170 : 144) + tallest;
         if (presetsRecyclerView != null) {
             ViewGroup.LayoutParams params = presetsRecyclerView.getLayoutParams();
             if (params.height != presetHeight) {
@@ -805,6 +853,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         }
 
         void bind(PresetEntry e) {
+            if (entry != null && (entry.light == null) != (e.light == null)) requestLayout();
             this.entry = e;
             updateSelection(false);
             invalidate();
@@ -827,7 +876,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             if (animator != null) animator.cancel();
             if (animated && selectionProgress != target && isAttachedToWindow()) {
                 animator = ObjectAnimator.ofFloat(this, "selectionProgress", target);
-                animator.setDuration(220);
+                animator.setDuration(entry.light != null ? MaterialExpressiveTokens.STANDARD_MS : 220);
                 animator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
                 animator.start();
             } else {
@@ -848,13 +897,51 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            setMeasuredDimension(dp(136), presetHeight - 2 * dp(8));
+            setMeasuredDimension(dp(entry != null && entry.light != null ? 164 : 136), presetHeight - 2 * dp(8));
         }
 
         private void swatch(Canvas canvas, int x, int color) {
             cardPaint.setColor(color);
             canvas.drawCircle(dp(x), dp(27), dp(8), cardPaint);
             canvas.drawCircle(dp(x), dp(27), dp(8), strokePaint);
+        }
+
+        private void miniBlock(Canvas canvas, int left, int top, int right, int bottom, int radius, int color) {
+            rect.set(dp(left), dp(top), dp(right), dp(bottom));
+            cardPaint.setColor(color);
+            canvas.drawRoundRect(rect, dp(radius), dp(radius), cardPaint);
+        }
+
+        private void drawMiniChat(Canvas canvas, int x, MiniChat chat, String label, int custom) {
+            canvas.save();
+            canvas.translate(dp(x), dp(45));
+            miniBlock(canvas, 0, 0, 66, 88, MaterialExpressiveTokens.LARGE, chat.background);
+            strokePaint.setColor(ColorUtils.setAlphaComponent(chat.ink, 32));
+            strokePaint.setStrokeWidth(dp(0.5f));
+            canvas.drawRoundRect(rect, dp(MaterialExpressiveTokens.LARGE), dp(MaterialExpressiveTokens.LARGE), strokePaint);
+            modePaint.setColor(chat.ink);
+            canvas.drawText(label, dp(33), dp(13) - (modePaint.ascent() + modePaint.descent()) / 2f, modePaint);
+
+            miniBlock(canvas, 6, 25, 47, 41, MaterialExpressiveTokens.SMALL, chat.incoming);
+            strokePaint.setColor(ColorUtils.setAlphaComponent(chat.onIncoming, 170));
+            strokePaint.setStrokeWidth(dp(2));
+            canvas.drawLine(dp(13), dp(31), dp(39), dp(31), strokePaint);
+            canvas.drawLine(dp(13), dp(35), dp(29), dp(35), strokePaint);
+            miniBlock(canvas, 23, 44, 60, 58, MaterialExpressiveTokens.SMALL, chat.outgoing);
+            strokePaint.setColor(ColorUtils.setAlphaComponent(chat.onOutgoing, 180));
+            canvas.drawLine(dp(30), dp(51), dp(53), dp(51), strokePaint);
+
+            miniBlock(canvas, 6, 64, 39, 80, MaterialExpressiveTokens.SMALL, chat.incoming);
+            strokePaint.setColor(ColorUtils.setAlphaComponent(chat.onIncoming, 100));
+            canvas.drawLine(dp(13), dp(72), dp(27), dp(72), strokePaint);
+            cardPaint.setColor(custom != 0 ? custom : chat.action);
+            canvas.drawCircle(dp(51), dp(72), dp(9), cardPaint);
+            strokePaint.setColor(custom != 0 ? contrastingInk(custom) : chat.onAction);
+            strokePaint.setStrokeWidth(dp(1.5f));
+            canvas.drawLine(dp(51), dp(68), dp(51), dp(76), strokePaint);
+            canvas.drawLine(dp(48), dp(71), dp(51), dp(68), strokePaint);
+            canvas.drawLine(dp(54), dp(71), dp(51), dp(68), strokePaint);
+            canvas.restore();
         }
 
         @Override
@@ -866,10 +953,11 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             int accent = custom != 0 ? custom : entry.primary;
             int onAccent = custom != 0 ? contrastingInk(custom) : entry.onPrimary;
             boolean material = InterfaceStyle.isMaterial();
-            int radius = dp(material ? 22 : InterfaceStyle.isMiuix() ? 17 : 13);
+            boolean paired = entry.light != null;
+            int radius = dp(paired ? MaterialExpressiveTokens.FIELD : material ? 22 : InterfaceStyle.isMiuix() ? 17 : 13);
             strokePaint.setColor(ColorUtils.setAlphaComponent(contrastingInk(entry.background), 34));
             strokePaint.setStrokeWidth(dp(0.5f));
-            rect.set(dp(8), dp(7), dp(128), dp(117));
+            rect.set(dp(8), dp(7), dp(paired ? 156 : 128), dp(paired ? 141 : 117));
             cardPaint.setColor(entry.background);
             canvas.drawRoundRect(rect, radius, radius, cardPaint);
             canvas.drawRoundRect(rect, radius, radius, strokePaint);
@@ -877,6 +965,40 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             swatch(canvas, 48, entry.secondary);
             swatch(canvas, 68, entry.tertiary);
 
+            if (paired) {
+                drawMiniChat(canvas, 14, entry.light, lightLabel, custom);
+                drawMiniChat(canvas, 84, entry.dark, darkLabel, custom);
+            } else {
+                drawSinglePreview(canvas, material, accent, onAccent);
+            }
+
+            if (selectionProgress > 0f) {
+                int marker = paired ? 135 : 107;
+                rect.set(dp(4), dp(3), dp(paired ? 160 : 132), dp(paired ? 145 : 121));
+                int ring = paired && ColorUtils.calculateContrast(accent, entry.background) < 3 ? entry.primary : accent;
+                strokePaint.setColor(ring);
+                strokePaint.setStrokeWidth(dp(paired ? 3f : 2.5f));
+                strokePaint.setAlpha(Math.round(255 * selectionProgress));
+                canvas.drawRoundRect(rect, radius + dp(4), radius + dp(4), strokePaint);
+                canvas.save();
+                canvas.scale(selectionProgress, selectionProgress, dp(marker), dp(27));
+                cardPaint.setColor(ring);
+                canvas.drawCircle(dp(marker), dp(27), dp(paired ? 12 : 10), cardPaint);
+                strokePaint.setColor(ring == accent ? onAccent : entry.onPrimary);
+                strokePaint.setStrokeWidth(dp(2));
+                canvas.drawLine(dp(marker - 5), dp(27), dp(marker - 1), dp(31), strokePaint);
+                canvas.drawLine(dp(marker - 1), dp(31), dp(marker + 5), dp(23), strokePaint);
+                canvas.restore();
+            }
+            strokePaint.setAlpha(255);
+            titlePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+            canvas.save();
+            canvas.translate((getWidth() - entry.title.getWidth()) / 2f, dp(paired ? 152 : 126));
+            entry.title.draw(canvas);
+            canvas.restore();
+        }
+
+        private void drawSinglePreview(Canvas canvas, boolean material, int accent, int onAccent) {
             // Miniature surface with two lines of text and a primary action.
             rect.set(dp(18), dp(45), dp(118), dp(107));
             int innerRadius = dp(material ? 14 : 9);
@@ -899,28 +1021,6 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             canvas.drawLine(dp(80), dp(88), dp(94), dp(88), strokePaint);
             canvas.drawLine(dp(89), dp(83), dp(94), dp(88), strokePaint);
             canvas.drawLine(dp(89), dp(93), dp(94), dp(88), strokePaint);
-
-            if (selectionProgress > 0f) {
-                rect.set(dp(4), dp(3), dp(132), dp(121));
-                strokePaint.setColor(accent);
-                strokePaint.setStrokeWidth(dp(2.5f));
-                strokePaint.setAlpha(Math.round(255 * selectionProgress));
-                canvas.drawRoundRect(rect, radius + dp(4), radius + dp(4), strokePaint);
-                canvas.save();
-                canvas.scale(selectionProgress, selectionProgress, dp(107), dp(27));
-                canvas.drawCircle(dp(107), dp(27), dp(10), cardPaint);
-                strokePaint.setColor(onAccent);
-                strokePaint.setStrokeWidth(dp(2));
-                canvas.drawLine(dp(102), dp(27), dp(106), dp(31), strokePaint);
-                canvas.drawLine(dp(106), dp(31), dp(112), dp(23), strokePaint);
-                canvas.restore();
-            }
-            strokePaint.setAlpha(255);
-            titlePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            canvas.save();
-            canvas.translate((getWidth() - entry.title.getWidth()) / 2f, dp(126));
-            entry.title.draw(canvas);
-            canvas.restore();
         }
     }
 

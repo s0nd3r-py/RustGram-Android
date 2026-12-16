@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   style-preview:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -222,7 +222,7 @@ jobs:
       - name: Verify media delivery and Android controls
         run: |
           failed=0
-          for suite in request_callbacks download_recovery peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes; do
+          for suite in request_callbacks download_recovery peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes material_tones; do
             echo "::group::$suite"
             python3 "Tools/tests/$suite.py" || failed=1
             echo '::endgroup::'
@@ -768,7 +768,7 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
         run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
@@ -862,10 +862,10 @@ jobs:
           retention-days: 1
 
       - name: Build isolated instrumentation with the disposable app key
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
         run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
         with:
           name: RustGram-Style-Instrumentation
           path: Tools/style-device/build/outputs/apk/release/*.apk
@@ -873,9 +873,24 @@ jobs:
           retention-days: 2
 
   style-device:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
     needs: build-android
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - viewport: default
+            api: 31
+            suffix: ''
+          - viewport: compact
+            api: 31
+            suffix: '-Compact'
+          - viewport: android16
+            api: 36
+            # Emulator 37.3.10 loses its ADB transport during the API 36 contacts scenario.
+            emulator: '15004761'
+            suffix: '-Android16'
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -894,15 +909,17 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 31
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.emulator || '' }}
           target: google_apis
           arch: x86_64
           profile: pixel_4
-          script: bash Tools/style-device/capture.sh
+          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swiftshader -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
+          script: bash Tools/style-device/capture.sh ${{ matrix.viewport }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: RustGram-Style-Device
+          name: RustGram-Style-Device${{ matrix.suffix }}
           path: device-results/
           if-no-files-found: error
 

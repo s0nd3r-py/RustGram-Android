@@ -1,6 +1,10 @@
 pluginManagement {
     repositories {
         google()
+        // Avoid shared runner rate limits without changing local Gradle caches.
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -9,6 +13,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositories {
         google()
+        // Avoid shared runner rate limits without changing local Gradle caches.
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
         mavenCentral()
     }
 }

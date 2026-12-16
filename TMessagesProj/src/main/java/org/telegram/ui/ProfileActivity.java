@@ -363,6 +363,8 @@ import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.ProfileSurface;
+import me.s0nd3r.rustgram.design.SettingsTypography;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.profile.CGProfileAvatarEffectsLayout;
 import uz.unnarsx.cherrygram.profile.CGProfileGiftsView;
@@ -5890,9 +5892,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             boolean material = InterfaceStyle.isMaterial();
             Typeface regular = RustFontController.getRegularTypefaceOrNull();
             if (regular == null) regular = Typeface.DEFAULT;
-            nameTextView.setTypeface(material ? regular : AndroidUtilities.bold());
+            nameTextView.setTypeface(material ? SettingsTypography.title() : AndroidUtilities.bold());
             onlineTextView.setTypeface(regular);
-            nameTextView.setTextSizePx(dp(material ? 20f : InterfaceStyle.isMiuix() ? 18f : 17.5f));
+            nameTextView.setTextSizePx(dp(material ? MaterialExpressiveTokens.TITLE_LARGE : InterfaceStyle.isMiuix() ? 18f : 17.5f));
             onlineTextView.setTextSizePx(dp(InterfaceStyle.isModern() ? 14f : 13.5f));
         });
         onlineTextView.setGravity(Gravity.LEFT);
@@ -14269,6 +14271,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             switch (viewType) {
                 case VIEW_TYPE_HEADER: {
                     view = new HeaderCell(mContext, 18, resourcesProvider);
+                    SettingsTypography.bindHeader((HeaderCell) view);
                     break;
                 }
                 case VIEW_TYPE_TEXT_DETAIL_MULTILINE:
@@ -14281,10 +14284,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                     };
                     textDetailCell.setContentDescriptionValueFirst(true);
+                    final Typeface originalTitle = textDetailCell.textView.getTypeface();
+                    final Typeface originalValue = textDetailCell.valueTextView.getTypeface();
                     InterfaceStyle.observe(textDetailCell, () -> {
+                        boolean material = InterfaceStyle.isMaterial();
+                        textDetailCell.textView.setTypeface(material ? SettingsTypography.title() : originalTitle);
+                        textDetailCell.valueTextView.setTypeface(material ? SettingsTypography.body() : originalValue);
                         textDetailCell.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, InterfaceStyle.isMiuix() ? 17 : 16);
                         textDetailCell.valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP,
-                                InterfaceStyle.isMaterial() ? 12 : InterfaceStyle.isMiuix() ? 14 : 13);
+                                material ? MaterialExpressiveTokens.BODY_MEDIUM : InterfaceStyle.isMiuix() ? 14 : 13);
                     });
                     view = textDetailCell;
                     break;

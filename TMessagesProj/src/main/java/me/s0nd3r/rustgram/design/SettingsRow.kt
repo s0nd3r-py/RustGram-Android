@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import org.telegram.messenger.FileLog
 import org.telegram.messenger.LocaleController
 import org.telegram.ui.ActionBar.Theme
@@ -62,10 +64,11 @@ class SettingsRow(context: Context, private val nativeText: View, margins: ViewG
                             InterfaceStyle.isMiuix() && item.arrow -> SuperArrow(modifier = rendered, title = item.title, summary = item.summary)
                             InterfaceStyle.isMiuix() -> BasicComponent(modifier = rendered, title = item.title, summary = item.summary)
                             InterfaceStyle.isMaterial() -> Column(
-                                modifier = rendered.fillMaxWidth(),
+                                // The native column adds 8 dp above and below the label.
+                                modifier = rendered.fillMaxWidth().heightIn(min = if (item.summary == null) 40.dp else 56.dp),
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                Text(item.title, style = MaterialTheme.typography.bodyLarge,
+                                Text(item.title, style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface)
                                 item.summary?.let { summary ->
                                     Text(summary, style = MaterialTheme.typography.bodyMedium,

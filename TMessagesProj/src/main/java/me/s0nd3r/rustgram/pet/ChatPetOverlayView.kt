@@ -11,6 +11,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import me.s0nd3r.rustgram.core.RustNativeBridge
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Cells.ChatActionCell
@@ -63,6 +64,9 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var customAccentProvider: (() -> Int)? = null
 
     private var lastRectCount: Int = 0
+    private val timestampBounds = FloatArray(MAX_BUBBLES * 4)
+    private var timestampCount = 0
+    private var overTimestamp = false
     private var hitLeft: Float = -1000f
     private var hitTop: Float = -1000f
     private var hitRight: Float = -1000f
@@ -495,6 +499,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     private fun collectBubbles(pixelSize: Float): Int {
+        timestampCount = 0
         if (previewMode) {
             val cells = previewMessageCells
             val host = previewContainer
@@ -529,6 +534,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         val offsetY = (listWindowLoc[1] - selfWindowLoc[1]).toFloat()
 
         val childCount = listView.childCount
+        val protectTimes = InterfaceStyle.isMaterial()
         // Allow for the magnifier below the feet and rounding at the bubble edge.
         val footClearance = 3.5f * pixelSize
         var count = 0
@@ -565,6 +571,16 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             val bBottom: Float
             val childX = offsetX + child.x
             val childY = offsetY + child.y
+            if (protectTimes && timestampCount < MAX_BUBBLES && msgObj != null && child.timeLayout != null && child.timeWidth > 0) {
+                val index = timestampCount * 4
+                val left = childX + child.getTimeX()
+                val top = childY + child.getTimeY()
+                timestampBounds[index] = left
+                timestampBounds[index + 1] = top
+                timestampBounds[index + 2] = left + child.timeWidth
+                timestampBounds[index + 3] = top + child.timeLayout.height
+                timestampCount++
+            }
 
             if (child.isPetBubbleValid) {
                 bLeft = childX + child.petBubbleLeft
@@ -592,6 +608,15 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             count++
         }
         return count
+    }
+
+    private fun coversTimestamp(left: Float, top: Float, right: Float, bottom: Float, margin: Float): Boolean {
+        for (i in 0 until timestampCount) {
+            val p = i * 4
+            if (right + margin > timestampBounds[p] && left - margin < timestampBounds[p + 2] &&
+                bottom + margin > timestampBounds[p + 1] && top < timestampBounds[p + 3]) return true
+        }
+        return false
     }
 
     private fun stepSimulation(dtSec: Float): Boolean {
@@ -657,7 +682,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             val lastIdx = (newCount - 1) * 4
             hash = hash * 31 + rectsFloatBuf.get(lastIdx + 1).toBits() + colorsIntBuf.get(newCount - 1)
         }
-        val changed = newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
+        // Leave the native trajectory and touch targets intact. Include the moving magnifier.
+        val margin = 5f * pixelSize
+        val overlaps = timestampCount > 0 && !isAnyDragging &&
+            (coversTimestamp(hitLeft, hitTop, hitRight, hitBottom, margin) ||
+                companionVisible && coversTimestamp(compHitLeft, compHitTop, compHitRight, compHitBottom, margin))
+        val changed = overlaps != overTimestamp || newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
+        overTimestamp = overlaps
         lastRectCount = newCount
         lastSubmittedHash = hash
         return changed
@@ -684,7 +715,11 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
         drawShadowFromMeta(canvas, 4)
 
-        val idlePct = if (isSettledIdle) CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100) else 100
+        val idlePct = when {
+            overTimestamp -> 15
+            isSettledIdle -> CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100)
+            else -> 100
+        }
         for (i in 0 until lastRectCount) {
             val base = i * 4
             var col = colorsIntBuf.get(i)

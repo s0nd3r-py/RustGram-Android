@@ -108,6 +108,19 @@ import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry {
 
+    // A theme preview can outlive the account. Never install a placeholder in UserConfig.
+    private TLRPC.User anonymousPreview;
+
+    private TLRPC.User previewUser() {
+        TLRPC.User user = getUserConfig().getCurrentUser();
+        if (user != null || !me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()) return user;
+        if (anonymousPreview == null) {
+            anonymousPreview = new TLRPC.TL_user();
+            anonymousPreview.first_name = getString(R.string.AppName);
+        }
+        return anonymousPreview;
+    }
+
     private static final int PAGE_MESSAGE = 0;
     private static final int PAGE_PROFILE = 1;
 
@@ -744,7 +757,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
         }
 
         private ThemePreviewMessagesCell createMessagesPreview(Context context) {
-            final TLRPC.User user = getUserConfig().getCurrentUser();
+            final TLRPC.User user = previewUser();
             ThemePreviewMessagesCell cell = new ThemePreviewMessagesCell(
                     context, parentLayout, user.premium && UserObject.getEmojiId(user) != 0
                             ? ThemePreviewMessagesCell.TYPE_PEER_COLOR : ThemePreviewMessagesCell.TYPE_PEER_COLOR_CHERRY
@@ -754,6 +767,10 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
             for (ChatMessageCell messageCell : cell.getCells()) {
                 final MessageObject msg = messageCell.getMessageObject();
                 if (msg == null) continue;
+                if (user == anonymousPreview && user != null) {
+                    msg.customName = user.first_name;
+                    msg.customReplyName = user.first_name;
+                }
                 msg.messageOwner.flags |= TLRPC.MESSAGE_FLAG_EDITED;
                 msg.messageOwner.edit_date = msg.messageOwner.date;
 
@@ -777,7 +794,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
         }
 
         private void setupValues() {
-            final TLRPC.User user = getUserConfig().getCurrentUser();
+            final TLRPC.User user = previewUser();
 
             if (type == PAGE_PROFILE) {
                 selectedEmojiCollectible = user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible
@@ -865,7 +882,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
         }
 
         private void fillProfileItems(ArrayList<UItem> items) {
-            final TLRPC.User me = getUserConfig().getCurrentUser();
+            final TLRPC.User me = previewUser();
 
             items.add(UItem.asShadow(null));
             if (CherrygramAppearanceConfig.INSTANCE.getProfileChannelPreview()) {
@@ -931,7 +948,10 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                 birthdayCell.textView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, pageResourcesProvider));
 
                 setTintedImage(birthdayCell, R.drawable.input_calendar_add_solar);
-                birthdayCell.setImageClickListener(v -> Extra.INSTANCE.addBirthdayToCalendar(getParentActivity(), getUserConfig().getCurrentUser().id));
+                birthdayCell.setImageClickListener(v -> {
+                    TLRPC.User current = getUserConfig().getCurrentUser();
+                    if (current != null) Extra.INSTANCE.addBirthdayToCalendar(getParentActivity(), current.id);
+                });
                 items.add(SettingsHelper.asCustomWithBackground(birthdayCell));
             }
 
@@ -1165,7 +1185,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
                     cell.currentNameStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, dp(26));
                 }
                 if (!CherrygramAppearanceConfig.INSTANCE.getDisablePremiumStatuses()) {
-                    Long emojiStatusId = UserObject.getEmojiStatusDocumentId(getUserConfig().getCurrentUser().emoji_status);
+                    Long emojiStatusId = UserObject.getEmojiStatusDocumentId(previewUser().emoji_status);
                     if (emojiStatusId != null) {
                         cell.currentNameStatusDrawable.set(emojiStatusId, false);
                         cell.currentNameStatusDrawable.play();
@@ -1413,7 +1433,7 @@ public class MessagesAndProfilesPreferencesEntry extends BaseCGPreferencesEntry 
             addView(subtitleView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM, 16, 0, 16, 20.66f));
 
             imageReceiver.setRoundRadius(dp(96));
-            TLRPC.User user = UserConfig.getInstance(currentAccount).getCurrentUser();
+            TLRPC.User user = previewUser();
             CharSequence title = UserObject.getUserName(user);
 
             avatarDrawable.setInfo(currentAccount, user);

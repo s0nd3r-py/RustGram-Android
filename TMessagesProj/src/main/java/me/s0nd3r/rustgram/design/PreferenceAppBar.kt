@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.util.Consumer
@@ -80,7 +82,7 @@ object PreferenceAppBar {
             }
             val inset = if (occupiesStatusBar) AndroidUtilities.statusBarHeight else 0
             val materialBar = standardList && InterfaceStyle.isMaterial()
-            val rowHeight = if (materialBar) AndroidUtilities.dp(64f) else ActionBar.getCurrentActionBarHeight()
+            val rowHeight = if (materialBar) AndroidUtilities.dp(MaterialExpressiveTokens.APP_BAR.toFloat()) else ActionBar.getCurrentActionBarHeight()
             val barHeight = inset + rowHeight
             onMaterialBar.accept(materialBar)
             // The native backdrop paints the same scroll transition under plain and searchable bars.
@@ -173,9 +175,14 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
             actionIconContentColor = scheme.onSurfaceVariant
         )
         val heading: @Composable () -> Unit = {
-            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val back: @Composable () -> Unit = { IconButton(onClick = onBack) { Icon(arrow, backLabel) } }
+        val back: @Composable () -> Unit = {
+            IconButton(onClick = onBack, modifier = Modifier.size(MaterialExpressiveTokens.TOUCH.dp)) {
+                Icon(arrow, backLabel, Modifier.size(MaterialExpressiveTokens.ICON.dp))
+            }
+        }
         val insets = WindowInsets(0, 0, 0, 0)
         if (CherrygramAppearanceConfig.centerTitle) {
             CenterAlignedTopAppBar(title = heading, navigationIcon = back, colors = colors,

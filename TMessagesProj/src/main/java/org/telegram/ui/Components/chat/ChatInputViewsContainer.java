@@ -77,10 +77,33 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     public boolean drawInputBackground = true;
     public BlurredBackgroundDrawable blurredBackgroundDrawable;
     private BlurredBackgroundDrawable underKeyboardBackgroundDrawable;
+
+    public interface InputStateDrawable {
+        void setInputState(boolean focused, boolean pressed, boolean recording);
+    }
+
+    private boolean inputFocused, inputPressed, inputRecording;
+
+    public void setInputState(boolean focused, boolean pressed, boolean recording) {
+        if (inputFocused == focused && inputPressed == pressed && inputRecording == recording) return;
+        inputFocused = focused;
+        inputPressed = pressed;
+        inputRecording = recording;
+        syncInputState();
+    }
+
+    private void syncInputState() {
+        if (blurredBackgroundDrawable instanceof InputStateDrawable) {
+            ((InputStateDrawable) blurredBackgroundDrawable).setInputState(inputFocused, inputPressed, inputRecording);
+            invalidate();
+        }
+    }
+
     public void setInputIslandBubbleDrawable(BlurredBackgroundDrawable drawable) {
         blurredBackgroundDrawable = drawable;
         blurredBackgroundDrawable.setPadding(dp(7));
         blurredBackgroundDrawable.setRadius(dp(INPUT_BUBBLE_RADIUS));
+        syncInputState();
     }
 
     public void setUnderKeyboardBackgroundDrawable(BlurredBackgroundDrawable drawable) {

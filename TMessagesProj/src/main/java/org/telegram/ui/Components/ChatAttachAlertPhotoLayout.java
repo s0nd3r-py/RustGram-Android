@@ -128,6 +128,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import uz.unnarsx.cherrygram.camera.BaseCameraView;
 import uz.unnarsx.cherrygram.camera.CameraXController;
 import uz.unnarsx.cherrygram.camera.CameraXUtils;
@@ -4502,6 +4503,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
         }
         paddingTop += insetsTop;
         paddingTop -= dp(52);
+        if (noGalleryPermissions && mediaEnabled && parentAlert.typeButtonsAvailable && InterfaceStyle.isMaterial()) {
+            // Fit the permission row above the attachment bar before compensating for the grid's negative margin.
+            final FrameLayout.LayoutParams bar = (FrameLayout.LayoutParams) parentAlert.buttonsRecyclerViewWrapper.getLayoutParams();
+            final int barTop = availableHeight - insetsBottom - bar.bottomMargin - bar.height;
+            final int layoutTop = occupyStatusBar ? 0 : AndroidUtilities.statusBarHeight;
+            paddingTop = Math.min(paddingTop, Math.max(insetsTop, barTop - layoutTop - contentSize));
+        }
         paddingTop += listAdditionalH;
         if (paddingTop < 0) {
             paddingTop = 0;

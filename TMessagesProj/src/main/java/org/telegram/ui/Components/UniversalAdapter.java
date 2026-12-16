@@ -134,6 +134,7 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
     private static final int VIEW_TYPE_STYLE_PREFERENCE = -200;
     private static final int VIEW_TYPE_MIUIX_HEADER = -201;
     public boolean stylePreferences;
+    public boolean styleSettingsHeaders;
 
     boolean usesMiuixPreferences() {
         return stylePreferences && me.s0nd3r.rustgram.design.InterfaceStyle.isMiuix();
@@ -441,6 +442,9 @@ public class UniversalAdapter extends AdapterWithDiffUtils {
                     view = new HeaderCell(context, Theme.key_windowBackgroundWhiteBlueHeader, 21, 15, 0, false, resourcesProvider);
                 } else {
                     view = new HeaderCell(context, resourcesProvider);
+                    if (stylePreferences || styleSettingsHeaders) {
+                        me.s0nd3r.rustgram.design.SettingsTypography.bindHeader((HeaderCell) view);
+                    }
                 }
                 break;
             case VIEW_TYPE_ANIMATED_HEADER:
