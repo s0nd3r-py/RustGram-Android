@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Build;
 import android.view.HapticFeedbackConstants;
+import android.graphics.Path;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,9 +25,12 @@ import androidx.dynamicanimation.animation.SpringForce;
 import android.util.Log;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.glass.GlassTabView;
 
 import java.util.HashSet;
@@ -40,7 +44,14 @@ import me.vkryl.android.util.ClickHelper;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
 @SuppressLint("ViewConstructor")
-public class MainTabsLayout extends AnimatedLinearLayout {
+/** The tab bar's glass pill floats over the content: a menu's item lifted out of the content passes under it. */
+public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.ScrimOccluder {
+
+    @Override
+    public void getScrimOcclusions(Utilities.Callback<Path> shapes) {
+        if (getBackground() instanceof BlurredBackgroundDrawable) shapes.run(((BlurredBackgroundDrawable) getBackground()).getPath());
+    }
+
 
     private final Theme.ResourcesProvider resourcesProvider;
 
@@ -594,7 +605,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         @Override
         public void onLongPressCancelled(View view, float x, float y) {
             checkPivot(view, x, y);
-            checkLongMove(x, y, false, true);
             isInLongPress = false;
             AndroidUtilities.runOnUIThread(restoreDrawSelector, 450);
             lastLongSelectedView = null;
@@ -699,7 +709,25 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            clickHelper.abort(this, ev.getX(), ev.getY());
             childTouchCancelledForLongPress = false;
+        }
+        final int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            clickHelper.abort(this, ev.getX(), ev.getY());
+            childTouchCancelledForLongPress = false;
+            super.dispatchTouchEvent(ev);
+            return true;
+        }
+        if ((action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
+                && (ev.getX() < 0 || ev.getX() >= getWidth() || ev.getY() < 0 || ev.getY() >= getHeight())) {
+            MotionEvent cancel = MotionEvent.obtain(ev);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            clickHelper.abort(this, ev.getX(), ev.getY());
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            childTouchCancelledForLongPress = true;
+            return true;
         }
         clickHelper.onTouchEvent(this, ev);
         if (isInLongPress) {
@@ -858,7 +886,9 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int searchOffset = dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
         int absoluteMaxLimit = screenWidth - dp(DialogsActivity.MAIN_TABS_MARGIN * 2);
-        final int effectiveWidth = width > 0 ? Math.min(width, absoluteMaxLimit) : Math.max(dp(160), screenWidth - searchOffset - dp(DialogsActivity.MAIN_TABS_MARGIN * 2));
+        final int parentLimit = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                ? absoluteMaxLimit : MeasureSpec.getSize(widthMeasureSpec);
+        final int effectiveWidth = Math.min(parentLimit, width > 0 ? Math.min(width, absoluteMaxLimit) : Math.max(dp(160), screenWidth - searchOffset - dp(DialogsActivity.MAIN_TABS_MARGIN * 2)));
         final int maxTotalWidthForTabs = Math.max(dp(120), effectiveWidth - getPaddingLeft() - getPaddingRight());
         final int minTotalWidthForTabs = Math.min(maxTotalWidthForTabs, Math.max(dp(220), (int) (maxTotalWidthForTabs * 0.92f)));
 

@@ -98,6 +98,22 @@ public class ClickHelper {
     resetTouch(view, x, y);
   }
 
+  /** Aborts a gesture without committing an accepted long press. */
+  public void abort (View view, float x, float y) {
+    final int previousFlags = flags;
+    flags &= FLAG_NO_SOUND;
+    if (longPressCallback != null) {
+      view.removeCallbacks(longPressCallback);
+      longPressCallback = null;
+    }
+    if ((previousFlags & (FLAG_IN_LONG_PRESS | FLAG_AWAITING_CUSTOM_LONG_PRESS)) != 0) {
+      delegate.onLongPressCancelled(view, x, y);
+    }
+    if ((previousFlags & FLAG_CAUGHT) != 0) {
+      delegate.onClickTouchUp(view, x, y);
+    }
+  }
+
   private void resetTouch (View view, float x, float y) {
     if ((flags & FLAG_LONG_PRESS_SCHEDULED) != 0) {
       flags &= ~FLAG_LONG_PRESS_SCHEDULED;

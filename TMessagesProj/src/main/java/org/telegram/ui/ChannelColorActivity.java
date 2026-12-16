@@ -48,6 +48,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import me.s0nd3r.rustgram.core.RustFormatsStage8;
+import org.telegram.utils.wallpaper.WallpaperFiles;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatObject;
@@ -135,7 +136,7 @@ public class ChannelColorActivity extends BaseFragment implements NotificationCe
             }
         }
         if (currentReplyEmoji != selectedReplyEmoji) {
-            lvl = Math.max(lvl, getMessagesController().channelBgIconLevelMin);
+            lvl = Math.max(lvl, getMessagesController().config.channelBgIconLevelMin.get());
         }
         if (currentProfileColor != selectedProfileColor) {
             MessagesController.PeerColors peerColors = getMessagesController().profilePeerColors;
@@ -157,19 +158,19 @@ public class ChannelColorActivity extends BaseFragment implements NotificationCe
     }
 
     protected int getProfileIconLevelMin() {
-        return getMessagesController().channelProfileIconLevelMin;
+        return getMessagesController().config.channelProfileIconLevelMin.get();
     }
 
     protected int getCustomWallpaperLevelMin() {
-        return getMessagesController().channelCustomWallpaperLevelMin;
+        return getMessagesController().config.channelCustomWallpaperLevelMin.get();
     }
 
     protected int getWallpaperLevelMin() {
-        return getMessagesController().channelWallpaperLevelMin;
+        return getMessagesController().config.channelWallpaperLevelMin.get();
     }
 
     protected int getEmojiStatusLevelMin() {
-        return getMessagesController().channelEmojiStatusLevelMin;
+        return getMessagesController().config.channelEmojiStatusLevelMin.get();
     }
 
     protected int getEmojiStickersLevelMin() {
@@ -840,7 +841,7 @@ public class ChannelColorActivity extends BaseFragment implements NotificationCe
                     lvl = peerColor.getLvl(isGroup);
                 }
             }
-            if (currentReplyEmoji != selectedReplyEmoji && getMessagesController().channelBgIconLevelMin > currentLevel) {
+            if (currentReplyEmoji != selectedReplyEmoji && getMessagesController().config.channelBgIconLevelMin.get() > currentLevel) {
                 type = LimitReachedBottomSheet.TYPE_BOOSTS_FOR_REPLY_ICON;
             }
             if (currentProfileEmoji != selectedProfileEmoji && getProfileIconLevelMin() > currentLevel) {
@@ -1205,8 +1206,8 @@ public class ChannelColorActivity extends BaseFragment implements NotificationCe
                     if (position == replyEmojiRow) {
                         emojiCell.setAdaptiveEmojiColor(currentAccount, selectedReplyColor, true);
                         emojiCell.setText(LocaleController.getString(R.string.ChannelReplyLogo));
-                        if (currentLevel < getMessagesController().channelBgIconLevelMin) {
-                            emojiCell.setLockLevel(getMessagesController().channelBgIconLevelMin);
+                        if (currentLevel < getMessagesController().config.channelBgIconLevelMin.get()) {
+                            emojiCell.setLockLevel(getMessagesController().config.channelBgIconLevelMin.get());
                         } else {
                             emojiCell.setLockLevel(0);
                         }
@@ -2029,7 +2030,13 @@ public class ChannelColorActivity extends BaseFragment implements NotificationCe
             }
             File file = new File(themeInfo.pathToFile);
             try {
-                RustFormatsStage8.applyPreviewTheme(themeInfo, RustFormatsStage8.parse(file));
+                RustFormatsStage8.AtthemeFile parsed = RustFormatsStage8.parse(file);
+                RustFormatsStage8.applyPreviewTheme(themeInfo, parsed);
+                for (RustFormatsStage8.AtthemeLine line : parsed.getLines()) {
+                    if ("WLS".equals(line.getKey())) {
+                        themeInfo.pathToWallpaper = WallpaperFiles.themePicture(line.getValue()).getAbsolutePath();
+                    }
+                }
             } catch (Throwable e) {
                 FileLog.e(e);
             }

@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -298,46 +300,60 @@ private val miChat by lazy {
 
 @Composable
 internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badges: Map<Int, String>,
-                                 click: (Int) -> Unit, hold: (Int) -> Unit, chrome: Color? = null) {
+                                 click: (Int) -> Unit, hold: (Int) -> Unit, chrome: Color? = null,
+                                 pressedIndex: Int = -1, labels: Boolean = true) {
     val colors = MiuixTheme.colorScheme
-    val surface = chrome ?: colors.surfaceContainer
+    val surface = chrome ?: colors.surface
     val ink = colors.onSurfaceContainer.readableOn(surface)
-    val muted = colors.onSurfaceVariantSummary.compositeOver(surface).readableOn(surface)
-    val selectedFill = ink.copy(alpha = .08f)
-    // The native host draws the floating glass and owns system/keyboard insets.
-    // Keep its 65 dp bounds; these margins match the native glass clipping path.
-    Row(Modifier.fillMaxWidth().height(65.dp).padding(horizontal = 12.dp, vertical = 4.dp)
+    val direction = LocalLayoutDirection.current
+    // NavigationBarItem states and metrics from MIUIX 0.8.7. Selection changes
+    // content opacity and weight; the upstream component has no selection pill.
+    // The native host owns the frosted background, insets and complete touch stream.
+    // MainTabsLayout uses physical-left slots. Keep that ordering for its menu
+    // anchors and gesture mapping, while labels retain the locale's direction.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+    Row(Modifier.fillMaxWidth().height(64.dp)
         .selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         entries.forEachIndexed { index, item ->
             val active = selected == index
             val badge = badges[index]?.takeIf { it.isNotBlank() }
-            val tint = if (active) ink else muted
-            // MIUIX 0.8.7's stock item fixes inactive alpha at .4 and has no long press or badge slot.
+            val source = remember { MutableInteractionSource() }
+            val composePressed by source.collectIsPressedAsState()
+            val pressed = pressedIndex == index || composePressed
+            val tint = ink.copy(alpha = when {
+                pressed && active -> .5f
+                pressed -> .6f
+                active -> 1f
+                else -> .4f
+            })
+            CompositionLocalProvider(LocalLayoutDirection provides direction) {
             Box(Modifier.weight(1f).fillMaxHeight()
-                .background(if (active) selectedFill else Color.Transparent, CircleShape).semantics {
+                .semantics {
                 contentDescription = item.label
                 this.selected = active
                 if (badge != null) stateDescription = badge
-            }.combinedClickable(role = Role.Tab, onLongClick = { hold(index) }, onClick = { click(index) }),
-                contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxWidth().clearAndSetSemantics { },
+            }.combinedClickable(interactionSource = source, indication = null,
+                role = Role.Tab, onLongClick = { hold(index) }, onClick = { click(index) }),
+                contentAlignment = if (labels) Alignment.TopCenter else Alignment.Center) {
+                Column(Modifier.fillMaxWidth().padding(top = if (labels) 8.dp else 0.dp).clearAndSetSemantics { },
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    DestinationIcon(item.icon, null, Modifier.size(24.dp), tint = tint, miuix = true)
-                    Spacer(Modifier.height(2.dp))
-                    MiText(item.label, Modifier.padding(horizontal = 2.dp).heightIn(max = 26.dp),
+                    DestinationIcon(item.icon, null, Modifier.size(26.dp), tint = tint, miuix = true)
+                    if (labels) MiText(item.label, Modifier.padding(horizontal = 2.dp).padding(bottom = 8.dp).heightIn(max = 26.dp),
                         color = tint, autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp),
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                         lineHeight = 1.33.em, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (badge != null) {
-                    MiText(badge.destinationBadge(), Modifier.align(Alignment.TopCenter).offset(12.dp, 1.dp)
+                    MiText(badge.destinationBadge(), Modifier.align(Alignment.TopCenter).offset(12.dp, 4.dp)
                         .clearAndSetSemantics { }.background(colors.error, CircleShape)
                         .widthIn(min = 18.dp).heightIn(max = 20.dp).padding(horizontal = 4.dp),
                         color = colors.onError, autoSize = TextAutoSize.StepBased(8.sp, 11.sp),
                         lineHeight = 1.6.em, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
+            }
         }
+    }
     }
 }
 

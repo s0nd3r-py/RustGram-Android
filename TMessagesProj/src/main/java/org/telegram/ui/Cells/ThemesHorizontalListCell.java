@@ -36,6 +36,7 @@ import androidx.annotation.Keep;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.utils.wallpaper.WallpaperFiles;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
@@ -54,7 +55,7 @@ import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.RadioButton;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.ThemeActivity;
@@ -218,7 +219,13 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             }
             File file = new File(themeInfo.pathToFile);
             try {
-                RustFormatsStage8.applyPreviewTheme(themeInfo, RustFormatsStage8.parse(file));
+                RustFormatsStage8.AtthemeFile parsed = RustFormatsStage8.parse(file);
+                RustFormatsStage8.applyPreviewTheme(themeInfo, parsed);
+                for (RustFormatsStage8.AtthemeLine line : parsed.getLines()) {
+                    if ("WLS".equals(line.getKey())) {
+                        themeInfo.pathToWallpaper = WallpaperFiles.themePicture(line.getValue()).getAbsolutePath();
+                    }
+                }
             } catch (Throwable e) {
                 FileLog.e(e);
             }
@@ -631,9 +638,6 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
                 }
                 return;
             }
-        }
-        if (!TextUtils.isEmpty(themeInfo.assetName)) {
-            Theme.PatternsLoader.createLoader(false);
         }
 
         SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
