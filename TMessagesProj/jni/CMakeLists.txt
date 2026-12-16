@@ -23,14 +23,19 @@ add_subdirectory(
         ${CMAKE_CURRENT_BINARY_DIR}/libyuv
         EXCLUDE_FROM_ALL)
 
-# Abseil
+# Abseil must match WebRTC M159's C++20 aliases and NDEBUG container layout.
+set(CMAKE_CXX_STANDARD 20)
 set(ABSL_PROPAGATE_CXX_STD ON)
 set(ABSL_BUILD_TESTING OFF)
 set(ABSL_ENABLE_INSTALL OFF)
+get_directory_property(ABSL_SAVED_COMPILE_DEFINITIONS COMPILE_DEFINITIONS)
+add_compile_definitions(NDEBUG)
 add_subdirectory(
         third_party/absl
         ${CMAKE_CURRENT_BINARY_DIR}/absl
         EXCLUDE_FROM_ALL)
+set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${ABSL_SAVED_COMPILE_DEFINITIONS}")
+set(CMAKE_CXX_STANDARD 17)
 
 add_library(webrtc_absl INTERFACE)
 target_link_libraries(webrtc_absl INTERFACE
@@ -205,7 +210,7 @@ target_compile_options(${NATIVE_LIB} PUBLIC
         -ffast-math -Oz -funroll-loops -ffast-math -fno-strict-aliasing -fno-math-errno)
 
 target_compile_definitions(${NATIVE_LIB} PUBLIC
-        BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD FIXED_POINT USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
+        BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
 
 target_sources(${NATIVE_LIB} PRIVATE
 
@@ -219,7 +224,7 @@ target_sources(${NATIVE_LIB} PRIVATE
 target_include_directories(${NATIVE_LIB} PUBLIC
         third_party/xiph/opus/include
         third_party/xiph/opus/silk
-        third_party/xiph/opus/silk/fixed
+        third_party/xiph/opus/silk/float
         third_party/xiph/opus/celt
         third_party/xiph/opus
         third_party/xiph/opusfile/include

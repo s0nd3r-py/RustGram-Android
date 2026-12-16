@@ -458,7 +458,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: prebuilt-ndk/${{ matrix.abi }}
-          key: ${{ runner.os }}-ndk-so-v3-ndk27.2.12479018-cmake3.22.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle') }}-${{ steps.native-tree.outputs.digest }}
+          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', '.github/workflows/build_rustgram.yml') }}-${{ steps.native-tree.outputs.digest }}
 
       - name: Init submodules on NDK cache miss
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -551,6 +551,11 @@ jobs:
           CMAKE_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/cmake" \
           NINJA_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/ninja" \
             bash TMessagesProj/jni/prebuild/build_wamr.sh
+          # Rebuild tracked fixed-point Opus archives for every packaged ABI before M159 links DRED.
+          ABIS='${{ matrix.abi }}' API=21 JOBS=4 \
+          CMAKE_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/cmake" \
+          NINJA_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/ninja" \
+            bash TMessagesProj/jni/prebuild/build_opus.sh
           chmod +x gradlew
           ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true

@@ -61,3 +61,13 @@
 [submodule "TMessagesProj/jni/twidget/widget-sandbox"]
 	path = TMessagesProj/jni/twidget/widget-sandbox
 	url = https://github.com/TelegramMessenger/widget-sandbox.git
+[submodule "TMessagesProj/jni/voip/webrtc"]
+	path = TMessagesProj/jni/voip/webrtc
+	url = https://github.com/ali-fareed/webrtc.git
+	branch = telegram-m159
+[submodule "TMessagesProj/jni/third_party/libsrtp"]
+	path = TMessagesProj/jni/third_party/libsrtp
+	url = https://chromium.googlesource.com/chromium/deps/libsrtp
+[submodule "TMessagesProj/jni/third_party/sframe"]
+	path = TMessagesProj/jni/third_party/sframe
+	url = https://github.com/cisco/sframe
