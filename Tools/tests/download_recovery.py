@@ -30,8 +30,19 @@ class DispatchQueue2 {
     void drain() { while (!work.isEmpty()) work.remove(0).run(); }
 }
 class MessagesController {
-    int largeQueueMaxActiveOperations = 2, smallQueueMaxActiveOperations = 5;
-    static MessagesController getInstance(int account) { return new MessagesController(); }
+    static class IntValue {
+        int value;
+        IntValue(int value) { this.value = value; }
+        int get() { return value; }
+        void set(int value) { this.value = value; }
+    }
+    static class Config {
+        final IntValue largeQueueMaxActiveOperations = new IntValue(2);
+        final IntValue smallQueueMaxActiveOperations = new IntValue(5);
+    }
+    final Config config = new Config();
+    private static final Map<Integer, MessagesController> instances = new HashMap<>();
+    static MessagesController getInstance(int account) { return instances.computeIfAbsent(account, key -> new MessagesController()); }
 }
 class DownloadSpeedEstimator { static boolean isFast() { return false; } }
 class UserConfig {
@@ -180,6 +191,14 @@ class FileLoadOperation {
         for (int i = 0; i < 5; i++) q.cancel(ops[i]);
         q.cancel(ops[0]); worker.drain();
         check(ops[0].cancels == 1 && ops[5].starts == 1, "cancel must release waiting work without another enqueue");
+        MessagesController.getInstance(1).config.smallQueueMaxActiveOperations.set(1);
+        FileLoaderPriorityQueue limited = new FileLoaderPriorityQueue(1, "small", 0, worker);
+        FileLoadOperation first = new FileLoadOperation(), second = new FileLoadOperation();
+        limited.add(first); limited.add(second); limited.checkLoadingOperations(); worker.drain();
+        check(first.starts == 1 && second.starts == 0, "mutable account queue limit ignored");
+        MessagesController.getInstance(1).config.smallQueueMaxActiveOperations.set(2);
+        limited.checkLoadingOperations(); worker.drain();
+        check(second.starts == 1, "updated typed queue limit ignored");
     }
     static void lateStoryChunk() {
         for (boolean resumeFirst : new boolean[]{false, true}) {

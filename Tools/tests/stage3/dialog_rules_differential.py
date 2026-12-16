@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "rustgram-core/src/dialog_rules_stage.rs"
 CONTROLLER = ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java"
 JAVA = Path(__file__).with_name("DialogRulesJavaReferenceTest.java")
+CANONICAL_JAVA = Path(__file__).with_name("DialogRulesCanonicalTest.java")
 RUST_DIR = ROOT / "rustgram-core"
 
 controller = CONTROLLER.read_text()
@@ -25,11 +26,38 @@ assert rust.index("never_show.contains") < rust.index("always_show.contains")
 assert "filter_count > input.len().checked_sub(filters_offset)? / FILTER_HEADER_BYTES" in rust
 assert "let mut offset = HEADER_BYTES;" in rust
 assert "input, output, eligible.size(), filters.size()" in controller
-assert "filter.includesDialog(getAccountInstance(), effectiveIds.get(i), eligible.get(i))" in controller
+assert controller.count("filter.includesDialog(getAccountInstance(), dialogId, dialog, kept)") == 2
+assert controller.count("boolean kept = filterHidesRead(filter) && isKeptInUnreadList(dialog, dialogId);") == 2
+assert re.search(r"\(filter.flags & DIALOG_FILTER_FLAG_EXCLUDE_READ\) != 0\s*"
+                 r"\? filter.includesDialog\(getAccountInstance\(\), dialogId, dialog, kept\)\s*"
+                 r": !isNewsOnlyDialog\(dialogId\) && output.get", controller)
 assert controller.count("RustDialogRules.nativeEvaluate(") == 1
 assert "sortDialogArrayViaRust(allDialogs, true)" in controller
 assert "sortDialogArrayViaRust(allDialogs, false)" in controller
 assert "sortTopics(long chatId, boolean notify)" in (ROOT / "TMessagesProj/src/main/java/org/telegram/messenger/TopicsController.java").read_text()
+
+
+def method(signature):
+    start = controller.index(signature)
+    body = controller.index("{", start)
+    depth = 1
+    end = body + 1
+    while depth:
+        depth += (controller[end] == "{") - (controller[end] == "}")
+        end += 1
+    return controller[start:end]
+
+
+# Compile the current canonical predicates, rather than duplicate the new
+# retained-read/forum rules in the snapshot-compatible Rust reference.
+canonical = CANONICAL_JAVA.read_text().replace("// __UNREAD__", method(
+    "public boolean isDialogUnreadForList(TLRPC.Dialog d)"))
+canonical = canonical.replace("// __FILTER__", method(
+    "private static boolean isReadForFilter(MessagesController messagesController, TLRPC.Dialog d)") + "\n" + method(
+    "public boolean includesDialog(AccountInstance accountInstance, long dialogId, TLRPC.Dialog d, boolean ignoreRead)"))
+constants = re.findall(r"public static (?:final )?int DIALOG_FILTER_FLAG_\w+\s*=\s*[^;]+;", controller)
+assert len(constants) >= 8
+canonical = canonical.replace("// __CONSTANTS__", "\n".join(constants))
 
 with tempfile.TemporaryDirectory(prefix="rustgram-stage3-") as tmp:
     tmp = Path(tmp)
@@ -41,6 +69,10 @@ with tempfile.TemporaryDirectory(prefix="rustgram-stage3-") as tmp:
     ).stdout
     subprocess.run(["javac", "-d", str(java_classes), str(JAVA)], check=True)
     java_out = subprocess.run(["java", "-ea", "-cp", str(java_classes), "DialogRulesJavaReferenceTest"], check=True, text=True, capture_output=True).stdout
+    canonical_source = tmp / CANONICAL_JAVA.name
+    canonical_source.write_text(canonical)
+    subprocess.run(["javac", "-d", str(java_classes), str(canonical_source)], check=True)
+    subprocess.run(["java", "-ea", "-cp", str(java_classes), "DialogRulesCanonicalTest"], check=True)
 
 rust_mask = re.search(r"STAGE3_MASK=([01]+)", rust_out)
 java_mask = re.search(r"STAGE3_MASK=([01]+)", java_out)
