@@ -97,6 +97,12 @@ set_target_properties(libdav1d PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTO
 add_library(libopus STATIC IMPORTED)
 set_target_properties(libopus PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libopus.a)
 
+# Each speech archive owns a prelinked/localized Rust runtime. Only its C API is global.
+add_library(tinyasr STATIC IMPORTED)
+set_target_properties(tinyasr PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtinyasr.a)
+add_library(tinylid STATIC IMPORTED)
+set_target_properties(tinylid PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtinylid.a)
+
 add_library(tde2e STATIC IMPORTED)
 set_target_properties(tde2e PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtde2e.a)
 
@@ -214,6 +220,8 @@ target_compile_definitions(${NATIVE_LIB} PUBLIC
         BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
 
 target_sources(${NATIVE_LIB} PRIVATE
+        tinyasr_jni.c
+        tinylid_jni.c
 
         third_party/xiph/opusfile/src/info.c
         third_party/xiph/opusfile/src/internal.c
@@ -223,6 +231,8 @@ target_sources(${NATIVE_LIB} PRIVATE
         third_party/xiph/ogg/src/framing.c)
 
 target_include_directories(${NATIVE_LIB} PUBLIC
+        prebuild/include/tinyasr
+        prebuild/include/tinylid
         third_party/xiph/opus/include
         third_party/xiph/opus/silk
         third_party/xiph/opus/silk/float
@@ -268,6 +278,10 @@ target_link_libraries(${NATIVE_LIB}
         libvpx
         libdav1d
         libopus
+        tinyasr
+        tinylid
+        dl
+        m
         tde2e
         tdutils
         yuv

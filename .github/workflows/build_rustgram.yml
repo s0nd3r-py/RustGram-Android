@@ -516,6 +516,13 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up pinned standalone speech Rust toolchain
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.96.1'
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
       - name: Install Android NDK, CMake and ccache
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
         run: |
@@ -597,6 +604,10 @@ jobs:
           CMAKE_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/cmake" \
           NINJA_BIN="${ANDROID_HOME}/cmake/3.22.1/bin/ninja" \
             bash TMessagesProj/jni/prebuild/build_opus.sh
+          for crate in tinyasr tinylid; do
+            ABIS='${{ matrix.abi }}' API=21 JOBS=4 \
+              bash "TMessagesProj/jni/prebuild/build_$crate.sh"
+          done
           chmod +x gradlew
           ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true
@@ -624,7 +635,12 @@ jobs:
           cp TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libtwidget*.a.provenance.txt "$out/widgets/"
           cp TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libtwidget_client.a.symbols.json "$out/widgets/"
           cp TMessagesProj/jni/prebuild/include/twidget_rust/COMMITS "$out/widgets/"
-          (cd "$out" && sha256sum ./*.so wamr/* widgets/* > SHA256SUMS)
+          mkdir -p "$out/speech"
+          for crate in tinyasr tinylid; do
+            cp "TMessagesProj/jni/prebuild/lib/$ABI/lib$crate.a" "$out/speech/"
+            cp "TMessagesProj/jni/prebuild/lib/$ABI/lib$crate.a."{exports.txt,undefined.txt,provenance.txt} "$out/speech/"
+          done
+          (cd "$out" && sha256sum ./*.so wamr/* widgets/* speech/* > SHA256SUMS)
 
       - name: Verify prebuilt NDK outputs and WAMR provenance
         env:
@@ -656,6 +672,7 @@ jobs:
             prebuilt-ndk/${{ matrix.abi }}/SHA256SUMS
             prebuilt-ndk/${{ matrix.abi }}/wamr/
             prebuilt-ndk/${{ matrix.abi }}/widgets/
+            prebuilt-ndk/${{ matrix.abi }}/speech/
           if-no-files-found: error
           retention-days: 1
 
