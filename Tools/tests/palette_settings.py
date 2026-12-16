@@ -15,7 +15,8 @@ java = Path(__file__).resolve().parents[2] / 'TMessagesProj/src/main/java'
 config = (java / 'uz/unnarsx/cherrygram/core/configs/CherrygramAppearanceConfig.kt').read_text()
 controller = (java / 'me/s0nd3r/rustgram/core/RustThemeController.kt').read_text()
 catalog = java / 'me/s0nd3r/rustgram/design/StylePalettes.java'
-prefs = config[config.index('    const val UI_STYLE_DEFAULT'):config.index('    var customFont by')]
+end_marker = '    var customFont by' if '    var customFont by' in config else '    var customFont: Int'
+prefs = config[config.index('    const val UI_STYLE_DEFAULT'):config.index(end_marker)]
 toggle = controller[controller.index('    fun clearCustomSchemeForStockTheme'):controller.index('    private fun isSystemDark')]
 source = '''
 import me.s0nd3r.rustgram.design.StylePalettes
