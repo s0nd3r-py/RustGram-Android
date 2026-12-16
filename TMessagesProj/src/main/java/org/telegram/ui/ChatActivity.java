@@ -6477,15 +6477,12 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public boolean drawChild(Canvas canvas, View child, long drawingTime) {
-                if (child instanceof ChatMessageCell && InterfaceStyle.isModern()) {
-                    MessageObject message = ((ChatMessageCell) child).getMessageObject();
-                    if (message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false)) {
-                        Integer previous = MessageDrawable.pushTextStyle(InterfaceStyle.current());
-                        try {
-                            return drawChatChild(canvas, child, drawingTime);
-                        } finally {
-                            MessageDrawable.popTextStyle(previous);
-                        }
+                if (usesStyledTextBubble(child)) {
+                    Integer previous = MessageDrawable.pushTextStyle(InterfaceStyle.current());
+                    try {
+                        return drawChatChild(canvas, child, drawingTime);
+                    } finally {
+                        MessageDrawable.popTextStyle(previous);
                     }
                 }
                 return drawChatChild(canvas, child, drawingTime);
@@ -7252,7 +7249,12 @@ public class ChatActivity extends BaseFragment implements
                 }
                 final boolean allowPullingDownScroll = !isInPollAddOptionMode() && !hasSelectedMessages() && !CherrygramChatsConfig.INSTANCE.getDisableSwipeToNext();
                 if (allowPullingDownScroll && dy > 0 && scrolled == 0 && (ChatObject.isChannel(currentChat) && !currentChat.megagroup || isTopic && !UserObject.isBotForum(currentUser)) && chatMode != MODE_SAVED && chatMode != MODE_WELCOME_MESSAGES && chatMode != MODE_SCHEDULED && chatListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING && !chatListView.isFastScrollAnimationRunning() && !chatListView.isMultiselect() && !isReport()) {
-                    if (pullingDownOffset == 0 && pullingDownDrawable != null) {
+                    if (pullingDownDrawable == null) {
+                        pullingDownDrawable = new ChatPullingDownDrawable(currentAccount, fragmentView, dialog_id, dialogFolderId, dialogFilterId, getTopicId(), themeDelegate);
+                        pullingDownDrawable.progressToBottomPanel = animatorPullingDownContainerVisibility.getFloatValue();
+                        pullingDownDrawable.onAttach();
+                    }
+                    if (pullingDownOffset == 0) {
                         if (nextChannels != null && !nextChannels.isEmpty()) {
                             pullingDownDrawable.updateDialog(nextChannels.get(0));
                         } else if (isTopic) {
@@ -7261,25 +7263,27 @@ public class ChatActivity extends BaseFragment implements
                             pullingDownDrawable.updateDialog();
                         }
                     }
-                    if (pullingDownBackAnimator != null) {
-                        pullingDownBackAnimator.removeAllListeners();
-                        pullingDownBackAnimator.cancel();
-                    }
+                    if (!pullingDownDrawable.emptyStub && (isTopic ? pullingDownDrawable.getTopic() != null : pullingDownDrawable.getChatId() != 0)) {
+                        if (pullingDownBackAnimator != null) {
+                            pullingDownBackAnimator.removeAllListeners();
+                            pullingDownBackAnimator.cancel();
+                        }
 
-                    float k;
-                    if (pullingDownOffset < AndroidUtilities.dp(110)) {
-                        float progress = pullingDownOffset / AndroidUtilities.dp(110);
-                        k = 0.65f * (1f - progress) + 0.45f * progress;
-                    } else if (pullingDownOffset < AndroidUtilities.dp(160)) {
-                        float progress = (pullingDownOffset - AndroidUtilities.dp(110)) / AndroidUtilities.dp(50);
-                        k = 0.45f * (1f - progress) + 0.05f * progress;
-                    } else {
-                        k = 0.05f;
-                    }
+                        float k;
+                        if (pullingDownOffset < AndroidUtilities.dp(110)) {
+                            float progress = pullingDownOffset / AndroidUtilities.dp(110);
+                            k = 0.65f * (1f - progress) + 0.45f * progress;
+                        } else if (pullingDownOffset < AndroidUtilities.dp(160)) {
+                            float progress = (pullingDownOffset - AndroidUtilities.dp(110)) / AndroidUtilities.dp(50);
+                            k = 0.45f * (1f - progress) + 0.05f * progress;
+                        } else {
+                            k = 0.05f;
+                        }
 
-                    pullingDownOffset += dy * k;
-                    ReactionsEffectOverlay.onScrolled((int) (dy * k));
-                    chatListView.invalidate();
+                        pullingDownOffset += dy * k;
+                        ReactionsEffectOverlay.onScrolled((int) (dy * k));
+                        chatListView.invalidate();
+                    }
                 }
                 if (pullingDownOffset == 0) {
                     chatListView.setOverScrollMode(View.OVER_SCROLL_ALWAYS);
@@ -19495,7 +19499,16 @@ public class ChatActivity extends BaseFragment implements
                             if (cell != null && scrimGroup == null) {
                                 cell.drawCompactScrimBackground(canvas, scrimViewProgress);
                             }
-                            child.draw(canvas);
+                            if (usesStyledTextBubble(child)) {
+                                Integer previous = MessageDrawable.pushTextStyle(InterfaceStyle.current());
+                                try {
+                                    child.draw(canvas);
+                                } finally {
+                                    MessageDrawable.popTextStyle(previous);
+                                }
+                            } else {
+                                child.draw(canvas);
+                            }
                             // Only the list cell knows whether this message reserves an avatar gutter.
                             if (cell != null && !cell.isCompactMode()) {
                                 ImageReceiver cellAvatar = cell.getAvatarImage();
@@ -32989,6 +33002,23 @@ public class ChatActivity extends BaseFragment implements
                 selectedObject = message;
                 selectedObjectGroup = groupedMessages;
                 fillMessageMenu(primaryMessage, icons, items, options);
+                // Use the existing menu -> action mode bridge so text selection keeps
+                // its selected-message and content-protection checks.
+                if (v instanceof ChatMessageCell && type >= 2 && type != 20
+                        && !message.isSponsored() && !message.isEphemeral() && !isInsideContainer
+                        && !isPeerNoForwards() && !message.messageOwner.noforwards
+                        && message.type != MessageObject.TYPE_PAID_MEDIA
+                        && !(threadMessageObjects != null && threadMessageObjects.contains(message) && !isThreadChat())
+                        && !options.contains(ChatActivityHelper.OPTION_SELECT_MESSAGE)) {
+                    ChatMessageCell cell = (ChatMessageCell) v;
+                    if (message.textLayoutBlocks != null && !message.textLayoutBlocks.isEmpty()
+                            || cell.hasCaptionLayout()
+                            || message.richLayout != null && !message.richLayout.textBlocks.isEmpty()) {
+                        items.add(getString(R.string.Select));
+                        options.add(ChatActivityHelper.OPTION_SELECT_MESSAGE);
+                        icons.add(R.drawable.msg_select);
+                    }
+                }
             }
             if (selectedObject != null && selectedObject.isHiddenSensitive() && !selectedObject.isMediaSpoilersRevealed) {
                 for (int i = 0; i < options.size(); ++i) {
@@ -48747,9 +48777,16 @@ public class ChatActivity extends BaseFragment implements
 
     /* */
 
+    private boolean usesStyledTextBubble(View view) {
+        if (!(view instanceof ChatMessageCell) || !InterfaceStyle.isModern()) {
+            return false;
+        }
+        MessageObject message = ((ChatMessageCell) view).getMessageObject();
+        return message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false);
+    }
+
     private void drawCellBackground(Canvas canvas, ChatMessageCell cell) {
-        MessageObject message = cell.getMessageObject();
-        if (InterfaceStyle.isModern() && message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false)) {
+        if (usesStyledTextBubble(cell)) {
             Integer previous = MessageDrawable.pushTextStyle(InterfaceStyle.current());
             try {
                 cell.drawBackgroundInternal(canvas, true);

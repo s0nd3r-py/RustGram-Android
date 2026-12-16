@@ -4453,7 +4453,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             } else {
                 boolean r_reply = checkReplyTouchEvent(event);
                 boolean r_text = r_reply || checkTextSelection(event);
-                return r_reply || super.onTouchEvent(event);
+                return r_text || super.onTouchEvent(event);
             }
         }
 

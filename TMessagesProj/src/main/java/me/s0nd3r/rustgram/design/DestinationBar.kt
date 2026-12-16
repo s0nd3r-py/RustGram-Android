@@ -59,11 +59,12 @@ internal fun MaterialDestinationBar(entries: List<Destination>, selected: Int, b
                                             }
                                         }
                                     }) {
-                                        Icon(entry.icon, if (labels) null else entry.label,
+                                        DestinationIcon(entry.icon, if (labels) null else entry.label,
                                             Modifier.size(MaterialExpressiveTokens.ICON.dp).graphicsLayer {
                                                 scaleX = scale.value
                                                 scaleY = scale.value
-                                            })
+                                            }, tint = if (active) scheme.onSecondaryContainer.readableOn(scheme.secondaryContainer)
+                                                else scheme.onSurfaceVariant.readableOn(surface))
                                     }
                                 },
                                 label = if (labels) ({

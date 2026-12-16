@@ -18,6 +18,7 @@ import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
 import uz.unnarsx.cherrygram.Extra.VERIF_LOG
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.BaseIconReplace
+import uz.unnarsx.cherrygram.core.icons.IconPackResolver
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.NoIconReplace
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.SolarIconReplace
 import uz.unnarsx.cherrygram.donates.DonatesManager
@@ -105,11 +106,15 @@ object CherrygramAppearanceConfig {
 
     const val ICON_REPLACE_NONE = 0
     const val ICON_REPLACE_SOLAR = 1
+    const val ICON_REPLACE_MATERIAL_ROUNDED = 2
+    const val ICON_REPLACE_MATERIAL_FILLED = 3
 
     var iconReplacement by sharedPreferences.int("AP_Icon_Replacements1", ICON_REPLACE_SOLAR)
     fun getCurrentIconPack(): BaseIconReplace {
         return when (iconReplacement) {
             ICON_REPLACE_SOLAR -> SolarIconReplace()
+            ICON_REPLACE_MATERIAL_ROUNDED -> IconPackResolver.material(filled = false)
+            ICON_REPLACE_MATERIAL_FILLED -> IconPackResolver.material(filled = true)
             else -> NoIconReplace()
         }
     }

@@ -13,6 +13,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.Path;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.os.Build;
@@ -151,7 +152,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private StyleNavigation materialNavigation;
     private MainTabsLayout tabsView;
     private StyleNavigation styleNavigation;
-    // NavigationBarItem (Android) plus Miuix's 0.75 dp divider. Insets are handled here.
+    // The floating MIUIX pill and its vertical margins. Insets are handled here.
     private static final int MIUIX_BAR_HEIGHT = 65;
     private BlurredBackgroundProvider materialSearchProvider;
     private boolean searchBackgroundIsMaterial;
@@ -1617,6 +1618,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private final Runnable onFragmentGlassCaptured = this::blur3_onFragmentGlassCaptured;
     private boolean miuixCapturing;
     private int miuixBlurRadius;
+    private final RectF miuixBarBounds = new RectF();
+    private final Path miuixBarClip = new Path();
 
     private void releaseTabCaptures() {
         miuixCapturing = false;
@@ -1706,11 +1709,18 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return;
         }
         final int surface = miuixSurface();
-        final int top = Math.round(bar.getY());
-        final int bottom = updateLayoutWrapper.isUpdateLayoutVisible() ? top + bar.getHeight() : contentView.getHeight();
+        final int top = Math.round(bar.getY()) + dp(4);
+        final int bottom = Math.round(bar.getY()) + bar.getHeight() - dp(4);
         final int width = contentView.getWidth();
+        final float left = bar.getX() + dp(12);
+        final float right = bar.getX() + bar.getWidth() - dp(12);
+        if (right <= left || bottom <= top) return;
+        miuixBarBounds.set(left, top, right, bottom);
+        miuixBarClip.rewind();
+        final float radius = (bottom - top) * 0.5f;
+        miuixBarClip.addRoundRect(miuixBarBounds, radius, radius, Path.Direction.CW);
         final int save = canvas.save();
-        canvas.clipRect(0, top, width, bottom);
+        canvas.clipPath(miuixBarClip);
         if (alpha < 1f) canvas.saveLayerAlpha(0, top, width, bottom, Math.round(alpha * 255));
         miuixCapturing = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated()
                 && drawMiuixStrip(canvas, top, bottom, width);

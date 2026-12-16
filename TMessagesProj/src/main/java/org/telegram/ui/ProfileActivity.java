@@ -5890,6 +5890,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         // The animated header scales these base sizes again as the avatar expands.
         InterfaceStyle.observe(nameTextView, () -> {
             boolean material = InterfaceStyle.isMaterial();
+            // Ellipsize the text within its measured width; SimpleTextView reserves
+            // space for both status drawables and exposes the full name to TalkBack.
+            nameTextView.setScrollNonFitText(!InterfaceStyle.isModern());
+            nameTextView.setEllipsizeByGradient(!InterfaceStyle.isModern());
             Typeface regular = RustFontController.getRegularTypefaceOrNull();
             if (regular == null) regular = Typeface.DEFAULT;
             nameTextView.setTypeface(material ? SettingsTypography.title() : AndroidUtilities.bold());
@@ -9577,8 +9581,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) nameTextView.getLayoutParams();
         int old = params.width;
         int viewWidth = AndroidUtilities.isTablet() ? AndroidUtilities.dp(490) : AndroidUtilities.displaySize.x;
+        if (InterfaceStyle.isModern() && avatarContainer2.getMeasuredWidth() > 0) {
+            viewWidth = avatarContainer2.getMeasuredWidth();
+        }
         float x = params.leftMargin + nameTextView.getTranslationX();
-        params.width = Math.min(params.width,(int) ((viewWidth - AndroidUtilities.dp(18f)) / nameTextView.getScaleX() - x));
+        params.width = InterfaceStyle.isModern()
+                ? Math.max(1, Math.min(params.width, (int) ((viewWidth - dp(18f) - x) / nameTextView.getScaleX())))
+                : Math.min(params.width, (int) ((viewWidth - AndroidUtilities.dp(18f)) / nameTextView.getScaleX() - x));
         if (params.width != old) {
             nameTextView.requestLayout();
         }
@@ -9597,10 +9606,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         int viewWidth = AndroidUtilities.isTablet() ? AndroidUtilities.dp(490) : AndroidUtilities.displaySize.x;
+        if (InterfaceStyle.isModern() && avatarContainer2.getMeasuredWidth() > 0) {
+            viewWidth = avatarContainer2.getMeasuredWidth();
+        }
         // centered between the buttons of the header, as the title of a simple header
         final float pillWidth = simpleActionBar != null ? simpleActionBar.createMenu().getTargetPillWidth() : dp(46);
         final int titleSide = (int) Math.max(dp(64), pillWidth + dp(6 + 12));
-        int minOnlineWidth = viewWidth - titleSide * 2;
+        int minOnlineWidth = InterfaceStyle.isModern() ? Math.max(dp(48), viewWidth - titleSide * 2) : viewWidth - titleSide * 2;
         int minWidth = (int) (minOnlineWidth / (startWidth != 0 ? 1f : minScale));
         int maxOnlineWidth = startWidth != 0 ? startWidth : viewWidth - AndroidUtilities.dp(18) * 2;
         int maxWidth = startWidth != 0 ? startWidth : (int) (maxOnlineWidth / maxScale);
@@ -9612,7 +9624,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (invalidate) {
             float x = layoutParams.leftMargin + nameTextView.getTranslationX();
-            layoutParams.width = Math.min(layoutParams.width, (int) ((viewWidth - AndroidUtilities.dp(18f)) / nameTextView.getScaleX() - x));
+            layoutParams.width = InterfaceStyle.isModern()
+                    ? Math.max(1, Math.min(layoutParams.width, (int) ((viewWidth - dp(18f) - x) / nameTextView.getScaleX())))
+                    : Math.min(layoutParams.width, (int) ((viewWidth - AndroidUtilities.dp(18f)) / nameTextView.getScaleX() - x));
         }
         if (invalidate && layoutParams.width != prevWidth) {
             nameTextView.requestLayout();
@@ -12747,7 +12761,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 nameTextView.setLeftDrawable(leftIcon);
                 if (rightIconIsStatus || rightIconIsPremium) {
-                    nameTextView.setRightDrawableOutside(true);
+                    nameTextView.setRightDrawableOutside(!InterfaceStyle.isModern());
                 }
                 if (user.self && (getMessagesController().isPremiumUser(user) || me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium())) {
                     nameTextView.setRightDrawableOnClick(v -> {
@@ -13010,7 +13024,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 if (DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(chat.emoji_status, true, false));
-                    nameTextView.setRightDrawableOutside(true);
+                    nameTextView.setRightDrawableOutside(!InterfaceStyle.isModern());
                     nameTextViewRightDrawableContentDescription = null;
                     if (ChatObject.canChangeChatInfo(chat)) {
                         nameTextView.setRightDrawableOnClick(v -> {
@@ -13033,7 +13047,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (chat.id == Constants.RustGram_Channel || chat.id == Constants.RustGram_APKs
                         || chat.id == Constants.RustGram_Support || chat.id == Constants.RustGram_Beta) {
                     nameTextView.setRightDrawable(getSupporterStatusDrawable(null, false, 18));
-                    nameTextView.setRightDrawableOutside(true);
+                    nameTextView.setRightDrawableOutside(!InterfaceStyle.isModern());
                 }
 
                 if (chat.bot_verification_icon != 0) {
