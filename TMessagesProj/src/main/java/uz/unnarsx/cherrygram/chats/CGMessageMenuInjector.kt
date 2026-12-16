@@ -494,9 +494,7 @@ object CGMessageMenuInjector {
         options.forEachIndexed { index, option ->
             val remove = when (option) {
                 ChatActivity.OPTION_REPLY -> MessageMenuCompactView.allowCompactStyle() || !CherrygramMessagesConfig.showReply
-                ChatActivityHelper.OPTION_REPLY_DIRECTLY ->
-                    MessageMenuCompactView.allowCompactStyle() && CherrygramMessagesConfig.showReply && options.contains(ChatActivity.OPTION_REPLY)
-
+                // The compact toolbar only implements ordinary reply; keep direct reply as a row.
                 ChatActivity.OPTION_SAVE_TO_GALLERY, ChatActivity.OPTION_SAVE_TO_GALLERY2 -> noforwardsOrPaidMedia || !CherrygramMessagesConfig.showSaveToGallery
                 ChatActivity.OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC -> noforwardsOrPaidMedia || !CherrygramMessagesConfig.showSaveToDownloads
                 ChatActivity.OPTION_SHARE -> noforwardsOrPaidMedia || !CherrygramMessagesConfig.showShare
