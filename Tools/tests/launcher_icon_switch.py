@@ -50,6 +50,24 @@ harness = '''
     }
     record ComponentName(String pkg, String getClassName) {}
     static class ApplicationLoader { static Context applicationContext = new Context(); }
+    static class UserConfig { static int selectedAccount; }
+    static class ShortcutManagerCompat {
+        static void removeAllDynamicShortcuts(Context context) {
+            assert context == ctx;
+            assert shortcutRemovals == shortcutBuilds;
+            shortcutRemovals++;
+        }
+    }
+    static class MediaDataController {
+        static MediaDataController getInstance(int account) {
+            assert account == UserConfig.selectedAccount;
+            return new MediaDataController();
+        }
+        void buildShortcuts() {
+            assert shortcutRemovals == shortcutBuilds + 1;
+            shortcutBuilds++;
+        }
+    }
     static class Context {
         String getPackageName() { return "example.debug"; }
         PackageManager getPackageManager() { return pm; }
@@ -94,6 +112,7 @@ harness = '''
     static Runnable scheduled;
     static boolean background, failSave;
     static int errors;
+    static int shortcutRemovals, shortcutBuilds;
     static void stop(boolean returnQuickly) {
         background = true;
         onAppBackgrounded();
@@ -109,6 +128,8 @@ harness = '''
         assert manifest.size() == LauncherIcon.values().length + LEGACY_ALIAS_MIGRATIONS.length;
         for (int api : new int[]{24, 32, 33, 36}) {
             Build.VERSION.SDK_INT = api;
+            UserConfig.selectedAccount = api % 3;
+            shortcutRemovals = shortcutBuilds = 0;
             pm = new PackageManager();
             key = "";
             tryFixLauncherIconIfNeeded();
@@ -118,12 +139,14 @@ harness = '''
             assert isEnabled(LauncherIcon.NOX) && !isEnabled(LauncherIcon.CHERRY) && splash == LauncherIcon.NOX;
             stop(true);
             assert pm.writes == 0;
+            assert shortcutRemovals == 0 && shortcutBuilds == 0;
             switchPending = false; // Simulate process loss before the deferred switch.
             tryFixLauncherIconIfNeeded();
             assert getCurrentIcon() == LauncherIcon.NOX && pm.writes == 0;
             stop(false);
             only(LauncherIcon.NOX);
             assert pm.writes == 2 && pm.batches == (api >= 33 ? 1 : 0);
+            assert shortcutRemovals == 1 && shortcutBuilds == 1;
             pm.missing = true;
             assert !trySetIcon(LauncherIcon.TURBO);
             pm.missing = false;
@@ -140,6 +163,7 @@ harness = '''
             pm.ignoreDisable = true;
             stop(false);
             assert enabledAliases(ctx).size() == 2;
+            assert shortcutRemovals == 1 && shortcutBuilds == 1;
             pm.ignoreDisable = false;
             if (api < 33) {
                 pm.rejectDisable = true;
@@ -150,18 +174,21 @@ harness = '''
             stop(false);
             only(LauncherIcon.CHERRY);
             assert getCurrentIcon() == LauncherIcon.CHERRY;
+            assert shortcutRemovals == 2 && shortcutBuilds == 2;
             key = "";
             pm.states.put(new ComponentName(ctx.getPackageName(), CHERRYGRAM_ALIAS_PREFIX + "CG_Icon_Dark_NY"), 1);
             tryFixLauncherIconIfNeeded();
             assert getCurrentIcon() == LauncherIcon.DARK_CHERRY && enabledAliases(ctx).size() == 2;
             stop(false);
             only(LauncherIcon.DARK_CHERRY);
+            assert shortcutRemovals == 3 && shortcutBuilds == 3;
             pm.states.put(LauncherIcon.DARK_CHERRY.getComponentName(ctx), 2);
             tryFixLauncherIconIfNeeded();
             only(LauncherIcon.DARK_CHERRY);
+            assert shortcutRemovals == 4 && shortcutBuilds == 4;
         }
         assert errors == 14;
-        System.out.println("Launcher selection, background changes and failure recovery passed");
+        System.out.println("Launcher selection, background changes, failure recovery and shortcut refresh passed");
     }
 }
 '''
