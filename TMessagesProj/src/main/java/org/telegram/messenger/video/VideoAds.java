@@ -40,6 +40,7 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
@@ -77,7 +78,7 @@ import java.util.Objects;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 
-public class VideoAds {
+public class VideoAds implements NotificationCenter.NotificationCenterDelegate {
 
     private final int currentAccount;
     private final long dialogId;
@@ -91,6 +92,35 @@ public class VideoAds {
     private long currentBulletinPassedTime;
 
     private final VideoAdsCache cache;
+    private long premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
+    private long requestGeneration;
+    private boolean observing;
+    private boolean stopping;
+
+    private boolean adsDisabled() {
+        return premiumGeneration != MessagesController.getLocalPremiumAdsGeneration()
+            || MessagesController.getInstance(currentAccount).isSponsoredDisabled();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.localPremiumChanged) {
+            refreshAdsGeneration();
+            load();
+        }
+    }
+
+    private void refreshAdsGeneration() {
+        premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
+        stop(false);
+        ads.clear();
+        cache.ads.clear();
+        cache.loaded = loaded = false;
+        currentBulletinPassedTime = 0;
+        first = true;
+        lastTime = System.currentTimeMillis();
+        if (waitingPaused) waitingTimeSince = lastTime;
+    }
 
     private static class VideoAdsLocation {
         public VideoAdsLocation(int currentAccount,
@@ -156,6 +186,8 @@ public static VideoAds make(
         this.dialogId = dialogId;
         this.msg_id = msg_id;
         this.cache = cache;
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.localPremiumChanged);
+        observing = true;
         this.lastTime = System.currentTimeMillis();
         init(bulletinFactory);
     }
@@ -180,7 +212,7 @@ public static VideoAds make(
 
     private void init(BulletinFactory bulletinFactory) {
         this.bulletinFactory = bulletinFactory;
-        if (MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
+        if (adsDisabled()) return;
         this.lastTime = System.currentTimeMillis();
         this.first = true;
         if (cache.loaded) {
@@ -197,16 +229,17 @@ public static VideoAds make(
     private int requestId;
     private boolean loading, loaded;
     private void load() {
-        if (loading || loaded) return;
+        if (loading || loaded || adsDisabled()) return;
 
         loading = true;
+        final long generation = ++requestGeneration;
 
         TLRPC.TL_messages_getSponsoredMessages req = new TLRPC.TL_messages_getSponsoredMessages();
         req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
         req.flags |= 1;
         req.msg_id = msg_id;
         requestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!loading) return;
+            if (!loading || generation != requestGeneration || adsDisabled()) return;
 
             if (res instanceof TLRPC.TL_messages_sponsoredMessages) {
                 final TLRPC.TL_messages_sponsoredMessages r = (TLRPC.TL_messages_sponsoredMessages) res;
@@ -233,7 +266,7 @@ public static VideoAds make(
 
     private void schedule() {
         AndroidUtilities.cancelRunOnUIThread(showRunnable);
-        if (!loaded || ads.isEmpty() || MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
+        if (waitingPaused || !loaded || ads.isEmpty() || adsDisabled()) return;
         final int delay = first ? start_delay : between_delay;
         final long timePassed = System.currentTimeMillis() - lastTime;
         AndroidUtilities.runOnUIThread(showRunnable, Math.max(0, delay * 1000L - timePassed));
@@ -242,18 +275,24 @@ public static VideoAds make(
     private long waitingTimeSince;
     private boolean waitingPaused;
     public void setWaitingPaused(boolean paused) {
-        if (waitingPaused == paused) return;
-        waitingPaused = paused;
-        AndroidUtilities.cancelRunOnUIThread(showRunnable);
-        if (paused) {
-            waitingTimeSince = System.currentTimeMillis();
-        } else {
-            final long pausedTime = System.currentTimeMillis() - waitingTimeSince;
-            lastTime += pausedTime;
-            if (bulletin == null) {
-                schedule();
+        if (stopping) return;
+        if (!paused && !observing) {
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.localPremiumChanged);
+            observing = true;
+        }
+        if (waitingPaused != paused) {
+            waitingPaused = paused;
+            AndroidUtilities.cancelRunOnUIThread(showRunnable);
+            if (paused) {
+                waitingTimeSince = System.currentTimeMillis();
+            } else {
+                lastTime += System.currentTimeMillis() - waitingTimeSince;
             }
         }
+        if (!observing) return;
+        if (premiumGeneration != MessagesController.getLocalPremiumAdsGeneration()) refreshAdsGeneration();
+        load();
+        if (!paused && bulletin == null) schedule();
     }
 
     private Bulletin bulletin;
@@ -264,7 +303,7 @@ public static VideoAds make(
     private float currentMenuTranslationY;
 
     private void show() {
-        if (ads.isEmpty() || MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
+        if (ads.isEmpty() || adsDisabled()) return;
         final TLRPC.TL_sponsoredMessage ad = ads.get(0);
 
         boolean hide;
@@ -585,6 +624,25 @@ public static VideoAds make(
     }
 
     public void stop() {
+        stop(true);
+    }
+
+    private void stop(boolean removeObserver) {
+        if (stopping) return;
+        stopping = true;
+        try {
+            stopAds(removeObserver);
+        } finally {
+            stopping = false;
+        }
+    }
+
+    private void stopAds(boolean removeObserver) {
+        requestGeneration++;
+        if (removeObserver && observing) {
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.localPremiumChanged);
+            observing = false;
+        }
         if (bulletin != null) {
             currentBulletinPassedTime = System.currentTimeMillis() - bulletinShowTime;
             if (!ads.isEmpty()) {
@@ -611,7 +669,10 @@ public static VideoAds make(
             loading = false;
         }
         AndroidUtilities.cancelRunOnUIThread(showRunnable);
-        setWaitingPaused(true);
+        if (removeObserver && !waitingPaused) {
+            waitingPaused = true;
+            waitingTimeSince = System.currentTimeMillis();
+        }
     }
 
     public static class AdOptionsDrawable extends Drawable {
@@ -885,7 +946,7 @@ public static VideoAds make(
     }
 
     public void logSponsoredShown(TLRPC.TL_sponsoredMessage ad) {
-        if (ad == null) return;
+        if (ad == null || adsDisabled() || !ads.contains(ad)) return;
         final TLRPC.TL_messages_viewSponsoredMessage req = new TLRPC.TL_messages_viewSponsoredMessage();
         req.random_id = ad.random_id;
         if (!BuildVars.DEBUG_PRIVATE_VERSION) {
@@ -894,7 +955,7 @@ public static VideoAds make(
     }
 
     public void logSponsoredClicked(TLRPC.TL_sponsoredMessage ad) {
-        if (ad == null) return;
+        if (ad == null || adsDisabled() || !ads.contains(ad)) return;
         final TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
         req.random_id = ad.random_id;
         req.media = false;

@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import me.s0nd3r.rustgram.core.RustFontController
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.LocaleController
 import org.telegram.ui.Cells.HeaderCell
 import org.telegram.ui.Components.RecyclerListView
 import org.telegram.ui.Components.UItem
@@ -84,8 +85,14 @@ class PreferenceHeader(context: Context) : FrameLayout(context) {
         addView(ComposeView(context).apply {
             setContent {
                 RustDesign {
-                    // Outside the card, so SmallTitle supplies the entire 28 dp horizontal inset.
-                    SmallTitle(text = title, modifier = Modifier.semantics { heading() }.alpha(if (available) 1f else 0.38f))
+                    if (InterfaceStyle.isMiuix()) {
+                        // Outside the card, so SmallTitle supplies the entire 28 dp inset.
+                        SmallTitle(text = title, modifier = Modifier.semantics { heading() }.alpha(if (available) 1f else 0.38f))
+                    } else {
+                        Text(title, Modifier.padding(horizontal = MaterialExpressiveTokens.GUTTER.dp, vertical = 8.dp)
+                            .semantics { heading() }.alpha(if (available) 1f else .38f),
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -115,10 +122,13 @@ class PreferenceRow(context: Context) : FrameLayout(context) {
             setContent {
                 RustDesign {
                     InterfaceStyle.revision
-                    if (toggle) {
-                        PreferenceToggle(InterfaceStyle.current(), title, summary, checked, available, null)
-                    } else {
-                        PreferenceLink(InterfaceStyle.isMiuix(), title, summary, icon, available)
+                    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides
+                        if (LocaleController.isRTL) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                        if (toggle) {
+                            PreferenceToggle(InterfaceStyle.current(), title, summary, checked, available, null)
+                        } else {
+                            PreferenceLink(InterfaceStyle.isMiuix(), title, summary, icon, available)
+                        }
                     }
                 }
             }
@@ -176,7 +186,8 @@ class PreferenceRow(context: Context) : FrameLayout(context) {
 private fun PreferenceLink(miuix: Boolean, title: String, value: String?, icon: Int, enabled: Boolean) {
     val leading: (@Composable () -> Unit)? = if (icon == 0) null else {
         {
-            val tint = if (miuix) MiuixTheme.colorScheme.onSurfaceVariantSummary else LocalContentColor.current
+            val tint = if (miuix) MiuixTheme.colorScheme.onSurfaceVariantSummary
+                else MaterialTheme.colorScheme.onSurfaceVariant
             val inset = if (miuix) 12.dp else 0.dp
             AndroidView(
                 factory = { ImageView(it) },

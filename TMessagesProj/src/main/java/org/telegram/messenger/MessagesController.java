@@ -8332,8 +8332,12 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public static void refreshLocalPremium() {
+        localPremiumAdsGeneration++;
+        org.telegram.messenger.video.VideoAds.dropCache();
         for (MessagesController controller : Instance) {
             if (controller != null && controller.getUserConfig().isClientActivated()) {
+                controller.sponsoredMessages.clear();
+                controller.sponsoredMessagesForADSgram.clear();
                 controller.getNotificationCenter().postNotificationName(NotificationCenter.localPremiumChanged);
                 controller.sortDialogs(null);
                 if (RustChatEffectsConfig.localPremium()) {
@@ -20525,6 +20529,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public SponsoredMessagesInfo getSponsoredMessages(long dialogId) {
+        if (isSponsoredDisabled()) return null;
         SponsoredMessagesInfo info = sponsoredMessages.get(dialogId);
         if (info != null && (info.loading || Math.abs(SystemClock.elapsedRealtime() - info.loadTime) <= 5 * 60 * 1000)) {
             return info;
@@ -20610,6 +20615,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 posts_between = null;
             }
             AndroidUtilities.runOnUIThread(() -> {
+                if (isSponsoredDisabled() || sponsoredMessages.get(dialogId) != infoFinal) return;
                 if (result == null) {
                     sponsoredMessages.remove(dialogId);
                 } else {
@@ -24609,7 +24615,14 @@ public class MessagesController extends BaseController implements NotificationCe
     /** RustGram start */
     private LongSparseArray<SponsoredMessagesInfo> sponsoredMessagesForADSgram = new LongSparseArray<>();
 
+    private static volatile long localPremiumAdsGeneration;
+
+    public static long getLocalPremiumAdsGeneration() {
+        return localPremiumAdsGeneration;
+    }
+
     public SponsoredMessagesInfo getSponsoredMessagesForADSgram(long dialogId) {
+        if (isSponsoredDisabled()) return null;
         boolean showAds = CherrygramFirebaseConfig.INSTANCE.getShowAdsScreenInSettings();
 
         if (CherrygramCoreConfig.isPlayStoreBuild()) {
@@ -24650,18 +24663,15 @@ public class MessagesController extends BaseController implements NotificationCe
 
         SponsoredMessagesInfo infoFinal = info;
 
-        AdsGramApi.fetchRealIp(ip ->
-                requestAdsGramAd(dialogId, infoFinal, ip, false)
+        AdsGramApi.fetchRealIp(ip -> AndroidUtilities.runOnUIThread(() ->
+                requestAdsGramAd(dialogId, infoFinal, ip, false))
         );
 
         return null;
     }
 
     private void requestAdsGramAd(long dialogId, SponsoredMessagesInfo infoFinal, String ip, boolean isRetryWithRu) {
-        if (RustChatEffectsConfig.localPremium()) {
-            AndroidUtilities.runOnUIThread(() -> sponsoredMessagesForADSgram.remove(dialogId));
-            return;
-        }
+        if (isSponsoredDisabled() || sponsoredMessagesForADSgram.get(dialogId) != infoFinal) return;
         new AdsGramApi(ApplicationLoader.applicationContext).loadAd(
                 AdsScreen.large_banner_in_chats_id,
                 getUserConfig().clientUserId,
@@ -24673,9 +24683,11 @@ public class MessagesController extends BaseController implements NotificationCe
                 new Callback() {
                     @Override
                     public void onFailure(@NonNull Call call, @NonNull IOException e) {
-                        AndroidUtilities.runOnUIThread(() ->
-                                sponsoredMessagesForADSgram.remove(dialogId)
-                        );
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (sponsoredMessagesForADSgram.get(dialogId) == infoFinal) {
+                                sponsoredMessagesForADSgram.remove(dialogId);
+                            }
+                        });
                     }
 
                     @Override
@@ -24684,10 +24696,6 @@ public class MessagesController extends BaseController implements NotificationCe
                         Integer posts_between = null;
 
                         try (response) {
-                            if (RustChatEffectsConfig.localPremium()) {
-                                AndroidUtilities.runOnUIThread(() -> sponsoredMessagesForADSgram.remove(dialogId));
-                                return;
-                            }
                             if (!response.isSuccessful() || response.body() == null) {
                                 int code = response.code();
                                 result = null;
@@ -24760,8 +24768,6 @@ public class MessagesController extends BaseController implements NotificationCe
 
                                     result.add(messageObject);
 
-                                    String renderTracking = ad.banner.getTracking("render");
-                                    AdsGramCell.openTracking(renderTracking);
                                 }
                             }
                         } catch (Exception e) {
@@ -24781,6 +24787,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
 
                         AndroidUtilities.runOnUIThread(() -> {
+                            if (isSponsoredDisabled() || sponsoredMessagesForADSgram.get(dialogId) != infoFinal) return;
                             if (finalResult == null) {
                                 sponsoredMessagesForADSgram.remove(dialogId);
                             } else {
@@ -24788,6 +24795,7 @@ public class MessagesController extends BaseController implements NotificationCe
                                 infoFinal.loading = false;
                                 infoFinal.messages = finalResult;
                                 infoFinal.posts_between = finalPosts_between;
+                                AdsGramCell.openTracking(finalResult.get(0).bannerData.getTracking("render"));
                                 getNotificationCenter().postNotificationName(NotificationCenter.didLoadSponsoredMessages, dialogId, finalResult);
                             }
                         });

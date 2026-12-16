@@ -1,6 +1,5 @@
 package me.s0nd3r.rustgram.core
 
-import android.content.res.Configuration
 import android.os.Build
 import android.util.SparseIntArray
 import android.view.View
@@ -47,7 +46,7 @@ object RustThemeController {
     const val SCHEME_MATERIAL_MINT = "material_mint"
 
     @JvmStatic
-    fun selectedPickerId(): String = CherrygramAppearanceConfig.colorSchemeId
+    fun selectedPickerId(): String = CherrygramAppearanceConfig.effectiveColorSchemeId
 
     private fun family(id: String) = StylePalettes.find(InterfaceStyle.current(), id)
 
@@ -84,12 +83,12 @@ object RustThemeController {
 
     @JvmStatic
     fun getActiveSchemeName(): String {
-        val id = CherrygramAppearanceConfig.colorSchemeId
+        val id = selectedPickerId()
         family(id)?.let { return displayName(it) }
         if (id == SCHEME_AUTO_RUST) {
             if (InterfaceStyle.isModern()) {
                 val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31 &&
-                    CherrygramAppearanceConfig.customAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
+                    CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
                 return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
             }
             return getString(R.string.QualityAuto)
@@ -132,7 +131,7 @@ object RustThemeController {
 
     @JvmStatic
     fun resolveStartupDarkOverride(): Int {
-        val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
+        val rawPresetId = selectedPickerId()
         if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST || family(rawPresetId) != null) {
             return -1
         }
@@ -142,32 +141,26 @@ object RustThemeController {
 
     @JvmStatic
     fun hasCustomRustScheme(): Boolean {
-        return CherrygramAppearanceConfig.colorSchemeId.isNotEmpty()
+        return selectedPickerId().isNotEmpty()
     }
 
     @JvmStatic
     fun hasFixedRustScheme(): Boolean {
-        val id = CherrygramAppearanceConfig.colorSchemeId
+        val id = selectedPickerId()
         return id.isNotEmpty() && id != SCHEME_AUTO_RUST
     }
 
     @JvmStatic
     fun clearCustomSchemeForStockTheme() {
-        CherrygramAppearanceConfig.savePalette("", 0)
+        CherrygramAppearanceConfig.paletteEnabled = false
     }
 
     @JvmStatic
     fun prepareForDayNightToggle() {
-        val id = CherrygramAppearanceConfig.colorSchemeId
+        val id = selectedPickerId()
         if (id.isNotEmpty() && id != SCHEME_AUTO_RUST && family(id) == null) {
-            CherrygramAppearanceConfig.savePalette(SCHEME_AUTO_RUST, CherrygramAppearanceConfig.customAccentArgb)
+            CherrygramAppearanceConfig.savePalette(SCHEME_AUTO_RUST, CherrygramAppearanceConfig.effectiveCustomAccentArgb)
         }
-    }
-
-    private fun isSystemDark(): Boolean {
-        val cfg = ApplicationLoader.applicationContext?.resources?.configuration
-        val mode = (cfg?.uiMode ?: 0) and Configuration.UI_MODE_NIGHT_MASK
-        return mode == Configuration.UI_MODE_NIGHT_YES
     }
 
     @JvmStatic
@@ -179,10 +172,12 @@ object RustThemeController {
     @JvmOverloads
     fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView: View?, useReveal: Boolean = true) {
         val paired = family(presetId) != null
-        val keepDayNight = paired || (presetId == SCHEME_AUTO_RUST && InterfaceStyle.isModern())
+        val keepDayNight = paired || presetId == SCHEME_AUTO_RUST
         if (!paired && presetId.isNotEmpty() && presetId != SCHEME_AUTO_RUST &&
             RustEventDispatcher.themePreset(presetId) == null) return
-        CherrygramAppearanceConfig.savePalette(presetId, 0)
+        val restoredAccent = if (!CherrygramAppearanceConfig.paletteEnabled &&
+            presetId == CherrygramAppearanceConfig.colorSchemeId) CherrygramAppearanceConfig.customAccentArgb else 0
+        CherrygramAppearanceConfig.savePalette(presetId, restoredAccent)
         val targetDark: Boolean
         val targetTheme: Theme.ThemeInfo?
         if (keepDayNight) {
@@ -194,19 +189,6 @@ object RustThemeController {
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
             Theme.saveAutoNightThemeConfig()
             targetDark = Theme.isCurrentThemeDark()
-            targetTheme = if (targetDark) {
-                Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
-            } else {
-                Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
-            }
-        } else if (presetId == SCHEME_AUTO_RUST) {
-            Theme.selectedAutoNightType = if (Build.VERSION.SDK_INT >= 29) {
-                Theme.AUTO_NIGHT_TYPE_SYSTEM
-            } else {
-                Theme.AUTO_NIGHT_TYPE_NONE
-            }
-            Theme.saveAutoNightThemeConfig()
-            targetDark = if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) isSystemDark() else false
             targetTheme = if (targetDark) {
                 Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
             } else {
@@ -366,9 +348,9 @@ object RustThemeController {
         val id = selectedPickerId()
         val paired = family(id)
         if (paired != null) {
-            InterfaceStyle.applyColors(colors, dark, paired.colors(dark), CherrygramAppearanceConfig.customAccentArgb)
+            InterfaceStyle.applyColors(colors, dark, paired.colors(dark), CherrygramAppearanceConfig.effectiveCustomAccentArgb)
         } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST &&
-            CherrygramAppearanceConfig.customAccentArgb == 0) {
+            CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) {
             InterfaceStyle.applyColors(colors, dark)
         } else {
             applyRustPalette(colors, dark)
@@ -377,8 +359,8 @@ object RustThemeController {
     }
 
     private fun applyRustPalette(colors: SparseIntArray, currentDark: Boolean) {
-        val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
-        val customAccent = CherrygramAppearanceConfig.customAccentArgb
+        val rawPresetId = selectedPickerId()
+        val customAccent = CherrygramAppearanceConfig.effectiveCustomAccentArgb
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             if (currentDark) "oled_black" else "catppuccin_latte"
         } else {

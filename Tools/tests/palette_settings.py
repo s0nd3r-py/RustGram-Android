@@ -17,7 +17,7 @@ controller = (java / 'me/s0nd3r/rustgram/core/RustThemeController.kt').read_text
 catalog = java / 'me/s0nd3r/rustgram/design/StylePalettes.java'
 end_marker = '    var customFont by' if '    var customFont by' in config else '    var customFont: Int'
 prefs = config[config.index('    const val UI_STYLE_DEFAULT'):config.index(end_marker)]
-toggle = controller[controller.index('    fun clearCustomSchemeForStockTheme'):controller.index('    private fun isSystemDark')]
+toggle = controller[controller.index('    fun clearCustomSchemeForStockTheme'):controller.index('    @JvmStatic\n    fun applyColorScheme')]
 source = '''
 import me.s0nd3r.rustgram.design.StylePalettes
 
@@ -29,7 +29,8 @@ class Store(val disk: MutableMap<String, Any>) {
         val batch = mutableMapOf<String, Any>()
         fun putString(k: String, v: String) = apply { batch[k] = v }
         fun putInt(k: String, v: Int) = apply { batch[k] = v }
-        fun apply() { check(batch.size == 2); disk.putAll(batch) }
+        fun putBoolean(k: String, v: Boolean) = apply { batch[k] = v }
+        fun apply() { check(batch.size == 1 || batch.size == 3); disk.putAll(batch) }
     }
     fun edit() = Editor()
 }
@@ -40,6 +41,7 @@ class Settings(private val sharedPreferences: Store, var uiStyle: Int) {
 ''' + prefs[prefs.index('    private val paletteStyle'):] + '''
     private val CherrygramAppearanceConfig get() = this
     private val SCHEME_AUTO_RUST = "rust_auto"
+    private fun selectedPickerId() = effectiveColorSchemeId
     private fun family(id: String) = StylePalettes.find(paletteStyle, id)
 ''' + toggle.replace('@JvmStatic', '') + '''
 }
@@ -48,6 +50,7 @@ fun main() {
     val disk = old.toMutableMap<String, Any>()
     fun restart(style: Int) = Settings(Store(disk), style)
     check(restart(3).colorSchemeId == "material_mint")
+    check(restart(3).paletteEnabled && restart(3).effectiveColorSchemeId == "material_mint")
     check(restart(1).colorSchemeId == "rust_auto")
     disk["RG_CustomAccentArgb_v1"] = 123
     check(restart(3).colorSchemeId == "rust_auto" && restart(3).customAccentArgb == 123)
@@ -61,13 +64,24 @@ fun main() {
     check(restart(99).colorSchemeId == presets[1])
     check(restart(3).customAccentArgb == 0 && restart(1).customAccentArgb == 456)
     restart(3).clearCustomSchemeForStockTheme()
-    check(restart(3).colorSchemeId.isEmpty() && restart(2).colorSchemeId == presets[1])
+    check(restart(3).colorSchemeId == presets[2] && restart(3).effectiveColorSchemeId.isEmpty())
+    check(!restart(3).paletteEnabled && restart(3).effectiveCustomAccentArgb == 0)
+    restart(1).clearCustomSchemeForStockTheme()
+    check(restart(1).colorSchemeId == presets[0] && restart(1).customAccentArgb == 456)
+    restart(1).prepareForDayNightToggle()
+    check(!restart(1).paletteEnabled && restart(1).effectiveCustomAccentArgb == 0)
+    check(restart(2).paletteEnabled && restart(2).colorSchemeId == presets[1])
+    restart(1).paletteEnabled = true
+    check(restart(1).effectiveColorSchemeId == presets[0] && restart(1).effectiveCustomAccentArgb == 456)
     check(old.all { disk[it.key] == it.value } && disk["RG_CustomAccentArgb_v1"] == 123)
     disk.clear()
+    check(restart(2).paletteEnabled && restart(2).effectiveColorSchemeId == "rust_auto")
+    disk["RG_ColorSchemeId_v2"] = ""
+    check(!restart(2).paletteEnabled && restart(2).effectiveColorSchemeId.isEmpty())
     disk["RG_ColorSchemeId_v2"] = "oled_black"
     restart(2).prepareForDayNightToggle()
     check(restart(2).colorSchemeId == "rust_auto" && restart(1).colorSchemeId == "oled_black")
-    println("Style isolation, legacy Mint, custom accents, restart and day/night passed")
+    println("Style isolation, legacy/default migration, suspension, saved accents, explicit restore, restart and day/night passed")
 }
 '''
 with tempfile.TemporaryDirectory() as directory:

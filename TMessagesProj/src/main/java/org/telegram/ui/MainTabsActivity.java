@@ -676,7 +676,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 releaseTabCaptures();
                 List<MainTabsManager.TabType> types = new ArrayList<>(getTabTypes());
                 if (searchButton != null) types.add(MainTabsManager.TabType.SEARCH);
-                styleNavigation = new StyleNavigation(contentView.getContext(), types, index -> {
+                styleNavigation = new StyleNavigation(contentView.getContext(), types, currentAccount, index -> {
                     if (styleNavigation == null || !styleNavigation.getView().isEnabled()) return;
                     if (index >= 0 && index < tabs.length) tabs[index].performClick();
                     else if (index == tabs.length && searchButton != null) searchButton.performClick();
@@ -687,6 +687,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 });
                 styleNavigation.setTouchHandler((bar, event) -> styleNavigation != null
                         && styleNavigation.getView() == bar && dispatchMiuixTouch(bar, event, types.size()));
+                styleNavigation.syncAvatars(tabsView);
                 contentView.addView(styleNavigation.getView(), contentView.indexOfChild(updateLayoutWrapper),
                         LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, MIUIX_BAR_HEIGHT, Gravity.BOTTOM));
                 styleNavigation.select(viewPager.getCurrentPosition());
@@ -709,8 +710,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             };
             materialLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             materialLayer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            materialNavigation = new StyleNavigation(contentView.getContext(), new ArrayList<>(getTabTypes()),
+            materialNavigation = new StyleNavigation(contentView.getContext(), new ArrayList<>(getTabTypes()), currentAccount,
                     index -> tabs[index].performClick(), tabsView::performTabStationaryLongPress);
+            materialNavigation.syncAvatars(tabsView);
             materialLayer.addView(materialNavigation.getView());
             contentView.addView(materialLayer, contentView.indexOfChild(updateLayoutWrapper),
                     LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));

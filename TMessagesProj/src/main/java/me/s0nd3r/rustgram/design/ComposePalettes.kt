@@ -4,7 +4,54 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.compositeOver
 import top.yukonga.miuix.kmp.theme.Colors
+import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme
+
+/** Bridge a Telegram theme into every Miuix role, without changing the saved theme. */
+internal fun miuixCustomPalette(dark: Boolean, canvas: Color, card: Color, dialog: Color,
+                               field: Color, ink: Color, summary: Color, accent: Color,
+                               outgoing: Color, outgoingInk: Color): Colors {
+    val defaults = if (dark) darkColorScheme() else lightColorScheme()
+    val text = ink.readableOn(card)
+    val secondaryText = summary.readableOn(card)
+    // The upstream controls use white thumbs; keep the selected hue and adjust only
+    // the control fill. Text and selected rows keep a separately readable accent.
+    val control = accent.readableOn(Color.White)
+    val raised = text.copy(alpha = .06f).compositeOver(field)
+    val button = text.copy(alpha = if (dark) .12f else .06f).compositeOver(card)
+    val offTrack = text.copy(alpha = if (dark) .24f else .13f).compositeOver(card)
+    val disabled = lerp(card, text, .38f)
+    val disabledButton = lerp(card, button, .55f)
+    val selected = accent.copy(alpha = if (dark) .20f else .10f).compositeOver(card)
+    return defaults.copy(
+        primary = control, onPrimary = Color.White,
+        primaryVariant = accent, onPrimaryVariant = Color.White.readableOn(accent),
+        disabledPrimary = lerp(card, control, .35f), disabledOnPrimary = lerp(card, Color.White, .38f),
+        disabledPrimaryButton = lerp(card, control, .25f), disabledOnPrimaryButton = disabled,
+        disabledPrimarySlider = lerp(field, control, .35f),
+        primaryContainer = selected, onPrimaryContainer = accent.readableOn(selected),
+        secondary = offTrack, onSecondary = Color.White,
+        secondaryVariant = button, onSecondaryVariant = text.readableOn(button),
+        disabledSecondary = lerp(card, offTrack, .46f), disabledOnSecondary = lerp(card, Color.White, .38f),
+        disabledSecondaryVariant = disabledButton, disabledOnSecondaryVariant = disabled,
+        secondaryContainer = field, onSecondaryContainer = secondaryText.readableOn(field),
+        secondaryContainerVariant = raised, onSecondaryContainerVariant = secondaryText.readableOn(raised),
+        tertiaryContainer = outgoing, onTertiaryContainer = outgoingInk.readableOn(outgoing),
+        tertiaryContainerVariant = selected,
+        background = dialog, onBackground = text.readableOn(dialog), onBackgroundVariant = secondaryText.readableOn(dialog),
+        surface = canvas, onSurface = text.readableOn(canvas), surfaceVariant = card,
+        onSurfaceSecondary = text, onSurfaceVariantSummary = secondaryText,
+        onSurfaceVariantActions = summary.copy(alpha = .65f).compositeOver(card), disabledOnSurface = disabled,
+        surfaceContainer = card, onSurfaceContainer = text, onSurfaceContainerVariant = secondaryText,
+        surfaceContainerHigh = field, onSurfaceContainerHigh = secondaryText.readableOn(field),
+        surfaceContainerHighest = raised, onSurfaceContainerHighest = text.readableOn(raised),
+        outline = text.copy(alpha = .24f).compositeOver(card),
+        dividerLine = text.copy(alpha = .10f).compositeOver(card),
+        sliderBackground = field, sliderKeyPoint = offTrack, sliderKeyPointForeground = control
+    )
+}
 
 internal fun materialPalette(r: StylePalettes.Roles, dark: Boolean): ColorScheme {
     val id = StylePalettes.forStyle(3).first { it.colors(dark) === r }.id

@@ -1,9 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p device-results
-[[ $(adb shell getprop ro.kernel.qemu) == 1 || $(adb shell getprop ro.boot.qemu) == 1 ]]
-adb shell getprop ro.build.version.sdk > device-results/api.txt
-abis=$(adb shell getprop ro.product.cpu.abilist)
+collect_diagnostics() {
+    local exit_code=$?
+    printf 'capture_exit_code=%s\n' "$exit_code" > device-results/capture-exit.txt
+    timeout 10s adb devices -l > device-results/adb-devices.txt 2>&1 || true
+    timeout 15s adb logcat -b crash -d > device-results/crash.txt 2>&1 || true
+    timeout 15s adb logcat -d -s StyleProbe AndroidRuntime ActivityManager > device-results/runtime.txt 2>&1 || true
+    timeout 15s adb shell dumpsys activity lastanr > device-results/last-anr.txt 2>&1 || true
+    timeout 15s adb pull /data/anr device-results/anr > device-results/anr-pull.txt 2>&1 || true
+    timeout 10s adb exec-out screencap -p > device-results/final-frame.png || true
+    timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ > device-results/probe-pull.txt 2>&1 || true
+    if [[ -d device-checkpoint ]]; then
+        mkdir -p device-results/checkpoint
+        cp -a device-checkpoint/. device-results/checkpoint/
+    fi
+}
+trap collect_diagnostics EXIT
+printf 'tested_commit=%s\nviewport=%s\n' "${GITHUB_SHA:-$(git rev-parse HEAD)}" "${1:-default}" > device-results/capture-inputs.txt
+[[ $(timeout 10s adb shell getprop ro.kernel.qemu) == 1 || $(timeout 10s adb shell getprop ro.boot.qemu) == 1 ]]
+timeout 10s adb shell getprop ro.build.version.sdk > device-results/api.txt
+abis=$(timeout 10s adb shell getprop ro.product.cpu.abilist)
 printf '%s\n' "$abis" > device-results/abis.txt
 [[ ,$abis, == *,arm64-v8a,* && ,$abis, == *,x86_64,* ]] || {
     echo 'Google APIs emulator lacks ARM64 translation' >&2
@@ -22,6 +39,7 @@ done
 adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
+adb shell settings put secure show_ime_with_hard_keyboard 1
 for firewall in iptables ip6tables; do
     adb shell "$firewall -I OUTPUT 1 ! -o lo -j REJECT"
 done
@@ -36,12 +54,7 @@ mapfile -t apps < <(find device-app -name 'RustGram-*-arm64-v8a.apk')
 adb install --abi arm64-v8a "${apps[0]}"
 adb install device-probe/*.apk
 adb shell pm grant me.s0nd3r.rustgram android.permission.READ_CONTACTS
-collect_failure() {
-    if [[ -d device-checkpoint ]]; then mv device-checkpoint device-results/checkpoint; fi
-    timeout 10s adb exec-out screencap -p > device-results/failure.png || true
-    timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ || true
-}
-trap collect_failure EXIT
+sha256sum "${apps[0]}" device-probe/*.apk > device-results/installed-apk-sha256.txt
 # Read only numeric summaries while instrumentation is still running.
 collect_metrics() {
     timeout 10s adb shell dumpsys gfxinfo me.s0nd3r.rustgram </dev/null | awk -F: '
@@ -54,11 +67,13 @@ collect_metrics() {
             print "TOTAL", $(i+1), $(i+2) + 0 }
     ' > device-results/meminfo-aggregate.txt || true
 }
-# Only expose the probe's fixed status fields, never application logs.
+# This AVD is disposable, synthetic, and firewalled before either APK is installed.
+# Preserve instrumentation failures verbatim so app crashes cannot disappear behind a status filter.
 viewport=${1:-default}
 last_checkpoint=''
-timeout 15m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe |
-    grep --line-buffered -E '^INSTRUMENTATION_(STATUS: stage=|RESULT: probe=|CODE: )' | tee device-results/status.txt |
+timeout 22m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
+    tee device-results/instrumentation.txt |
+    tee device-results/status.txt |
     while IFS= read -r line; do
         printf '%s\n' "$line"
         if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|profile|apply-palette|material-variants|return-appearance|return-chat)$ ]]; then
@@ -76,11 +91,10 @@ grep -qx 'INSTRUMENTATION_CODE: -1' device-results/status.txt
 for phase in prepare verify; do
     adb shell am force-stop me.s0nd3r.rustgram
     timeout 2m adb shell am instrument -w -r --abi arm64-v8a -e restart "$phase" me.s0nd3r.rustgram.styledevice/.StyleProbe |
-        grep -E '^INSTRUMENTATION_(STATUS: stage=|RESULT: probe=|CODE: )' | tee "device-results/restart-$phase.txt"
+        tee "device-results/restart-$phase.txt"
     grep -qx "INSTRUMENTATION_RESULT: probe=restart-$phase-passed" "device-results/restart-$phase.txt"
     grep -qx 'INSTRUMENTATION_CODE: -1' "device-results/restart-$phase.txt"
 done
-trap - EXIT
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
 for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
     {1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
@@ -88,3 +102,35 @@ for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dia
     {,dark-}3-{rust_auto,material_monochrome,material_mint}-{settings,chat}; do
     test -s "device-results/$shot.png"
 done
+for mode in '' dark-; do
+    for style in 1 3 2; do
+        for page in ThemeActivity PrivacySettingsActivity NotificationsSettingsActivity DataSettingsActivity FiltersSetupActivity SessionsActivity LiteModeSettingsActivity LanguageSelectActivity; do
+            for state in '' -scrolled; do
+                test -s "device-results/${mode}${style}-telegram-${page}${state}.png"
+            done
+        done
+        for state in before during after dismissed pagedown follow manual-scroll pagedown-return; do
+            test -s "device-results/${mode}${style}-message-menu-${state}.png"
+        done
+        if [[ $style == 1 || $style == 3 ]]; then
+            test -s "device-results/${mode}${style}-keyboard-chat.png"
+            for state in before during after dismissed; do
+                test -s "device-results/${mode}${style}-keyboard-message-menu-${state}.png"
+            done
+        fi
+        for design in 1 2; do
+            for state in expanded collapsed; do
+                test -s "device-results/${mode}${style}-colored-profile-design${design}-${state}.png"
+            done
+        done
+        for blur in on off; do
+            for state in expanded collapsed; do
+                test -s "device-results/${mode}${style}-colored-profile-design1-blur-${blur}-${state}.png"
+            done
+        done
+    done
+    for state in off on off-return; do
+        test -s "device-results/${mode}3-local-premium-${state}.png"
+    done
+done
+printf 'probe=passed\nresult_code=-1\nrestart=prepare-and-verify-passed\nrequired_screenshots=passed\n' > device-results/validated.txt

@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import me.s0nd3r.rustgram.core.RustFontController
 import androidx.compose.ui.platform.ComposeView
@@ -30,6 +32,8 @@ import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.Components.BackupImageView
+import org.telegram.ui.Components.glass.GlassTabView
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig as Appearance
 import uz.unnarsx.cherrygram.core.ui.mainTabs.MainTabsManager.TabType
 import uz.unnarsx.cherrygram.core.icons.IconPackResolver
@@ -153,6 +157,7 @@ object InterfaceStyle {
             val defaults = materialColors(ApplicationLoader.applicationContext, dark, false)
             fun role(key: Int, fallback: Color) = Color(colors.get(key, fallback.toArgb()))
             val surface = role(Theme.key_windowBackgroundWhite, defaults.surface)
+            val canvas = role(Theme.key_windowBackgroundGray, defaults.surface)
             val ink = role(Theme.key_windowBackgroundWhiteBlackText, defaults.onSurface).readableOn(surface)
             val accent = role(Theme.key_windowBackgroundWhiteBlueText, defaults.primary)
             val container = role(Theme.key_chat_outBubble, defaults.primaryContainer)
@@ -161,18 +166,34 @@ object InterfaceStyle {
             val selected = Color(ColorUtils.blendARGB(surface.toArgb(), accent.toArgb(), .18f))
             val secondary = role(Theme.key_windowBackgroundWhiteGrayText, defaults.onSurfaceVariant).readableOn(surface)
             defaults.copy(primary = accent, onPrimary = defaults.onPrimary.readableOn(accent),
-                primaryContainer = container, onPrimaryContainer = ink.readableOn(container),
+                primaryContainer = container,
+                onPrimaryContainer = role(Theme.key_chat_messageTextOut, ink).readableOn(container),
                 secondary = secondary, secondaryContainer = selected, onSecondaryContainer = ink.readableOn(selected),
-                background = surface, onBackground = ink, outline = tone(.55f), outlineVariant = tone(.21f),
-                surfaceTint = accent, surface = surface, surfaceContainer = surface, surfaceContainerLow = tone(.03f),
+                background = canvas, onBackground = ink.readableOn(canvas), outline = tone(.55f), outlineVariant = tone(.21f),
+                surfaceTint = accent, surface = canvas, surfaceContainer = surface, surfaceContainerLow = surface,
+                surfaceContainerLowest = surface, surfaceDim = canvas, surfaceBright = tone(.16f),
                 surfaceVariant = raised, surfaceContainerHigh = tone(.08f), surfaceContainerHighest = raised,
                 onSurface = ink, onSurfaceVariant = secondary)
         } else null
         if (scheme != null) {
             applyMaterialRoles(colors, scheme, dark, colors.get(Theme.key_chat_inBubble, scheme.surfaceContainer.toArgb()))
         }
-        if (isMiuix()) applyMiuixChrome(colors, dark)
-        palette = Palette(dark, true, scheme)
+        val mi = if (isMiuix()) {
+            val defaults = if (dark) miDark() else miLight()
+            fun role(key: Int, fallback: Color) = Color(colors.get(key, fallback.toArgb()))
+            miuixCustomPalette(dark,
+                role(Theme.key_windowBackgroundGray, defaults.surface),
+                role(Theme.key_windowBackgroundWhite, defaults.surfaceContainer),
+                role(Theme.key_dialogBackground, defaults.background),
+                role(Theme.key_windowBackgroundWhiteInputField, defaults.surfaceContainerHigh),
+                role(Theme.key_windowBackgroundWhiteBlackText, defaults.onSurfaceContainer),
+                role(Theme.key_windowBackgroundWhiteGrayText, defaults.onSurfaceVariantSummary),
+                role(Theme.key_windowBackgroundWhiteBlueText, defaults.primary),
+                role(Theme.key_chat_outBubble, defaults.tertiaryContainer),
+                role(Theme.key_chat_messageTextOut, defaults.onTertiaryContainer)
+            ).also { applyMiuixChrome(colors, dark) }
+        } else null
+        palette = Palette(dark, true, scheme, mi)
     }
 
     // Glass owns contrast through capture + tint. Keep the chosen surface color;
@@ -384,16 +405,18 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     val pack = Appearance.iconReplacement
     val destinationIcons: (ImageVector) -> Int? = remember(pack, InterfaceStyle.revision) {
         { icon ->
-            val original = if (icon == Icons.Default.List) R.drawable.tabs_news_24 else if (pack < 2) null else when (icon) {
+            val original = when (icon) {
                 DestinationChatIcon -> R.drawable.msg_message
                 DestinationContactsIcon -> R.drawable.msg_contacts
                 Icons.Default.Call -> R.drawable.msg_calls
                 Icons.Default.Settings -> R.drawable.msg_settings
                 Icons.Default.AccountCircle -> R.drawable.msg_openprofile
                 Icons.Default.Search -> R.drawable.msg_search
+                Icons.Default.Edit -> R.drawable.msg_edit
+                Icons.Default.List -> R.drawable.tabs_news_24
                 else -> null
             }
-            original?.let { if (pack < 2) it else IconPackResolver.resolve(it) }
+            original?.let(IconPackResolver::resolve)
         }
     }
     // MIUIX 0.8.7 remembers a copy of its text styles without observing replacements.
@@ -414,11 +437,13 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     }
 }
 
-class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer, longPress: IntConsumer) {
+class StyleNavigation(context: Context, private val types: List<TabType>, private val account: Int,
+                      click: IntConsumer, longPress: IntConsumer) {
     private var selected by mutableIntStateOf(0)
     private var pressed by mutableIntStateOf(-1)
     private var widths by mutableStateOf(emptyList<Int>())
     private val badges = mutableStateMapOf<Int, String>()
+    private var avatars by mutableStateOf<Map<ImageVector, BackupImageView>>(emptyMap())
     private var touchHandler: View.OnTouchListener? = null
     private val compose = ComposeView(context).apply {
         setContent {
@@ -437,11 +462,23 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
                         }
                     }
                 }
-                if (InterfaceStyle.isMiuix()) {
-                    MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept,
-                        Color(Theme.getColor(Theme.key_glass_targetMainTabs)), pressed, Appearance.showMainTabsTitle)
-                } else if (InterfaceStyle.isMaterial()) {
-                    MaterialDestinationBar(entries, selected, badges, widths, Appearance.showMainTabsTitle, click::accept)
+                val avatarContent: @Composable (ImageVector, Modifier) -> Boolean = { icon, modifier ->
+                    val source = avatars[icon]
+                    if (source == null) false else {
+                        key(account, source) {
+                            AndroidView(factory = { NativeAvatarProjection(it, source) }, modifier = modifier,
+                                onReset = null, onRelease = { it.release() })
+                        }
+                        true
+                    }
+                }
+                CompositionLocalProvider(LocalDestinationContent provides avatarContent) {
+                    if (InterfaceStyle.isMiuix()) {
+                        MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept,
+                            Color(Theme.getColor(Theme.key_glass_targetMainTabs)), pressed, Appearance.showMainTabsTitle)
+                    } else if (InterfaceStyle.isMaterial()) {
+                        MaterialDestinationBar(entries, selected, badges, widths, Appearance.showMainTabsTitle, click::accept)
+                    }
                 }
             }
         }
@@ -461,7 +498,23 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
         }
     }.apply { addView(compose, FrameLayout.LayoutParams(-1, -1)) }
     fun setTouchHandler(handler: View.OnTouchListener) { touchHandler = handler }
+    fun syncAvatars(tabs: ViewGroup) {
+        val next = buildMap {
+            types.forEachIndexed { index, type ->
+                val source = (tabs.getChildAt(index) as? GlassTabView)?.backupImageView ?: return@forEachIndexed
+                val icon = when (type) {
+                    TabType.PROFILE -> Icons.Default.AccountCircle
+                    TabType.SETTINGS -> Icons.Default.Settings
+                    else -> return@forEachIndexed
+                }
+                source.imageReceiver.setCurrentAccount(account)
+                put(icon, source)
+            }
+        }
+        if (avatars != next) avatars = next
+    }
     fun syncSlots(tabs: ViewGroup) {
+        syncAvatars(tabs)
         if (widths.size == tabs.childCount && widths.indices.all { widths[it] == tabs.getChildAt(it).width }) return
         widths = List(tabs.childCount) { tabs.getChildAt(it).width }
     }
@@ -469,5 +522,43 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
     fun press(position: Int) { pressed = position }
     fun badge(position: Int, text: String?) {
         if (text == null) badges.remove(position) else badges[position] = text
+    }
+}
+
+/** Draw the already attached native avatar; keep its receiver, cache and lifecycle. */
+private class NativeAvatarProjection(context: Context, private val source: BackupImageView) : View(context) {
+    private val sourceLayout = OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> invalidate() }
+
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        val receiver = source.imageReceiver
+        // Image loads and animated avatars invalidate this visible projection. The
+        // original BackupImageView still owns receiver attachment and account updates.
+        receiver.setParentView(this)
+        source.addOnLayoutChangeListener(sourceLayout)
+    }
+
+    fun release() {
+        source.removeOnLayoutChangeListener(sourceLayout)
+        // A font/style recreation can attach the new projection before releasing
+        // the old one. Never restore another projection that may already be dead.
+        if (source.imageReceiver.parentView === this) source.imageReceiver.setParentView(source)
+    }
+
+    override fun onDetachedFromWindow() {
+        release()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        if (source.width <= 0 || source.height <= 0) return
+        val save = if (source.alpha < 1f) {
+            canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (source.alpha * 255).toInt())
+        } else canvas.save()
+        canvas.scale(width.toFloat() / source.width, height.toFloat() / source.height)
+        source.draw(canvas)
+        canvas.restoreToCount(save)
     }
 }

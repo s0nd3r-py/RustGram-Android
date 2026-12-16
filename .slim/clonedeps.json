@@ -1,0 +1,15 @@
+{
+  "version": "1.0.0",
+  "updatedAt": "2026-12-17T00:00:00Z",
+  "dependencies": [
+    {
+      "name": "miuix",
+      "resolvedVersion": "source-reference",
+      "repoUrl": "https://github.com/compose-miuix-ui/miuix.git",
+      "ref": "25f832fc0c85b7f3cb6b4a87a7201c513566c40d",
+      "path": ".slim/clonedeps/repos/compose-miuix-ui__miuix",
+      "packagePath": ".",
+      "reason": "Source reference for user-requested MIUIX component geometry, typography, colors, motion and behavior."
+    }
+  ]
+}

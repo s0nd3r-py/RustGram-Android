@@ -22,11 +22,14 @@ import com.google.gson.Gson;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.IOException;
+
+import me.s0nd3r.rustgram.features.RustChatEffectsConfig;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -38,6 +41,7 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 public class NewsAdsGram {
 
     public static boolean isEnabled() {
+        if (RustChatEffectsConfig.localPremium()) return false;
         if (TextUtils.isEmpty(AdsScreen.large_banner_in_news_id)) return false;
         if (CherrygramCoreConfig.isStandalonePremiumBuild()) {
             return false;
@@ -55,14 +59,21 @@ public class NewsAdsGram {
     }
 
     public static void load(int account, Utilities.Callback<AdsGramResponse.BannerData> callback) {
+        if (RustChatEffectsConfig.localPremium()) return;
+        final long generation = MessagesController.getLocalPremiumAdsGeneration();
         if (TextUtils.isEmpty(AdsScreen.large_banner_in_news_id)) {
             callback.run(null);
             return;
         }
-        AdsGramApi.fetchRealIp(ip -> AndroidUtilities.runOnUIThread(() -> request(account, ip, false, callback)));
+        AdsGramApi.fetchRealIp(ip -> AndroidUtilities.runOnUIThread(() -> request(account, ip, false, generation, callback)));
     }
 
-    private static void request(int account, String ip, boolean retryWithRu, Utilities.Callback<AdsGramResponse.BannerData> callback) {
+    private static boolean accepts(long generation) {
+        return !RustChatEffectsConfig.localPremium() && generation == MessagesController.getLocalPremiumAdsGeneration();
+    }
+
+    private static void request(int account, String ip, boolean retryWithRu, long generation, Utilities.Callback<AdsGramResponse.BannerData> callback) {
+        if (!accepts(generation)) return;
         UserConfig userConfig = UserConfig.getInstance(account);
         new AdsGramApi(ApplicationLoader.applicationContext).loadAd(
                 AdsScreen.large_banner_in_news_id,
@@ -76,7 +87,7 @@ public class NewsAdsGram {
                     @Override
                     public void onFailure(@NonNull Call call, @NonNull IOException e) {
                         CherrygramLogger.d("AdsGram", () -> "News onFailure" + (retryWithRu ? " (retry ru)" : "") + ": " + e);
-                        finish(account, ip, retryWithRu, null, callback);
+                        finish(account, ip, retryWithRu, null, generation, callback);
                     }
 
                     @Override
@@ -92,21 +103,18 @@ public class NewsAdsGram {
                         } catch (Exception e) {
                             CherrygramLogger.e(e);
                         }
-                        finish(account, ip, retryWithRu, banner, callback);
+                        finish(account, ip, retryWithRu, banner, generation, callback);
                     }
                 }
         );
     }
 
-    private static void finish(int account, String ip, boolean retryWithRu, AdsGramResponse.BannerData banner, Utilities.Callback<AdsGramResponse.BannerData> callback) {
+    private static void finish(int account, String ip, boolean retryWithRu, AdsGramResponse.BannerData banner, long generation, Utilities.Callback<AdsGramResponse.BannerData> callback) {
         AndroidUtilities.runOnUIThread(() -> {
+            if (!accepts(generation)) return;
             if (banner == null && !retryWithRu) {
-                request(account, ip, true, callback);
+                request(account, ip, true, generation, callback);
                 return;
-            }
-            if (banner != null) {
-                AdsGramCell.openTracking(banner.getTracking("render"));
-                CherrygramLogger.d("ADSgram", () -> "render request sent");
             }
             callback.run(banner);
         });

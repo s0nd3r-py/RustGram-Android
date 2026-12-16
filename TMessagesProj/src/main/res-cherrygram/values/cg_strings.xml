@@ -1005,7 +1005,7 @@
     <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
     <string name="RG_ChatEffects">Chat effects and Premium</string>
     <string name="RG_LocalPremium">Local Premium</string>
-    <string name="RG_LocalPremiumInfo">Hide ads in channels, bot chats, search and videos. Show a Premium star, set an emoji status and pin more than 10 chats in the main list.</string>
+    <string name="RG_LocalPremiumInfo">Hide built-in ads in channels, bot chats, search, the feed and videos. Show a Premium star, set an emoji status and pin more than 10 chats in the main list.</string>
     <string name="RG_LocalOnly">Only on this device</string>
     <string name="RG_LocalStatus">Local emoji status</string>
     <string name="RG_ClearLocalStatus">Reset local emoji status</string>
