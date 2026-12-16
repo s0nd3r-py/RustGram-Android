@@ -10,6 +10,8 @@ import subprocess
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--java-root', type=Path)
 parser.add_argument('--output', type=Path)
+parser.add_argument('--require-checkouts', action='store_true',
+                    help='also fail when a pinned submodule has no checkout of its own')
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[2]
 snapshot = json.loads(Path(__file__).with_name('widget-cohort.json').read_text())
@@ -20,13 +22,30 @@ aidl = 'TMessagesProj/src/main/aidl/org/telegram/utils/twidget'
 assets = 'TMessagesProj/src/main/assets/WidgetSandbox'
 def git(*argv):
     return subprocess.check_output(['git', '-C', str(root), *argv])
-report = {'upstream': ref, 'sha256': {}, 'errors': [], 'java_checked': bool(args.java_root)}
+report = {'upstream': ref, 'sha256': {}, 'pins': {}, 'errors': [], 'java_checked': bool(args.java_root)}
 def check(ok, message):
     if not ok:
         report['errors'].append(message)
 for path, oid in snapshot['pins'].items():
-    actual = subprocess.check_output(['git', '-C', str(root / path), 'rev-parse', 'HEAD']).decode().strip()
-    check(actual == oid, f'pin mismatch: {path}: {actual} != {oid}')
+    # Read the parent index even when the submodule is absent. git -C in an empty
+    # submodule directory otherwise walks upward and returns the application's HEAD.
+    entries = git('ls-files', '--stage', '--', path).decode().splitlines()
+    expected_entry = f'160000 {oid} 0\t{path}'
+    check(entries == [expected_entry], f'indexed gitlink mismatch: {path}: {entries} != {[expected_entry]}')
+    checkout = root / path
+    top = subprocess.run(['git', '-C', str(checkout), 'rev-parse', '--show-toplevel'],
+                         capture_output=True, text=True)
+    checked_out = top.returncode == 0 and Path(top.stdout.strip()).resolve() == checkout.resolve()
+    pin_report = {'expected': oid, 'index_entries': entries,
+                  'checkout': 'checked out' if checked_out else 'not checked out'}
+    report['pins'][path] = pin_report
+    if checked_out:
+        actual = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD']).decode().strip()
+        pin_report['checkout_head'] = actual
+        check(actual == oid, f'checkout pin mismatch: {path}: {actual} != {oid}')
+    else:
+        print(f'widget pin: {path}: not checked out; checking parent indexed gitlink only')
+        check(not args.require_checkouts, f'required submodule not checked out: {path}')
 for path, expected in snapshot['sha256'].items():
     report['sha256'][path] = expected
     if path.startswith(java + '/') and not args.java_root:
