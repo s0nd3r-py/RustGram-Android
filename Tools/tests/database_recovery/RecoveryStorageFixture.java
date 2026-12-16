@@ -14,6 +14,9 @@ class RecoveryStorageFixture {
     protected File shmCacheFile;
     protected int currentAccount;
     protected boolean databaseCreated;
+    protected String unreadIndexedBy = "", unreadTopicsIndexedBy = "";
+    // Optional index scheduling is exercised by upstream_117_storage.py.
+    protected void checkDeferredIndexes() {}
     protected Throwable lastError;
     protected int lastDateValue, lastSeqValue, lastPtsValue, lastQtsValue;
     protected int lastSecretVersion, secretG;
