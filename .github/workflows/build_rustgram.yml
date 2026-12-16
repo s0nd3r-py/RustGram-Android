@@ -561,7 +561,10 @@ jobs:
           bash TMessagesProj/jni/twidget/rust/oracle/build.sh
           export TWIDGET_RUST_ENCODE_ORACLE="$PWD/TMessagesProj/jni/twidget/rust/oracle/build/encode_oracle"
           cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/rust/Cargo.toml --locked --release
-          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/client/Cargo.toml --locked --release -p twidget_client -p twidget_filters -p twidget_gesture -p twidget_wire
+          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/client/Cargo.toml --locked --release
+          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/twidget/rust/crates/filters/Cargo.toml --locked --release
+          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/widget-sandbox/packages/rust/crates/gesture/Cargo.toml --locked --release
+          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/twidget/rust/crates/wire/Cargo.toml --locked --release
 
       - name: Restore ccache
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
