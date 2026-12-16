@@ -13,6 +13,7 @@ import android.app.Activity
 import android.content.SharedPreferences
 import org.telegram.messenger.AccountInstance
 import me.s0nd3r.rustgram.design.InterfaceStyle
+import me.s0nd3r.rustgram.core.RustFontController
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
@@ -33,14 +34,10 @@ object CherrygramAppearanceConfig {
 
     private val sharedPreferences: SharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
 
-    @Volatile
-    private var migratedAccount0 = false
-
     private fun activeAccountUid(): Long {
         val account = UserConfig.selectedAccount
         val uid = UserConfig.getInstance(account).getClientUserId()
-        if (uid > 0L && account == 0 && !migratedAccount0) {
-            migratedAccount0 = true
+        if (uid > 0L && account == 0) {
             migrateLegacyBannerKeysIfNeeded(uid)
         }
         return uid
@@ -51,10 +48,80 @@ object CherrygramAppearanceConfig {
         return if (uid > 0L) "${base}_u$uid" else base
     }
 
+    /** Capture once before queueing work; this view never consults selectedAccount. */
+    fun forOwnerUid(ownerUid: Long): OwnerPreferences {
+        require(ownerUid > 0L)
+        if (UserConfig.getInstance(0).getClientUserId() == ownerUid) {
+            migrateLegacyBannerKeysIfNeeded(ownerUid)
+        }
+        return OwnerPreferences(ownerUid)
+    }
+
+    class OwnerPreferences internal constructor(val ownerUid: Long) {
+        private fun scopedKey(base: String) = "${base}_u$ownerUid"
+
+        var cachedWorkerTokenUid: String
+            get() = sharedPreferences.getString(scopedKey("RG_WorkerTokUid_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerTokUid_v1"), v).apply()
+        var cachedWorkerSessionToken: String
+            get() = sharedPreferences.getString(scopedKey("RG_WorkerToken_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerToken_v1"), v).apply()
+        var profileBannerMode: Int
+            get() = sharedPreferences.getInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_AUTO)
+            set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerMode_v1"), v).apply()
+        var bannerGradientHex1: String
+            get() = sharedPreferences.getString(scopedKey("RG_BannerGrad1_v1"), "#2C6FB8") ?: "#2C6FB8"
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerGrad1_v1"), v).apply()
+        var bannerGradientHex2: String
+            get() = sharedPreferences.getString(scopedKey("RG_BannerGrad2_v1"), "#163B66") ?: "#163B66"
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerGrad2_v1"), v).apply()
+        var bannerPreviewB64: String
+            get() = sharedPreferences.getString(scopedKey("RG_BannerPreviewB64_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerPreviewB64_v1"), v).apply()
+        var bannerLocalCachePath: String
+            get() = sharedPreferences.getString(scopedKey("RG_BannerLocalPath_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerLocalPath_v1"), v).apply()
+        var bannerImageVersion: String
+            get() = sharedPreferences.getString(scopedKey("RG_BannerImageVer_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerImageVer_v1"), v).apply()
+        var bannerScale: Float
+            get() = sharedPreferences.getFloat(scopedKey("RG_BannerScale_v1"), 1.0f)
+            set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerScale_v1"), v).apply()
+        var bannerOffsetX: Float
+            get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetX_v1"), 0.0f)
+            set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetX_v1"), v).apply()
+        var bannerOffsetY: Float
+            get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
+            set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetY_v1"), v).apply()
+    }
+
+    @Synchronized
     private fun migrateLegacyBannerKeysIfNeeded(uid: Long) {
+        // The unscoped legacy set belongs to one historical account, not every
+        // future occupant of slot 0. Persist the claim together with the copy.
+        val ownerKey = "RG_LegacyBannerOwnerUid_v1"
+        val editor = sharedPreferences.edit()
+        val ownerUid = if (sharedPreferences.contains(ownerKey)) {
+            sharedPreferences.getLong(ownerKey, -1L)
+        } else {
+            val historicalOwners = sharedPreferences.all.asSequence()
+                .filter { (key, value) -> key.startsWith("RG_AcctScopedMigrated_v1_u") && value == true }
+                .mapNotNull { (key, _) -> key.removePrefix("RG_AcctScopedMigrated_v1_u").toLongOrNull()?.takeIf { it > 0L } }
+                .toSet()
+            val inferredOwner = when (historicalOwners.size) {
+                0 -> uid
+                1 -> historicalOwners.first()
+                else -> -1L // Ambiguous history: retain legacy bytes without copying.
+            }
+            editor.putLong(ownerKey, inferredOwner)
+            inferredOwner
+        }
         val flag = "RG_AcctScopedMigrated_v1_u$uid"
-        if (sharedPreferences.getBoolean(flag, false)) return
-        val editor = sharedPreferences.edit().putBoolean(flag, true)
+        if (ownerUid != uid || sharedPreferences.getBoolean(flag, false)) {
+            editor.apply()
+            return
+        }
+        editor.putBoolean(flag, true)
         val keys = arrayOf(
             "RG_WorkerTokUid_v1", "RG_WorkerToken_v1",
             "RG_BannerMode_v1", "RG_BannerGrad1_v1", "RG_BannerGrad2_v1",
@@ -82,10 +149,9 @@ object CherrygramAppearanceConfig {
     }
 
     /** Header start */
-    private var savedCenterTitle by sharedPreferences.boolean("AP_CenterTitle", true)
     var centerTitle: Boolean
-        get() = !InterfaceStyle.isMiuix() && savedCenterTitle
-        set(value) { savedCenterTitle = value }
+        get() = sharedPreferences.getBoolean("AP_CenterTitle", !InterfaceStyle.isModern())
+        set(value) = sharedPreferences.edit().putBoolean("AP_CenterTitle", value).apply()
     var hideSearchFiled by sharedPreferences.boolean("AP_HideSearchField", true)
     var drawSnowInActionBar by sharedPreferences.boolean("AP_DrawSnowInActionBar_v2", true)
     /** Header finish */
@@ -119,30 +185,20 @@ object CherrygramAppearanceConfig {
         }
     }
 
-    private var savedSwitchStyle by sharedPreferences.boolean("AP_OneUI_SwitchStyle_v2", false)
     var oneUI_SwitchStyle: Boolean
-        get() = when (InterfaceStyle.current()) {
-            UI_STYLE_MIUIX -> true
-            UI_STYLE_MATERIAL3 -> false
-            else -> savedSwitchStyle
-        }
-        set(value) { savedSwitchStyle = value }
-    private var savedDisableDividers by sharedPreferences.boolean("AP_DisableDividers_v2", false)
+        get() = sharedPreferences.getBoolean("AP_OneUI_SwitchStyle_v2", InterfaceStyle.isMiuix())
+        set(value) = sharedPreferences.edit().putBoolean("AP_OneUI_SwitchStyle_v2", value).apply()
     var disableDividers: Boolean
-        get() = when (InterfaceStyle.current()) {
-            UI_STYLE_MIUIX -> true
-            UI_STYLE_MATERIAL3 -> false
-            else -> savedDisableDividers
-        }
-        set(value) { savedDisableDividers = value }
+        get() = sharedPreferences.getBoolean("AP_DisableDividers_v2", InterfaceStyle.isMiuix())
+        set(value) = sharedPreferences.edit().putBoolean("AP_DisableDividers_v2", value).apply()
 
     const val GLARE_EFFECTS_DISABLE = 0
     const val GLARE_EFFECTS_DEFAULT = 1
     const val GLARE_EFFECTS_STROKE = 2
-    private var savedGlareEffectsType by sharedPreferences.int("AP_GlareEffect", GLARE_EFFECTS_DEFAULT)
     var glareEffectsType: Int
-        get() = if (InterfaceStyle.isModern()) GLARE_EFFECTS_DISABLE else savedGlareEffectsType
-        set(value) { savedGlareEffectsType = value }
+        get() = sharedPreferences.getInt("AP_GlareEffect",
+            if (InterfaceStyle.isModern()) GLARE_EFFECTS_DISABLE else GLARE_EFFECTS_DEFAULT)
+        set(value) = sharedPreferences.edit().putInt("AP_GlareEffect", value).apply()
 
     const val UI_STYLE_DEFAULT = 0
     const val UI_STYLE_MIUIX = 1
@@ -171,7 +227,10 @@ object CherrygramAppearanceConfig {
         sharedPreferences.edit().putString("RG_Palette_v1_$style", id)
             .putInt("RG_PaletteAccent_v1_$style", accent).apply()
     }
-    var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
+    var customFont: Int
+        get() = sharedPreferences.getInt("RG_CustomFont_v2",
+            if (InterfaceStyle.isModern()) RustFontController.FONT_DEFAULT else RustFontController.FONT_UNBOUNDED)
+        set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v2", value).apply()
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
     var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
     var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
