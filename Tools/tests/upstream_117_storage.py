@@ -62,7 +62,7 @@ def sources(root):
         import org.telegram.SQLite.*;
         public class Migration117 {
             public static int migrate(SQLiteDatabase database,int version)throws Exception {
-    ''' + steps + 'return version;\n}\n' + method(migration, 'executeTimed') + '\n}\n')
+    ''' + steps + 'return version;\n}\n' + method(migration, 'executeTimed') + '\n' + method(migration, 'executeMigrationStatement') + '\n}\n')
     doubles = {
         'me/s0nd3r/rustgram/core/RustEventDispatcher.java': '''
             package me.s0nd3r.rustgram.core;

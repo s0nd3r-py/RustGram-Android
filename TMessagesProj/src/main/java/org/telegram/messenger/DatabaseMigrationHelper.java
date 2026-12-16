@@ -5,6 +5,7 @@ import android.system.OsConstants;
 
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.SQLite.SQLiteDatabase;
+import org.telegram.SQLite.SQLiteException;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
@@ -1723,43 +1724,56 @@ public class DatabaseMigrationHelper {
             version = 181;
         }
         if (version == 181) {
-            database.executeFast("CREATE TABLE IF NOT EXISTS onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 182").stepThis().dispose();
+            executeMigrationStatement(database, "CREATE TABLE IF NOT EXISTS onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));");
+            executeMigrationStatement(database, "PRAGMA user_version = 182");
             version = 182;
         }
         if (version == 182) {
             // Only what is quick on any database is created here. Everything that needs a pass over the messages or
             // media tables is built later, in the background: see MessagesStorage.DEFERRED_INDEXES.
             executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_pinned_date_idx_dialogs ON dialogs(folder_id, pinned, date);");
-            database.executeFast("PRAGMA user_version = 183").stepThis().dispose();
+            executeMigrationStatement(database, "PRAGMA user_version = 183");
             version = 183;
         }
         if (version == 183) {
             executeTimed(database, "CREATE INDEX IF NOT EXISTS stickersets2_short_name ON stickersets2(short_name);");
-            database.executeFast("PRAGMA user_version = 184").stepThis().dispose();
+            executeMigrationStatement(database, "PRAGMA user_version = 184");
             version = 184;
         }
         if (version == 184) {
-            database.executeFast("CREATE TABLE IF NOT EXISTS news_feed_messages(feed_type INTEGER, pos INTEGER, uid INTEGER, mid INTEGER, date INTEGER, data BLOB, PRIMARY KEY(feed_type, pos));").stepThis().dispose();
-            database.executeFast("CREATE TABLE IF NOT EXISTS news_feed_state(feed_type INTEGER PRIMARY KEY, offset_pos BLOB, read_pos BLOB, updated_at INTEGER);").stepThis().dispose();
-            database.executeFast("PRAGMA user_version = 185").stepThis().dispose();
+            executeMigrationStatement(database, "CREATE TABLE IF NOT EXISTS news_feed_messages(feed_type INTEGER, pos INTEGER, uid INTEGER, mid INTEGER, date INTEGER, data BLOB, PRIMARY KEY(feed_type, pos));");
+            executeMigrationStatement(database, "CREATE TABLE IF NOT EXISTS news_feed_state(feed_type INTEGER PRIMARY KEY, offset_pos BLOB, read_pos BLOB, updated_at INTEGER);");
+            executeMigrationStatement(database, "PRAGMA user_version = 185");
             version = 185;
         }
         if (version == 185) {
             executeTimed(database, "CREATE TABLE IF NOT EXISTS dialog_filter_cache(filter_id INTEGER, did INTEGER, date INTEGER, PRIMARY KEY(filter_id, did));");
             executeTimed(database, "CREATE INDEX IF NOT EXISTS dialog_filter_cache_idx ON dialog_filter_cache(filter_id, date DESC);");
             executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_users_date_idx_dialogs ON dialogs(folder_id, date DESC) WHERE did > 0;");
-            database.executeFast("PRAGMA user_version = 186").stepThis().dispose();
+            executeMigrationStatement(database, "PRAGMA user_version = 186");
             version = 186;
         }
 
         return version;
     }
 
+    // The Rust SQLite bridge reports BUSY as a negative step result.
+    // Never advance a new migration version after an unexecuted statement.
+    private static void executeMigrationStatement(SQLiteDatabase database, String sql) throws SQLiteException {
+        SQLitePreparedStatement statement = database.executeFast(sql);
+        try {
+            if (statement.step() < 0) {
+                throw new SQLiteException("database migration statement busy");
+            }
+        } finally {
+            statement.dispose();
+        }
+    }
+
     // Runs one migration statement and logs how long it took, to see on testers' devices where the time goes.
     private static void executeTimed(SQLiteDatabase database, String sql) throws Exception {
         final long start = System.currentTimeMillis();
-        database.executeFast(sql).stepThis().dispose();
+        executeMigrationStatement(database, sql);
         FileLog.d("db migration: " + (System.currentTimeMillis() - start) + "ms " + sql);
     }
 

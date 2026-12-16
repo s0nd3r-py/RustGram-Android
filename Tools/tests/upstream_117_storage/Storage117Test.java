@@ -47,13 +47,42 @@ public class Storage117Test {
         }
     }
     static class FaultDb extends SQLiteDatabase{
-        String negative;boolean failCommit;
+        String negative;boolean failCommit;boolean negativeDisposed;
         FaultDb()throws Exception{super(":memory:");}
         @Override public SQLitePreparedStatement executeFast(String text)throws SQLiteException{
-            if(negative!=null&&text.startsWith(negative))return new SQLitePreparedStatement(this,text){@Override public int step(){return -1;}};
+            if(negative!=null&&text.startsWith(negative))return new SQLitePreparedStatement(this,text){
+                @Override public int step(){return -1;}
+                @Override public void dispose(){super.dispose();negativeDisposed=true;}
+            };
             return super.executeFast(text);
         }
         @Override public void commitTransaction(){if(failCommit)throw new IllegalStateException("commit fault");super.commitTransaction();}
+    }
+    static void migrationFailures()throws Exception{
+        String[][] faults={
+            {"181","CREATE TABLE IF NOT EXISTS onchain_offer_intents"},{"181","PRAGMA user_version = 182"},
+            {"182","CREATE INDEX IF NOT EXISTS folder_pinned_date_idx_dialogs"},{"182","PRAGMA user_version = 183"},
+            {"183","CREATE INDEX IF NOT EXISTS stickersets2_short_name"},{"183","PRAGMA user_version = 184"},
+            {"184","CREATE TABLE IF NOT EXISTS news_feed_messages"},{"184","CREATE TABLE IF NOT EXISTS news_feed_state"},
+            {"184","PRAGMA user_version = 185"},
+            {"185","CREATE TABLE IF NOT EXISTS dialog_filter_cache"},{"185","CREATE INDEX IF NOT EXISTS dialog_filter_cache_idx"},
+            {"185","CREATE INDEX IF NOT EXISTS folder_users_date_idx_dialogs"},{"185","PRAGMA user_version = 186"}
+        };
+        for(String[] fault:faults){
+            FaultDb db=new FaultDb();
+            sql(db,"CREATE TABLE dialogs(did INTEGER PRIMARY KEY,folder_id INTEGER,pinned INTEGER,date INTEGER)");
+            sql(db,"CREATE TABLE stickersets2(id INTEGER PRIMARY KEY,short_name TEXT,data BLOB)");
+            sql(db,"PRAGMA user_version=181");db.negative=fault[1];
+            try{Migration117.migrate(db,181);throw new AssertionError("negative migration accepted: "+fault[1]);}
+            catch(SQLiteException expected){}
+            int stopped=db.executeInt("PRAGMA user_version");
+            check(stopped==Integer.parseInt(fault[0]),"no false version advance: "+fault[1]);
+            check(db.negativeDisposed,"negative migration statement disposed");
+            db.negative=null;
+            check(Migration117.migrate(db,stopped)==186&&db.executeInt("PRAGMA user_version")==186,"migration retry");
+            check(db.executeInt("SELECT count(*) FROM sqlite_master WHERE name IN('onchain_offer_intents','folder_pinned_date_idx_dialogs','stickersets2_short_name','news_feed_messages','news_feed_state','dialog_filter_cache','dialog_filter_cache_idx','folder_users_date_idx_dialogs')")==8,"retry schema closure");
+            db.close();System.out.println("PASS negative migration no advance/disposal/retry "+fault[1]);
+        }
     }
     static MessagesStorage storage(FaultDb db)throws Exception{
         RustEventDispatcher.generation=1;AndroidUtilities.ui.clear();
@@ -137,6 +166,6 @@ public class Storage117Test {
     public static void main(String[] args)throws Exception{
         System.load(args[0]);Method register=NativeBufferOwnershipTest.class.getDeclaredMethod("register");register.setAccessible(true);
         check((boolean)register.invoke(null),"buffer JNI registration");
-        migrations();feedFailures();indexes(new File(args[1]));
+        migrations();migrationFailures();feedFailures();indexes(new File(args[1]));
     }
 }
