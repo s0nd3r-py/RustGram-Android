@@ -186,7 +186,8 @@ add_library(${NATIVE_LIB} SHARED
 
 # HTML widgets are libtwidget.so, apart from the client library: the isolated engine process loads only it
 # (WidgetEngineService), the client never does. What the client needs of the same code (the gesture policy, the CPU
-# filter pass; no widget code reaches either) is compiled into the client library (twidget_client_sources).
+# filter pass; no widget code reaches either) is Rust in the standalone libtwidget_client.a archive,
+# attached only to the client library (twidget_client_sources).
 include(twidget/twidget.cmake)
 add_library(twidget SHARED twidget/twidget-onload.cpp twidget/twidget-seccomp.cpp)
 twidget_target_sources(twidget)

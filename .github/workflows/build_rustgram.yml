@@ -458,11 +458,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: prebuilt-ndk/${{ matrix.abi }}
-          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', '.github/workflows/build_rustgram.yml') }}-${{ steps.native-tree.outputs.digest }}
+          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-rust1.99.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', 'TMessagesProj/src/main/assets/WidgetSandbox/**', 'Tools/ci/verify_widget*.py', 'Tools/ci/widget-cohort.json', '.github/workflows/build_rustgram.yml') }}-${{ steps.native-tree.outputs.digest }}
 
       - name: Init submodules on NDK cache miss
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
-        run: git submodule update --init --recursive --depth 1
+        run: |
+          # Widget pins need their source trees only; nested Nova/test262 and QuickJS are unused.
+          while IFS= read -r path; do
+            case "$path" in
+              TMessagesProj/jni/twidget/*) git submodule update --init --depth 1 -- "$path" ;;
+              *) git submodule update --init --recursive --depth 1 -- "$path" ;;
+            esac
+          done < <(git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | cut -d ' ' -f2-)
 
       - name: Download rebuilt wallet archive and matching bindings
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -514,6 +521,31 @@ jobs:
             echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/27.2.12479018"
           } >> "${GITHUB_ENV}"
           mkdir -p /tmp/ccache
+
+      - name: Provision exact widget Rust toolchain
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache widget archives and host tests
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: TMessagesProj/jni/twidget/rust/target
+          key: ${{ runner.os }}-widgets-rust1.99.1-ndk27.2.12479018-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/twidget/**', 'TMessagesProj/jni/prebuild/build_twidget_rust.sh', 'TMessagesProj/jni/prebuild/common.sh', 'TMessagesProj/src/main/assets/WidgetSandbox/**', '.gitmodules') }}-${{ steps.native-tree.outputs.digest }}
+
+      - name: Build pinned widget engine and standalone client
+        if: steps.ndk-so-cache.outputs.cache-hit != 'true'
+        env:
+          ABIS: ${{ matrix.abi }}
+          API: "24"
+        run: |
+          python3 Tools/ci/verify_widget_cohort.py --java-root "$PWD" --output widget-source-contract.json
+          bash TMessagesProj/jni/prebuild/build_twidget_rust.sh
+          bash TMessagesProj/jni/twidget/rust/oracle/build.sh
+          export TWIDGET_RUST_ENCODE_ORACLE="$PWD/TMessagesProj/jni/twidget/rust/oracle/build/encode_oracle"
+          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/rust/Cargo.toml --locked --release
+          cargo +1.99.1 test --manifest-path TMessagesProj/jni/twidget/client/Cargo.toml --locked --release -p twidget_client -p twidget_filters -p twidget_gesture -p twidget_wire
 
       - name: Restore ccache
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -578,7 +610,12 @@ jobs:
           git rev-parse HEAD:TMessagesProj/jni/third_party/wamr > "$out/wamr/SOURCE_REVISION"
           git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1 > "$out/wamr/NATIVE_TREE_SHA256"
           sha256sum TMessagesProj/jni/prebuild/build_wamr.sh TMessagesProj/jni/prebuild/common.sh > "$out/wamr/SOURCE_SHA256SUMS"
-          (cd "$out" && sha256sum ./*.so wamr/* > SHA256SUMS)
+          mkdir -p "$out/widgets"
+          cp widget-source-contract.json "$out/widgets/"
+          cp TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libtwidget*.a.provenance.txt "$out/widgets/"
+          cp TMessagesProj/jni/prebuild/lib/${{ matrix.abi }}/libtwidget_client.a.symbols.json "$out/widgets/"
+          cp TMessagesProj/jni/prebuild/include/twidget_rust/COMMITS "$out/widgets/"
+          (cd "$out" && sha256sum ./*.so wamr/* widgets/* > SHA256SUMS)
 
       - name: Verify prebuilt NDK outputs and WAMR provenance
         env:
@@ -587,6 +624,7 @@ jobs:
           out="prebuilt-ndk/$ABI"
           test -s "$out/libtmessages.49.so"
           test -s "$out/libtwidget.so"
+          test -s "$out/widgets/COMMITS"
           (cd "$out" && sha256sum --check --strict SHA256SUMS)
           sha256sum --check --strict "$out/wamr/SOURCE_SHA256SUMS"
           test "$(cat "$out/wamr/SOURCE_REVISION")" = "$(git rev-parse HEAD:TMessagesProj/jni/third_party/wamr)"
@@ -608,6 +646,7 @@ jobs:
           path: |
             prebuilt-ndk/${{ matrix.abi }}/SHA256SUMS
             prebuilt-ndk/${{ matrix.abi }}/wamr/
+            prebuilt-ndk/${{ matrix.abi }}/widgets/
           if-no-files-found: error
           retention-days: 1
 
