@@ -11,16 +11,23 @@ package org.telegram.ui.Components;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.os.Build;
+import android.os.SystemClock;
 import android.view.View;
 
 import androidx.core.graphics.ColorUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 
@@ -44,12 +51,13 @@ public class SnowflakesEffect {
     Bitmap particleBitmap;
 
     private long lastAnimationTime;
-    private boolean scrollPaused;
+    private boolean paused;
+    private float rainSpawnCredit = 1f;
 
-    public void setScrollPaused(boolean paused) {
-        if (this.scrollPaused != paused) {
-            this.scrollPaused = paused;
-            this.lastAnimationTime = System.currentTimeMillis();
+    public void setPaused(boolean paused) {
+        if (this.paused != paused) {
+            this.paused = paused;
+            this.lastAnimationTime = 0;
         }
     }
 
@@ -69,7 +77,7 @@ public class SnowflakesEffect {
 
         public void draw(Canvas canvas) {
             int pColor = palette[colorIdx % palette.length];
-            final float effAlpha = Math.max(0f, Math.min(1f, alpha * (viewType == 0 ? 0.78f : 0.86f)));
+            final float effAlpha = Math.max(0f, Math.min(1f, alpha * getOpacityCap()));
             switch (type) {
                 case 0: {
                     if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
@@ -85,7 +93,7 @@ public class SnowflakesEffect {
                     if (particleBitmap == null) {
                         particleBitmap = createParticlesBitmap(false, particleStyle);
                     }
-                    bitmapPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(pColor, android.graphics.PorterDuff.Mode.SRC_IN));
+                    bitmapPaint.setColorFilter(paletteFilters[colorIdx % palette.length]);
                     bitmapPaint.setAlpha((int) (255 * effAlpha));
                     final float drawScale = scale * getStyleSizeScale(particleStyle, viewType);
                     canvas.save();
@@ -99,11 +107,12 @@ public class SnowflakesEffect {
         }
     }
 
-    private final ArrayList<Particle> particles = new ArrayList<>();
-    private final ArrayList<Particle> freeParticles = new ArrayList<>();
+    private final ArrayList<Particle> particles = new ArrayList<>(40);
+    private final ArrayList<Particle> freeParticles = new ArrayList<>(40);
 
     private int color;
     private final int[] palette = new int[] { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+    private final PorterDuffColorFilter[] paletteFilters = new PorterDuffColorFilter[3];
 
     public SnowflakesEffect(int viewType) {
         this.viewType = viewType;
@@ -129,7 +138,7 @@ public class SnowflakesEffect {
 
         updateColors();
 
-        for (int a = 0; a < 20; a++) {
+        for (int a = 0; a < maxCount; a++) {
             freeParticles.add(new Particle());
         }
     }
@@ -142,6 +151,7 @@ public class SnowflakesEffect {
                 freeParticles.add(particles.get(a));
             }
             particles.clear();
+            rainSpawnCredit = 1f;
             if (particleBitmap != null) {
                 particleBitmap.recycle();
                 particleBitmap = null;
@@ -201,13 +211,13 @@ public class SnowflakesEffect {
                     break;
                 case CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN:
                     if (isLightSurface) {
-                        palette[0] = 0xFF3E7BC4;
-                        palette[1] = 0xFF285C9E;
-                        palette[2] = 0xFF5D9CE0;
+                        palette[0] = 0xFF668394;
+                        palette[1] = 0xFF587586;
+                        palette[2] = 0xFF7893A1;
                     } else {
-                        palette[0] = 0xFF9CD1FF;
-                        palette[1] = 0xFF6FB3F2;
-                        palette[2] = 0xFFBDE2FF;
+                        palette[0] = 0xFFB0C6D2;
+                        palette[1] = 0xFF9EB8C8;
+                        palette[2] = 0xFFC2D3DC;
                     }
                     break;
                 case CherrygramAppearanceConfig.PARTICLE_STYLE_STARS:
@@ -244,6 +254,9 @@ public class SnowflakesEffect {
             this.color = resolvedColor;
             particlePaint.setColor(resolvedColor);
             particleThinPaint.setColor(resolvedColor);
+            for (int i = 0; i < palette.length; i++) {
+                paletteFilters[i] = new PorterDuffColorFilter(palette[i], PorterDuff.Mode.SRC_IN);
+            }
         }
     }
 
@@ -260,7 +273,11 @@ public class SnowflakesEffect {
                 count--;
                 continue;
             }
-            if (viewType == 0) {
+            if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
+                // Brief edge fades keep drops visible while they cross the viewport.
+                particle.alpha = Math.min(1f, Math.min(particle.currentTime / 120f,
+                        (particle.lifeTime - particle.currentTime) / 180f));
+            } else if (viewType == 0) {
                 if (particle.currentTime < 200.0f) {
                     particle.alpha = AndroidUtilities.accelerateInterpolator.getInterpolation(particle.currentTime / 200.0f);
                 } else {
@@ -296,22 +313,35 @@ public class SnowflakesEffect {
             return viewType == 0 ? 0.40f : 0.48f;
         }
         if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
-            return viewType == 0 ? 0.44f : 0.52f;
+            return viewType == 0 ? 0.72f : 0.85f;
         }
         return viewType == 0 ? 0.42f : 0.50f;
     }
 
+    private float getOpacityCap() {
+        return particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN
+                ? (viewType == 0 ? 0.48f : 0.58f) : (viewType == 0 ? 0.78f : 0.86f);
+    }
+
     public void onDraw(View parent, Canvas canvas) {
-        if (parent == null || canvas == null || !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)) {
+        if (parent == null || canvas == null || paused || ApplicationLoader.mainInterfacePaused || !parent.isShown()
+                || parent.getWindowVisibility() != View.VISIBLE
+                || !LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)
+                || !SharedConfig.animationsEnabled()
+                || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
+            lastAnimationTime = 0;
             return;
         }
         updateColors(); // cheap (cached), follows theme switches: owners never call it
+        final long newTime = SystemClock.elapsedRealtime();
+        final long dt = lastAnimationTime == 0 ? 0 : Math.max(0, Math.min(32, newTime - lastAnimationTime));
+        lastAnimationTime = newTime;
 
         if (batchParticlesBuffer != null) {
             final int count = Math.min(maxCount, particles.size());
             final int texSize = dp(TEXTURE_SIZE_DP);
             final float sizeScale = getStyleSizeScale(particleStyle, viewType);
-            final float opacityCap = viewType == 0 ? 0.78f : 0.86f;
+            final float opacityCap = getOpacityCap();
 
             for (int a = 0; a < count; a++) {
                 Particle particle = particles.get(a);
@@ -338,15 +368,17 @@ public class SnowflakesEffect {
             }
         }
 
-        if (scrollPaused) {
-            lastAnimationTime = System.currentTimeMillis();
-            return;
-        }
-
+        final boolean rain = particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN;
         int createPerFrame = viewType == 0 ? 1 : 2;
+        if (rain) {
+            // Time-based emission avoids denser rain on high refresh rate displays.
+            rainSpawnCredit = Math.min(2f, rainSpawnCredit + dt * (viewType == 0 ? 0.006f : 0.018f));
+            createPerFrame = (int) rainSpawnCredit;
+            rainSpawnCredit -= createPerFrame;
+        }
         if (particles.size() < maxCount) {
             for (int i = 0; i < createPerFrame; i++) {
-                if (particles.size() < maxCount && Utilities.random.nextFloat() > 0.7f) {
+                if (particles.size() < maxCount && (rain || Utilities.random.nextFloat() > 0.7f)) {
                     int statusBarHeight = AndroidUtilities.statusBarHeight;
                     float cx = Utilities.random.nextFloat() * parent.getMeasuredWidth();
                     float cy;
@@ -358,7 +390,7 @@ public class SnowflakesEffect {
 
                     final int angle;
                     if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
-                        angle = Utilities.random.nextInt(8) + 72;
+                        angle = 80;
                     } else {
                         angle = Utilities.random.nextInt(40) - 20 + 90;
                     }
@@ -381,13 +413,15 @@ public class SnowflakesEffect {
                     newParticle.currentTime = 0;
                     newParticle.swayPhase = Utilities.random.nextFloat() * 6.28318f;
 
-                    newParticle.scale = 0.55f + Utilities.random.nextFloat() * 0.75f;
+                    newParticle.scale = rain ? 0.8f + Utilities.random.nextFloat() * 0.35f
+                            : 0.55f + Utilities.random.nextFloat() * 0.75f;
                     newParticle.type = Utilities.random.nextInt(2);
                     newParticle.colorIdx = Utilities.random.nextInt(3);
 
                     if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
-                        newParticle.lifeTime = viewType == 0 ? (1100 + Utilities.random.nextInt(300)) : (1800 + Utilities.random.nextInt(900));
-                        newParticle.velocity = 60.0f + Utilities.random.nextFloat() * 24.0f;
+                        newParticle.velocity = dpf2(100f + 40f * (newParticle.scale - 0.8f) / 0.35f);
+                        newParticle.lifeTime = Math.max(300f,
+                                (parent.getMeasuredHeight() - cy + dp(24)) * 500f / (vy * newParticle.velocity));
                     } else {
                         if (viewType == 0) {
                             newParticle.lifeTime = 2000 + Utilities.random.nextInt(100);
@@ -401,10 +435,7 @@ public class SnowflakesEffect {
             }
         }
 
-        long newTime = System.currentTimeMillis();
-        long dt = Math.min(17, newTime - lastAnimationTime);
         updateParticles(dt);
-        lastAnimationTime = newTime;
         parent.postInvalidateOnAnimation();
     }
 
@@ -439,14 +470,13 @@ public class SnowflakesEffect {
             rainPaint.setStrokeCap(Paint.Cap.ROUND);
             rainPaint.setStyle(Paint.Style.STROKE);
             rainPaint.setShader(new android.graphics.LinearGradient(
-                    0f, y - texSize * 0.34f, 0f, y + texSize * 0.34f,
-                    0x10FFFFFF, 0xE8FFFFFF, android.graphics.Shader.TileMode.CLAMP
+                    0f, y - texSize * 0.38f, 0f, y + texSize * 0.38f,
+                    0x00FFFFFF, 0xD8FFFFFF, android.graphics.Shader.TileMode.CLAMP
             ));
-            rainPaint.setStrokeWidth(dpf2(1.4f));
-            bitmapCanvas.drawLine(x + dpf2(1.6f), y - texSize * 0.34f, x - dpf2(1.6f), y + texSize * 0.34f, rainPaint);
+            rainPaint.setStrokeWidth(dpf2(1.0f));
+            bitmapCanvas.drawLine(x - texSize * 0.067f, y - texSize * 0.38f, x + texSize * 0.067f, y + texSize * 0.38f, rainPaint);
             if (useFull) {
-                rainPaint.setStrokeWidth(dpf2(1.0f));
-                bitmapCanvas.drawLine(x2 + dpf2(1.1f), y - texSize * 0.28f, x2 - dpf2(1.1f), y + texSize * 0.28f, rainPaint);
+                bitmapCanvas.drawLine(x2 - texSize * 0.067f, y - texSize * 0.38f, x2 + texSize * 0.067f, y + texSize * 0.38f, rainPaint);
             }
             return particleBitmap;
         } else if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_STARS) {

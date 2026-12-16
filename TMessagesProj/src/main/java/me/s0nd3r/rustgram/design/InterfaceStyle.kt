@@ -11,6 +11,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import me.s0nd3r.rustgram.core.RustFontController
 import androidx.compose.ui.platform.ComposeView
@@ -29,6 +30,7 @@ import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig as Appearance
 import uz.unnarsx.cherrygram.core.ui.mainTabs.MainTabsManager.TabType
+import uz.unnarsx.cherrygram.core.icons.IconPackResolver
 import java.util.function.IntConsumer
 
 object InterfaceStyle {
@@ -167,7 +169,36 @@ object InterfaceStyle {
         if (scheme != null) {
             applyMaterialRoles(colors, scheme, dark, colors.get(Theme.key_chat_inBubble, scheme.surfaceContainer.toArgb()))
         }
+        if (isMiuix()) applyMiuixChrome(colors, dark)
         palette = Palette(dark, true, scheme)
+    }
+
+    // Glass still owns capture and compositing. Give its tint and the opaque fallback
+    // their own surface, so stationary controls remain visible over an empty canvas.
+    private fun applyMiuixChrome(colors: SparseIntArray, dark: Boolean) {
+        val canvas = colors.get(Theme.key_windowBackgroundGray, if (dark) 0xff000000.toInt() else 0xfff7f7f7.toInt())
+        val ink = colors.get(Theme.key_windowBackgroundWhiteBlackText, if (dark) -1 else 0xff000000.toInt())
+        val preferred = colors.get(Theme.key_glass_targetMainTabs, canvas)
+        val chrome = if (ColorUtils.calculateContrast(preferred, canvas) >= 1.12) preferred else {
+            var fill = canvas
+            for (step in 1..12) {
+                fill = ColorUtils.blendARGB(canvas, ink, step / 100f)
+                if (ColorUtils.calculateContrast(fill, canvas) >= 1.12) break
+            }
+            fill
+        }
+        for (key in intArrayOf(Theme.key_actionBarDefault, Theme.key_actionBarDefaultArchived,
+            Theme.key_glass_targetMainTopPanel, Theme.key_glass_targetMainTabs,
+            Theme.key_chat_topPanelBackground, Theme.key_chat_messagePanelBackground)) {
+            colors.put(key, chrome)
+        }
+        for (key in intArrayOf(Theme.key_actionBarDefaultTitle, Theme.key_actionBarDefaultSubtitle,
+            Theme.key_actionBarDefaultIcon, Theme.key_actionBarDefaultSearch, Theme.key_actionBarDefaultSearchPlaceholder,
+            Theme.key_actionBarDefaultArchivedTitle, Theme.key_actionBarDefaultArchivedIcon,
+            Theme.key_chat_messagePanelText, Theme.key_chat_messagePanelHint, Theme.key_chat_messagePanelIcons,
+            Theme.key_chat_topPanelTitle, Theme.key_chat_topPanelMessage, Theme.key_chat_topPanelClose)) {
+            colors.put(key, Color(colors.get(key, ink)).readableOn(Color(chrome)).toArgb())
+        }
     }
 
     private fun applyMaterialRoles(colors: SparseIntArray, scheme: ColorScheme, dark: Boolean, incoming: Int) {
@@ -306,6 +337,7 @@ object InterfaceStyle {
                 put(inverse, Theme.key_checkboxCheck, Theme.key_chats_actionIcon, Theme.key_chats_unreadCounterText)
             }
         }
+        if (isMiuix()) applyMiuixChrome(colors, dark)
         palette = Palette(dark, roles != null || accent != 0, scheme, if (isMiuix()) mi else null)
     }
 
@@ -349,11 +381,41 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     val primary = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText)) else null
     val surface = if (custom) Color(Theme.getColor(Theme.key_windowBackgroundWhite)) else null
     val scheme = InterfaceStyle.composeColors(dark)
-    val family = if (style == Appearance.UI_STYLE_MATERIAL3) {
-        remember(InterfaceStyle.revision) { RustFontController.getRegularTypefaceOrNull()?.let { FontFamily(it) } }
+    val font = Appearance.customFont
+    val family = if (InterfaceStyle.isModern()) {
+        remember(font, InterfaceStyle.revision) { RustFontController.getRegularTypefaceOrNull()?.let { FontFamily(it) } }
     } else null
-    DesignTheme(style, dark, scheme, primary, surface, InterfaceStyle.miuixColors(dark),
-        materialFamily = family, content = content)
+    val pack = Appearance.iconReplacement
+    val destinationIcons: (ImageVector) -> Int? = remember(pack, InterfaceStyle.revision) {
+        { icon ->
+            val original = if (pack < 2) null else when (icon) {
+                DestinationChatIcon -> R.drawable.msg_message
+                DestinationContactsIcon -> R.drawable.msg_contacts
+                Icons.Default.Call -> R.drawable.msg_calls
+                Icons.Default.Settings -> R.drawable.msg_settings
+                Icons.Default.AccountCircle -> R.drawable.msg_openprofile
+                Icons.Default.Search -> R.drawable.msg_search
+                else -> null
+            }
+            original?.let(IconPackResolver::resolve)
+        }
+    }
+    // MIUIX 0.8.7 remembers a copy of its text styles without observing replacements.
+    // Recreate that provider on a font change; keep normal palette updates in place.
+    if (InterfaceStyle.isMiuix()) key(font) {
+        CompositionLocalProvider(LocalDestinationIconResource provides destinationIcons) {
+            DesignTheme(style, dark, scheme, primary, surface, InterfaceStyle.miuixColors(dark),
+                materialFamily = family, content = content)
+        }
+    } else if (InterfaceStyle.isMaterial()) {
+        CompositionLocalProvider(LocalDestinationIconResource provides destinationIcons) {
+            DesignTheme(style, dark, scheme, primary, surface, InterfaceStyle.miuixColors(dark),
+                materialFamily = family, content = content)
+        }
+    } else {
+        DesignTheme(style, dark, scheme, primary, surface, InterfaceStyle.miuixColors(dark),
+            materialFamily = family, content = content)
+    }
 }
 
 class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer, longPress: IntConsumer) {
@@ -377,7 +439,8 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
                     }
                 }
                 if (InterfaceStyle.isMiuix()) {
-                    MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept)
+                    MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept,
+                        Color(Theme.getColor(Theme.key_glass_targetMainTabs)))
                 } else if (InterfaceStyle.isMaterial()) {
                     MaterialDestinationBar(entries, selected, badges, widths, Appearance.showMainTabsTitle, click::accept)
                 }

@@ -453,6 +453,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(false);
         }
         paused = true;
+        if (snowflakesEffect != null) {
+            snowflakesEffect.setPaused(true);
+        }
     }
 
     public void onResume() {
@@ -460,6 +463,12 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(true);
         }
         paused = false;
+        if (snowflakesEffect != null) {
+            snowflakesEffect.setPaused(false);
+            if (backgroundView != null) {
+                backgroundView.postInvalidateOnAnimation();
+            }
+        }
     }
 
     @Override
@@ -559,22 +568,14 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     public void setScrollSettling(boolean settling) {
-        if (this.scrollSettling != settling) {
-            this.scrollSettling = settling;
-            if (snowflakesEffect != null) {
-                snowflakesEffect.setScrollPaused(settling);
-            }
-            if (!settling && snowflakesEffect != null && backgroundView != null) {
-                backgroundView.postInvalidateOnAnimation();
-            }
-        }
+        // Settling throttles background blur, but falling particles keep moving.
+        this.scrollSettling = settling;
     }
 
     private void checkSnowflake(Canvas canvas) {
         if (backgroundView != null && CherrygramChatsConfig.INSTANCE.getDrawSnowInChat() /*Theme.canStartHolidayAnimation() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)*/) {
             if (snowflakesEffect == null) {
                 snowflakesEffect = new SnowflakesEffect(1);
-                snowflakesEffect.setScrollPaused(scrollSettling);
             }
             snowflakesEffect.onDraw(backgroundView, canvas);
         }

@@ -373,6 +373,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             configStringKeys.add(getString(R.string.AP_IconReplacement_Solar));
             configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_SOLAR);
 
+            configStringKeys.add("Material Rounded");
+            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED);
+
+            configStringKeys.add("Material Filled");
+            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_FILLED);
+
             PopupHelper.show(configStringKeys, getString(R.string.AP_IconReplacements), configValues.indexOf(CherrygramAppearanceConfig.INSTANCE.getIconReplacement()), getContext(), i -> {
                 CherrygramAppearanceConfig.INSTANCE.setIconReplacement(configValues.get(i));
                 SettingsHelper.updateButtonValue(view, getIconPackValueText());
@@ -511,7 +517,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
         list.setOrientation(android.widget.LinearLayout.VERTICAL);
         builder.setView(list);
-        for (int i = 0; i <= 7; i++) {
+        for (int i = RustFontController.FONT_DEFAULT; i <= RustFontController.FONT_GOOGLE_SANS; i++) {
             final int fontId = i;
             org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
             cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
@@ -605,6 +611,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private String getIconPackValueText()  {
         return switch (CherrygramAppearanceConfig.INSTANCE.getIconReplacement()) {
             case CherrygramAppearanceConfig.ICON_REPLACE_SOLAR -> getString(R.string.AP_IconReplacement_Solar);
+            case CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED -> "Material Rounded";
+            case CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_FILLED -> "Material Filled";
             default -> getString(R.string.Default);
         };
     }

@@ -20,6 +20,7 @@ object RustFontController {
     const val FONT_HANDWRITING = 5
     const val FONT_UNBOUNDED = 6
     const val FONT_LORA = 7
+    const val FONT_GOOGLE_SANS = 8
 
     private const val FAST_CACHE_SIZE = 576
     private val fastCache = AtomicReferenceArray<Typeface?>(FAST_CACHE_SIZE)
@@ -35,6 +36,7 @@ object RustFontController {
             FONT_HANDWRITING -> getString(R.string.RG_Font_Handwriting)
             FONT_UNBOUNDED -> "Unbounded"
             FONT_LORA -> "Lora"
+            FONT_GOOGLE_SANS -> "Google Sans"
             else -> getString(R.string.Default)
         }
     }
@@ -65,13 +67,14 @@ object RustFontController {
         val isMedium = requestedAssetPath.contains("medium") || requestedAssetPath.contains("condensed")
         val isBold = isExtraBold || requestedAssetPath.contains("bold")
         val isItalic = requestedAssetPath.contains("italic")
-        val weight = when {
+        val requestedWeight = when {
             isExtraBold -> 800
             isBold -> 700
             isMedium -> 600
             else -> 400
         }
-        val fastSlot = if (fontId in 1..7 && weight in 100..1000 && weight % 50 == 0) {
+        val weight = if (fontId == FONT_GOOGLE_SANS) requestedWeight.coerceIn(400, 700) else requestedWeight
+        val fastSlot = if (fontId in FONT_GEOLOGICA..FONT_GOOGLE_SANS && weight in 100..1000 && weight % 50 == 0) {
             val wSlot = (weight - 100) / 50
             (fontId shl 6) or (wSlot shl 2) or (if (isItalic) 2 else 0) or (if (isBold || isMedium) 1 else 0)
         } else {
@@ -92,6 +95,7 @@ object RustFontController {
             FONT_HANDWRITING -> "fonts/handwriting.ttf"
             FONT_UNBOUNDED -> "fonts/unbounded.ttf"
             FONT_LORA -> "fonts/lora.ttf"
+            FONT_GOOGLE_SANS -> if (isItalic) "fonts/google_sans_italic.ttf" else "fonts/google_sans.ttf"
             else -> return null
         }
 
@@ -142,6 +146,7 @@ object RustFontController {
             FONT_HANDWRITING -> "fonts/handwriting.ttf"
             FONT_UNBOUNDED -> "fonts/unbounded.ttf"
             FONT_LORA -> "fonts/lora.ttf"
+            FONT_GOOGLE_SANS -> "fonts/google_sans.ttf"
             else -> return null
         }
         val key = (fontId shl 16) or 0x7FFF

@@ -4475,7 +4475,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (pluginOutcome.getCancelled()) {
                     return;
                 }
-                if (pluginOutcome.getModified()) {
+                // Text-only hooks do not return updated entity offsets. Keep rich
+                // text and its custom-emoji document identities together until
+                // the hook protocol can describe those edits.
+                if (pluginOutcome.getModified()
+                        && (sendMessageParams.entities == null || sendMessageParams.entities.isEmpty())) {
                     message = pluginOutcome.getText();
                     sendMessageParams.message = message;
                 }
