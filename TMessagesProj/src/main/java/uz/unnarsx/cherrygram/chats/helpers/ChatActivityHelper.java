@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.chats.helpers;
@@ -31,6 +36,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -65,6 +72,7 @@ import org.telegram.ui.Components.Bulletin;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ChatActivityEnterView;
 import org.telegram.ui.Components.EditTextBoldCursor;
+import org.telegram.ui.Components.EditTextCaption;
 import org.telegram.ui.Components.EmojiPacksAlert;
 import org.telegram.ui.Components.Reactions.ChatCustomReactionsEditActivity;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
@@ -81,6 +89,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
+import uz.unnarsx.cherrygram.chats.CGMessageMenuInjector;
 import uz.unnarsx.cherrygram.chats.JsonBottomSheet;
 import uz.unnarsx.cherrygram.chats.gemini.GeminiResultsBottomSheet;
 import uz.unnarsx.cherrygram.chats.gemini.GeminiSDKImplementation;
@@ -89,6 +98,8 @@ import uz.unnarsx.cherrygram.core.CGFeatureHooks;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
+import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
 import uz.unnarsx.cherrygram.helpers.network.StickersManager;
 import uz.unnarsx.cherrygram.misc.Constants;
@@ -154,6 +165,10 @@ public class ChatActivityHelper extends BaseController {
     public final static int OPTION_RUSTGRAM_CHAT_OVERRIDES = 2037;
     public final static int OPTION_RUSTGRAM_SNIPPETS = 2038;
     public final static int OPTION_RUSTGRAM_BRING_PET_HOME = 2039;
+    public final static int OPTION_REPLY_DIRECTLY = 2040;
+    public final static int OPTION_REPLY_WITH_TIMECODE = 2041;
+    public final static int OPTION_ADD_TO_NEWS = 2042;
+    public final static int OPTION_REMOVE_FROM_NEWS = 2043;
     /** Cherrygram chat options constant id's finish */
 
     /** ActionBar options start */
@@ -297,6 +312,10 @@ public class ChatActivityHelper extends BaseController {
                     }
                 }
             });
+        } else if (id == OPTION_ADD_TO_NEWS) {
+            chatActivity.cgAddChannelToNews();
+        } else if (id == OPTION_REMOVE_FROM_NEWS) {
+            chatActivity.cgRemoveChannelFromNews();
         } else if (id == OPTION_OPEN_TELEGRAM_BROWSER) {
             Browser.openInTelegramBrowser(chatActivity.getContext(), SearchEngine.getCurrent().getSearchURL(""), null);
         }
@@ -573,7 +592,6 @@ public class ChatActivityHelper extends BaseController {
                     TLRPC.Chat chat = getMessagesController().getChat(peer.channel_id);
                     chatActivity.searchUserMessages(null, chat);
                 }
-                if (chatActivity.searchFilterButton != null && chatActivity.searchFilterButton.getVisibility() == View.VISIBLE) chatActivity.searchFilterButton.setVisibility(View.INVISIBLE);
                 chatActivity.showMessagesSearchListView(true);
                 break;
             }
@@ -648,6 +666,71 @@ public class ChatActivityHelper extends BaseController {
                 } else {
                     AndroidUtilities.runOnUIThread(select);
                 }
+                break;
+            }
+            case OPTION_REPLY_DIRECTLY: {
+                MessageObject messageObject = selectedObject;
+                if (messageObject.getGroupId() != 0) {
+                    MessageObject.GroupedMessages group = selectedObjectGroup != null ? selectedObjectGroup : chatActivity.getGroup(messageObject.getGroupId());
+                    if (group != null && group.captionMessage != null) {
+                        messageObject = group.captionMessage;
+                    }
+                }
+                final MessageObject replyTo = messageObject;
+
+                final long authorId = CGMessageMenuInjector.INSTANCE.getReplyDirectlyUserId(chatActivity, selectedObject);
+                if (authorId == 0) {
+                    chatActivity.replyingMessageObject = replyTo;
+                    Bundle args = new Bundle();
+                    args.putBoolean("onlySelect", true);
+                    args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
+                    args.putBoolean("quote", true);
+                    args.putBoolean("reply_to", true);
+                    args.putInt("messagesCount", 1);
+                    args.putBoolean("canSelectTopics", true);
+                    DialogsActivity fragment = new DialogsActivity(args);
+                    fragment.setDelegate(chatActivity);
+                    chatActivity.presentFragment(fragment);
+                    break;
+                }
+
+                Bundle args = new Bundle();
+                args.putLong("user_id", authorId);
+                if (!getMessagesController().checkCanOpenChat(args, chatActivity)) {
+                    break;
+                }
+
+                Runnable open = () -> {
+                    ChatActivity userChat = new ChatActivity(args);
+                    if (chatActivity.presentFragment(userChat)) {
+                        userChat.showFieldPanelForReplyQuote(replyTo, null);
+                    }
+                };
+
+                if (chatActivity.getParentActivity() != null && CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat()
+                        && chatActivity.getChatsPasswordHelper().shouldRequireBiometrics(authorId, 0, 0)
+                ) {
+                    CGBiometricPrompt.prompt(chatActivity.getParentActivity(), open);
+                } else {
+                    open.run();
+                }
+                break;
+            }
+            case OPTION_REPLY_WITH_TIMECODE: {
+                final int timecode = CGMessageMenuInjector.INSTANCE.getMediaTimecode(selectedObject);
+                chatActivity.showFieldPanelForReply(selectedObject);
+
+                final ChatActivityEnterView enterView = chatActivity.getChatActivityEnterView();
+                if (timecode < 0 || enterView == null || enterView.getEditField() == null) break;
+
+                final EditTextCaption field = enterView.getEditField();
+                final Editable text = field.getText();
+                final int start = Math.max(0, field.getSelectionStart());
+                final boolean needSpaceBefore = start > 0 && !Character.isWhitespace(text.charAt(start - 1));
+                final String insert = (needSpaceBefore ? " " : "") + AndroidUtilities.formatShortDuration(timecode) + " ";
+                text.insert(start, insert);
+                field.setSelection(start + insert.length());
+                enterView.openKeyboard();
                 break;
             }
         }
@@ -953,6 +1036,16 @@ public class ChatActivityHelper extends BaseController {
         boolean isTargetProtected = dialogID == Constants.RustGram_Owner || dialogID == Constants.Alina;
 
         return isPrivilegedUser && isTargetProtected;
+    }
+
+
+    public static void updateSearchFilterButton(ImageView button, boolean compact, boolean hasUserButton) {
+        if (button == null || !(button.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        ((FrameLayout.LayoutParams) button.getLayoutParams()).leftMargin = AndroidUtilities.dp(compact ? 2.66f : hasUserButton ? 96 : 48);
+        button.setVisibility(View.VISIBLE);
+        button.requestLayout();
     }
 
 }

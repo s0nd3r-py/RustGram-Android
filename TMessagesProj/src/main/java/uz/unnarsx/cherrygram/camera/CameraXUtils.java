@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.camera;
@@ -62,10 +67,6 @@ public class CameraXUtils {
         return isCameraXSupported() && CherrygramCameraConfig.INSTANCE.getCameraType() == CherrygramCameraConfig.CAMERA_X;
     }
 
-    public static boolean isCurrentCameraCamera2() {
-        return isCameraXSupported() && CherrygramCameraConfig.INSTANCE.getCameraType() == CherrygramCameraConfig.CAMERA_2;
-    }
-
     public static boolean isCurrentCameraNotCameraX() {
         return !isCurrentCameraCameraX();
     }
@@ -83,14 +84,17 @@ public class CameraXUtils {
     }
 
     public static ResolutionSelector createRoundVideoResolutionSelector(int maxShortSide, int minShortSide, int targetShortSide) {
+        return createRoundVideoResolutionSelector(maxShortSide, minShortSide, targetShortSide, getPreferredAspect());
+    }
+
+    public static ResolutionSelector createRoundVideoResolutionSelector(int maxShortSide, int minShortSide, int targetShortSide, float aspect) {
         return new ResolutionSelector.Builder()
                 .setResolutionFilter((sizes, rotationDegrees) ->
-                        orderRoundVideoSizes(sizes, maxShortSide, minShortSide, targetShortSide))
+                        orderRoundVideoSizes(sizes, maxShortSide, minShortSide, targetShortSide, aspect))
                 .build();
     }
 
-    private static List<Size> orderRoundVideoSizes(List<Size> sizes, int maxShortSide, int minShortSide, int targetShortSide) {
-        float aspect = getPreferredAspect();
+    private static List<Size> orderRoundVideoSizes(List<Size> sizes, int maxShortSide, int minShortSide, int targetShortSide, float aspect) {
         ArrayList<Size> fitting = new ArrayList<>();
         ArrayList<Size> larger = new ArrayList<>();
         ArrayList<Size> otherFitting = new ArrayList<>();

@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
 import org.telegram.messenger.AndroidUtilities
@@ -15,6 +16,8 @@ import org.telegram.messenger.MessageObject
 import org.telegram.ui.ActionBar.ActionBarPopupWindow
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ChatActivity
+import org.telegram.ui.Cells.ChatMessageCell
+import org.telegram.ui.Cells.TextSelectionHelper
 import org.telegram.ui.Components.ChatScrimPopupContainerLayout
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.ReactionsContainerLayout
@@ -27,6 +30,95 @@ class MessageMenuHelper private constructor() {
     private val pendingRunnablesLock = Any()
     private var pendingAfterClose: Runnable? = null
     private var cancelChatListNext = false
+    private var menuCell: ChatMessageCell? = null
+    private var menuSelection: TextSelectionHelper.ChatListTextSelectionHelper? = null
+    private var selectionParent: ViewGroup? = null
+    private var selectionOverlay: View? = null
+    private var selectingText = false
+    private val selectionLocation = IntArray(2)
+
+    /** Used by the message cell delegate so Telegram draws selection in the real bubble. */
+    fun getMenuTextSelectionHelper(): TextSelectionHelper.ChatListTextSelectionHelper? = menuSelection
+
+    private fun clearMenuSelection() {
+        menuSelection?.cancelTextSelectionRunnable()
+        menuSelection?.cancelAllAnimators()
+        menuSelection?.clear(true)
+        selectionOverlay?.let { selectionParent?.removeView(it) }
+        menuCell?.invalidate()
+        menuSelection = null
+        menuCell = null
+        selectionOverlay = null
+        selectionParent = null
+        selectingText = false
+    }
+
+    /** Popup events use their own window coordinates; selection operates in the activity decor. */
+    fun checkMenuTextSelectionTap(event: MotionEvent): Boolean {
+        val cell = menuCell ?: return false
+        val helper = menuSelection ?: return false
+        val parent = selectionParent ?: return false
+        val overlay = helper.getOverlayView(cell.context)
+        val mapped = MotionEvent.obtain(event)
+        try {
+            parent.getLocationOnScreen(selectionLocation)
+            mapped.setLocation(event.rawX - selectionLocation[0], event.rawY - selectionLocation[1])
+            if (helper.isInSelectionMode && overlay.onTouchEvent(mapped)) return true
+            if (event.actionMasked != MotionEvent.ACTION_DOWN) {
+                val consumed = selectingText
+                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    selectingText = false
+                }
+                return consumed
+            }
+
+            cell.getLocationOnScreen(selectionLocation)
+            val textX = if (cell.hasCaptionLayout()) cell.captionX else cell.textX.toFloat()
+            val textY = if (cell.hasCaptionLayout()) cell.captionY else cell.textY.toFloat()
+            val x = event.rawX - selectionLocation[0] - textX
+            val y = event.rawY - selectionLocation[1] - textY
+            val message = cell.messageObject ?: return false
+            val blocks = if (cell.hasCaptionLayout()) cell.captionLayout.textLayoutBlocks else message.textLayoutBlocks
+            val text = if (cell.hasCaptionLayout()) cell.captionLayout.text else message.messageText
+            if (blocks == null || text.isNullOrEmpty()) return false
+            for (block in blocks) {
+                val layout = block.textLayout ?: continue
+                val blockY = block.textYOffset(blocks, cell.transitionParams) + block.padTop
+                val localY = y - blockY
+                if (localY < 0 || localY >= layout.height) continue
+                val line = layout.getLineForVertical(localY.toInt())
+                val rtlOffset = if (cell.hasCaptionLayout()) cell.captionLayout.textXOffset else message.textXOffset
+                var blockX = if (block.isRtl) -kotlin.math.ceil(rtlOffset.toDouble()).toFloat() else 0f
+                if (block.quote) blockX += AndroidUtilities.dp(10f)
+                if (block.code && !block.quote) blockX += AndroidUtilities.dp(if (block.compactCode) MessageObject.TextLayoutBlock.COMPACT_CODE_HPAD.toFloat() else 8f)
+                val localX = x - blockX
+                if (localX < layout.getLineLeft(line) || localX > layout.getLineRight(line)) continue
+                val offset = (block.charactersOffset + layout.getOffsetForHorizontal(line, localX)).coerceIn(0, text.length - 1)
+                if (text[offset].isWhitespace()) return false
+                var start = if (Character.isLowSurrogate(text[offset]) && offset > 0 && Character.isHighSurrogate(text[offset - 1])) offset - 1 else offset
+                var end = start + Character.charCount(Character.codePointAt(text, start))
+                if (TextSelectionHelper.isInterruptedCharacter(text[offset])) {
+                    while (start > 0 && TextSelectionHelper.isInterruptedCharacter(text[start - 1])) start--
+                    while (end < text.length && TextSelectionHelper.isInterruptedCharacter(text[end])) end++
+                }
+                helper.setIsDescription(false)
+                helper.setIsFactCheck(false)
+                helper.setIsRich(false)
+                helper.setMaybeTextCord(textX.toInt(), textY.toInt())
+                helper.setMessageObject(cell)
+                helper.select(cell, start, end)
+                helper.updateTextPosition(textX.toInt(), textY.toInt())
+                helper.finishOneTouchSelection()
+                selectingText = true
+                cancelChatListNext = true
+                cell.invalidate()
+                return true
+            }
+            return false
+        } finally {
+            mapped.recycle()
+        }
+    }
 
     fun allowNewMessageMenu(): Boolean {
         return CherrygramMessagesConfig.blurMessageMenuBackground
@@ -117,6 +209,26 @@ class MessageMenuHelper private constructor() {
         if (container == null) {
             return
         }
+        clearMenuSelection()
+        val decor = chatActivity?.parentActivity?.window?.decorView as? ViewGroup
+        if (v is ChatMessageCell && decor != null && message != null) {
+            menuCell = v
+            selectionParent = decor
+            menuSelection = chatActivity.createMessageMenuTextSelectionHelper().also { helper ->
+                helper.setParentView(decor)
+                helper.setInvalidateParent()
+                val overlay = helper.getOverlayView(v.context)
+                selectionOverlay = overlay
+                decor.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(view: View) = Unit
+                    override fun onViewDetachedFromWindow(view: View) {
+                        if (menuSelection === helper) clearMenuSelection()
+                        container.removeOnAttachStateChangeListener(this)
+                    }
+                })
+            }
+        }
         val pad = 22
         if (reactionsLayout != null) {
             val topDp = (reactionsLayout.topOffset / AndroidUtilities.density).toInt()
@@ -178,6 +290,7 @@ class MessageMenuHelper private constructor() {
             v.alpha = 1.0f
         }
         if (!hide) {
+            clearMenuSelection()
             val runnable: Runnable?
             synchronized(pendingRunnablesLock) {
                 runnable = pendingAfterClose

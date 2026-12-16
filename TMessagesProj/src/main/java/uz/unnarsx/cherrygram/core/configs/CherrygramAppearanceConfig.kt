@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.configs
@@ -169,6 +174,9 @@ object CherrygramAppearanceConfig {
         sharedPreferences.edit().putString(LAUNCHER_ICON_KEY, previous).apply()
         return false
     }
+
+    var appIconSeason by sharedPreferences.string("AP_AppIconSeason", "")
+    var appIconBeforeSeason by sharedPreferences.string("AP_AppIconBeforeSeason", "")
 
     const val ICON_REPLACE_NONE = 0
     const val ICON_REPLACE_SOLAR = 1
@@ -415,6 +423,7 @@ object CherrygramAppearanceConfig {
     var replyBackgroundEmoji by sharedPreferences.boolean("CP_ReplyBackgroundEmoji", SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE)
     var profileHidePhoneNumber by sharedPreferences.boolean("CP_ProfileHidePhoneNumber", true)
     var profileChannelPreview by sharedPreferences.boolean("CP_ProfileChannelPreview", true)
+    var sharedMediaTabsOrder by sharedPreferences.string("AP_SharedMediaTabsOrder", "")
 
     const val ID_DC_NONE = 0
     const val ID_DC = 1
@@ -425,8 +434,19 @@ object CherrygramAppearanceConfig {
     var profileBusinessPreview by sharedPreferences.boolean("CP_ProfileBusinessPreview", true)
     var profileBackgroundColor by sharedPreferences.boolean("CP_ProfileBackgroundColor", SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE)
     var profileBackgroundEmoji by sharedPreferences.boolean("CP_ProfileBackgroundEmoji", SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_AVERAGE)
-    var newProfileDesign by sharedPreferences.boolean("AP_NewProfileDesign", true)
-    var roundProfileActions by sharedPreferences.boolean("AP_RoundProfileActions", newProfileDesign)
+    const val PROFILE_DESIGN_DISABLED = 0
+    const val PROFILE_DESIGN_CHERRYGRAM = 1
+    const val PROFILE_DESIGN_TELEGRAM = 2
+    private var legacyProfileDesign by sharedPreferences.boolean("AP_NewProfileDesign", true)
+    var profileDesign by sharedPreferences.int("AP_ProfileDesign", if (legacyProfileDesign) PROFILE_DESIGN_CHERRYGRAM else PROFILE_DESIGN_DISABLED)
+    // Compatibility for RustGram profile hooks while callers adopt the three-way selector.
+    var newProfileDesign: Boolean
+        get() = profileDesign == PROFILE_DESIGN_CHERRYGRAM
+        set(value) {
+            legacyProfileDesign = value
+            profileDesign = if (value) PROFILE_DESIGN_CHERRYGRAM else PROFILE_DESIGN_DISABLED
+        }
+    var roundProfileActions by sharedPreferences.boolean("AP_RoundProfileActions", profileDesign == PROFILE_DESIGN_CHERRYGRAM)
     /** Messages and profiles finish */
 
     /** Drawer items start */

@@ -68,7 +68,6 @@
     <string name="CG_ToSaved">Зберегти</string>
     <string name="CG_CreateMention">Згадати</string>
     <string name="CG_CreateCode">Створити Код</string>
-    <string name="CG_CreateCodeLanguage">Мова</string>
     <string name="CG_FwdMenu_Authorship">Ім\'я відправника</string>
     <string name="CG_FwdMenu_Captions">Опис</string>
     <string name="CG_FwdMenu_Notify">Сповіщення</string>
@@ -89,12 +88,9 @@
     <string name="CG_SearchFilter_Photos">Фото</string>
     <string name="CG_SearchFilter_Videos">Відео</string>
     <string name="CG_SearchFilter_VoiceMessages">Голосове повідомлення</string>
-    <string name="CG_SearchFilter_VideoMessages">Відеоповідомлення</string>
     <string name="CG_SearchFilter_Files">Файли/Документи</string>
-    <string name="CG_SearchFilter_Music">Музика</string>
     <string name="CG_SearchFilter_GIFs">ГІФ</string>
     <string name="CG_SearchFilter_Geolocation">Геолокація</string>
-    <string name="CG_SearchFilter_Contacts">Контакти</string>
     <string name="CG_SearchFilter_MyMentions">Згадування мене</string>
     <!--Search filter-->
     <!--Chats screen-->
@@ -164,7 +160,7 @@
     <string name="CGP_ToOfftopicChat">Чат не по темі</string>
     <string name="CGP_About_Project">Проєкт</string>
     <string name="CGP_About_Website">Вебсайт</string>
-    <string name="CGP_About_Credits">На основі Telegram для Android.</string>
+    <string name="CGP_About_Credits">Заснований на Telegram для Android. Дякую авторам форків, код яких використовується в RustGram.</string>
     <string name="DP_SupportBtn">Підтримати</string>
     <string name="CGP_About_Community">Спільнота</string>
     <string name="CGP_Source">Вихідний код</string>
@@ -400,7 +396,6 @@
     <!--Camera Preferences-->
     <string name="CP_Category_Camera">Камера</string>
     <string name="CP_CameraType">Тип камери</string>
-    <string name="CP_NewEncoder">Новий механізм роботи камери</string>
     <string name="CP_CameraUW">Почати з UW</string>
     <string name="CP_CameraUW_Desc">Запис відеоповідомлення почнеться з Ультра Широкої камери (якщо API Вашого пристрою це підтримує)</string>
     <string name="CP_CameraDualCamera">Подвійна камера</string>
@@ -414,7 +409,6 @@
     <string name="CP_FaceDetection">Розпізнавання обличчя</string>
     <string name="CP_BokehEffect">Ефект боке</string>
     <string name="CP_CameraQuality">Якість камери</string>
-    <string name="CP_CameraTypeSystem">Системна</string>
     <string name="CP_CameraAspectRatio">Співвідношення сторін камери</string>
     <string name="CP_CenterCameraControlButtons">Центрувати кнопки керування</string>
     <string name="CP_CenterCameraControlButtons_Desc">Центрувати перемикач камери та кнопку спалаху.</string>
