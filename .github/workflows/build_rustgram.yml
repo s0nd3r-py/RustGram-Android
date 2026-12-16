@@ -168,6 +168,13 @@ jobs:
           python3 Tools/tests/vault_identity.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify per-style palette migration and day/night persistence
         run: python3 Tools/tests/palette_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
+      - name: Verify banner owner migration and effective font cache
+        run: |
+          for suite in banner_account_isolation style_font_cache; do
+            python3 "Tools/tests/$suite.py" \
+              --compiler-classpath "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/*" \
+              --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
+          done
       - name: Verify rich text hooks and remote account preservation
         run: |
           python3 Tools/tests/message_hook_entities.py
