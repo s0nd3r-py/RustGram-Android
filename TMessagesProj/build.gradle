@@ -12,6 +12,9 @@ apply plugin: 'idea'
 idea {
     module {
         excludeDirs += [
+            file('jni/twidget/twidget'),
+            file('jni/twidget/widget-sandbox'),
+            file('jni/twidget/nova-safe'),
             file('jni/td'),
             file('jni/third_party/absl'),
             file('jni/third_party/boringssl'),
@@ -84,11 +87,13 @@ dependencies {
     implementation project(':bot_contract')
     implementation 'org.mozilla:rhino:1.7.15'
     implementation 'androidx.core:core-ktx:1.18.0'
+    implementation 'androidx.collection:collection:1.4.2'
     implementation 'androidx.palette:palette-ktx:1.1.0'
     implementation 'androidx.exifinterface:exifinterface:1.4.2' // Should be the same version as used for CameraX
     implementation 'androidx.dynamicanimation:dynamicanimation:1.0.0' // Do not update - breaks animation
     implementation "androidx.sharetarget:sharetarget:1.2.0"
     implementation 'androidx.interpolator:interpolator:1.0.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.2.0'
     implementation 'androidx.biometric:biometric:1.4.0'
     implementation 'androidx.webkit:webkit:1.17.0'
 
@@ -162,6 +167,7 @@ dependencies {
     api project(":TMessagesProj_Modules:media3:media-lib-decoder-ffmpeg")
     api project(":TMessagesProj_Modules:media3:media-lib-session")
     api project(':jlatexmath')
+    api project(':TMessagesProj_Modules:webrtc')
 
 //    implementation 'com.google.mlkit:translate:17.0.3'
 
@@ -204,6 +210,8 @@ android {
     }
 
     sourceSets.main {
+        // M159's Java SDK and jni_zero live in the dedicated WebRTC module.
+        java.exclude 'org/webrtc/**', 'org/jni_zero/**'
         res.srcDirs = [
                 'src/main/res',
                 'src/main/res-solar',

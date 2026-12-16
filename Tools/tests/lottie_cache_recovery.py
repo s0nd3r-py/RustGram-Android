@@ -107,6 +107,7 @@ class Bitmap {
     static int compressFailure;
     boolean recycled;
     void recycle() { recycled = true; }
+    boolean isRecycled() { return recycled; }
     Config getConfig() { return config; }
     int getWidth() { return 4; }
     int getHeight() { return 4; }

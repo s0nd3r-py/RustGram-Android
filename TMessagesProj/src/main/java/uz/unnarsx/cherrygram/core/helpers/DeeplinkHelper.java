@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.helpers;
@@ -65,6 +70,13 @@ public class DeeplinkHelper {
         var segment = segments.get(1).toLowerCase(Locale.US);
         BaseFragment fragment;
         switch (segment) {
+            case "rg_engine" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createRustEngine(hostFragment);
+            case "rg_plugins" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createPlugins(hostFragment);
+            case "rg_control_center" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createControlCenter(hostFragment);
+            case "rg_diagnostics" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createDiagnostics(hostFragment);
+            case "rg_banner_and_activity" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(hostFragment);
+            case "rg_bot_studio" -> fragment = CherrygramPreferencesNavigator.INSTANCE.createBotStudio(hostFragment);
+            case "rg_chat_effects" -> fragment = new uz.unnarsx.cherrygram.preferences.RustChatEffectsEntry();
             case DeepLinksRepo.CG_About -> {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createAbout(hostFragment);
             }
@@ -168,6 +180,7 @@ public class DeeplinkHelper {
             }
         }
 
+        if ("rg_chat_effects".equals(segment)) hostFragment.presentFragment(fragment);
         if (!TextUtils.isEmpty(targetRow) && fragment instanceof BaseCGPreferencesEntry) {
             ((BaseCGPreferencesEntry) fragment).scrollToRow(targetRow, unknown);
         }

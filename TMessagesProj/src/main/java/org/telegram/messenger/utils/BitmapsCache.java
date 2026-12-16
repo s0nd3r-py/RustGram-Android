@@ -238,112 +238,132 @@ public class BitmapsCache {
             CountDownLatch[] countDownLatch = new CountDownLatch[N];
 
             ArrayList<FrameOffset> frameOffsets = new ArrayList<>();
-            RandomAccessFile finalRandomAccessFile = randomAccessFile;
-
-            finalRandomAccessFile.writeBoolean(false);
-            finalRandomAccessFile.writeInt(0);
-
-            int index = 0;
-            int framePosition = 0;
-
             AtomicBoolean closed = new AtomicBoolean(false);
-            source.prepareForGenerateCache();
+            boolean completed = false;
 
-            while (true) {
-                if (countDownLatch[index] != null) {
-                    try {
-                        countDownLatch[index].await();
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
+            try {
+                randomAccessFile.writeBoolean(false);
+                randomAccessFile.writeInt(0);
+
+                int index = 0;
+                int framePosition = 0;
+
+                source.prepareForGenerateCache();
+
+                while (true) {
+                    if (countDownLatch[index] != null) {
+                        awaitLatch(countDownLatch[index]);
                     }
-                }
 
-                if (cancelled.get() || closed.get()) {
-                    if (BuildVars.DEBUG_VERSION) {
-                        FileLog.d("cancelled cache generation");
+                    if (cancelled.get() || closed.get()) {
+                        if (BuildVars.DEBUG_VERSION) {
+                            FileLog.d("cancelled cache generation");
+                        }
+                        // the finally block waits for the compress tasks; bitmaps belong to sharedTools
+                        return;
                     }
-                    closed.set(true);
-                    break;
-                }
 
-                int frameResult = source.getNextFrame(bitmap[index]);
-                if (frameResult == -1) {
-                    // render failed: abort without marking the cache as complete
-                    closed.set(true);
-                    break;
-                }
-                if (frameResult != 1) {
-                    break;
-                }
-                CountDownLatch done = countDownLatch[index] = new CountDownLatch(1);
-                int finalIndex = index;
-                int finalFramePosition = framePosition;
-                bitmapCompressExecutor.execute(() -> {
-                    try {
-                        if (cancelled.get() || closed.get()) {
-                            return;
-                        }
-                        Bitmap.CompressFormat format = Build.VERSION.SDK_INT <= 28 ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.WEBP;
-                        if (!bitmap[finalIndex].compress(format, compressQuality, byteArrayOutputStream[finalIndex])) {
-                            closed.set(true);
-                            return;
-                        }
-                        synchronized (mutex) {
-                            FrameOffset frameOffset = new FrameOffset(finalFramePosition);
-                            frameOffset.frameOffset = (int) finalRandomAccessFile.length();
-                            frameOffset.frameSize = byteArrayOutputStream[finalIndex].count;
-                            finalRandomAccessFile.write(byteArrayOutputStream[finalIndex].buf, 0, frameOffset.frameSize);
-                            frameOffsets.add(frameOffset);
-                        }
-                    } catch (IOException | RuntimeException e) {
+                    final Bitmap frameBitmap = bitmap[index];
+                    final ImmutableByteArrayOutputStream frameStream = byteArrayOutputStream[index];
+                    if (frameBitmap == null || frameBitmap.isRecycled() || frameStream == null) {
                         closed.set(true);
-                        FileLog.e(e, false);
-                    } finally {
-                        byteArrayOutputStream[finalIndex].reset();
-                        done.countDown();
+                        continue;
                     }
-                });
-
-                index++;
-                framePosition++;
-                if (index >= N) {
-                    index = 0;
-                }
-                framesProcessed.set(framePosition);
-            }
-            for (int i = 0; i < N; i++) {
-                if (countDownLatch[i] != null) {
-                    try {
-                        countDownLatch[i].await();
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
+                    int frameResult = source.getNextFrame(frameBitmap);
+                    if (frameResult == -1) {
+                        // render failed: abort without marking the cache as complete
+                        closed.set(true);
+                        continue;
                     }
+                    if (frameResult != 1) {
+                        break;
+                    }
+                    final CountDownLatch latch = countDownLatch[index] = new CountDownLatch(1);
+
+                    final int finalFramePosition = framePosition;
+                    final RandomAccessFile finalRandomAccessFile = randomAccessFile;
+                    bitmapCompressExecutor.execute(() -> {
+                        try {
+                            if (cancelled.get() || closed.get()) {
+                                return;
+                            }
+                            if (frameBitmap.isRecycled()) {
+                                closed.set(true);
+                                return;
+                            }
+
+                            Bitmap.CompressFormat format = Bitmap.CompressFormat.WEBP;
+                            if (Build.VERSION.SDK_INT <= 28) {
+                                format = Bitmap.CompressFormat.PNG;
+                            }
+                            if (!frameBitmap.compress(format, compressQuality, frameStream)) {
+                                closed.set(true);
+                                return;
+                            }
+                            int size = frameStream.count;
+
+                            synchronized (mutex) {
+                                FrameOffset frameOffset = new FrameOffset(finalFramePosition);
+                                frameOffset.frameOffset = (int) finalRandomAccessFile.length();
+
+                                finalRandomAccessFile.write(frameStream.buf, 0, size);
+                                frameOffset.frameSize = size;
+                                frameOffsets.add(frameOffset);
+                            }
+                        } catch (Throwable e) {
+                            FileLog.e(e, false);
+                            closed.set(true);
+                            try {
+                                finalRandomAccessFile.close();
+                            } catch (Exception ignore) {
+                            }
+                        } finally {
+                            frameStream.reset();
+                            latch.countDown();
+                        }
+                    });
+
+                    index++;
+                    framePosition++;
+                    if (index >= N) {
+                        index = 0;
+                    }
+                    framesProcessed.set(framePosition);
+                }
+                awaitLatches(countDownLatch);
+                if (closed.get() || cancelled.get() || frameOffsets.isEmpty() || frameOffsets.size() != framePosition) {
+                    // a frame failed to compress or to be written: the cache is incomplete
+                    return;
+                }
+
+                int arrayOffset = (int) randomAccessFile.length();
+
+                Collections.sort(frameOffsets, Comparator.comparingInt(o -> o.index));
+                byteArrayOutputStream[0].reset();
+                int count = frameOffsets.size();
+                byteArrayOutputStream[0].writeInt(count);
+                for (int i = 0; i < frameOffsets.size(); i++) {
+                    byteArrayOutputStream[0].writeInt(frameOffsets.get(i).frameOffset);
+                    byteArrayOutputStream[0].writeInt(frameOffsets.get(i).frameSize);
+                }
+                randomAccessFile.write(byteArrayOutputStream[0].buf, 0, 4 + 4 * 2 * count);
+                byteArrayOutputStream[0].reset();
+                randomAccessFile.seek(0);
+                randomAccessFile.writeBoolean(true);
+                randomAccessFile.writeInt(arrayOffset);
+                completed = true;
+            } finally {
+                // compress tasks use the shared bitmaps and the file: never leave them running past this point
+                closed.set(true);
+                awaitLatches(countDownLatch);
+                try {
+                    randomAccessFile.close();
+                } catch (Exception ignore) {
                 }
             }
-
-            // A render can fail while earlier compressions are still queued. The
-            // shared slots belong to the next generator once all jobs have joined.
-            if (closed.get() || cancelled.get() || frameOffsets.isEmpty() || frameOffsets.size() != framePosition) {
-                randomAccessFile.close();
+            if (!completed) {
                 return;
             }
-            int arrayOffset = (int) randomAccessFile.length();
-
-            Collections.sort(frameOffsets, Comparator.comparingInt(o -> o.index));
-            byteArrayOutputStream[0].reset();
-            int count = frameOffsets.size();
-            byteArrayOutputStream[0].writeInt(count);
-            for (int i = 0; i < frameOffsets.size(); i++) {
-                byteArrayOutputStream[0].writeInt(frameOffsets.get(i).frameOffset);
-                byteArrayOutputStream[0].writeInt(frameOffsets.get(i).frameSize);
-            }
-            randomAccessFile.write(byteArrayOutputStream[0].buf, 0, 4 + 4 * 2 * count);
-            byteArrayOutputStream[0].reset();
-            randomAccessFile.seek(0);
-            randomAccessFile.writeBoolean(true);
-            randomAccessFile.writeInt(arrayOffset);
-            closed.set(true);
-            randomAccessFile.close();
 
             this.frameOffsets.clear();
             this.frameOffsets.addAll(frameOffsets);
@@ -358,6 +378,29 @@ public class BitmapsCache {
             e.printStackTrace();
         } finally {
             source.releaseForGenerateCache();
+        }
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        boolean interrupted = false;
+        while (true) {
+            try {
+                latch.await();
+                break;
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void awaitLatches(CountDownLatch[] latches) {
+        for (CountDownLatch latch : latches) {
+            if (latch != null) {
+                awaitLatch(latch);
+            }
         }
     }
 
@@ -623,7 +666,7 @@ public class BitmapsCache {
             }
             lastSize = size;
             for (int i = 0; i < N; i++) {
-                if (recreateBitmaps || bitmap[i] == null) {
+                if (recreateBitmaps || bitmap[i] == null || bitmap[i].isRecycled()) {
                     if (bitmap[i] != null) {
                         Bitmap bitmapToRecycle = bitmap[i];
                         Utilities.globalQueue.postRunnable(() -> {
@@ -654,7 +697,7 @@ public class BitmapsCache {
                 bitmap[i] = null;
                 byteArrayOutputStream[i] = null;
             }
-            if (!bitmapsToRecycle.isEmpty()) {
+            if (bitmapsToRecycle != null) {
                 ArrayList<Bitmap> finalBitmapsToRecycle = bitmapsToRecycle;
                 Utilities.globalQueue.postRunnable(() -> {
                     for (Bitmap bitmap : finalBitmapsToRecycle) {

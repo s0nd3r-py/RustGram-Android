@@ -23,6 +23,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
@@ -207,7 +208,12 @@ class CameraXController(
                 CameraSelector.DEFAULT_BACK_CAMERA
             }
 
-            val resBuilder = ResolutionSelector.Builder()
+            val qualityShortSide = CameraXUtils.getRoundVideoQualityShortSide()
+            // Rank device-provided sizes, keeping all candidates for CameraX's joint
+            // use-case negotiation. Short-side selection also works after rotation.
+            val resBuilder = ResolutionSelector.Builder.fromResolutionSelector(
+                CameraXUtils.createRoundVideoResolutionSelector(qualityShortSide, 0, qualityShortSide)
+            )
             val ratio = CherrygramCameraConfig.cameraAspectRatio
             if (previewOnlyMode || ratio == CherrygramCameraConfig.Camera4to3) {
                 resBuilder.setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -235,9 +241,11 @@ class CameraXController(
                     .build()
 
                 val recorder = Recorder.Builder()
-                    .setQualitySelector(QualitySelector.from(Quality.HIGHEST))
+                    .setQualitySelector(createVideoQualitySelector(
+                        selector.filter(provider.availableCameraInfos).first(), qualityShortSide
+                    ))
                     .build()
-                videoCapture = VideoCapture.withOutput(recorder)
+                videoCapture = VideoCapture.withOutput(recorder).also { it.targetRotation = captureRotation }
 
                 provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture, videoCapture)
             }
@@ -458,6 +466,38 @@ class CameraXController(
     }
 
     companion object {
+        private fun createVideoQualitySelector(info: CameraInfo, targetShortSide: Int): QualitySelector {
+            val available = QualitySelector.getSupportedQualities(info).mapNotNull { quality ->
+                QualitySelector.getResolution(info, quality)?.let { quality to it }
+            }
+            return qualitySelectorForSizes(available, targetShortSide)
+        }
+
+        internal fun qualitySelectorForSizes(
+            available: List<Pair<Quality, android.util.Size>>, targetShortSide: Int
+        ): QualitySelector {
+            val ordered = orderVideoQualities(available, targetShortSide)
+            return if (ordered.isEmpty()) {
+                QualitySelector.from(Quality.HIGHEST)
+            } else {
+                QualitySelector.fromOrderedList(ordered,
+                    FallbackStrategy.lowerQualityOrHigherThan(ordered.first()))
+            }
+        }
+
+        internal fun orderVideoQualities(
+            available: List<Pair<Quality, android.util.Size>>, targetShortSide: Int
+        ): List<Quality> {
+            // Match the preview helper: prefer the largest supported short side
+            // within the requested quality, then the smallest larger profile.
+            return available.sortedWith(compareBy<Pair<Quality, android.util.Size>> {
+                if (min(it.second.width, it.second.height) <= targetShortSide) 0 else 1
+            }.thenBy {
+                val side = min(it.second.width, it.second.height)
+                if (side <= targetShortSide) -side else side
+            }).map { it.first }
+        }
+
         const val CAMERA_NONE = 0
         const val CAMERA_HDR = 1
         const val CAMERA_NIGHT = 2

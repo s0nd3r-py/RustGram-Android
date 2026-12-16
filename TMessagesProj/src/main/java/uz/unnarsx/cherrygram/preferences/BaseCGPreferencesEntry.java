@@ -1,13 +1,20 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
+
+import android.graphics.Color;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -15,7 +22,6 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -33,7 +39,6 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
-import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.SimpleActionBar;
 import org.telegram.ui.ActionBar.Theme;
@@ -58,7 +63,6 @@ import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.PreferenceAppBar;
 import me.s0nd3r.rustgram.design.ProfileSurface;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
-import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
 
@@ -73,6 +77,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     protected ActionBarMenuItem searchItem;
     private int lastThemeGeneration = -1;
     private boolean materialPreferenceBar;
+
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
 
     @Override
     public View createView(Context context) {
@@ -173,13 +182,26 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     }
 
     protected boolean isSearchFieldVisible() {
+        if (simpleActionBar != null && simpleActionBar.isSearchFieldVisible()) {
+            return true;
+        }
         return searchItem != null && searchItem.isSearchFieldVisible2();
     }
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (simpleActionBar != null && simpleActionBar.hasBackAction()) {
+            if (invoked) simpleActionBar.onBackPressed();
+            return false;
+        }
         if (isSearchFieldVisible()) {
-            if (invoked && actionBar != null) actionBar.closeSearchField();
+            if (invoked) {
+                if (simpleActionBar != null) {
+                    simpleActionBar.closeSearchField();
+                } else if (actionBar != null) {
+                    actionBar.closeSearchField();
+                }
+            }
             return false;
         }
         return super.onBackPressed(invoked);
@@ -296,30 +318,6 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     @Override
     public Theme.ResourcesProvider getResourceProvider() {
         return resourcesProvider;
-    }
-
-    @Override
-    public ActionBar createActionBar(Context context) {
-        var actionBar = super.createActionBar(context);
-        actionBar.setBackgroundColor(Color.TRANSPARENT);
-        actionBar.setAddToContainer(false);
-        actionBar.setUseContainerForTitles();
-        actionBar.setOccupyStatusBar(true);
-        actionBar.setTitle(getTitle(), null, true);
-        actionBar.setTitleColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        actionBar.setItemsColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), false);
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-            @Override
-            public void onItemClick(int id) {
-                if (id == -1) {
-                    finishFragment();
-                }
-            }
-        });
-        BackDrawable backDrawable = new BackDrawable(false);
-        backDrawable.setShowStick(!CherrygramAppearanceConfig.INSTANCE.getCenterTitle());
-        actionBar.setBackButtonDrawable(backDrawable);
-        return actionBar;
     }
 
     protected View getHeader() {

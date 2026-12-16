@@ -1104,10 +1104,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             animatorSet.removeAllListeners();
             animatorSet.cancel();
         }
-        PipRoundVideoView pipRoundVideoView = PipRoundVideoView.getInstance();
-        if (pipRoundVideoView != null) {
-            pipRoundVideoView.showTemporary(!open);
-        }
+        MediaController.getInstance().setRoundPipHidden(open);
         if (open && !opened) {
             cameraContainer.setTranslationX(0);
             textureOverlayView.setTranslationX(0);

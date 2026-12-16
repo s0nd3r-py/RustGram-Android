@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.configs
@@ -19,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import me.s0nd3r.rustgram.design.InterfaceStyle
+import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.AutoBackupUserAgent
 import org.telegram.messenger.KotlinFragmentsManager
@@ -28,7 +34,9 @@ import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
 import uz.unnarsx.cherrygram.Extra
+import uz.unnarsx.cherrygram.camera.CameraXUtils
 import uz.unnarsx.cherrygram.core.CherrygramLogger
+import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper
 import uz.unnarsx.cherrygram.core.helpers.MessageLoader
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.misc.Constants
@@ -145,20 +153,16 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     var checkContent by sharedPreferences.boolean("CG_CheckContent3", false)
     @JvmStatic
     fun setCheckContentEnabled() {
-        if (!isPlayStoreBuild()) checkContent = true
+        checkContent = true
     }
 
     var has_jni_hook by sharedPreferences.boolean("CG_has_jni_hook", false)
     @JvmStatic
-    fun setHasJniHook() {
-        has_jni_hook = true
-    }
+    fun setHasJniHook() { has_jni_hook = true }
 
     var has_xHook by sharedPreferences.boolean("CG_has_XHook", false)
     @JvmStatic
-    fun setHasXHook() {
-        has_xHook = true
-    }
+    fun setHasXHook() { has_xHook = true }
 
     var validate_signature by sharedPreferences.boolean("CG_validate_signature", false)
     @JvmStatic
@@ -180,8 +184,10 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     var certEmpty by sharedPreferences.boolean("CG_cert_empty", false)
     var certSize by sharedPreferences.long("CG_cert_size", 0L)
     var certCrc by sharedPreferences.long("CG_cert_crc", 0L)
+    var certOwnApkPath by sharedPreferences.string("CG_cert_own_apk_path", "")
 
     @JvmStatic
+    @JvmOverloads
     fun setCertDiagnostics(
         dirOpened: Int,
         totalFdScanned: Int,
@@ -190,18 +196,35 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
         lastApkLikePath: String,
         certEmpty: Int,
         certSize: Long,
-        certCrc: Long
+        certCrc: Long,
+        ownApkPath: String = ""
     ) {
-        if (!isPlayStoreBuild()) {
-            this.certDirOpened = dirOpened != 0
-            this.certTotalFdScanned = totalFdScanned
-            this.certApkLikeFdSeen = apkLikeFdSeen
-            this.certFoundApkFd = foundApkFd != 0
-            this.certLastApkLikePath = lastApkLikePath
-            this.certEmpty = certEmpty != 0
-            this.certSize = certSize
-            this.certCrc = certCrc
+        this.certDirOpened = dirOpened != 0
+        this.certTotalFdScanned = totalFdScanned
+        this.certApkLikeFdSeen = apkLikeFdSeen
+        this.certFoundApkFd = foundApkFd != 0
+        this.certLastApkLikePath = lastApkLikePath
+        this.certEmpty = certEmpty != 0
+        this.certSize = certSize
+        this.certCrc = certCrc
+        this.certOwnApkPath = ownApkPath
+    }
+
+    var signatureUnknown = false
+        private set
+    @JvmStatic
+    fun setSignatureUnknown() {
+        AndroidUtilities.runOnUIThread {
+            signatureUnknown = true
+            FirebaseCrashlyticsHelper.logToCrashlytics(null, UserConfig.getInstance(UserConfig.selectedAccount).clientUserId)
         }
+    }
+
+    @JvmStatic
+    fun resetSecurityFlags() {
+        if (checkContent) checkContent = false
+        if (validate_signature) validate_signature = false
+        if (check_signature) check_signature = false
     }
     /** AppSec finish */
 
@@ -240,9 +263,21 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
 
     /** Migration start */
     private fun migratePreferences() {
+        if (!sharedPreferences.contains("AP_ProfileDesign") && sharedPreferences.contains("AP_NewProfileDesign")) {
+            CherrygramAppearanceConfig.profileDesign = if (sharedPreferences.getBoolean("AP_NewProfileDesign", true)) {
+                CherrygramAppearanceConfig.PROFILE_DESIGN_CHERRYGRAM
+            } else {
+                CherrygramAppearanceConfig.PROFILE_DESIGN_DISABLED
+            }
+        }
+
         if (CherrygramAppearanceConfig.showIDDC_old >= CherrygramAppearanceConfig.ID_DC) {
             CherrygramAppearanceConfig.showIDDC_old = CherrygramAppearanceConfig.ID_DC_NONE
             CherrygramAppearanceConfig.showIDDC = true
+        }
+
+        if (CherrygramCameraConfig.cameraType != CherrygramCameraConfig.TELEGRAM_CAMERA && CherrygramCameraConfig.cameraType != CherrygramCameraConfig.CAMERA_X) {
+            CherrygramCameraConfig.cameraType = if (CameraXUtils.isCameraXSupported()) CherrygramCameraConfig.CAMERA_X else CherrygramCameraConfig.TELEGRAM_CAMERA
         }
     }
     /** Migration finish */

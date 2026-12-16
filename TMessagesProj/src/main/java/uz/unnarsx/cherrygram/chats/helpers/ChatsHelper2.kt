@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.chats.helpers
@@ -182,46 +187,8 @@ object ChatsHelper2 {
     }
     /** Avatar admin actions finish */
 
-    /** Chat search filter start */
-    fun getSearchFilterType(): TLRPC.MessagesFilter {
-        val filter: TLRPC.MessagesFilter = when (CherrygramChatsConfig.messagesSearchFilter) {
-            CherrygramChatsConfig.FILTER_PHOTOS -> {
-                TLRPC.TL_inputMessagesFilterPhotos()
-            }
-            CherrygramChatsConfig.FILTER_VIDEOS -> {
-                TLRPC.TL_inputMessagesFilterVideo()
-            }
-            CherrygramChatsConfig.FILTER_VOICE_MESSAGES -> {
-                TLRPC.TL_inputMessagesFilterVoice()
-            }
-            CherrygramChatsConfig.FILTER_VIDEO_MESSAGES -> {
-                TLRPC.TL_inputMessagesFilterRoundVideo()
-            }
-            CherrygramChatsConfig.FILTER_FILES -> {
-                TLRPC.TL_inputMessagesFilterDocument()
-            }
-            CherrygramChatsConfig.FILTER_MUSIC -> {
-                TLRPC.TL_inputMessagesFilterMusic()
-            }
-            CherrygramChatsConfig.FILTER_GIFS -> {
-                TLRPC.TL_inputMessagesFilterGif()
-            }
-            CherrygramChatsConfig.FILTER_GEO -> {
-                TLRPC.TL_inputMessagesFilterGeo()
-            }
-            CherrygramChatsConfig.FILTER_CONTACTS -> {
-                TLRPC.TL_inputMessagesFilterContacts()
-            }
-            CherrygramChatsConfig.FILTER_MENTIONS -> {
-                TLRPC.TL_inputMessagesFilterMyMentions()
-            }
-            else -> {
-                TLRPC.TL_inputMessagesFilterEmpty()
-            }
-        }
-        return filter
-    }
-    /** Chat search filter finish */
+    // Compatibility for RustGram callers; new search requests use ChatSearchLocalFilter.
+    fun getSearchFilterType(): TLRPC.MessagesFilter = ChatSearchLocalFilter.getSearchFilterType()
 
     /** Custom chat id for Saved Messages start */
     fun getCustomChatID(): Long {

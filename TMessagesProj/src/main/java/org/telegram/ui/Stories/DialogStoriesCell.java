@@ -1302,6 +1302,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         subtitleOverlayContainer.setText(subtitleToSet, true);
 
         boolean hasEllipsizedText = false;
+        statusOverlayShown = titleOverlayText != null;
         if (titleOverlayText != null) {
             hasOverlayText = true;
             if (overlayTextId != textId) {
@@ -2254,9 +2255,19 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
     }
 
     /** RustGram start */
+    /** Cherrygram start */
+    private boolean statusOverlayShown;
+
+    public void clearStatusOverlay() {
+        statusOverlayShown = false;
+        subtitleOverlayContainer.setText(null, true);
+    }
+
     public void setTitleOverlayText(CharSequence titleOverlayText, boolean showEmojiStatus) {
+        if (titleOverlayText != null && statusOverlayShown) return;
         if (titleOverlayText != null) {
             hasOverlayText = true;
+            overlayTextId = 0;
 
             if (TextUtils.isEmpty(titleOverlayText)) titleOverlayText = getString(R.string.CG_AppName);
 

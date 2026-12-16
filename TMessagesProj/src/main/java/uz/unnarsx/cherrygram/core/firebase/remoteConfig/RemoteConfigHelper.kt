@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.firebase.remoteConfig
@@ -18,7 +23,6 @@ import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import uz.unnarsx.cherrygram.core.CherrygramLogger
-import uz.unnarsx.cherrygram.core.configs.CherrygramCameraConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramDebugConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramExperimentalConfig
@@ -52,11 +56,7 @@ object RemoteConfigHelper {
         RemoteConfigConstants.show_ads_in_play_store_builds to false,
         RemoteConfigConstants.always_show_adsgram_in_chats to false,
 
-        RemoteConfigConstants.videomessages_resolution to 512,
         RemoteConfigConstants.use_braille_spoiler to false,
-
-        RemoteConfigConstants.humo_card_number to "",
-        RemoteConfigConstants.tbank_card_number to "",
 
         RemoteConfigConstants.allow_use_safestars to false,
         RemoteConfigConstants.safe_stars_URL to "https://github.com/s0nd3r-py/RustGram-Android",
@@ -279,11 +279,7 @@ object RemoteConfigHelper {
         checkAlwaysShowAdsGramInChats()
 
         checkBrailleSpoiler()
-        checkVideoMessagesResolution()
         checkMinCherryVersion()
-
-        checkHumoCardNumber()
-        checkTBankCardNumber()
 
         checkSafeStars()
         checkSafeSurf()
@@ -333,13 +329,6 @@ object RemoteConfigHelper {
         { CherrygramFirebaseConfig.alwaysShowAdsGramInChats = it }
     )
 
-    private fun checkVideoMessagesResolution() = checkAndUpdate(
-        RemoteConfigConstants.videomessages_resolution,
-        ::getInt,
-        { CherrygramCameraConfig.videoMessagesResolution },
-        { CherrygramCameraConfig.videoMessagesResolution = it }
-    )
-
     private fun checkBrailleSpoiler() = checkAndUpdate(
         RemoteConfigConstants.use_braille_spoiler,
         ::getBoolean,
@@ -359,20 +348,6 @@ object RemoteConfigHelper {
         ::getString,
         { CherrygramCoreConfig.minCherryVersionGP },
         { CherrygramCoreConfig.minCherryVersionGP = it }
-    )
-
-    private fun checkHumoCardNumber() = checkAndUpdate(
-        RemoteConfigConstants.humo_card_number,
-        ::getString,
-        { CherrygramFirebaseConfig.humoCardNumber },
-        { CherrygramFirebaseConfig.humoCardNumber = it }
-    )
-
-    private fun checkTBankCardNumber() = checkAndUpdate(
-        RemoteConfigConstants.tbank_card_number,
-        ::getString,
-        { CherrygramFirebaseConfig.tbankCardNumber },
-        { CherrygramFirebaseConfig.tbankCardNumber = it }
     )
 
     private fun checkSafeStars() = checkAndUpdate(

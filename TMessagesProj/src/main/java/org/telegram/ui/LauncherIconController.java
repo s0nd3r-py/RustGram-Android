@@ -11,6 +11,10 @@ import android.graphics.Color;
 import android.os.Build;
 import android.text.TextUtils;
 
+import androidx.core.content.pm.ShortcutManagerCompat;
+
+import org.telegram.messenger.MediaDataController;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
@@ -100,6 +104,8 @@ public class LauncherIconController {
             if (enabled.isEmpty()) {
                 enableAlias(ctx.getPackageManager(), target.getComponentName(ctx));
                 switchPending = false;
+                ShortcutManagerCompat.removeAllDynamicShortcuts(ctx);
+                MediaDataController.getInstance(UserConfig.selectedAccount).buildShortcuts();
             } else {
                 switchPending = enabled.size() != 1 || !enabled.contains(target.getComponentName(ctx));
             }
@@ -187,6 +193,8 @@ public class LauncherIconController {
                 }
             }
             switchPending = false;
+            ShortcutManagerCompat.removeAllDynamicShortcuts(ctx);
+            MediaDataController.getInstance(UserConfig.selectedAccount).buildShortcuts();
         } catch (RuntimeException e) {
             // Keep the selected key and retry from a fresh snapshot on the next background transition.
             FileLog.e(e);

@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.configs.backup
@@ -64,6 +69,11 @@ object BackupHelper {
         "AP_ShowMainTabs", "AP_OpenSettingsBySwipe", "AP_MainTabsPosition_New", "AP_ShowSearchInTabs_New",
         "AP_ShowMainTabsTitle", "AP_MainTabsForceOpenChats",
 
+        // Profile shared media layout
+        "AP_SharedMediaTabsOrder", "AP_ProfileDesign",
+        "AP_DrawSnowInActionBar_v2", "AP_DrawSnowInChat_v2",
+        "CP_OldChannelBottomBar", "CP_MaxVideoQuality",
+
         // Chats
         "CP_Shortcut_JumpToBegin", "CP_Shortcut_DeleteAll", "CP_Shortcut_SavedMessages",
         "CP_Shortcut_Browser", "CP_Admins_Reactions", "CP_Admins_Permissions", "CP_Admins_Administrators",
@@ -74,7 +84,7 @@ object BackupHelper {
         "translationKeyboardTarget", "translationTarget", "translationTargetGemini",
         "CP_ShareDrawStoryButton", "CP_UsersDrawShareButton",
         "CP_SupergroupsDrawShareButton", "CP_ChannelsDrawShareButton", "CP_BotsDrawShareButton",
-        "CP_StickersDrawShareButton", "CP_ShowSaveForNotifications", "CP_ShowGemini", "CP_ShowReply",
+        "CP_StickersDrawShareButton", "CP_ShowSaveForNotifications", "CP_ShowGemini", "CP_ShowReply", "CP_ShowReplyDirectly", "CP_ShowReplyWithTimecode",
         "CP_ShowSaveToGallery", "CP_ShowCopyPhoto", "CP_ShowCopyPhotoAsSticker", "CP_ShowSaveToDownloads", "CP_ShowShare",
         "CP_ShowClearFromCache", "CP_ShowForward", "CP_ShowForward_WO_Authorship", "CP_ShowViewHistory", "CP_ShowSaveMessage",
         "CP_ShowReport", "CP_OpenInExternalApp", "CP_ShowJSON", "CP_JacksonJSON_Provider",

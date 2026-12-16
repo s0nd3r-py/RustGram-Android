@@ -1,4 +1,5 @@
 include ':TMessagesProj'
+include ':TMessagesProj_Modules:webrtc'
 include ':TMessagesProj_App'
 include ':miniapp_contract'
 include ':feature_geckoview'

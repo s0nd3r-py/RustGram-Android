@@ -1,17 +1,20 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.LocaleController.getString;
-
-import static uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.applyNewSpan;
 
 import android.content.Context;
 import android.os.Build;
@@ -110,7 +113,7 @@ public class AlternativeSupportScreen extends BaseCGPreferencesEntry {
                             safePayRow,
                             0xFF7451AA, 0xFF6779E3,
                             R.drawable.settings_safepay_logo,
-                            applyNewSpan("SafePay")
+                            "SafePay"
                     ))
                     .slug(DeeplinkHelper.DeepLinksRepo.CG_SafePay)
             );
@@ -122,7 +125,7 @@ public class AlternativeSupportScreen extends BaseCGPreferencesEntry {
                             edifyRow,
                             0xFF0B0B0F, 0xFF0B0B0F,
                             R.drawable.settings_edify_logo,
-                            applyNewSpan("Edify"),
+                            "Edify",
                             getString(R.string.CG_Edify_Desc),
                             true,
                             false

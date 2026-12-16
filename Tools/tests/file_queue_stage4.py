@@ -24,8 +24,17 @@ class DispatchQueue2 {
 
 class MessagesController {
     static final MessagesController INSTANCE = new MessagesController();
-    int largeQueueMaxActiveOperations = 2;
-    int smallQueueMaxActiveOperations = 2;
+    static class IntValue {
+        int value;
+        IntValue(int value) { this.value = value; }
+        int get() { return value; }
+        void set(int value) { this.value = value; }
+    }
+    static class Config {
+        final IntValue largeQueueMaxActiveOperations = new IntValue(2);
+        final IntValue smallQueueMaxActiveOperations = new IntValue(2);
+    }
+    final Config config = new Config();
     static MessagesController getInstance(int account) { return INSTANCE; }
 }
 
@@ -72,7 +81,7 @@ public final class FileQueueStage4Harness {
     }
 
     static void activeCapAndPreFinishedUseTheJavaPlan() {
-        MessagesController.INSTANCE.smallQueueMaxActiveOperations = 2;
+        MessagesController.INSTANCE.config.smallQueueMaxActiveOperations.set(2);
         FileLoaderPriorityQueue queue = new FileLoaderPriorityQueue(0, "cap", FileLoaderPriorityQueue.TYPE_SMALL, new DispatchQueue2());
         FileLoadOperation first = new FileLoadOperation(3);
         FileLoadOperation preFinished = new FileLoadOperation(2);
@@ -87,7 +96,7 @@ public final class FileQueueStage4Harness {
     }
 
     static void visibleStoryPausesOtherLargeWork() {
-        MessagesController.INSTANCE.largeQueueMaxActiveOperations = 2;
+        MessagesController.INSTANCE.config.largeQueueMaxActiveOperations.set(2);
         DownloadSpeedEstimator.fast = false;
         DispatchQueue2 worker = new DispatchQueue2();
         FileLoaderPriorityQueue queue = new FileLoaderPriorityQueue(0, "stories", FileLoaderPriorityQueue.TYPE_LARGE, worker);
@@ -105,7 +114,7 @@ public final class FileQueueStage4Harness {
     }
 
     static void cancelReleasesTheNextOperation() {
-        MessagesController.INSTANCE.smallQueueMaxActiveOperations = 1;
+        MessagesController.INSTANCE.config.smallQueueMaxActiveOperations.set(1);
         DispatchQueue2 worker = new DispatchQueue2();
         FileLoaderPriorityQueue queue = new FileLoaderPriorityQueue(0, "cancel", FileLoaderPriorityQueue.TYPE_SMALL, worker);
         FileLoadOperation active = new FileLoadOperation(2);

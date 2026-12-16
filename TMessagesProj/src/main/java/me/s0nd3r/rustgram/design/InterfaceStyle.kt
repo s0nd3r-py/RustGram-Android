@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.SparseIntArray
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -173,20 +175,12 @@ object InterfaceStyle {
         palette = Palette(dark, true, scheme)
     }
 
-    // Glass still owns capture and compositing. Give its tint and the opaque fallback
-    // their own surface, so stationary controls remain visible over an empty canvas.
-    private fun applyMiuixChrome(colors: SparseIntArray, dark: Boolean) {
+    // Glass owns contrast through capture + tint. Keep the chosen surface color;
+    // darkening the palette to distinguish chrome turns frosted glass into a scrim.
+    private fun applyMiuixChrome(colors: SparseIntArray, dark: Boolean, standardSurface: Int? = null) {
         val canvas = colors.get(Theme.key_windowBackgroundGray, if (dark) 0xff000000.toInt() else 0xfff7f7f7.toInt())
         val ink = colors.get(Theme.key_windowBackgroundWhiteBlackText, if (dark) -1 else 0xff000000.toInt())
-        val preferred = colors.get(Theme.key_glass_targetMainTabs, canvas)
-        val chrome = if (ColorUtils.calculateContrast(preferred, canvas) >= 1.12) preferred else {
-            var fill = canvas
-            for (step in 1..12) {
-                fill = ColorUtils.blendARGB(canvas, ink, step / 100f)
-                if (ColorUtils.calculateContrast(fill, canvas) >= 1.12) break
-            }
-            fill
-        }
+        val chrome = standardSurface ?: colors.get(Theme.key_glass_targetMainTabs, canvas)
         for (key in intArrayOf(Theme.key_actionBarDefault, Theme.key_actionBarDefaultArchived,
             Theme.key_glass_targetMainTopPanel, Theme.key_glass_targetMainTabs,
             Theme.key_chat_topPanelBackground, Theme.key_chat_messagePanelBackground)) {
@@ -203,6 +197,8 @@ object InterfaceStyle {
 
     private fun applyMaterialRoles(colors: SparseIntArray, scheme: ColorScheme, dark: Boolean, incoming: Int) {
         applyNativePalette(colors, scheme.nativeRoles(dark, incoming), dark, Appearance.UI_STYLE_MATERIAL3)
+        // Material top app bars use a raised tonal surface, shared with native headers.
+        colors.put(Theme.key_glass_targetMainTopPanel, scheme.surfaceContainer.toArgb())
         val canvas = Color(colors.get(Theme.key_windowBackgroundGray, scheme.surface.toArgb()))
         colors.put(Theme.key_telegram_color_text, scheme.primary.readableOn(canvas).toArgb())
         colors.put(Theme.key_undo_background, scheme.inverseSurface.toArgb())
@@ -337,7 +333,7 @@ object InterfaceStyle {
                 put(inverse, Theme.key_checkboxCheck, Theme.key_chats_actionIcon, Theme.key_chats_unreadCounterText)
             }
         }
-        if (isMiuix()) applyMiuixChrome(colors, dark)
+        if (isMiuix()) applyMiuixChrome(colors, dark, if (roles == null) mi.surface.toArgb() else null)
         palette = Palette(dark, roles != null || accent != 0, scheme, if (isMiuix()) mi else null)
     }
 
@@ -388,7 +384,7 @@ internal fun RustDesign(content: @Composable () -> Unit) {
     val pack = Appearance.iconReplacement
     val destinationIcons: (ImageVector) -> Int? = remember(pack, InterfaceStyle.revision) {
         { icon ->
-            val original = if (pack < 2) null else when (icon) {
+            val original = if (icon == Icons.Default.List) R.drawable.tabs_news_24 else if (pack < 2) null else when (icon) {
                 DestinationChatIcon -> R.drawable.msg_message
                 DestinationContactsIcon -> R.drawable.msg_contacts
                 Icons.Default.Call -> R.drawable.msg_calls
@@ -397,7 +393,7 @@ internal fun RustDesign(content: @Composable () -> Unit) {
                 Icons.Default.Search -> R.drawable.msg_search
                 else -> null
             }
-            original?.let(IconPackResolver::resolve)
+            original?.let { if (pack < 2) it else IconPackResolver.resolve(it) }
         }
     }
     // MIUIX 0.8.7 remembers a copy of its text styles without observing replacements.
@@ -420,9 +416,11 @@ internal fun RustDesign(content: @Composable () -> Unit) {
 
 class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer, longPress: IntConsumer) {
     private var selected by mutableIntStateOf(0)
+    private var pressed by mutableIntStateOf(-1)
     private var widths by mutableStateOf(emptyList<Int>())
     private val badges = mutableStateMapOf<Int, String>()
-    val view = ComposeView(context).apply {
+    private var touchHandler: View.OnTouchListener? = null
+    private val compose = ComposeView(context).apply {
         setContent {
             RustDesign {
                 val entries = remember(types, org.telegram.messenger.LocaleController.getInstance().currentLocale,
@@ -430,6 +428,7 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
                     types.map { type ->
                         when (type) {
                             TabType.CHATS -> Destination(getString(R.string.MainTabsChats), DestinationChatIcon)
+                            TabType.NEWS -> Destination(getString(R.string.NewsTitle), Icons.Default.List)
                             TabType.CALLS -> Destination(getString(R.string.Calls), Icons.Default.Call)
                             TabType.CONTACTS -> Destination(getString(R.string.MainTabsContacts), DestinationContactsIcon)
                             TabType.SETTINGS -> Destination(getString(R.string.MainTabsSettings), Icons.Default.Settings)
@@ -440,18 +439,34 @@ class StyleNavigation(context: Context, types: List<TabType>, click: IntConsumer
                 }
                 if (InterfaceStyle.isMiuix()) {
                     MiuixDestinationBar(entries, selected, badges, click::accept, longPress::accept,
-                        Color(Theme.getColor(Theme.key_glass_targetMainTabs)))
+                        Color(Theme.getColor(Theme.key_glass_targetMainTabs)), pressed, Appearance.showMainTabsTitle)
                 } else if (InterfaceStyle.isMaterial()) {
                     MaterialDestinationBar(entries, selected, badges, widths, Appearance.showMainTabsTitle, click::accept)
                 }
             }
         }
     }
+    // Intercept before AndroidComposeView can consume DOWN. A native delegate must
+    // receive the entire gesture, including cancellation, rather than only a hold callback.
+    val view = object : FrameLayout(context) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean =
+            touchHandler?.onTouch(this, event) ?: super.dispatchTouchEvent(event)
+
+        override fun onDetachedFromWindow() {
+            val now = android.os.SystemClock.uptimeMillis()
+            val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+            touchHandler?.onTouch(this, cancel)
+            cancel.recycle()
+            super.onDetachedFromWindow()
+        }
+    }.apply { addView(compose, FrameLayout.LayoutParams(-1, -1)) }
+    fun setTouchHandler(handler: View.OnTouchListener) { touchHandler = handler }
     fun syncSlots(tabs: ViewGroup) {
         if (widths.size == tabs.childCount && widths.indices.all { widths[it] == tabs.getChildAt(it).width }) return
         widths = List(tabs.childCount) { tabs.getChildAt(it).width }
     }
     fun select(position: Int) { selected = position }
+    fun press(position: Int) { pressed = position }
     fun badge(position: Int, text: String?) {
         if (text == null) badges.remove(position) else badges[position] = text
     }

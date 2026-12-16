@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
@@ -83,6 +88,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdRealtimeRow = 24;
     private final int particleStyleRow = 25;
     private ClawdPetPreviewView clawdPreviewView;
+    private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
 
     private static final Set<String> GLARE_EFFECTS_SECTION_SLUG = Set.of(
@@ -164,6 +170,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         if (clawdPreviewView == null && getContext() != null) {
             clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
+            clawdPreviewView.setHostActive(previewHostResumed);
         }
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();
@@ -323,7 +330,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramAppearanceConfig.INSTANCE.setCenterTitle(!CherrygramAppearanceConfig.INSTANCE.getCenterTitle());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getCenterTitle());
 
-            getParentLayout().rebuildAllFragmentViews(false, false);
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.cgUpdateCenterTitle);
         } else  if (item.id == hideSearchBar) {
             CherrygramAppearanceConfig.INSTANCE.setHideSearchFiled(!CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled());
@@ -439,7 +446,16 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
+        previewHostResumed = true;
+        if (clawdPreviewView != null) clawdPreviewView.setHostActive(true);
         updateRows(true);
+    }
+
+    @Override
+    public void onPause() {
+        previewHostResumed = false;
+        if (clawdPreviewView != null) clawdPreviewView.setHostActive(false);
+        super.onPause();
     }
 
     private void syncClawdPetState() {

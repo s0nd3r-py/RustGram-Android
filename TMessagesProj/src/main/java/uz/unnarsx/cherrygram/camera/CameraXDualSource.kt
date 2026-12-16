@@ -74,6 +74,7 @@ class CameraXDualSource(context: Context, private var mainFront: Boolean) {
         }
         if (controller == null) {
             val ctrl = CameraXController(lifecycle, null, provider)
+            ctrl.setPreviewOnlyMode(true)
             ctrl.initCamera(context, front, null)
             lifecycle.start()
             controller = ctrl

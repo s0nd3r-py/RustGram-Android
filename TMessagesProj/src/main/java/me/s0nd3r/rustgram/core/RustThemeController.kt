@@ -103,8 +103,16 @@ object RustThemeController {
 
     @JvmStatic
     fun applyUiStyle(styleId: Int, fragment: BaseFragment?) {
+        val previousFont = CherrygramAppearanceConfig.customFont
         CherrygramAppearanceConfig.uiStyle = InterfaceStyle.normalize(styleId)
         InterfaceStyle.changed()
+        if (previousFont != CherrygramAppearanceConfig.customFont) {
+            // Style defaults can change the effective font without saving a font choice.
+            // Match applyCustomFont's native cache/resource refresh; its own caches
+            // already include the font ID, whereas AndroidUtilities caches by asset path.
+            AndroidUtilities.clearTypefaceCache()
+            ApplicationLoader.applicationContext?.let { Theme.reloadAllResources(it) }
+        }
         GlassEngine.getCurrentGlassSettings()
         val activeTheme = Theme.getActiveTheme()
         val fixedPolarity = resolveStartupDarkOverride()

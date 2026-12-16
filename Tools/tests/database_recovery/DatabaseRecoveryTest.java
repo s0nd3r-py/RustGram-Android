@@ -87,6 +87,13 @@ public final class DatabaseRecoveryTest {
     }
 
     private static void quickReplyRows(SQLiteDatabase db) throws Exception {
+        check(db.executeInt("SELECT count(*) FROM onchain_offer_intents WHERE slug='offer-fixture' AND amount=123456789 AND duration=3600 AND random_id=9223372036854775000 AND used_at=987654321")==1,
+            "offer random-id history changed during recovery");
+        check(rows(db,"SELECT feed_type || ':' || pos || ':' || uid || ':' || mid || ':' || date || ':' || hex(data) FROM news_feed_messages")
+            .equals(Set.of("1:0:10:100:123:00FF01807F","2:3:20:201:456:AB00CDFF")),"feed message rows/bytes changed during recovery");
+        check(rows(db,"SELECT feed_type || ':' || coalesce(hex(offset_pos),'') || ':' || hex(read_pos) || ':' || updated_at FROM news_feed_state")
+            .equals(Set.of("1:00FF0102:80FE0003:987654321","2::AB00FF:123456789")),"feed state bytes changed during recovery");
+        check(db.executeInt("SELECT count(*) FROM news_feed_state WHERE feed_type=2 AND offset_pos IS NULL")==1,"feed null position changed");
         check(rows(db, "SELECT topic_id || ':' || mid FROM quick_replies_messages").equals(Set.of(
             "71:-21", "71:-22", "71:-23", "71:29", "71:30", "72:-21")), "quick reply payload rows lost");
         check(rows(db, "SELECT m.topic_id || ':' || m.mid || ':' || b.name FROM quick_replies_messages AS m JOIN business_replies AS b ON b.topic_id=m.topic_id WHERE (m.mid<0 AND m.send_state=1) OR (m.mid>0 AND m.send_state=3)")
@@ -106,7 +113,7 @@ public final class DatabaseRecoveryTest {
             MessagesStorage.createTables(db);
             check(!db.tableExists("quick_replies") && !db.tableExists("stickersets"), "fixture invented stale table aliases");
             check(new HashSet<>(Arrays.asList(MessagesStorage.DATABASE_TABLES)).containsAll(
-                Set.of("quick_replies_messages", "business_replies", "stickersets2")), "recovery list omits current payload/join tables");
+                Set.of("quick_replies_messages", "business_replies", "stickersets2", "onchain_offer_intents", "news_feed_messages", "news_feed_state")), "recovery list omits current payload/join tables");
             // Validate the actual fresh schema before adding fixture rows. A bad
             // production recovery list must fail here, not be patched in tests.
             DatabaseMigrationHelper.validateRecoveredDatabase(db);
