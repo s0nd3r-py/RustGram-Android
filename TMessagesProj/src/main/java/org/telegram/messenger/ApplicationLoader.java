@@ -8,6 +8,7 @@
 
 package org.telegram.messenger;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Application;
@@ -226,6 +227,7 @@ public class ApplicationLoader extends Application {
 
                     boolean isSlow = CherrygramCoreConfig.INSTANCE.getSlowNetworkMode();
                     for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                        if (!ConnectionsManager.isInstanceCreated(a)) continue;
                         ConnectionsManager.getInstance(a).checkConnection();
                         FileLoader.getInstance(a).onNetworkChanged(isSlow);
                     }
@@ -302,6 +304,7 @@ public class ApplicationLoader extends Application {
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (a != activeAccount) {
                 UserConfig.getInstance(a).loadConfig();
+                if (!UserConfig.getInstance(a).isClientActivated()) continue;
                 MessagesController.getInstance(a);
                 ConnectionsManager.getInstance(a);
                 TLRPC.User user = UserConfig.getInstance(a).getCurrentUser();
@@ -311,6 +314,7 @@ public class ApplicationLoader extends Application {
             }
             if (UserConfig.getInstance(a).getCurrentUser() != null) {
                 SendMessagesHelper.getInstance(a).checkUnsentMessages();
+                FeedReports.resume(a);
             }
             ContactsController.getInstance(a).checkAppAccount();
             DownloadController.getInstance(a);
@@ -319,7 +323,10 @@ public class ApplicationLoader extends Application {
         BillingController.getInstance().startConnection();
         app.initCG();
         AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
-                () -> org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext)), 2500);
+                () -> {
+                    org.telegram.utils.twidget.WidgetSandboxSession.prewarmEngine(applicationContext);
+                    org.telegram.ui.Dictation.DictationLid.ensureOnStartup(applicationContext);
+                }), 2500);
     }
 
     public ApplicationLoader() {
@@ -397,12 +404,17 @@ public class ApplicationLoader extends Application {
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    SimBindController.onAppForeground();
                 }
             }
 
             @Override
             public void onActivityStopped(Activity activity) {
+                final boolean wasInBackground = isBackground();
                 super.onActivityStopped(activity);
+                if (!wasInBackground && isBackground()) {
+                    SimBindController.onAppBackground();
+                }
                 if (isBackground() && !activity.isChangingConfigurations()
                         && !(activity instanceof uz.unnarsx.cherrygram.core.helpers.AppRestartHelper)) {
                     LauncherIconController.onAppBackgrounded();
@@ -463,6 +475,10 @@ public class ApplicationLoader extends Application {
 
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
+        // The widget engine's isolated process skips the client's start in onCreate, and so does every callback after it.
+        if (org.telegram.utils.twidget.WidgetEngineService.isEngineProcess()) {
+            return;
+        }
         super.onConfigurationChanged(newConfig);
         try {
             LocaleController.getInstance().onDeviceConfigurationChange(newConfig);

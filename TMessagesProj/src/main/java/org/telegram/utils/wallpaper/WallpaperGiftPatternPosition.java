@@ -1,4 +1,4 @@
-package org.telegram.messenger.wallpaper;
+package org.telegram.utils.wallpaper;
 
 import android.graphics.Matrix;
 import android.graphics.RectF;

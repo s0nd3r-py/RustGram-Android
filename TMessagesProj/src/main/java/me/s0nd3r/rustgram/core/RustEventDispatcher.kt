@@ -254,6 +254,27 @@ object RustEventDispatcher : RustCoreEventCallback {
         }
     }
 
+    /** Check the live owner, never the task's captured context, without opening storage. */
+    @JvmStatic
+    fun isStorageGenerationCurrent(account: Int, generation: Long): Boolean {
+        if (generation == 0L || account < 0 || account >= UserConfig.MAX_ACCOUNT_COUNT) return false
+        return synchronized(storageLock(account)) {
+            val identity = authenticatedIdentity(account)
+            if (identity <= 0L) return@synchronized false
+            val current = storageSessions[account]
+            val expectedGeneration = if (generation < 0L) {
+                val pending = pendingStorageOwners[account]
+                if (pending == null || pending.token != generation || pending.identity != identity) {
+                    return@synchronized false
+                }
+                if (pending.generation == 0L) return@synchronized current == null
+                pending.generation
+            } else generation
+            current != null && current.identity == identity && current.path == storagePaths[account] &&
+                current.generation.toLong() == expectedGeneration
+        }
+    }
+
     /** Revoke old work, reserving a new authenticated epoch before queuing an open. */
     @JvmStatic
     fun beginStorageLifecycle(account: Int) {

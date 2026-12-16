@@ -1,4 +1,4 @@
-package org.telegram.messenger.wallpaper.pgm;
+package org.telegram.utils.file.pgm;
 
 import android.graphics.Bitmap;
 
