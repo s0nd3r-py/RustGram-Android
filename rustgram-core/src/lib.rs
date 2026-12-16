@@ -994,7 +994,7 @@ mod tests {
 
     #[test]
     fn tl_schema_parsed_layer_and_constructors() {
-        assert_eq!(get_telegram_layer(), 233);
+        assert_eq!(get_telegram_layer(), 237);
         assert!(tl_constructor_id("updates.getDifference".to_string()).is_some());
         assert_eq!(tl_constructor_name(0xbc799737).as_deref(), Some("boolFalse"));
     }
