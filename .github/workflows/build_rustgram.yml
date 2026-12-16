@@ -156,6 +156,8 @@ jobs:
         run: python3 Tools/tests/native_buffer_ownership.py
       - name: Verify SQLite lifecycle, transaction faults and persisted encodings
         run: python3 Tools/tests/sqlite_lifecycle.py
+      - name: Verify layer 237 storage migration and feed rollback
+        run: python3 Tools/tests/upstream_117_storage.py
       - name: Verify recovery generations and message batch rollback
         run: python3 Tools/tests/database_recovery.py
       - name: Verify stable game-send pending-task replay
