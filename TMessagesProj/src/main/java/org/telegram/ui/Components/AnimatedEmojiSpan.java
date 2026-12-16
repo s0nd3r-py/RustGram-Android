@@ -351,6 +351,11 @@ public class AnimatedEmojiSpan extends ReplacementSpan {
             spanDrawn = true;
             float cx = x + measuredSize / 2f;
             float cy = top + (bottom - top) / 2f;
+            // Inline text follows its baseline, not padding or extra spacing in the line box.
+            // Keep enlarged, top-aligned and rich-text line-height contracts unchanged.
+            if (fontMetrics != null && !full && !this.top && !preserveFontMetrics) {
+                cy = y + (paint.ascent() + paint.descent()) / 2f;
+            }
             if ((cy != lastDrawnCy && lastDrawnCy != 0 || cx != lastDrawnCx && lastDrawnCx != 0) && animateChanges(cx, cy)) {
                 return;
             }

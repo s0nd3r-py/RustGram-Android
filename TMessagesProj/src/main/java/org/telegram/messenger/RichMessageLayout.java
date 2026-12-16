@@ -230,6 +230,7 @@ public class RichMessageLayout {
         this.resourcesProvider = resourcesProvider;
         fontSize = SharedConfig.fontSize;
         density = AndroidUtilities.density;
+        updateBaseTypeface();
         textPaint.setTextSize(dp(fontSize));
         numTextPaint.setTextSize(dp(fontSize));
     }
@@ -363,6 +364,14 @@ public class RichMessageLayout {
     }
 
     private RichMessageLayout prev;
+    private void updateBaseTypeface() {
+        final Typeface typeface = Theme.chat_msgTextPaint != null
+            ? Theme.chat_msgTextPaint.getTypeface()
+            : me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
+        textPaint.setTypeface(typeface);
+        numTextPaint.setTypeface(typeface);
+    }
+
     public void layout(RichMessageLayout prev) {
         height = 0;
         minWidth = 0;
@@ -387,6 +396,7 @@ public class RichMessageLayout {
         joinedText = "";
         fontSize = SharedConfig.fontSize;
         density = AndroidUtilities.density;
+        updateBaseTypeface();
         textPaint.setTextSize(dp(SharedConfig.fontSize));
         numTextPaint.setTextSize(dp(SharedConfig.fontSize));
         isPart = false;

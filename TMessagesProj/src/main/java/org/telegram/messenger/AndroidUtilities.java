@@ -2526,7 +2526,9 @@ public class AndroidUtilities {
         }
         synchronized (typefaceCache) {
             if (!typefaceCache.containsKey(assetPath)) {
-                Typeface custom = me.s0nd3r.rustgram.core.RustFontController.resolveCustomTypeface(assetPath);
+                // Code entities request a semantic monospace face, independent of the UI font.
+                Typeface custom = TYPEFACE_ROBOTO_MONO.equals(assetPath) ? null
+                    : me.s0nd3r.rustgram.core.RustFontController.resolveCustomTypeface(assetPath);
                 if (custom != null) {
                     typefaceCache.put(assetPath, custom);
                     return custom;
