@@ -912,6 +912,10 @@ jobs:
           for path in manifests:
               root = ET.parse(path).getroot()
               assert root.get('package') == 'me.s0nd3r.rustgram', 'Production package changed'
+              providers = [n for n in root.findall('application/provider') if n.get(ns + 'name') == 'com.google.firebase.provider.FirebaseInitProvider']
+              assert len(providers) == 1, 'Missing or duplicated Firebase initialization provider'
+              assert providers[0].get(ns + 'authorities') == 'me.s0nd3r.rustgram.firebaseinitprovider', 'Firebase provider package mismatch'
+              assert providers[0].get(ns + 'exported') == 'false', 'Firebase initialization provider must remain private'
               metadata = {n.get(ns + 'name'): n.get(ns + 'value') for n in root.findall('application/meta-data')}
               assert metadata.get('firebase_analytics_collection_deactivated') == 'true', 'Production Analytics privacy policy changed'
               assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics must await saved consent'
@@ -930,6 +934,28 @@ jobs:
           name: RustGram-Firebase-Build-Evidence
           path: firebase-build-evidence.json
           if-no-files-found: error
+
+      - name: Verify debug Firebase registration handling
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+
+          package = 'me.s0nd3r.rustgram.debug'
+          config = json.loads(Path('TMessagesProj_App/google-services.json').read_text())
+          registered = any(c['client_info']['android_client_info']['package_name'] == package for c in config['client'])
+          result = subprocess.run([
+              './gradlew', ':TMessagesProj_App:processAfatDebugGoogleServices',
+              '-x', 'buildRustCore', '-PSKIP_CMAKE_BUILD=true', '--no-daemon', '--console=plain',
+          ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          expected = f"No Firebase Android client for '{package}'"
+          valid = result.returncode == 0 if registered else result.returncode != 0 and expected in result.stdout
+          if not valid:
+              print('\n'.join(result.stdout.splitlines()[-100:]))
+              raise SystemExit('Unexpected debug Firebase registration result')
+          print('PASS debug Firebase registration: ' + ('registered client processed' if registered else 'missing client rejected with registration instructions'))
+          PY
 
       - name: Verify trusted APK signing identity
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')

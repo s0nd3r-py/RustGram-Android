@@ -79,7 +79,9 @@ identify the active Firebase project and remain unchanged.
 
 The production workflow builds `:TMessagesProj_App:assembleAfatRelease` and checks
 generated Google Services resources against the canonical JSON, the merged
-production manifest, application ID and consent defaults. It uploads a redacted
+production manifest, private initialization provider, application ID and consent
+defaults. It also checks that the debug processing task either uses a registered
+client or rejects a missing registration with explicit instructions. It uploads a redacted
 `RustGram-Firebase-Build-Evidence` report. Credentials are not printed in that
 report. These are build checks; Console receipt, Telegram push delivery and
 backend permissions require separate runtime evidence.
