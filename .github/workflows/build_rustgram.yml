@@ -1087,7 +1087,7 @@ jobs:
             # Emulator 37.3.10 loses its ADB transport during the API 36 contacts scenario.
             emulator: '15004761'
             suffix: '-Android16'
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.api == 36 && 35 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -1181,7 +1181,7 @@ jobs:
             api: 36
             emulator: '15004761'
             suffix: '-Android16'
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.api == 36 && 35 || 30 }}
     permissions:
       contents: read
       actions: read

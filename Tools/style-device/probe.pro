@@ -86,6 +86,7 @@
 -keep class org.telegram.ui.Cells.DialogCell$CustomDialog { <init>(); <fields>; }
 -keep class org.telegram.ui.Cells.ThemePreviewMessagesCell { <init>(...); }
 -keep class org.telegram.ui.Cells.ChatMessageCell { *** getMessageObject(); public int getBackgroundDrawableLeft(); public int getBackgroundDrawableRight(); public int getBackgroundDrawableTop(); public int getBackgroundDrawableBottom(); }
+-keepclassmembers class org.telegram.ui.Cells.ChatMessageCell { public boolean drawPinnedBottom; boolean mediaBackground; boolean isRoundVideo; }
 -keep class uz.unnarsx.cherrygram.preferences.cells.ChatInputPreviewView { <init>(...); }
 -keep class org.telegram.ui.Components.ChatActivityEnterView { void setFieldText(...); *** getFieldText(); *** getEditField(); void onDestroy(); }
 -keep class me.s0nd3r.rustgram.design.InterfaceStyle { public static int current(); public static boolean choices(android.content.Context,java.lang.String,java.util.List,java.util.List,int,boolean,java.util.function.IntConsumer); }

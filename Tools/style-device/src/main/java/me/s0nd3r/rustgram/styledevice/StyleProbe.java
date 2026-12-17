@@ -1306,10 +1306,12 @@ public final class StyleProbe extends Instrumentation {
         Class<?> cls = type(UI + "ChatActivity"), cellType = type(UI + "Cells.ChatMessageCell");
         View[] cell = new View[1];
         Object[] selected = new Object[1], popup = new Object[1];
-        Rect[] anchor = new Rect[1], popupAnchor = new Rect[1];
+        BubbleAnchor[] anchor = new BubbleAnchor[1];
+        Rect[] popupAnchor = new Rect[1];
         int[] selectedId = new int[1];
         List<Integer> delivered = new ArrayList<>();
         String prefix = style + (keyboard ? "-keyboard-message-menu" : "-message-menu");
+        Throwable scenarioFailure = null;
         try {
             if (keyboard) {
                 showChatKeyboard(chat);
@@ -1339,9 +1341,10 @@ public final class StyleProbe extends Instrumentation {
                 require(selected[0] != null && messageId(selected[0]) == selectedId[0]);
                 require(popup[0] instanceof android.widget.PopupWindow window && window.isShowing());
                 if (keyboard) require(imeVisible());
-                anchor[0] = selectedBubbleBounds(chat, selectedId[0]);
+                anchor[0] = selectedBubbleAnchor(chat, selectedId[0]);
                 popupAnchor[0] = screenBounds(((android.widget.PopupWindow) popup[0]).getContentView());
             });
+            mark(prefix + "-anchor-incoming-tail-" + anchor[0].incomingTail + "-pinned-bottom-" + anchor[0].pinnedBottom);
             capture(prefix + "-before", chat);
             for (int i = 0; i < 3; i++) {
                 int next = ++incomingId;
@@ -1354,24 +1357,35 @@ public final class StyleProbe extends Instrumentation {
                     require(cls.getField("scrimPopupWindow").get(chat) == popup[0]
                             && ((android.widget.PopupWindow) popup[0]).isShowing());
                     if (keyboard) require(imeVisible());
-                    requireNear("message-" + selectedId[0], anchor[0], selectedBubbleBounds(chat, selectedId[0]));
+                    requireBubbleAnchor("message-" + selectedId[0], anchor[0], selectedBubbleAnchor(chat, selectedId[0]));
                     requireNear("popup", popupAnchor[0], screenBounds(((android.widget.PopupWindow) popup[0]).getContentView()));
                 });
                 if (i == 0) capture(prefix + "-during", chat);
             }
             capture(prefix + "-after", chat);
+        } catch (Exception | AssertionError failure) {
+            scenarioFailure = failure;
+            throw failure;
         } finally {
-            if (popup[0] != null && anchor[0] != null) dismissWithAnchorSamples(chat, popup[0], selectedId[0], anchor[0], delivered, prefix);
-            else main(() -> {
-                Object window = cls.getField("scrimPopupWindow").get(chat);
-                if (window instanceof android.widget.PopupWindow p && p.isShowing()) p.dismiss();
-            });
-            settle();
-            if (keyboard) {
-                main(() -> ((android.view.inputmethod.InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
-                        .hideSoftInputFromWindow(activity.getWindow().getDecorView().getWindowToken(), 0));
-                settle();
-                main(() -> require(!imeVisible()));
+            try {
+                try {
+                    if (popup[0] != null && anchor[0] != null) dismissWithAnchorSamples(chat, popup[0], selectedId[0], anchor[0], delivered, prefix);
+                    else main(() -> {
+                        Object window = cls.getField("scrimPopupWindow").get(chat);
+                        if (window instanceof android.widget.PopupWindow p && p.isShowing()) p.dismiss();
+                    });
+                } finally {
+                    settle();
+                    if (keyboard) {
+                        main(() -> ((android.view.inputmethod.InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE))
+                                .hideSoftInputFromWindow(activity.getWindow().getDecorView().getWindowToken(), 0));
+                        settle();
+                        main(() -> require(!imeVisible()));
+                    }
+                }
+            } catch (Exception | AssertionError cleanupFailure) {
+                if (scenarioFailure == null) throw cleanupFailure;
+                scenarioFailure.addSuppressed(cleanupFailure);
             }
         }
         // A postponed queue alone must never satisfy this regression check.
@@ -1397,7 +1411,20 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
-    private Rect selectedBubbleBounds(Object chat, int id) throws Exception {
+    private static final class BubbleAnchor {
+        final Object message;
+        final Rect bounds;
+        final boolean incomingTail, pinnedBottom;
+
+        BubbleAnchor(Object message, Rect bounds, boolean incomingTail, boolean pinnedBottom) {
+            this.message = message;
+            this.bounds = bounds;
+            this.incomingTail = incomingTail;
+            this.pinnedBottom = pinnedBottom;
+        }
+    }
+
+    private BubbleAnchor selectedBubbleAnchor(Object chat, int id) throws Exception {
         View list = (View) type(UI + "ChatActivity").getMethod("getChatListView").invoke(chat);
         View cell = visibleMessageCell(list, id);
         if (cell == null) throw new ProbeFailure("selected-message-cell-not-visible-" + id);
@@ -1405,7 +1432,22 @@ public final class StyleProbe extends Instrumentation {
         require(messageId(message) == id && (Long) type(MESSENGER + "MessageObject").getMethod("getDialogId").invoke(message) == ADA);
         Rect bubble = bubbleBounds(cell), visible = new Rect();
         require(cell.isShown() && cell.getGlobalVisibleRect(visible) && Rect.intersects(bubble, visible));
-        return bubble;
+        boolean incomingTail = !(Boolean) type(MESSENGER + "MessageObject").getMethod("isOutOwner").invoke(message)
+                && !(Boolean) field(cell, "mediaBackground") && !(Boolean) field(cell, "isRoundVideo");
+        return new BubbleAnchor(message, bubble, incomingTail, (Boolean) field(cell, "drawPinnedBottom"));
+    }
+
+    private void requireBubbleAnchor(String name, BubbleAnchor expected, BubbleAnchor actual) {
+        require(actual.message == expected.message && actual.incomingTail == expected.incomingTail);
+        Rect bounds = new Rect(expected.bounds);
+        // ChatMessageCell.getBackgroundDrawableLeft adds 6dp for a grouped incoming
+        // non-media tail; getBackgroundDrawableRight cancels it from the width.
+        // Derive only that edge change from the two actual drawPinnedBottom states.
+        if (expected.incomingTail) {
+            int tailInset = (int) Math.ceil(6f * activity.getResources().getDisplayMetrics().density);
+            bounds.left += tailInset * ((actual.pinnedBottom ? 1 : 0) - (expected.pinnedBottom ? 1 : 0));
+        }
+        requireNear(name + "-pinned-bottom-" + expected.pinnedBottom + "-to-" + actual.pinnedBottom, bounds, actual.bounds);
     }
 
     private View visibleMessageCell(View view, int id) throws Exception {
@@ -1429,7 +1471,7 @@ public final class StyleProbe extends Instrumentation {
             throw new ProbeFailure(name + "-anchor-" + expected + "-moved-" + actual);
     }
 
-    private void dismissWithAnchorSamples(Object chat, Object popup, int selectedId, Rect anchor,
+    private void dismissWithAnchorSamples(Object chat, Object popup, int selectedId, BubbleAnchor anchor,
                                          List<Integer> delivered, String prefix) throws Exception {
         List<Integer> preExitIds = new ArrayList<>(delivered);
         int exitIncoming = ++incomingId;
@@ -1458,7 +1500,7 @@ public final class StyleProbe extends Instrumentation {
                         return;
                     }
                     require(frames.isEmpty() || frameTimeNanos > frames.get(frames.size() - 1));
-                    requireNear("exit-message-" + selectedId, anchor, selectedBubbleBounds(chat, selectedId));
+                    requireBubbleAnchor("exit-message-" + selectedId, anchor, selectedBubbleAnchor(chat, selectedId));
                     requireReconciled(chat, preExitIds);
                     frames.add(frameTimeNanos);
                     Choreographer.getInstance().postFrameCallback(this);
@@ -1478,7 +1520,7 @@ public final class StyleProbe extends Instrumentation {
                 Choreographer.getInstance().postFrameCallback(sampler);
                 ((android.widget.PopupWindow) popup).dismiss();
                 require(field(chat, "interactionAnchorPopupWindow") == popup);
-                requireNear("exit-message-" + selectedId, anchor, selectedBubbleBounds(chat, selectedId));
+                requireBubbleAnchor("exit-message-" + selectedId, anchor, selectedBubbleAnchor(chat, selectedId));
                 injectIncoming(exitIncoming);
             });
             completed = sampler.done.await(Math.max(0L, sampler.deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS);

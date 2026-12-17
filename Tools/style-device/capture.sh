@@ -98,7 +98,11 @@ collect_metrics() {
 # Preserve instrumentation failures verbatim so app crashes cannot disappear behind a status filter.
 viewport=${1:-default}
 last_checkpoint=''
-timeout 22m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
+# CI266 API36 reached dark-2 blur-on at 21m56s; API31 needed another 78-88s.
+# Include the slower remaining stages and completed keyboard scenarios in one bound.
+probe_timeout=22m
+if [[ $viewport == android16 ]]; then probe_timeout=26m; fi
+timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
     tee device-results/instrumentation.txt |
     tee device-results/status.txt |
     while IFS= read -r line; do
