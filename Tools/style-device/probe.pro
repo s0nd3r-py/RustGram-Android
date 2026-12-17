@@ -18,6 +18,7 @@
     public static *** getTheme(java.lang.String);
     public static void applyTheme(org.telegram.ui.ActionBar.Theme$ThemeInfo,boolean,boolean);
     public static boolean isCurrentThemeDark();
+    public static int selectedAutoNightType;
     public static int getCurrentColor(int);
     public static int getColor(int);
     public static int key_windowBackgroundWhite;

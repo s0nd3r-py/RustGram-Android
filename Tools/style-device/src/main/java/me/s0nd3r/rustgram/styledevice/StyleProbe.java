@@ -393,9 +393,22 @@ public final class StyleProbe extends Instrumentation {
     private void checkPalette(int id, String preset) throws Exception {
         mark((darkPass ? "dark-" : "light-") + id + "-selected");
         main(() -> {
+            recordThemeState("palette-" + id);
             require(preset.equals(theme.getMethod("selectedPickerId").invoke(null)));
             require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null) == darkPass);
         });
+    }
+
+    private void recordThemeState(String at) throws Exception {
+        Class<?> colors = type(UI + "ActionBar.Theme");
+        Object active = colors.getMethod("getActiveTheme").invoke(null);
+        Object night = colors.getMethod("getCurrentNightTheme").invoke(null);
+        mark("theme-state-" + at + "-expected-dark-" + darkPass
+                + "-actual-dark-" + colors.getMethod("isCurrentThemeDark").invoke(null)
+                + "-active-is-night-" + (active == night)
+                + "-auto-night-" + colors.getField("selectedAutoNightType").getInt(null)
+                + "-system-night-" + (activity.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                + "-palette-" + theme.getMethod("selectedPickerId").invoke(null));
     }
 
     private void selectPalette(int id) throws Exception {
@@ -2215,7 +2228,13 @@ public final class StyleProbe extends Instrumentation {
         mark(name);
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
-        if (darkPass) main(() -> require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null)));
+        if (darkPass) {
+            final String checkpoint = "capture-" + name;
+            main(() -> {
+                recordThemeState(checkpoint);
+                require((Boolean) type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null));
+            });
+        }
         if ("1-dialogs-blur".equals(name)) {
             main(() -> {
                 Class<?> lite = type(MESSENGER + "LiteMode");

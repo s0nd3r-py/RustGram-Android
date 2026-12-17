@@ -2,15 +2,30 @@
 
 Run: python3 Tools/tests/upstream_117_storage.py
 Android scheduling, identity validation and TL payloads use explicit doubles.
-The five production migration steps, feed methods and optional index transaction
-are extracted unchanged. No account data or device is accessed.
+The production migration steps, feed/index methods and complete accepted-send
+storage methods are extracted unchanged. SQL runs in the bundled SQLite engine;
+only scheduling, controller sinks and TL carriers are shells. No account data or
+device is accessed. Native cases run in isolated JVMs; execution belongs in CI.
 """
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
 from database_recovery import method
+from game_send_replay import java_block
 from native_buffer_ownership import JAVA, REPO, build, write
+
+
+CASES = (
+    'same-complete', 'same-sparse', 'same-absent',
+    'advance-complete', 'advance-sparse', 'advance-absent',
+    'covered-complete', 'covered-sparse', 'covered-absent',
+    'mono-positive', 'mono-negative', 'mention-voice', 'mention-actual',
+    'counter-exclusions', 'counter-clamp',
+    'lookup-forum', 'lookup-mono', 'lookup-zero', 'lookup-negative',
+    'topic-write-abort', 'legacy-pending', 'legacy-topic',
+)
 
 
 def sources(root):
@@ -24,13 +39,22 @@ def sources(root):
         'scheduleDeferredIndexBuild', 'onDatabaseMigrationEnabled',
         'canBuildDeferredIndex', 'buildDeferredIndexes', 'putNewsFeedCache',
         'updateNewsFeedState', 'getNewsFeedCache'))
+    methods += '\n' + '\n'.join(method(storage, name, all_overloads=True) for name in (
+        'processPendingRead', 'updateRepliesMaxReadIdInternal',
+        'getTopicsReadIdsInternal', 'updateTopicsWithReadFromAllInternal',
+        'resetForumBadgeIfNeed'))
+    methods += '\n' + java_block(storage,
+        r'^    public void loadTopics\(long dialogId, int maxId, Consumer<LongSparseIntArray> callback\)')
+    constants = '\n'.join(re.findall(r'^    public static final int FORUM_TYPE_\w+\s*=[^;]+;', storage, re.M))
     cache = storage[storage.index('    public static class NewsFeedCache'):storage.index('    public void putNewsFeedCache')]
     steps = migration[migration.index('        if (version == 181)'):migration.index('        return version;')]
     write(root, 'fixtures/org/telegram/messenger/MessagesStorage.java', '''
         package org.telegram.messenger;
         import java.io.*;
         import java.util.*;
+        import java.util.function.Consumer;
         import android.text.TextUtils;
+        import org.telegram.messenger.support.LongSparseIntArray;
         import org.telegram.SQLite.*;
         import org.telegram.tgnet.*;
         import org.telegram.tgnet.tl.TL_feed;
@@ -38,17 +62,25 @@ def sources(root):
             SQLiteDatabase database;
             File cacheFile;
             int currentAccount;
+            int lastSavedDate, forumType, filterUpdates, bulkResets, widgets;
             Throwable failure;
+            final MessagesController controller = new MessagesController();
+            final ArrayList<String> peerLoads = new ArrayList<>();
             final Queue storageQueue = new Queue();
             void checkSQLException(Throwable e) {
                 if (database.isInTransaction()) throw new AssertionError("error before rollback", e);
                 failure = e;
             }
-            MessagesController getMessagesController() { return new MessagesController(); }
+            MessagesController getMessagesController() { return controller; }
+            boolean isForum(long did,int flags) { return did==-41 && (forumType & flags)!=0; }
+            boolean isMonoForum(long did) { return isForum(did,FORUM_TYPE_DIRECT); }
+            void updateFiltersReadCounter(LongSparseIntArray ids,Object ignored,boolean read) { filterUpdates++; }
+            void resetAllUnreadCounters(boolean ignored) { bulkResets++; }
+            void updateWidgets(long did) { widgets++; }
             void addLoadPeerInfo(Object p, Object u, Object c) {}
             void addUsersAndChatsFromMessage(Object m,Object u,Object c,Object x) {}
-            void getChatsInternal(String ids,Object result) {}
-            void getUsersInternal(Object ids,Object result) {}
+            void getChatsInternal(String ids,Object result) { peerLoads.add("chats:"+ids); }
+            void getUsersInternal(Object ids,Object result) { peerLoads.add("users:"+ids); }
             public static class Queue {
                 final ArrayList<Runnable> tasks = new ArrayList<>();
                 void postRunnable(Runnable r) { tasks.add(r); }
@@ -56,7 +88,14 @@ def sources(root):
                 void cancelRunnable(Runnable r) { tasks.remove(r); }
                 void run() { Runnable r=tasks.remove(0); r.run(); }
             }
-    ''' + indexes + cache + methods + '\n}\n')
+    ''' + constants + indexes + cache + methods + '\n}\n')
+    dialog = (JAVA / 'org/telegram/messenger/DialogObject.java').read_text()
+    write(root, 'fixtures/org/telegram/messenger/DialogObject.java',
+          'package org.telegram.messenger; public class DialogObject {\n' +
+          method(dialog, 'isEncryptedDialog') + '\n}\n')
+    for name in ('LongSparseIntArray', 'ArrayUtils'):
+        relative = 'org/telegram/messenger/support/' + name + '.java'
+        write(root, 'fixtures/' + relative, (JAVA / relative).read_text())
     write(root, 'fixtures/org/telegram/messenger/Migration117.java', '''
         package org.telegram.messenger;
         import org.telegram.SQLite.*;
@@ -82,9 +121,18 @@ def sources(root):
         'org/telegram/messenger/MessagesController.java': '''
             package org.telegram.messenger;
             public class MessagesController {
+                public final java.util.ArrayList<String> events=new java.util.ArrayList<>();
+                public int dialogResets;
                 public static boolean enabled=true;
                 public static MessagesController getMainSettings(int a){return new MessagesController();}
                 public boolean getBoolean(String k,boolean d){return enabled;}
+                public void putUsers(Object users,boolean cache){events.add("users");}
+                public void putChats(Object chats,boolean cache){events.add("chats");}
+                public MessagesController getTopicsController(){return this;}
+                public void updateMaxReadId(long chat,long topic,int max,int unread,int mentions){
+                    events.add("topic:"+chat+":"+topic+":"+max+":"+unread+":"+mentions);
+                }
+                public void processDialogsUpdateRead(Object ids,Object mentions){dialogResets++;}
             }
         ''',
         'org/telegram/messenger/MessageObject.java': '''
@@ -97,7 +145,13 @@ def sources(root):
         ''',
         'android/text/TextUtils.java': '''
             package android.text;
-            public class TextUtils {public static String join(String s,Object o){return "";}}
+            public class TextUtils {
+                public static String join(CharSequence separator,Iterable<?> values){
+                    java.util.StringJoiner result=new java.util.StringJoiner(separator);
+                    for(Object value:values)result.add(String.valueOf(value));
+                    return result.toString();
+                }
+            }
         ''',
         'org/telegram/tgnet/TLRPC.java': '''
             package org.telegram.tgnet;
@@ -110,6 +164,12 @@ def sources(root):
                     public static Message TLdeserialize(InputSerializedData s,int id,boolean e){return new TL_messageEmpty();}
                 }
                 public static class TL_messageEmpty extends Message {}
+                public static class MessageReplies extends TLObject {
+                    public int read_max_id;
+                    public int getObjectSize(){return 4;}
+                    public void serializeToStream(OutputSerializedData s){s.writeInt32(read_max_id);}
+                    public static MessageReplies TLdeserialize(InputSerializedData s,int id,boolean e){return new MessageReplies();}
+                }
             }
         ''',
         'org/telegram/tgnet/tl/TL_feed.java': '''
@@ -146,7 +206,12 @@ def main():
             'public final class ApplicationLoader {', 'public final class ApplicationLoader { public static boolean mainInterfacePaused=true;')
         classes, library = build(root, test_sources)
         subprocess.run(['java', '-Xcheck:jni', '-cp', str(classes),
-                        'org.telegram.messenger.Storage117Test', str(library), str(root)], check=True)
+                        'org.telegram.messenger.Storage117Test', str(library), str(root)], check=True, timeout=90)
+        for case in CASES:
+            subprocess.run(['java', '-Xcheck:jni', f'-XX:ErrorFile={root}/hs_err_pid%p.log',
+                            '-cp', str(classes), 'org.telegram.messenger.Storage117Test',
+                            str(library), str(root), case], check=True, timeout=45)
+        print(f'PASS: {len(CASES)} bundled SQLite forum scenarios; existing 11.7 cases retained', flush=True)
 
 
 if __name__ == '__main__':
