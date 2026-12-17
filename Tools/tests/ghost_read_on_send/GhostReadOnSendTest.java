@@ -1,4 +1,5 @@
 import java.util.*;
+import me.vkryl.core.BitwiseUtils;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 import me.s0nd3r.rustgram.features.RustControlCenterConfig;
 
@@ -25,6 +26,7 @@ public final class GhostReadOnSendTest {
     final Notifications notifications = new Notifications();
     final Transport transport = new Transport();
     final Center center = new Center();
+    final Topics topicsController = new Topics();
     int unreadUnmutedDialogs = 2;
 
     GhostReadOnSendTest(int account) { currentAccount = account; }
@@ -56,8 +58,15 @@ public final class GhostReadOnSendTest {
         long keyAt(int index) { return new ArrayList<>(entries.keySet()).get(index); }
         T valueAt(int index) { return new ArrayList<>(entries.values()).get(index); }
     }
-    static class LongSparseIntArray extends LongSparseArray<Integer> {
+    static class LongSparseIntArray {
+        private final TreeMap<Long, Integer> entries = new TreeMap<>();
+        LongSparseIntArray() {}
         LongSparseIntArray(int ignored) {}
+        int get(long key) { return entries.getOrDefault(key, 0); }
+        void put(long key, int value) { entries.put(key, value); }
+        int size() { return entries.size(); }
+        long keyAt(int index) { return new ArrayList<>(entries.keySet()).get(index); }
+        int valueAt(int index) { return new ArrayList<>(entries.values()).get(index); }
     }
     static class TLObject {}
     interface Callback { void run(TLObject response, Object error); }
@@ -68,20 +77,30 @@ public final class GhostReadOnSendTest {
             String quick_reply_shortcut;
             boolean out, unread = true, from_scheduled;
             Peer peer_id = new Peer();
+            Peer saved_peer_id, from_id = new Peer();
+            MessageFwdHeader fwd_from;
             MessageAction action;
-            Object media, reply_to;
+            Object media;
+            TL_messageReplyHeader reply_to;
         }
         static class TL_message extends Message {}
         static class TL_messageService extends Message {}
         static class MessageAction { DecryptedMessageAction encryptedAction; }
         static class TL_messageEncryptedAction extends MessageAction {}
+        static class TL_messageActionTopicCreate extends MessageAction {}
+        static class TL_messageActionPinMessage extends MessageAction {}
+        static class MessageFwdHeader { Peer saved_from_peer, from_id; }
         static class DecryptedMessageAction {}
         static class TL_decryptedMessageActionNoop extends DecryptedMessageAction {}
         static class TL_decryptedMessageActionScreenshotMessages extends DecryptedMessageAction {}
         static class TL_decryptedMessageActionSetMessageTTL extends DecryptedMessageAction {}
         static class TL_messageMediaPhoto {}
-        static class TL_messageReplyHeader { int reply_to_msg_id; }
-        static class TL_forumTopic { int id, top_message; Message topMessage; Peer from_id; }
+        static class TL_messageReplyHeader { int reply_to_msg_id, reply_to_top_id; boolean forum_topic; }
+        static class TL_forumTopic {
+            int id, top_message, read_inbox_max_id, unread_count, unread_mentions_count;
+            Message topMessage;
+            Peer from_id;
+        }
         static class Dialog { long id; int top_message, unread_count, last_message_date; boolean unread_mark; }
         static class Peer { long user_id, chat_id, channel_id; }
         static class InputPeer extends TLObject { long dialogId; }
@@ -107,6 +126,7 @@ public final class GhostReadOnSendTest {
         long getDialogId() { return messageOwner.dialog_id; }
         static long getDialogId(TLRPC.Message message) { return message.dialog_id; }
         /* @PRODUCTION_EPHEMERAL_CLASSIFICATION@ */
+        /* @PRODUCTION_TOPIC_ID@ */
         static boolean isOut(TLRPC.Message message) { return message.out; }
         static boolean isService(TLRPC.Message message) { return message instanceof TLRPC.TL_messageService; }
     }
@@ -114,8 +134,10 @@ public final class GhostReadOnSendTest {
         static boolean isEncryptedDialog(long did) { return did == SECRET; }
         static int getEncryptedChatId(long did) { return (int) (did >> 32); }
         static boolean isChatDialog(long did) { return did < 0; }
-        static long getPeerDialogId(TLRPC.Peer peer) { return peer.user_id; }
+        /* @PRODUCTION_PEER_DIALOG_ID@ */
     }
+    static class MessagesStorage { /* @PRODUCTION_FORUM_TYPES@ */ }
+    static class UserObject { /* @PRODUCTION_ANONYMOUS_ID@ */ }
     static class ChatObject { static boolean hasAdminRights(TLRPC.Chat chat) { return false; } }
     static class SecretChatHelper {
         /* @PRODUCTION_SECRET_VISIBILITY@ */
@@ -124,16 +146,19 @@ public final class GhostReadOnSendTest {
         static int selectedAccount = 1;
         final int account;
         UserConfig(int account) { this.account = account; }
+        static UserConfig getInstance(int account) { return new UserConfig(account); }
         long getClientUserId() { return 1000 + account; }
     }
     static class NotificationCenter {
         static final int messageReceivedByServer = 1, dialogsNeedReload = 2, updateInterfaces = 3;
         static final int messageReceivedByAck = 4, messageSendError = 5, messagesRead = 6;
+        static final int threadMessagesRead = 7, monoForumMessagesRead = 8;
     }
     Storage getMessagesStorage() { return storage; }
     Notifications getNotificationsController() { return notifications; }
     Transport getConnectionsManager() { return transport; }
     Center getNotificationCenter() { return center; }
+    Topics getTopicsController() { return topicsController; }
     GhostReadOnSendTest getMessagesController() { return this; }
     UserConfig getUserConfig() { return new UserConfig(currentAccount); }
     TLRPC.Chat getChat(long id) { return null; }
@@ -155,19 +180,48 @@ public final class GhostReadOnSendTest {
     void postStorageStageTask(Runnable action) { stageQueue.postRunnable(action); }
     void runOnStorageUiThread(Runnable action) { uiQueue.postRunnable(action); }
     int sendStorageRequest(TLObject request, Callback callback) { return transport.sendRequest(request, callback); }
+    record CenterEvent(int id, Object[] args) {}
+    record TopicLookup(long dialogId, int maxId) {}
+    record PendingRead(long dialogId, int positive, int negative, int scheduled, boolean readOnSend) {}
     final class Center {
-        void postNotificationName(int id, Object... args) { events.add("notification:" + id); }
+        final List<CenterEvent> posted = new ArrayList<>();
+        void postNotificationName(int id, Object... args) {
+            posted.add(new CenterEvent(id, args.clone()));
+            events.add("notification:" + id);
+        }
+    }
+    final class Topics {
+        final Map<Long, ArrayList<TLRPC.TL_forumTopic>> cached = new HashMap<>();
+        final Map<String, TLRPC.TL_forumTopic> byKey = new HashMap<>();
+        ArrayList<TLRPC.TL_forumTopic> getTopics(long chatId) { return cached.get(chatId); }
+        TLRPC.TL_forumTopic findTopic(long chatId, long topicId) { return byKey.get(chatId + ":" + topicId); }
+        void sortTopics(long chatId) { events.add("topic-count-update:" + chatId); }
+        /* @PRODUCTION_TOPIC_COUNTER_UPDATE@ */
     }
     final class Storage {
         int pendingReads;
         int topicLoads, counterResets;
         final ArrayList<TLRPC.TL_forumTopic> topics = new ArrayList<>();
         final List<String> topicReads = new ArrayList<>();
+        final List<TopicLookup> topicLookups = new ArrayList<>();
+        final LongSparseIntArray topicLookupResult = new LongSparseIntArray();
+        final List<PendingRead> pendingReadCalls = new ArrayList<>();
         void loadTopics(long did, java.util.function.Consumer<ArrayList<TLRPC.TL_forumTopic>> callback) {
             topicLoads++;
             storageQueue.postRunnable(() -> {
                 events.add("topics-loaded");
                 callback.accept(topics);
+            });
+        }
+        void loadTopics(long did, int maxId, java.util.function.Consumer<LongSparseIntArray> callback) {
+            topicLookups.add(new TopicLookup(did, maxId));
+            storageQueue.postRunnable(() -> {
+                LongSparseIntArray response = new LongSparseIntArray();
+                for (int i = 0; i < topicLookupResult.size(); i++) {
+                    response.put(topicLookupResult.keyAt(i), topicLookupResult.valueAt(i));
+                }
+                events.add("stored-topics-delivered");
+                callback.accept(response);
             });
         }
         void updateRepliesMaxReadId(long chat, long topic, int max, int ignored, boolean read) {
@@ -180,6 +234,10 @@ public final class GhostReadOnSendTest {
         }
         Queue getStorageQueue() { return storageQueue; }
         void processPendingRead(long did, int positive, int negative, int scheduledCount) {
+            processPendingRead(did, positive, negative, scheduledCount, false);
+        }
+        void processPendingRead(long did, int positive, int negative, int scheduledCount, boolean readOnSend) {
+            pendingReadCalls.add(new PendingRead(did, positive, negative, scheduledCount, readOnSend));
             pendingReads++;
             events.add("pending:" + did);
             storageQueue.postRunnable(() -> {
@@ -295,6 +353,154 @@ public final class GhostReadOnSendTest {
         }
     }
 
+    void expectTopicReads(long did, boolean direct, Map<Long, Integer> expected) {
+        Map<Long, Integer> actual = new TreeMap<>();
+        for (TLObject request : requests) {
+            long key;
+            int max;
+            if (direct) {
+                require(request instanceof TLRPC.TL_messages_readSavedHistory, "Mono send used a dialog-wide or discussion RPC");
+                TLRPC.TL_messages_readSavedHistory read = (TLRPC.TL_messages_readSavedHistory) request;
+                require(read.parent_peer.dialogId == did, "Mono read used another parent dialog");
+                key = read.peer.dialogId; max = read.max_id;
+            } else {
+                require(request instanceof TLRPC.TL_messages_readDiscussion, "Forum send used a dialog-wide or saved-history RPC");
+                TLRPC.TL_messages_readDiscussion read = (TLRPC.TL_messages_readDiscussion) request;
+                require(read.peer.dialogId == did, "Forum read used another dialog");
+                key = read.msg_id; max = read.read_max_id;
+            }
+            require(actual.put(key, max) == null, "Repeated read RPC for the same topic");
+        }
+        require(actual.equals(expected), "Topic RPC keys/boundaries differ: " + actual + " expected " + expected);
+        Map<Long, Integer> notified = new TreeMap<>();
+        for (CenterEvent event : center.posted) {
+            if (event.id != NotificationCenter.threadMessagesRead && event.id != NotificationCenter.monoForumMessagesRead) continue;
+            require(event.id == (direct ? NotificationCenter.monoForumMessagesRead : NotificationCenter.threadMessagesRead),
+                    "Read notification used the wrong forum family");
+            require(event.args.length == 4 && event.args[0].equals(did) && event.args[3].equals(0),
+                    "Topic read notification payload changed");
+            require(direct ? event.args[1] instanceof Long : event.args[1] instanceof Integer,
+                    "Topic notification narrowed a mono peer key or widened a discussion ID");
+            long key = ((Number) event.args[1]).longValue();
+            require(notified.put(key, (Integer) event.args[2]) == null, "Duplicate topic notification");
+        }
+        require(notified.equals(expected), "Topic read notifications differ from accepted boundaries");
+    }
+
+    void forumSend(String scenario, long did, boolean direct, boolean copiedAlbumMessage) {
+        AndroidUtilities.ui = uiQueue;
+        final long first = direct ? 5_000_000_123L : 7;
+        final long second = direct ? -5_000_000_124L : 8;
+        final long storedOnly = direct ? -5_000_000_125L : 9;
+        boolean loaded = !scenario.endsWith("-unloaded");
+        TLRPC.TL_forumTopic firstTopic = new TLRPC.TL_forumTopic();
+        firstTopic.id = 7; firstTopic.top_message = 18;
+        firstTopic.unread_count = 2; firstTopic.unread_mentions_count = 1;
+        firstTopic.from_id = new TLRPC.Peer(); firstTopic.from_id.user_id = 5_000_000_123L;
+        TLRPC.TL_forumTopic secondTopic = new TLRPC.TL_forumTopic();
+        secondTopic.id = 8; secondTopic.top_message = 12;
+        secondTopic.unread_count = 1; secondTopic.unread_mentions_count = 1;
+        secondTopic.from_id = new TLRPC.Peer(); secondTopic.from_id.channel_id = 5_000_000_124L;
+        if (loaded) {
+            topicsController.cached.put(-did, new ArrayList<>(List.of(firstTopic, secondTopic)));
+            topicsController.byKey.put((-did) + ":" + first, firstTopic);
+            topicsController.byKey.put((-did) + ":" + second, secondTopic);
+        }
+        TLRPC.Message sent = outgoing(did, -30);
+        sent.send_state = MessageObject.MESSAGE_SEND_STATE_SENDING;
+        sent.grouped_id = scenario.endsWith("-album") ? 7007 : 0;
+        sent.saved_peer_id = firstTopic.from_id;
+        TLRPC.TL_messageReplyHeader reply = new TLRPC.TL_messageReplyHeader();
+        reply.forum_topic = true; reply.reply_to_top_id = 7;
+        sent.reply_to = reply;
+        MessageObject tracked = new MessageObject(sent);
+        dialogMessage.get(did).add(tracked); dialogMessagesByIds.put(-30, tracked);
+
+        if (scenario.endsWith("-scheduled") || scenario.endsWith("-ack")) {
+            if (scenario.endsWith("-ack")) {
+                didReceivedNotification(NotificationCenter.messageReceivedByAck, currentAccount, -30);
+            } else accepted(did, sent, true);
+            drain(); expectUntouched(did);
+            require(storage.topicLookups.isEmpty() && storage.counterResets == 0 && center.posted.isEmpty(),
+                    "Rejected forum send admitted topic reads");
+            require(firstTopic.unread_count == 2 && secondTopic.unread_count == 1
+                    && firstTopic.read_inbox_max_id == 0 && secondTopic.read_inbox_max_id == 0,
+                    "Rejected send changed loaded topic state");
+            return;
+        }
+        // Storage contains older incoming IDs absent from dialogMessage. Loaded topic
+        // top 18 must supplement stale dialog top 12; unloaded mode knows 18 via dialog.
+        for (int id : new int[]{14, 18}) {
+            TLRPC.Message incoming = new TLRPC.TL_message();
+            incoming.id = id; incoming.dialog_id = did; incoming.date = 100 + id;
+            inbox.get(did).add(incoming); dialogs_dict.get(did).unread_count++;
+        }
+        firstTopic.topMessage = inbox.get(did).get(3);
+        secondTopic.topMessage = inbox.get(did).get(1);
+        if (!loaded) dialogs_dict.get(did).top_message = 18;
+        // Independent collaborator response, not a reimplementation of the storage SQL.
+        storage.topicLookupResult.put(first, 18);
+        storage.topicLookupResult.put(second, 12);
+        storage.topicLookupResult.put(storedOnly, 14);
+        events.add("accepted");
+        didReceivedNotification(NotificationCenter.messageReceivedByServer, currentAccount,
+                -30, 15, null, did, 0L, -1, false);
+        require(sent.id == 15 && dialogMessagesByIds.get(15) == tracked, "Forum mapping did not resolve tracked send");
+        require(dialogs_dict.get(did).unread_count == 0 && !dialogs_dict.get(did).unread_mark,
+                "Accepted forum send did not reconcile the dialog on its acceptance turn");
+        require(Objects.equals(dialogs_read_inbox_max.get(did), 18), "Known topic/dialog inbox maximum was ignored");
+        require(storage.topicLookups.equals(List.of(new TopicLookup(did, 18))), "Storage lookup did not freeze the accepted dialog/boundary");
+        require(storage.pendingReadCalls.equals(List.of(new PendingRead(did, 18, 0, 0, true))),
+                "Forum send did not enter the bounded production storage overload");
+        require(requests.isEmpty() && !storageQueue.jobs.isEmpty(), "Forum read bypassed its queue boundary");
+        if (loaded) {
+            require(firstTopic.unread_count == 0 && secondTopic.unread_count == 0
+                    && firstTopic.unread_mentions_count == 0 && secondTopic.unread_mentions_count == 0
+                    && firstTopic.read_inbox_max_id == 18 && secondTopic.read_inbox_max_id == 18
+                    && !firstTopic.topMessage.unread && !secondTopic.topMessage.unread,
+                    "Loaded topic counters were not reconciled synchronously");
+        }
+        boolean race = scenario.endsWith("-race");
+        if (race) {
+            addIncoming(did, 19, 119, true);
+            firstTopic.top_message = 19; firstTopic.unread_count = 1; firstTopic.unread_mentions_count = 1;
+            firstTopic.topMessage = inbox.get(did).get(4);
+        }
+        drain();
+        Map<Long, Integer> expected = Map.of(first, 18, second, loaded ? 18 : 12, storedOnly, 14);
+        expectTopicReads(did, direct, expected);
+        require(inbox.get(did).subList(0, 4).stream().noneMatch(m -> m.unread), "Accepted known forum inbox stayed unread");
+        require(dialogs_dict.get(did).unread_count == (race ? 1 : 0), "Delayed topic callback reset a newer dialog count");
+        require(storage.counterResets == 0 && storage.pendingReads == 1, "Topic completion repeated a dialog read or bulk reset");
+        require(events.indexOf("accepted") < events.indexOf("pending:" + did)
+                && events.indexOf("pending:" + did) < events.indexOf("rpc"), "Forum read ordering changed");
+        if (race) {
+            require(inbox.get(did).get(4).unread && firstTopic.unread_count == 1
+                    && firstTopic.unread_mentions_count == 1 && firstTopic.top_message == 19,
+                    "Storage callback consumed incoming after acceptance or reset its loaded counters");
+        }
+        if (scenario.endsWith("-album")) {
+            addIncoming(did, 19, 119, true);
+            firstTopic.top_message = 19; firstTopic.unread_count = 1; firstTopic.unread_mentions_count = 1;
+            firstTopic.topMessage = inbox.get(did).get(4);
+            List<String> before = new ArrayList<>(events);
+            TLRPC.Message album = sent;
+            if (copiedAlbumMessage) {
+                album = outgoing(did, 15); album.grouped_id = 7007;
+                album.saved_peer_id = sent.saved_peer_id; album.reply_to = sent.reply_to;
+            }
+            didReceivedNotification(NotificationCenter.messageReceivedByServer, currentAccount,
+                    -30, 15, album, did, 7007L, 0, false, true);
+            drain(); expectTopicReads(did, direct, expected);
+            require(events.equals(before) && storage.topicLookups.size() == 1 && storage.pendingReads == 1,
+                    "Duplicate album confirmation repeated forum read effects");
+            require(inbox.get(did).get(4).unread && dialogs_dict.get(did).unread_count == 1
+                    && firstTopic.unread_count == 1 && firstTopic.unread_mentions_count == 1
+                    && Objects.equals(dialogs_read_inbox_max.get(did), 18),
+                    "Duplicate album confirmation read beyond the accepted forum snapshot");
+        }
+    }
+
     static void run(String scenario, boolean copiedAlbumMessage) {
         GhostReadOnSendTest test = new GhostReadOnSendTest(0);
         long did = scenario.endsWith("group") ? GROUP : scenario.endsWith("channel") ? CHANNEL
@@ -302,6 +508,13 @@ public final class GhostReadOnSendTest {
         if (scenario.endsWith("forum") || scenario.startsWith("topics-")) {
             did = GROUP;
             test.forumIDs.add(did);
+        }
+        boolean forumSend = scenario.startsWith("send-forum-") || scenario.startsWith("send-mono-");
+        boolean direct = scenario.startsWith("send-mono-");
+        if (forumSend) {
+            did = direct ? CHANNEL : GROUP;
+            if (direct) test.mono.add(did);
+            else test.forumIDs.add(did);
         }
         if (scenario.equals("passive-mono")) test.mono.add(did);
         test.seed(did);
@@ -327,7 +540,9 @@ public final class GhostReadOnSendTest {
         boolean setting = CherrygramPrivacyConfig.INSTANCE.dontRead;
         Set<Long> overrides = new HashSet<>(RustControlCenterConfig.hidden);
         boolean vanilla = RustControlCenterConfig.vanilla;
-        if (scenario.equals("send-album-duplicate") || scenario.equals("send-album-ghost-toggle")) {
+        if (forumSend) {
+            test.forumSend(scenario, did, direct, copiedAlbumMessage);
+        } else if (scenario.equals("send-album-duplicate") || scenario.equals("send-album-ghost-toggle")) {
             final long albumId = 7007;
             boolean initiallyGhost = ghost;
             test.dialogs_read_inbox_max.put(did, 3);

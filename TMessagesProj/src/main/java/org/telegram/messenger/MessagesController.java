@@ -924,8 +924,14 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markAllTopicsAsRead(long did) {
+        if (isDialogReadBlocked(did)) {
+            return;
+        }
         getMessagesStorage().loadTopics(did, topics -> {
             AndroidUtilities.runOnUIThread(() -> {
+                if (isDialogReadBlocked(did)) {
+                    return;
+                }
                 if (topics != null) {
                     for (int i = 0; i < topics.size(); i++) {
                         TLRPC.TL_forumTopic topic = topics.get(i);
@@ -1116,7 +1122,11 @@ public class MessagesController extends BaseController implements NotificationCe
         public int maxId;
         public int maxDate;
         public long sendRequestTime;
+        public boolean readOnSend;
     }
+
+    // Keep confirmation identities only while their message/callback is still reachable.
+    private final Map<TLRPC.Message, java.util.Set<String>> readOnSendMessages = new java.util.WeakHashMap<>();
 
     public static class PrintingUser {
         public long lastTime;
@@ -4585,6 +4595,9 @@ public class MessagesController extends BaseController implements NotificationCe
             Integer msgId = (Integer) args[0];
             Integer newMsgId = (Integer) args[1];
             Long did = (Long) args[3];
+            if (account == currentAccount && (args.length < 8 || Boolean.TRUE.equals(args[7]))) {
+                markDialogAsReadOnSend(msgId, newMsgId, (TLRPC.Message) args[2], did, (Long) args[4]);
+            }
             ArrayList<MessageObject> dialogMessages = dialogMessage.get(did);
             for (int i = 0; dialogMessages != null && i < dialogMessages.size(); ++i) {
                 MessageObject obj = dialogMessages.get(i);
@@ -4727,6 +4740,7 @@ public class MessagesController extends BaseController implements NotificationCe
         sendAsPeers.clear();
         sendAsPeersLiveStories.clear();
         dialogs_dict.clear();
+        readOnSendMessages.clear();
         dialogs_read_inbox_max.clear();
         loadingPinnedDialogs.clear();
         dialogs_read_outbox_max.clear();
@@ -13186,9 +13200,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void completeReadTask(ReadTask task) {
-        if (task != null && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
-                && (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages()
-                || me.s0nd3r.rustgram.features.RustControlCenterConfig.getChatOverride(task.dialogId).getDontRead())) {
+        if (task == null || (!task.readOnSend && isDialogReadBlocked(task.dialogId))) {
             return;
         }
         if (task.replyId != 0 && task.monoForumPeerId == 0) {
@@ -13230,7 +13242,7 @@ public class MessagesController extends BaseController implements NotificationCe
             });
         } else {
             TLRPC.EncryptedChat chat = getEncryptedChat(DialogObject.getEncryptedChatId(task.dialogId));
-            if (chat.auth_key != null && chat.auth_key.length > 1 && chat instanceof TLRPC.TL_encryptedChat) {
+            if (chat != null && chat.auth_key != null && chat.auth_key.length > 1 && chat instanceof TLRPC.TL_encryptedChat) {
                 TLRPC.TL_messages_readEncryptedHistory req = new TLRPC.TL_messages_readEncryptedHistory();
                 req.peer = new TLRPC.TL_inputEncryptedChat();
                 req.peer.chat_id = chat.id;
@@ -13270,6 +13282,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markDialogAsReadNow(long dialogId, long replyId) {
+        if (isDialogReadBlocked(dialogId)) {
+            return;
+        }
         postStorageStageTask(() -> {
             if (replyId != 0) {
                 String key = dialogId + "_" + replyId;
@@ -13306,7 +13321,151 @@ public class MessagesController extends BaseController implements NotificationCe
         getConnectionsManager().sendRequest(req, null);
     }
 
+    public boolean isDialogReadBlocked(long dialogId) {
+        return !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
+                && (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages()
+                || me.s0nd3r.rustgram.features.RustControlCenterConfig.getChatOverride(dialogId).getDontRead());
+    }
+
+    private void markDialogAsReadOnSend(int oldId, int newId, TLRPC.Message message, long dialogId, long groupedId) {
+        MessageObject tracked = dialogMessagesByIds.get(oldId);
+        if (tracked != null && tracked.getDialogId() != dialogId) {
+            tracked = null;
+        }
+        ArrayList<MessageObject> messages = dialogMessage.get(dialogId);
+        for (int i = 0; tracked == null && messages != null && i < messages.size(); i++) {
+            MessageObject candidate = messages.get(i);
+            if (candidate != null && (candidate.getId() == oldId || candidate.messageOwner.local_id == oldId)) {
+                tracked = candidate;
+            }
+        }
+        if (message == null && tracked != null) {
+            message = tracked.messageOwner;
+        }
+        // A mapping/quick ACK alone, service action, or saved template is not a user send.
+        if (message == null || !message.out || MessageObject.getDialogId(message) != dialogId
+                || message instanceof TLRPC.TL_messageService || message.action != null
+                || message.from_scheduled || message.quick_reply_shortcut_id != 0
+                || message.quick_reply_shortcut != null || MessageObject.isEphemeral(message)) {
+            return;
+        }
+        String identity = dialogId + ":message:" + newId;
+        long albumId = groupedId != 0 ? groupedId : message.grouped_id;
+        String albumIdentity = albumId != 0 ? dialogId + ":album:" + albumId : null;
+        java.util.Set<String> identities = readOnSendMessages.get(message);
+        if (identities == null && tracked != null) {
+            identities = readOnSendMessages.get(tracked.messageOwner);
+        }
+        if (identities == null) {
+            for (java.util.Set<String> known : readOnSendMessages.values()) {
+                if (known.contains(identity) || albumIdentity != null && known.contains(albumIdentity)) {
+                    identities = known;
+                    break;
+                }
+            }
+        }
+        boolean duplicate = identities != null;
+        if (identities == null) {
+            identities = new java.util.HashSet<>();
+        }
+        // Retain both aliases: the early ID mapping may precede the album callback.
+        identities.add(identity);
+        if (albumIdentity != null) {
+            identities.add(albumIdentity);
+        }
+        readOnSendMessages.put(message, identities);
+        if (tracked != null) {
+            readOnSendMessages.put(tracked.messageOwner, identities);
+        }
+        if (duplicate || !isDialogReadBlocked(dialogId)) {
+            return;
+        }
+
+        TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
+        int maxPositiveId = Math.max(0, newId);
+        int maxNegativeId = Math.min(0, newId);
+        int maxDate = dialog != null ? dialog.last_message_date : message.date;
+        int unreadCount = dialog != null ? dialog.unread_count : 0;
+        if (dialog != null) {
+            maxPositiveId = Math.max(maxPositiveId, dialog.top_message);
+            maxNegativeId = Math.min(maxNegativeId, dialog.top_message);
+        }
+        for (int i = 0; messages != null && i < messages.size(); i++) {
+            MessageObject incoming = messages.get(i);
+            if (incoming != null && !incoming.messageOwner.out) {
+                maxPositiveId = Math.max(maxPositiveId, incoming.getId());
+                maxNegativeId = Math.min(maxNegativeId, incoming.getId());
+                maxDate = Math.max(maxDate, incoming.messageOwner.date);
+            }
+        }
+        boolean forum = isForum(dialogId) || isMonoForum(dialogId);
+        ArrayList<TLRPC.TL_forumTopic> topics = forum ? getTopicsController().getTopics(-dialogId) : null;
+        if (topics != null) {
+            // Topic tops are also known inbox boundaries, even if the dialog cache lags.
+            for (TLRPC.TL_forumTopic topic : topics) {
+                maxPositiveId = Math.max(maxPositiveId, topic.top_message);
+            }
+        }
+        // Freeze the inbox boundary before posting any storage/stage work. Reconcile local
+        // counts on this acceptance turn so a later UI delivery cannot be cleared by it.
+        markDialogAsRead(dialogId, maxPositiveId, maxNegativeId, maxDate, false, 0, unreadCount, true, 0, true);
+        if (forum) {
+            final int boundary = maxPositiveId;
+            final int date = maxDate;
+            LongSparseIntArray sentTopics = new LongSparseIntArray();
+            if (topics != null) {
+                for (TLRPC.TL_forumTopic topic : new ArrayList<>(topics)) {
+                    long topicId = isMonoForum(dialogId) ? DialogObject.getPeerDialogId(topic.from_id) : topic.id;
+                    if (topicId == 0) {
+                        continue;
+                    }
+                    if (topic.topMessage != null && !topic.topMessage.out && topic.topMessage.id > 0 && topic.topMessage.id <= boundary) {
+                        topic.topMessage.unread = false;
+                    }
+                    getTopicsController().updateMaxReadId(-dialogId, topicId, Math.max(topic.read_inbox_max_id, boundary), 0, 0);
+                    markDialogAsReadTopicOnSend(dialogId, topicId, boundary, date);
+                    sentTopics.put(topicId, boundary);
+                }
+            }
+            long outgoingTopic = MessageObject.getTopicId(currentAccount, message, isMonoForum(dialogId)
+                    ? MessagesStorage.FORUM_TYPE_DIRECT : MessagesStorage.FORUM_TYPE_CHAT);
+            if (outgoingTopic != 0 && sentTopics.get(outgoingTopic) == 0) {
+                markDialogAsReadTopicOnSend(dialogId, outgoingTopic, boundary, date);
+                sentTopics.put(outgoingTopic, boundary);
+            }
+            // Storage-only topics use the same acceptance boundary, never a later top.
+            getMessagesStorage().loadTopics(dialogId, boundary, storedTopics -> AndroidUtilities.runOnUIThread(() -> {
+                for (int i = 0; i < storedTopics.size(); i++) {
+                    long topicId = storedTopics.keyAt(i);
+                    int maxId = storedTopics.valueAt(i);
+                    if (maxId > sentTopics.get(topicId)) {
+                        markDialogAsReadTopicOnSend(dialogId, topicId, maxId, date);
+                    }
+                }
+            }));
+        }
+    }
+
+    private void markDialogAsReadTopicOnSend(long dialogId, long topicId, int maxId, int maxDate) {
+        if (maxId <= 0 || topicId == 0) {
+            return;
+        }
+        markDialogAsRead(dialogId, maxId, 0, maxDate, false, topicId, 0, true, 0, true);
+        if (isMonoForum(dialogId)) {
+            getNotificationCenter().postNotificationName(NotificationCenter.monoForumMessagesRead, dialogId, topicId, maxId, 0);
+        } else {
+            getNotificationCenter().postNotificationName(NotificationCenter.threadMessagesRead, dialogId, (int) topicId, maxId, 0);
+        }
+    }
+
     public void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount) {
+        markDialogAsRead(dialogId, maxPositiveId, maxNegativeId, maxDate, popup, threadId, countDiff, readNow, scheduledCount, false);
+    }
+
+    private void markDialogAsRead(long dialogId, int maxPositiveId, int maxNegativeId, int maxDate, boolean popup, long threadId, int countDiff, boolean readNow, int scheduledCount, boolean readOnSend) {
+        if (!readOnSend && isDialogReadBlocked(dialogId)) {
+            return;
+        }
         boolean createReadTask;
 
         if (threadId != 0) {
@@ -13323,8 +13482,8 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 dialogs_read_inbox_max.put(dialogId, Math.max(value, maxPositiveId));
 
-                getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
-                getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(() -> {
+                getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount, readOnSend);
+                Runnable updateLocalRead = () -> {
                     TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
                     if (dialog != null) {
                         int prevCount = dialog.unread_count;
@@ -13355,18 +13514,25 @@ public class MessagesController extends BaseController implements NotificationCe
                     }
                     if (!popup) {
                         getNotificationsController().processReadMessages(null, dialogId, 0, maxPositiveId, false);
-                        LongSparseIntArray dialogsToUpdate = new LongSparseIntArray(1);
-                        dialogsToUpdate.put(dialogId, 0);
-                        getNotificationsController().processDialogsUpdateRead(dialogsToUpdate);
+                        if (!readOnSend || countDiff > 0) {
+                            LongSparseIntArray dialogsToUpdate = new LongSparseIntArray(1);
+                            dialogsToUpdate.put(dialogId, readOnSend ? -countDiff : 0);
+                            getNotificationsController().processDialogsUpdateRead(dialogsToUpdate);
+                        }
                     } else {
                         getNotificationsController().processReadMessages(null, dialogId, 0, maxPositiveId, true);
                         LongSparseIntArray dialogsToUpdate = new LongSparseIntArray(1);
                         dialogsToUpdate.put(dialogId, -1);
                         getNotificationsController().processDialogsUpdateRead(dialogsToUpdate);
                     }
-                }));
+                };
+                if (readOnSend) {
+                    updateLocalRead.run();
+                } else {
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(updateLocalRead));
+                }
 
-                createReadTask = maxPositiveId != Integer.MAX_VALUE;
+                createReadTask = maxPositiveId != Integer.MAX_VALUE && !(readOnSend && (isForum(dialogId) || isMonoForum(dialogId)));
             } else {
                 if (maxDate == 0) {
                     return;
@@ -13375,7 +13541,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
                 TLRPC.EncryptedChat chat = getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
                 getMessagesStorage().processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount);
-                getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(() -> {
+                Runnable updateLocalRead = () -> {
                     getNotificationsController().processReadMessages(null, dialogId, maxDate, 0, popup);
                     TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
                     if (dialog != null) {
@@ -13404,16 +13570,29 @@ public class MessagesController extends BaseController implements NotificationCe
                         }
                         getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_READ_DIALOG_MESSAGE);
                     }
-                    LongSparseIntArray dialogsToUpdate = new LongSparseIntArray(1);
-                    dialogsToUpdate.put(dialogId, 0);
-                    getNotificationsController().processDialogsUpdateRead(dialogsToUpdate);
-                }));
+                    if (!readOnSend || countDiff > 0) {
+                        LongSparseIntArray dialogsToUpdate = new LongSparseIntArray(1);
+                        dialogsToUpdate.put(dialogId, readOnSend ? -countDiff : 0);
+                        getNotificationsController().processDialogsUpdateRead(dialogsToUpdate);
+                    }
+                };
+                if (readOnSend) {
+                    updateLocalRead.run();
+                } else {
+                    getMessagesStorage().getStorageQueue().postRunnable(() -> runOnStorageUiThread(updateLocalRead));
+                }
 
                 if (chat != null && chat.ttl > 0) {
                     int serverTime = Math.max(getConnectionsManager().getCurrentTime(), maxDate);
                     getMessagesStorage().createTaskForSecretChat(chat.id, maxDate, serverTime, 0, null);
                 }
             }
+        }
+
+        if (readOnSend && threadId == 0) {
+            LongSparseIntArray inbox = new LongSparseIntArray(1);
+            inbox.put(dialogId, DialogObject.isEncryptedDialog(dialogId) ? maxNegativeId : maxPositiveId);
+            getNotificationCenter().postNotificationName(NotificationCenter.messagesRead, inbox, null);
         }
 
         final long monoForumPeerId;
@@ -13423,14 +13602,13 @@ public class MessagesController extends BaseController implements NotificationCe
             monoForumPeerId = 0;
         }
 
-        if (uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages() && !readNow) {
-            createReadTask = false;
-        }
-
         if (createReadTask) {
             postStorageStageTask(() -> {
                 ReadTask currentReadTask;
-                if (threadId != 0) {
+                if (readOnSend) {
+                    // Never merge an accepted-send boundary into a passive queued task.
+                    currentReadTask = null;
+                } else if (threadId != 0) {
                     currentReadTask = threadsReadTasksMap.get(dialogId + "_" + threadId);
                 } else {
                     currentReadTask = readTasksMap.get(dialogId);
@@ -13453,6 +13631,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 currentReadTask.maxDate = maxDate;
                 currentReadTask.maxId = maxPositiveId;
+                currentReadTask.readOnSend = readOnSend;
                 if (readNow) {
                     completeReadTask(currentReadTask);
                 }

@@ -7,8 +7,9 @@ Run in Actions with Python 3 and JDK 17:
 This compiles unchanged production ReadTask, markDialogAsRead* overloads,
 isDialogReadBlocked, markAllTopicsAsRead, completeReadTask overloads,
 checkReadTasks and the messageReceivedByServer branch.
-The read-on-send identity field (when present) and MessageObject ephemeral
-classification methods/constants also come directly from production.
+The read-on-send identity field (when present), MessageObject ephemeral/topic
+classification, peer IDs, forum type constants, BitwiseUtils, and loaded topic
+counter updates also come directly from production.
 The existing game_send_replay extractor ignores braces in Java literals/comments.
 No source-spelling assertion substitutes for executing those production bodies.
 
@@ -32,8 +33,8 @@ After incoming ID 16 arrives, an album callback for the same accepted ID 15 must
 not advance the boundary, consume unread state, or repeat local/RPC effects.
 Each case checks the original object and a copied carrier resolved via tracking;
 the toggle case enables ghost mode only after the first confirmation. A fresh
-JVM/fixture is used for each carrier variant. Identity-string changes in production
-are expected to fail these assertions until confirmation deduplication is fixed.
+JVM/fixture is used for each carrier variant. The original message-only/album-only
+identity comparison should fail until confirmation deduplication retains aliases.
 Album RED/GREEN is unrun; parent CI owns its execution.
 
 Forum expectations: normal-forum and normal-mono retain topic-specific RPCs;
@@ -44,8 +45,24 @@ after load completion and before the UI callback. Without the bulk-read gates,
 the rejection cases issue direct storage updates/reset even if read RPCs stop.
 These added scenarios have no executed RED/GREEN evidence yet. Storage adapters
 observe calls; SQLite and Android callback reachability remain outside this test.
-Successful send-triggered forum/mono-forum reads are UNSUPPORTED/PENDING; passing
-this suite does not establish that part of GHOST-READ-SEND.
+Accepted forum/mono regressions (both families use the same independent inputs):
+  send-*-loaded: loaded top 18 supplements stale dialog top 12; counters clear
+    synchronously and RPCs use {first:18, second:18, stored-only:14}.
+  send-*-unloaded: dialog top 18 freezes the inbox without a topics cache; outgoing
+    topic plus delayed storage topics use {first:18, second:12, stored-only:14}.
+  send-*-race: incoming 19 arrives after acceptance, before the storage callback;
+    it stays unread with dialog/topic/mention counts 1 and every RPC <= 18.
+  send-*-album: same/copy album confirmation after incoming 19 repeats no read,
+    topic lookup or notification, preserving counters and snapshot boundary.
+  send-*-scheduled / send-*-ack: loaded state, inbox and storage admission remain
+    untouched. Forum keys are 7/8/9; mono peer keys exceed signed 32-bit range,
+    include negative channel/chat IDs and differ from the TL_forumTopic.id values.
+Early forum rejection should fail positive cases; a fresh callback snapshot or
+absolute counter reset should fail race cases. These new cases are CI-unrun.
+The storage lookup response is independently scripted, without reproducing its
+topics/messages_topics SQL. This fixture tests the actual MC consumer and the
+actual loaded-topic counter setter, not SQLite selection/persistence. Parent
+storage verification and Android callback reachability remain PENDING.
 """
 
 from pathlib import Path
@@ -73,6 +90,12 @@ CASES = (
     "normal-forum", "passive-forum", "passive-mono",
     "topics-normal", "topics-ghost", "topics-override", "topics-race",
     "send-album-duplicate", "send-album-ghost-toggle",
+    "send-forum-loaded", "send-mono-loaded",
+    "send-forum-unloaded", "send-mono-unloaded",
+    "send-forum-race", "send-mono-race",
+    "send-forum-album", "send-mono-album",
+    "send-forum-scheduled", "send-mono-scheduled",
+    "send-forum-ack", "send-mono-ack",
 )
 
 
@@ -87,7 +110,7 @@ def production(source):
     if not methods:
         raise AssertionError("Production read boundary was not found")
     identity_fields = re.findall(
-        r"^    private final Map<TLRPC\.Message, String> readOnSendMessages\s*=[^;]+;",
+        r"^    private final Map<TLRPC\.Message, (?:String|java\.util\.Set<String>)> readOnSendMessages\s*=[^;]+;",
         source, re.M,
     )
     if len(identity_fields) > 1:
@@ -130,9 +153,46 @@ def main():
     if fixture.count(marker) != 1:
         raise AssertionError("Missing/duplicate ephemeral fixture marker")
     fixture = fixture.replace(marker, "\n".join(constants + ephemeral))
+    topic_methods = [
+        r"^    public static long getTopicId\(int currentAccount, TLRPC\.Message message, int sureIsForumTypeFlags\)",
+        r"^    private static long getTopicId\(int currentAccount, TLRPC\.Message message, boolean sureIsForum, boolean sureIsMonoForum\)",
+        r"^    public static long getMonoForumTopicId\(",
+        r"^    public static long getSavedDialogId\(",
+    ]
+    replacements = {
+        "/* @PRODUCTION_TOPIC_ID@ */": "\n".join(java_block(message_source, pattern) for pattern in topic_methods),
+        "/* @PRODUCTION_PEER_DIALOG_ID@ */": java_block(
+            SOURCE.with_name("DialogObject.java").read_text(encoding="utf-8"),
+            r"^    public static long getPeerDialogId\(TLRPC\.Peer peer\)",
+        ),
+        "/* @PRODUCTION_TOPIC_COUNTER_UPDATE@ */": java_block(
+            SOURCE.with_name("TopicsController.java").read_text(encoding="utf-8"),
+            r"^    public void updateMaxReadId\(",
+        ),
+    }
+    storage_source = SOURCE.with_name("MessagesStorage.java").read_text(encoding="utf-8")
+    forum_constants = []
+    for name in ("FORUM_TYPE_CHAT", "FORUM_TYPE_DIRECT", "FORUM_TYPE_BOT"):
+        matches = re.findall(r"^    public static final int " + name + r"\s*=[^;]+;", storage_source, re.M)
+        if len(matches) != 1:
+            raise AssertionError(f"Expected one production forum type: {name}")
+        forum_constants.extend(matches)
+    replacements["/* @PRODUCTION_FORUM_TYPES@ */"] = "\n".join(forum_constants)
+    user_source = SOURCE.with_name("UserObject.java").read_text(encoding="utf-8")
+    anonymous = re.findall(r"^    public static final long ANONYMOUS\s*=[^;]+;", user_source, re.M)
+    if len(anonymous) != 1:
+        raise AssertionError("Expected one production anonymous saved peer ID")
+    replacements["/* @PRODUCTION_ANONYMOUS_ID@ */"] = anonymous[0]
+    for marker, body in replacements.items():
+        if fixture.count(marker) != 1:
+            raise AssertionError(f"Missing/duplicate fixture marker: {marker}")
+        fixture = fixture.replace(marker, body)
     with tempfile.TemporaryDirectory(prefix="rustgram-ghost-read-") as directory:
         root = Path(directory)
         write(root, "GhostReadOnSendTest.java", fixture)
+        write(root, "me/vkryl/core/BitwiseUtils.java", (
+            ROOT / "TMessagesProj/src/main/java/me/vkryl/core/BitwiseUtils.java"
+        ).read_text(encoding="utf-8"))
         write(root, "uz/unnarsx/cherrygram/core/configs/CherrygramPrivacyConfig.java", """
 package uz.unnarsx.cherrygram.core.configs;
 public final class CherrygramPrivacyConfig {
@@ -167,6 +227,7 @@ public final class RustControlCenterConfig {
         for case in CASES:
             variants = ("same", "copy") if case in (
                 "send-album-duplicate", "send-album-ghost-toggle",
+                "send-forum-album", "send-mono-album",
             ) else ("same",)
             for variant in variants:
                 label = f"{case} ({variant} carrier)" if len(variants) > 1 else case
@@ -180,8 +241,8 @@ public final class RustControlCenterConfig {
         if failed:
             raise SystemExit("FAILED ghost read scenarios: " + ", ".join(failed))
         print(f"PASS: {len(CASES)} production ghost/read scenarios", flush=True)
-        print("UNSUPPORTED/PENDING: successful send-triggered forum/mono-forum topic reads; "
-              "Android callback reachability and SQLite behavior are unverified", flush=True)
+        print("LIMIT: SQLite topic selection/persistence and Android callback reachability "
+              "are not executed by this JVM fixture", flush=True)
 
 
 if __name__ == "__main__":

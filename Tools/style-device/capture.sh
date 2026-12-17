@@ -65,6 +65,11 @@ if [[ ${1:-default} == compact ]]; then
 fi
 adb shell wm size > device-results/viewport.txt
 adb shell wm density >> device-results/viewport.txt
+for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+    value=$(adb shell settings get global "$setting" | tr -d '\r')
+    printf '%s=%s\n' "$setting" "$value" >> device-results/animation-scales.txt
+    awk -v value="$value" 'BEGIN { exit !(value + 0 > 0) }'
+done
 mapfile -t apps < <(find device-app -name 'RustGram-*-arm64-v8a.apk')
 [[ ${#apps[@]} == 1 ]]
 adb install --abi arm64-v8a "${apps[0]}"

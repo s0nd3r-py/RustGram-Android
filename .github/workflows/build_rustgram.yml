@@ -1094,7 +1094,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_4
-          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swiftshader -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
+          disable-animations: false
+          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           script: bash Tools/style-device/capture.sh ${{ matrix.viewport }}
       - name: Collect transport diagnostics even if emulator startup failed
         if: always()

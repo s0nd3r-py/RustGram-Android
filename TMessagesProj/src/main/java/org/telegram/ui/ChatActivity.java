@@ -17670,6 +17670,7 @@ public class ChatActivity extends BaseFragment implements
         if (currentReadMaxId == null) {
             currentReadMaxId = 0;
         }
+        final boolean passiveReadBlocked = getMessagesController().isDialogReadBlocked(dialog_id);
         int maxPositiveUnreadId = Integer.MIN_VALUE;
         int maxNegativeUnreadId = Integer.MAX_VALUE;
         int maxUnreadDate = Integer.MIN_VALUE;
@@ -17946,10 +17947,10 @@ public class ChatActivity extends BaseFragment implements
             }
             if (chatMode != MODE_SCHEDULED && messageObject != null) {
                 int id = messageObject.getId();
-                if (
+                if (!passiveReadBlocked && (
                     !isThreadChat() && visibleToBeRead && (!messageObject.isOut() && messageObject.isUnread() || messageObject.messageOwner.from_scheduled && id > currentReadMaxId) ||
                      (isThreadChat() || ChatObject.isMonoForum(currentChat)) && id > 0 && id > currentReadMaxId && id > replyMaxReadId
-                ) {
+                )) {
                     MessageObject.GroupedMessages group = getValidGroupedMessage(messageObject);
                     if (group != null) {
                         for (MessageObject msg : group.messages) {
@@ -18291,7 +18292,7 @@ public class ChatActivity extends BaseFragment implements
         }
         updateFloatingTopicView();
         invalidateChatListViewTopPadding();
-        if (!firstLoading && !paused && !inPreviewMode && (chatMode == 0 || chatMode == MODE_SUGGESTIONS) && !getMessagesController().ignoreSetOnline) {
+        if (!firstLoading && !paused && !inPreviewMode && (chatMode == 0 || chatMode == MODE_SUGGESTIONS) && !getMessagesController().ignoreSetOnline && !passiveReadBlocked) {
             int scheduledRead = 0;
             if ((maxPositiveUnreadId != Integer.MIN_VALUE || maxNegativeUnreadId != Integer.MAX_VALUE)) {
                 int counterDecrement = 0;
@@ -23376,7 +23377,7 @@ public class ChatActivity extends BaseFragment implements
                 continue;
             }
             if (getTopicId() != 0 && obj.messageOwner.action instanceof TLRPC.TL_messageActionTopicCreate) {
-                if (obj.isUnread()) {
+                if (obj.isUnread() && !getMessagesController().isDialogReadBlocked(dialog_id)) {
                     obj.setIsRead();
                     newUnreadMessageCount--;
                     if (newUnreadMessageCount < 0) {
@@ -24527,7 +24528,9 @@ public class ChatActivity extends BaseFragment implements
                     }
                     for (int a = 0, size2 = messages.size(); a < size2; a++) {
                         MessageObject obj = messages.get(a);
-                        if (!obj.isOut() && obj.getId() > 0 && obj.getId() <= (int) messageId) {
+                        if (!obj.isOut() && (currentEncryptedChat != null
+                                ? messageId < 0 && obj.getId() < 0 && obj.getId() >= messageId
+                                : obj.getId() > 0 && obj.getId() <= messageId)) {
                             if (!obj.isUnread()) {
                                 break;
                             }
