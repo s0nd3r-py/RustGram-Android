@@ -43,12 +43,14 @@ public final class GhostReadOnSendTest {
         static long now;
         static long elapsedRealtime() { return now; }
     }
-    static class LongSparseArray<T> extends LinkedHashMap<Long, T> {
-        T get(long key) { return super.get(key); }
-        T put(long key, T value) { return super.put(key, value); }
-        T remove(long key) { return super.remove(key); }
-        long keyAt(int index) { return new ArrayList<>(keySet()).get(index); }
-        T valueAt(int index) { return new ArrayList<>(values()).get(index); }
+    static class LongSparseArray<T> {
+        private final Map<Long, T> entries = new TreeMap<>();
+        T get(long key) { return entries.get(key); }
+        void put(long key, T value) { entries.put(key, value); }
+        void remove(long key) { entries.remove(key); }
+        int size() { return entries.size(); }
+        long keyAt(int index) { return new ArrayList<>(entries.keySet()).get(index); }
+        T valueAt(int index) { return new ArrayList<>(entries.values()).get(index); }
     }
     static class LongSparseIntArray extends LongSparseArray<Integer> {
         LongSparseIntArray(int ignored) {}
@@ -204,7 +206,12 @@ public final class GhostReadOnSendTest {
         TLRPC.Message message = new TLRPC.TL_message();
         message.id = id; message.date = date; message.dialog_id = did;
         inbox.computeIfAbsent(did, key -> new ArrayList<>()).add(message);
-        dialogMessage.computeIfAbsent(did, key -> new ArrayList<>()).add(new MessageObject(message));
+        ArrayList<MessageObject> messages = dialogMessage.get(did);
+        if (messages == null) {
+            messages = new ArrayList<>();
+            dialogMessage.put(did, messages);
+        }
+        messages.add(new MessageObject(message));
         if (increment) {
             TLRPC.Dialog dialog = dialogs_dict.get(did);
             dialog.top_message = id; dialog.last_message_date = date; dialog.unread_count++;
