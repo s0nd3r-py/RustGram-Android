@@ -900,8 +900,8 @@ jobs:
               'google_app_id': client['client_info']['mobilesdk_app_id'],
               'gcm_defaultSenderId': config['project_info']['project_number'],
           }
-          resources = list((app / 'build/generated/res/google-services').rglob('values.xml'))
-          resources = [p for p in resources if 'afatrelease' in str(p).lower().replace('/', '')]
+          resources = [app / 'build/generated/res/processAfatReleaseGoogleServices/values/values.xml']
+          resources = [p for p in resources if p.is_file()]
           assert resources, 'Missing production Google Services resources'
           for path in resources:
               actual = {node.get('name'): node.text for node in ET.parse(path).getroot()}
