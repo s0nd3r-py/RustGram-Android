@@ -1,11 +1,10 @@
-import com.google.gms.googleservices.GoogleServicesTask
 import groovy.json.JsonSlurper
 
 def firebaseJson = rootProject.file('TMessagesProj_App/google-services.json')
 
 // Append configuration after the plugin's onVariants callback registers the task.
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
-    tasks.named("process${variant.name.capitalize()}GoogleServices", GoogleServicesTask).configure { googleServicesTask ->
+    tasks.named("process${variant.name.capitalize()}GoogleServices").configure { googleServicesTask ->
         // Google Services 4.5.0 accepts a Property<Collection<File>>.
         googleServicesTask.googleServicesJsonFiles.set([firebaseJson])
 
