@@ -38,7 +38,7 @@
 -keep class org.telegram.utils.glass.GlassSettings { public final boolean isBlurEnabled; public final boolean isLiquidGlassEnabled; }
 -keepclassmembers class org.telegram.ui.ChatActivity { private *** interactionAnchorPopupWindow; public *** chatAdapter; }
 -keepclassmembers class org.telegram.ui.ChatActivity { public void scrollToLastMessage(boolean,boolean); }
--keepclassmembers class org.telegram.messenger.MessageObject { public boolean forceUpdate; }
+-keepclassmembers class org.telegram.messenger.MessageObject { public boolean forceUpdate; public org.telegram.tgnet.TLRPC$Message messageOwner; }
 -keep class org.telegram.ui.ChatActivity$ChatActivityAdapter { public void notifyDataSetChanged(); }
 -keep class org.telegram.ui.ThemeActivity { <init>(int); private int currentType; }
 -keep class org.telegram.ui.PrivacySettingsActivity { <init>(); }
@@ -58,8 +58,13 @@
 -keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); private *** peerColor; private *** topView; private *** rustBannerBitmap; private boolean rustBannerVisible; private *** extraHeight; private *** searchTransitionOffset; private *** mediaHeaderAnimationProgress; private *** cgMusicDim; private *** onlineTextView; private *** headerBlurFactor; private void refreshRustBannerForegroundColors(); private void updateProfileData(boolean); }
 -keep class org.telegram.ui.ActionBar.SimpleTextView { public android.text.TextPaint getPaint(); public java.lang.CharSequence getText(); }
 -keepclassmembers class org.telegram.ui.ProfileActivity$TopView { private int currentColor; }
+-keepclassmembers class org.telegram.ui.ProfileActivity { private *** listView; public *** sharedMediaLayout; private int sharedMediaRow; private int pagesOverscanTop; private boolean mediaHeaderVisible; private *** headerAnimatorSet; private java.lang.CharSequence mediaCounterText; }
+-keepclassmembers class org.telegram.ui.ProfileActivity$TopView { private void drawForCapture(android.graphics.Canvas); }
+-keep class androidx.recyclerview.widget.RecyclerView { public *** findViewHolderForAdapterPosition(int); }
+-keep class androidx.recyclerview.widget.RecyclerView$ViewHolder { public final android.view.View itemView; }
+-keep class org.telegram.ui.Components.SharedMediaLayout { public *** scrollSlidingTextTabStrip; }
 -keepclassmembers class org.telegram.ui.ActionBar.BaseFragment { protected *** actionBar; }
--keep class org.telegram.ui.ActionBar.ActionBar { public static int getCurrentActionBarHeight(); public boolean getOccupyStatusBar(); }
+-keep class org.telegram.ui.ActionBar.ActionBar { public static int getCurrentActionBarHeight(); public boolean getOccupyStatusBar(); public boolean isSearchFieldVisible(); }
 -keep class org.telegram.messenger.AndroidUtilities { public static int statusBarHeight; }
 -keep class uz.unnarsx.cherrygram.preferences.AppearancePreferencesEntry { <init>(); }
 -keep class uz.unnarsx.cherrygram.preferences.MessagesAndProfilesPreferencesEntry { <init>(); }
@@ -106,7 +111,7 @@
 }
 -keep class org.telegram.messenger.MessagesStorage { *** getInstance(int); void putMessages(java.util.ArrayList,boolean,boolean,boolean,int,int,long); void processPendingRead(long,int,int,int); }
 -keep class org.telegram.messenger.MessageObject { <init>(int,org.telegram.tgnet.TLRPC$Message,boolean,boolean); long getDialogId(); int getId(); boolean isOutOwner(); public boolean isSponsored(); public byte[] sponsoredId; public boolean isAdsGram; }
--keep class org.telegram.tgnet.TLRPC$Message { int id; int flags; boolean out; boolean unread; boolean media_unread; int send_state; int date; long dialog_id; *** from_id; *** peer_id; java.lang.String message; }
+-keep class org.telegram.tgnet.TLRPC$Message { int id; int flags; boolean out; boolean unread; boolean media_unread; int send_state; int date; long dialog_id; *** from_id; *** peer_id; java.lang.String message; java.lang.String originalLanguage; }
 -keep class org.telegram.tgnet.TLRPC$TL_message { <init>(); }
 -keep class org.telegram.tgnet.TLRPC$Peer { long user_id; }
 -keep class org.telegram.tgnet.TLRPC$TL_peerUser { <init>(); }

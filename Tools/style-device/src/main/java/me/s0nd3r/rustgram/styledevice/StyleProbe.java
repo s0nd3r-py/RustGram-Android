@@ -634,11 +634,13 @@ public final class StyleProbe extends Instrumentation {
                         throw failure;
                     } finally {
                         mark(name + "-back-animated");
+                        awaitNavigationIdle(name + "-before-back");
                         main(() -> {
                             Object current = top();
                             if (current != settings) require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(current, true));
                         });
                         settle();
+                        awaitNavigationIdle(name + "-after-back");
                         checkState(style, settings);
                         mark(name + "-passed");
                     }
@@ -800,9 +802,8 @@ public final class StyleProbe extends Instrumentation {
                     profileColorSample(page[0], expectedBackground, name + "-expanded");
                     profileStatusRefresh(page[0], design, expectedBackground, name + "-expanded");
                     scrollPage(page[0]);
-                    capture(name + "-collapsed", page[0]);
-                    main(() -> require(((Number) field(page[0], "extraHeight")).floatValue() <= dp(1)));
-                    profileColorSample(page[0], expectedBackground, name + "-collapsed");
+                    capture(name + "-collapsed-media-header", page[0]);
+                    profileMediaHeaderSample(page[0], name + "-collapsed-media-header");
                     mark(name + "-passed");
                 } finally {
                     main(() -> {
@@ -826,6 +827,72 @@ public final class StyleProbe extends Instrumentation {
             banner.recycle();
         }
         checkState(style, settings);
+    }
+
+    private void profileMediaHeaderSample(Object page, String name) throws Exception {
+        Bitmap[] capture = new Bitmap[1];
+        try {
+            main(() -> {
+                View topView = (View) field(page, "topView");
+                View list = (View) field(page, "listView");
+                View media = (View) field(page, "sharedMediaLayout");
+                int mediaRow = (Integer) field(page, "sharedMediaRow");
+                Object bar = fieldFrom(base, page, "actionBar");
+                Class<?> actionBar = type(UI + "ActionBar.ActionBar");
+                boolean search = (Boolean) actionBar.getMethod("isSearchFieldVisible").invoke(bar);
+                float extra = ((Number) field(page, "extraHeight")).floatValue();
+                float offset = ((Number) field(page, "searchTransitionOffset")).floatValue();
+                float progress = ((Number) field(page, "mediaHeaderAnimationProgress")).floatValue();
+                float blur = ((Number) field(page, "headerBlurFactor")).floatValue();
+                boolean visible = (Boolean) field(page, "mediaHeaderVisible");
+                Object animator = field(page, "headerAnimatorSet");
+                int height = (Integer) actionBar.getMethod("getCurrentActionBarHeight").invoke(null);
+                if ((Boolean) actionBar.getMethod("getOccupyStatusBar").invoke(bar)) {
+                    height += type(MESSENGER + "AndroidUtilities").getField("statusBarHeight").getInt(null);
+                }
+                int y1 = (int) ((height + extra + offset) * (1f - progress));
+                float mediaTop = list.getY() + media.getY() - ((Number) field(page, "pagesOverscanTop")).floatValue();
+                mark(name + "-ownership-extra-" + extra + "-search-" + search + "-visible-" + visible
+                        + "-progress-" + progress + "-blur-" + blur + "-animating-" + (animator != null)
+                        + "-y1-" + y1 + "-media-top-" + mediaTop + "-row-" + mediaRow);
+                require(top() == page && extra <= dp(1) && !search && mediaRow >= 0
+                        && visible && progress == 1f && animator == null && y1 == 0);
+                require(list.isShown() && media.isAttachedToWindow() && media.getParent() == list);
+                Object holder = type("androidx.recyclerview.widget.RecyclerView")
+                        .getMethod("findViewHolderForAdapterPosition", int.class).invoke(list, mediaRow);
+                require(holder != null);
+                View row = (View) type("androidx.recyclerview.widget.RecyclerView$ViewHolder").getField("itemView").get(holder);
+                require(row == media && row.isAttachedToWindow() && row.getTop() <= 0);
+                Object status = field(page, "onlineTextView");
+                CharSequence actual = (CharSequence) type(UI + "ActionBar.SimpleTextView").getMethod("getText").invoke(status);
+                CharSequence counter = (CharSequence) field(page, "mediaCounterText");
+                View statusView = (View) status;
+                require(counter != null && counter.length() > 0 && android.text.TextUtils.equals(actual, counter)
+                        && statusView.isShown() && statusView.getAlpha() > 0f && statusView.getGlobalVisibleRect(new Rect()));
+                View tabs = (View) type(UI + "Components.SharedMediaLayout").getField("scrollSlidingTextTabStrip").get(media);
+                require(tabs != null && tabs.isShown() && tabs.getAlpha() > 0f && tabs.getGlobalVisibleRect(new Rect()));
+                // TopView's only drawing below y1 is a gap above the pages' overscan.
+                // Exclude that gap before requiring a fully transparent production capture.
+                require(mediaTop <= 0 && topView.isShown() && topView.isAttachedToWindow()
+                        && topView.getWidth() > 0 && topView.getHeight() > 0);
+                capture[0] = Bitmap.createBitmap(topView.getWidth(), topView.getHeight(), Bitmap.Config.ARGB_8888);
+                capture[0].eraseColor(Color.TRANSPARENT);
+                var draw = topView.getClass().getDeclaredMethod("drawForCapture", Canvas.class);
+                draw.setAccessible(true);
+                draw.invoke(topView, new Canvas(capture[0]));
+            });
+            int[] row = new int[capture[0].getWidth()];
+            for (int y = 0; y < capture[0].getHeight(); y++) {
+                capture[0].getPixels(row, 0, row.length, 0, y, row.length, 1);
+                for (int x = 0; x < row.length; x++) {
+                    if (Color.alpha(row[x]) != 0) throw new ProbeFailure(name + "-profile-capture-not-transparent-x-"
+                            + x + "-y-" + y + "-alpha-" + Color.alpha(row[x]));
+                }
+            }
+            mark(name + "-production-profile-capture-all-pixels-transparent");
+        } finally {
+            if (capture[0] != null) capture[0].recycle();
+        }
     }
 
     private void profileStatusRefresh(Object page, int design, int expectedBackground, String name) throws Exception {
@@ -900,9 +967,18 @@ public final class StyleProbe extends Instrumentation {
             int height = (Integer) type(UI + "ActionBar.ActionBar").getMethod("getCurrentActionBarHeight").invoke(null);
             boolean status = (Boolean) type(UI + "ActionBar.ActionBar").getMethod("getOccupyStatusBar").invoke(bar);
             if (status) height += type(MESSENGER + "AndroidUtilities").getField("statusBarHeight").getInt(null);
-            height += ((Number) field(page, "extraHeight")).intValue() + ((Number) field(page, "searchTransitionOffset")).intValue();
-            height = (int) (height * (1f - ((Number) field(page, "mediaHeaderAnimationProgress")).floatValue()));
-            require(height > dp(24) && top.isShown());
+            float extra = ((Number) field(page, "extraHeight")).floatValue();
+            float search = ((Number) field(page, "searchTransitionOffset")).floatValue();
+            float media = ((Number) field(page, "mediaHeaderAnimationProgress")).floatValue();
+            float blur = ((Number) field(page, "headerBlurFactor")).floatValue();
+            int barHeight = height;
+            height = (int) ((barHeight + extra + search) * (1f - media));
+            String geometry = "name=" + name + " barHeight=" + barHeight + " extra=" + extra + " search=" + search
+                    + " media=" + media + " blur=" + blur + " drawnHeight=" + height + " shown=" + top.isShown()
+                    + " attached=" + top.isAttachedToWindow() + " alpha=" + top.getAlpha()
+                    + " bounds=" + new Rect(xy[0], xy[1], xy[0] + top.getWidth(), xy[1] + top.getHeight()).toShortString();
+            mark(name + "-geometry-" + geometry);
+            if (height <= dp(24) || !top.isShown()) throw new ProbeFailure("profile-sample-geometry " + geometry);
             // Empty leading margin; 2dp is outside names/actions' 14dp padding.
             // Both witness patches are below fadeEnd=.62*headerHeight and away from the seam.
             header[0] = new Rect(xy[0] + dp(2), xy[1] + Math.round(height * .82f),
@@ -997,6 +1073,9 @@ public final class StyleProbe extends Instrumentation {
                 set(message, "peer_id", peer);
                 set(message, "date", now - i * 3600 - (texts.length - 1 - j) * 30);
                 set(message, "message", texts[j]);
+                // API 31's ARM64 translator aborts in ML Kit's FPCR writer. Exercise
+                // the normal persisted-language popup path there; API 36 stays uncached.
+                if (android.os.Build.VERSION.SDK_INT == 31) set(message, "originalLanguage", texts[j].startsWith("Буду ждать") ? "ru" : "en");
                 messages.add(message);
                 rows.add(wrapper.getConstructor(int.class, type(TL + "Message"), boolean.class, boolean.class)
                         .newInstance(0, message, false, false));
@@ -1144,6 +1223,13 @@ public final class StyleProbe extends Instrumentation {
                 require(cell[0] != null);
                 Object message = cellType.getMethod("getMessageObject").invoke(cell[0]);
                 selectedId[0] = messageId(message);
+                Object owner = type(MESSENGER + "MessageObject").getField("messageOwner").get(message);
+                Class<?> messageType = type(TL + "Message");
+                String language = (String) messageType.getField("originalLanguage").get(owner);
+                boolean cached = android.os.Build.VERSION.SDK_INT == 31;
+                String expectedLanguage = ((String) messageType.getField("message").get(owner)).startsWith("Буду ждать") ? "ru" : "en";
+                require(cached ? expectedLanguage.equals(language) : language == null);
+                mark(prefix + (cached ? "-cached-language-" + language : "-uncached-language"));
                 require((Boolean) cls.getMethod("createMenu", View.class, boolean.class, boolean.class,
                                 float.class, float.class, boolean.class)
                         .invoke(chat, cell[0], true, false, cell[0].getWidth() / 2f, cell[0].getHeight() / 2f, true));
@@ -1545,6 +1631,7 @@ public final class StyleProbe extends Instrumentation {
         set(message, "peer_id", peer);
         set(message, "date", (int) (System.currentTimeMillis() / 1000));
         set(message, "message", "Incoming fixture " + id + ": the selected message stays in place.");
+        if (android.os.Build.VERSION.SDK_INT == 31) set(message, "originalLanguage", "en");
         Object row = type(MESSENGER + "MessageObject").getConstructor(int.class, type(TL + "Message"), boolean.class, boolean.class)
                 .newInstance(0, message, false, false);
         ArrayList<Object> rows = new ArrayList<>();
@@ -2204,6 +2291,29 @@ public final class StyleProbe extends Instrumentation {
         field.set(target, value);
     }
     private static void require(boolean ok) { if (!ok) throw new AssertionError(); }
+    private void awaitNavigationIdle(String context) throws Exception {
+        var transitioning = type(UI + "ActionBar.INavigationLayout").getMethod("isTransitionAnimationInProgress");
+        long started = SystemClock.uptimeMillis();
+        String[] last = new String[1];
+        boolean[] busy = new boolean[1];
+        do {
+            main(() -> {
+                require(!activity.isDestroyed() && !activity.isFinishing());
+                Object layout = activity.getClass().getMethod("getActionBarLayout").invoke(activity);
+                busy[0] = (Boolean) transitioning.invoke(layout);
+                Object page = top();
+                last[0] = "transitioning=" + busy[0] + " top=" + (page == null ? "<null>" : page.getClass().getName());
+            });
+            if (!busy[0]) {
+                mark(context + "-idle-after-ms-" + (SystemClock.uptimeMillis() - started));
+                return;
+            }
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() - started < 10000);
+        // Reading the flag never calls checkTransitionAnimation(), which can force completion.
+        throw new ProbeFailure("navigation-idle-timeout at=" + context + " waitedMs="
+                + (SystemClock.uptimeMillis() - started) + " " + last[0]);
+    }
     private void settle() throws Exception {
         SystemClock.sleep(1100);
         main(() -> require(!activity.isDestroyed() && !activity.isFinishing()));

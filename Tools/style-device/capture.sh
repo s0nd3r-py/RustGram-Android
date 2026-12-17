@@ -31,6 +31,11 @@ trap collect_diagnostics EXIT
 printf 'tested_commit=%s\nviewport=%s\n' "${GITHUB_SHA:-$(git rev-parse HEAD)}" "${1:-default}" > device-results/capture-inputs.txt
 [[ $(timeout 10s adb shell getprop ro.kernel.qemu) == 1 || $(timeout 10s adb shell getprop ro.boot.qemu) == 1 ]]
 timeout 10s adb shell getprop ro.build.version.sdk > device-results/api.txt
+if [[ $(cat device-results/api.txt | tr -d '\r\n') == 31 ]]; then
+    printf '%s\n' 'anchor_scenario=cached-language' 'uncached_language_detection=known-CI255-ARM64-translator-FZ16-abort;not-covered-by-this-run' > device-results/language-scenario.txt
+else
+    printf '%s\n' 'anchor_scenario=uncached-language;selected-originalLanguage-must-be-null-before-menu' > device-results/language-scenario.txt
+fi
 abis=$(timeout 10s adb shell getprop ro.product.cpu.abilist)
 printf '%s\n' "$abis" > device-results/abis.txt
 [[ ,$abis, == *,arm64-v8a,* && ,$abis, == *,x86_64,* ]] || {
@@ -131,12 +136,12 @@ for mode in '' dark-; do
             done
         fi
         for design in 1 2; do
-            for state in expanded collapsed; do
+            for state in expanded collapsed-media-header; do
                 test -s "device-results/${mode}${style}-colored-profile-design${design}-${state}.png"
             done
         done
         for blur in on off; do
-            for state in expanded collapsed; do
+            for state in expanded collapsed-media-header; do
                 test -s "device-results/${mode}${style}-colored-profile-design1-blur-${blur}-${state}.png"
             done
         done

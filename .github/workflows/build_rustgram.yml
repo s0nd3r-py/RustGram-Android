@@ -10,6 +10,11 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      emulator_diagnostic:
+        description: 'Diagnose the CI255 Android 16 AVD using its existing APK and probe; no release build'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +55,7 @@ jobs:
           if-no-files-found: error
 
   verify:
+    if: ${{ !inputs.emulator_diagnostic }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -233,6 +239,7 @@ jobs:
         run: python3 Tools/tests/avatar_shape.py
 
   verify-media:
+    if: ${{ !inputs.emulator_diagnostic }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -251,6 +258,7 @@ jobs:
           exit "$failed"
 
   verify-worker:
+    if: ${{ !inputs.emulator_diagnostic }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -269,6 +277,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir dist
 
   warm-rust:
+    if: ${{ !inputs.emulator_diagnostic }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -378,6 +387,7 @@ jobs:
           retention-days: 1
 
   warm-wallet:
+    if: ${{ !inputs.emulator_diagnostic }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -688,6 +698,7 @@ jobs:
           retention-days: 1
 
   verify-wamr-x86:
+    if: ${{ !inputs.emulator_diagnostic }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -1016,6 +1027,10 @@ jobs:
           for metric in memory.events memory.current memory.max; do
             timeout -k 2s 5s cat "/sys/fs/cgroup/$metric" > "device-results/host-cgroup-$metric.txt" 2>&1 || true
           done
+          # Older hosted runners mount the v1 memory controller instead of v2 memory.events.
+          for metric in memory.oom_control memory.failcnt memory.usage_in_bytes memory.limit_in_bytes; do
+            timeout -k 2s 5s cat "/sys/fs/cgroup/memory/$metric" > "device-results/host-cgroup-v1-$metric.txt" 2>&1 || true
+          done
           # Collect numeric process state and names only, never command arguments or environment.
           timeout -k 2s 10s ps -eo pid,ppid,comm,rss,vsz,stat > device-results/host-processes.txt 2>&1 || true
           # Keep only host memory/cgroup/emulator failures; no unfiltered kernel dump.
@@ -1030,6 +1045,89 @@ jobs:
         if: always()
         with:
           name: RustGram-Style-Device${{ matrix.suffix }}
+          path: device-results/
+          if-no-files-found: error
+
+  emulator-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && inputs.emulator_diagnostic
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: cee371d28c971578e41d5905b29a7db856242cc4
+          path: tested-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Release-APK
+          path: device-app
+          run-id: 50085891322
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Style-Instrumentation
+          path: device-probe
+          run-id: 50085891322
+          github-token: ${{ github.token }}
+      - name: Record diagnostic provenance and enable KVM
+        run: |
+          mkdir -p device-results
+          printf 'diagnostic_only=true\nartifact_run=50085891322\nartifact_and_probe_commit=cee371d28c971578e41d5905b29a7db856242cc4\nworkflow_commit=%s\n' "$GITHUB_SHA" > device-results/diagnostic-inputs.txt
+          find device-app device-probe -name '*.apk' -exec sha256sum {} + > device-results/apk-sha256.txt
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          emulator-build: '15004761'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim -verbose
+          pre-emulator-launch-script: bash Tools/style-device/trace-emulator-launch.sh
+          script: bash tested-source/Tools/style-device/capture.sh android16
+      - name: Collect emulator exit and bounded host diagnostics
+        if: always()
+        run: |
+          mkdir -p device-results
+          timeout -k 2s 10s free -m > device-results/host-memory.txt 2>&1 || true
+          timeout -k 2s 10s ps -eo pid,ppid,comm,rss,vsz,stat > device-results/host-processes.txt 2>&1 || true
+          for path in /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.oom_control /sys/fs/cgroup/memory/memory.failcnt; do
+            timeout -k 2s 5s cat "$path" >> device-results/host-oom.txt 2>&1 || true
+          done
+          # Record only structural crash metadata; never publish raw process memory.
+          python3 - <<'PY'
+          import json, os, pathlib, struct
+          result = []
+          root = pathlib.Path(os.environ.get('TMPDIR', '/tmp')) / 'android-runner'
+          for path in list(root.rglob('*.dmp'))[:10]:
+              try:
+                  with path.open('rb') as stream:
+                      header = stream.read(32)
+                      if len(header) != 32 or header[:4] != b'MDMP':
+                          continue
+                      count, directory = struct.unpack_from('<II', header, 8)
+                      record = {'file': path.name, 'size': path.stat().st_size}
+                      for index in range(min(count, 128)):
+                          stream.seek(directory + 12 * index)
+                          kind, size, offset = struct.unpack('<III', stream.read(12))
+                          if kind == 6 and size >= 12:
+                              stream.seek(offset + 8)
+                              record['exception_code'] = hex(struct.unpack('<I', stream.read(4))[0])
+                      result.append(record)
+              except (OSError, struct.error) as error:
+                  result.append({'file': path.name, 'error_type': type(error).__name__})
+          pathlib.Path('device-results/emulator-crash-metadata.json').write_text(json.dumps(result, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RustGram-Emulator-Diagnostic-CI255
           path: device-results/
           if-no-files-found: error
 
