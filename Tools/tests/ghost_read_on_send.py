@@ -5,7 +5,10 @@ Run in Actions with Python 3 and JDK 17:
     python3 Tools/tests/ghost_read_on_send.py
 
 This compiles unchanged production ReadTask, markDialogAsRead* overloads,
-completeReadTask overloads, checkReadTasks and the messageReceivedByServer branch.
+isDialogReadBlocked, markAllTopicsAsRead, completeReadTask overloads,
+checkReadTasks and the messageReceivedByServer branch.
+The read-on-send identity field (when present) and MessageObject ephemeral
+classification methods/constants also come directly from production.
 The existing game_send_replay extractor ignores braces in Java literals/comments.
 No source-spelling assertion substitutes for executing those production bodies.
 
@@ -21,6 +24,28 @@ Baseline RED: run these new test files against production source from
 cee371d28c971578e41d5905b29a7db856242cc4. Expected behavioral failures include
 passive-global (local unread cleared) and send-private (no read RPC).
 Compilation/setup failures are not RED evidence. Each scenario gets a fresh JVM.
+
+Album P1 regression: send-album-duplicate and send-album-ghost-toggle execute the
+production receiver with processMessageIDUpdate's seven-argument payload (null
+message, grouped ID zero), backed by a real tracked outgoing fixture message.
+After incoming ID 16 arrives, an album callback for the same accepted ID 15 must
+not advance the boundary, consume unread state, or repeat local/RPC effects.
+Each case checks the original object and a copied carrier resolved via tracking;
+the toggle case enables ghost mode only after the first confirmation. A fresh
+JVM/fixture is used for each carrier variant. Identity-string changes in production
+are expected to fail these assertions until confirmation deduplication is fixed.
+Album RED/GREEN is unrun; parent CI owns its execution.
+
+Forum expectations: normal-forum and normal-mono retain topic-specific RPCs;
+passive-forum/passive-mono must leave unread state untouched under ghost mode.
+topics-normal requires two exact topic storage/RPC boundaries; topics-ghost and
+topics-override reject direct storage mutations; topics-race enables ghost mode
+after load completion and before the UI callback. Without the bulk-read gates,
+the rejection cases issue direct storage updates/reset even if read RPCs stop.
+These added scenarios have no executed RED/GREEN evidence yet. Storage adapters
+observe calls; SQLite and Android callback reachability remain outside this test.
+Successful send-triggered forum/mono-forum reads are UNSUPPORTED/PENDING; passing
+this suite does not establish that part of GHOST-READ-SEND.
 """
 
 from pathlib import Path
@@ -44,6 +69,10 @@ CASES = (
     "send-failed", "send-ack", "send-scheduled", "send-incoming",
     "send-service", "send-untracked", "send-duplicate", "send-race",
     "send-accounts",
+    "send-ephemeral-id", "send-ephemeral-bot",
+    "normal-forum", "passive-forum", "passive-mono",
+    "topics-normal", "topics-ghost", "topics-override", "topics-race",
+    "send-album-duplicate", "send-album-ghost-toggle",
 )
 
 
@@ -51,14 +80,20 @@ def production(source):
     task = java_block(source, r"^    private static (?:final )?class ReadTask\b")
     declarations = re.finditer(
         r"^    (?:public|private|protected) (?:static )?(?:void|boolean|int) "
-        r"(?:markDialogAsRead\w*|completeReadTask|checkReadTasks)\([^{};]*?\)\s*(?=\{)",
+        r"(?:markDialogAsRead\w*|isDialogReadBlocked|markAllTopicsAsRead|completeReadTask|checkReadTasks)\([^{};]*?\)\s*(?=\{)",
         source, re.M,
     )
     methods = [java_block(source, "^" + re.escape(match[0])) for match in declarations]
     if not methods:
         raise AssertionError("Production read boundary was not found")
+    identity_fields = re.findall(
+        r"^    private final Map<TLRPC\.Message, String> readOnSendMessages\s*=[^;]+;",
+        source, re.M,
+    )
+    if len(identity_fields) > 1:
+        raise AssertionError("Duplicate production read-on-send identity field")
     event = java_block(source, r"if \(id == NotificationCenter.messageReceivedByServer\)")
-    return task + "\n" + "\n".join(methods) + "\n" + """
+    return task + "\n" + "\n".join(identity_fields + methods) + "\n" + """
     public void didReceivedNotification(int id, int account, Object... args) {
     """ + event + "\n    }\n"
 
@@ -81,6 +116,20 @@ def main():
         java_block(secret_source, rf"^    public static boolean {name}\(")
         for name in ("isSecretVisibleMessage", "isSecretInvisibleMessage")
     ))
+    message_source = SOURCE.with_name("MessageObject.java").read_text(encoding="utf-8")
+    constants = []
+    for name in ("MESSAGE_ID_RESERVED_BITS_MASK", "MESSAGE_ID_EPHEMERAL_BITS_MASK"):
+        matches = re.findall(r"^    private static final int " + name + r"\s*=[^;]+;",
+                             message_source, re.M)
+        if len(matches) != 1:
+            raise AssertionError(f"Expected one production ephemeral constant: {name}")
+        constants.extend(matches)
+    ephemeral = [java_block(message_source, rf"^    public static boolean {name}\(")
+                 for name in ("isEphemeral", "isEphemeralMessageId")]
+    marker = "/* @PRODUCTION_EPHEMERAL_CLASSIFICATION@ */"
+    if fixture.count(marker) != 1:
+        raise AssertionError("Missing/duplicate ephemeral fixture marker")
+    fixture = fixture.replace(marker, "\n".join(constants + ephemeral))
     with tempfile.TemporaryDirectory(prefix="rustgram-ghost-read-") as directory:
         root = Path(directory)
         write(root, "GhostReadOnSendTest.java", fixture)
@@ -116,16 +165,23 @@ public final class RustControlCenterConfig {
         )
         failed = []
         for case in CASES:
-            print(f"ghost read scenario: {case}", flush=True)
-            result = subprocess.run(
-                ["java", "-ea", "-cp", str(classes), "GhostReadOnSendTest", case],
-                cwd=ROOT, timeout=30,
-            )
-            if result.returncode:
-                failed.append(case)
+            variants = ("same", "copy") if case in (
+                "send-album-duplicate", "send-album-ghost-toggle",
+            ) else ("same",)
+            for variant in variants:
+                label = f"{case} ({variant} carrier)" if len(variants) > 1 else case
+                print(f"ghost read scenario: {label}", flush=True)
+                result = subprocess.run(
+                    ["java", "-ea", "-cp", str(classes), "GhostReadOnSendTest", case, variant],
+                    cwd=ROOT, timeout=30,
+                )
+                if result.returncode:
+                    failed.append(label)
         if failed:
             raise SystemExit("FAILED ghost read scenarios: " + ", ".join(failed))
         print(f"PASS: {len(CASES)} production ghost/read scenarios", flush=True)
+        print("UNSUPPORTED/PENDING: successful send-triggered forum/mono-forum topic reads; "
+              "Android callback reachability and SQLite behavior are unverified", flush=True)
 
 
 if __name__ == "__main__":
