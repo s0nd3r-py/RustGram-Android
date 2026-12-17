@@ -14379,6 +14379,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     @Override
+    public int getNavigationBarColor() {
+        if (!peerResourcesProvider.isTinting()) {
+            return super.getNavigationBarColor();
+        }
+        // Match the surface used by drawNavigationBarProtection, including sheets above it.
+        int color = getThemedColor(Theme.key_windowBackgroundWhite);
+        if (sheetsStack != null) {
+            for (int i = 0; i < sheetsStack.size(); ++i) {
+                AttachedSheet sheet = sheetsStack.get(i);
+                if (sheet.attachedToParent()) {
+                    color = sheet.getNavigationBarColor(color);
+                }
+            }
+        }
+        return color;
+    }
+
+    @Override
     public Drawable getThemedDrawable(String drawableKey) {
         Drawable drawable = resourcesProvider != null ? resourcesProvider.getDrawable(drawableKey) : null;
         return drawable != null ? drawable : super.getThemedDrawable(drawableKey);
@@ -17540,6 +17558,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (giftsView != null) giftsView.setRenderingPaused(false);
         writeButtonSetBackground();
         fullyVisible = true;
+        updateProfileNavigationBarColor();
         createBirthdayEffect();
         // a main tab that appears without a transition (animations off, or a tab switch done in one frame)
         // never gets onTransitionAnimationEnd, so the header is left without its pull-down padding
@@ -19672,6 +19691,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } else {
                 rebindRows.run();
             }
+        }
+        updateProfileNavigationBarColor();
+    }
+
+    private Integer lastProfileNavigationBarColor;
+
+    private void updateProfileNavigationBarColor() {
+        if (!fullyVisible || !isLastFragment() || fragmentView == null || !fragmentView.isShown()) {
+            return;
+        }
+        final int color = getNavigationBarColor();
+        if (lastProfileNavigationBarColor == null || lastProfileNavigationBarColor != color) {
+            lastProfileNavigationBarColor = color;
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needCheckSystemBarColors, true);
         }
     }
 

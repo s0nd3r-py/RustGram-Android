@@ -76,6 +76,11 @@ mapfile -t apps < <(find device-app -name 'RustGram-*-arm64-v8a.apk')
 adb install --abi arm64-v8a "${apps[0]}"
 adb install device-probe/*.apk
 adb shell pm grant me.s0nd3r.rustgram android.permission.READ_CONTACTS
+if [[ $(tr -d '\r\n' < device-results/api.txt) -ge 33 ]]; then
+    adb shell pm grant me.s0nd3r.rustgram android.permission.POST_NOTIFICATIONS
+    adb shell dumpsys package me.s0nd3r.rustgram |
+        grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' > device-results/notification-permission.txt
+fi
 sha256sum "${apps[0]}" device-probe/*.apk > device-results/installed-apk-sha256.txt
 # Read only numeric summaries while instrumentation is still running.
 collect_metrics() {

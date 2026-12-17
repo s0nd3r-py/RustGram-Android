@@ -208,6 +208,28 @@ jobs:
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
       - name: Verify banner layout and looping lifecycle
         run: python3 Tools/tests/banner_header.py
+      - name: Reproduce profile navigation contrast regression before the fix
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          baseline = 'f0810eba806084516c9801bd71d39268ff1ba842'
+          source = 'TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java'
+          subprocess.run(['git', 'fetch', '--depth=1', 'origin', baseline], check=True)
+          previous = Path(os.environ['RUNNER_TEMP']) / 'ProfileActivity-before-navigation-fix.java'
+          previous.write_bytes(subprocess.check_output(['git', 'show', baseline + ':' + source]))
+          environment = dict(os.environ, PROFILE_BANNER_SOURCE=str(previous))
+          result = subprocess.run([sys.executable, 'Tools/tests/profile_banner_surface.py'],
+                                  env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          print(result.stdout, end='')
+          expected = 'java.lang.AssertionError: Dark peer profile inherited light outer navigation'
+          if result.returncode == 0 or expected not in result.stdout:
+              raise SystemExit('Baseline did not reproduce the expected profile navigation assertion')
+          print('PASS observed expected baseline navigation failure at ' + baseline)
+          PY
       - name: Verify profile banner composition over selected peer colors
         run: python3 Tools/tests/profile_banner_surface.py
       - name: Verify the persistent app greeting notification

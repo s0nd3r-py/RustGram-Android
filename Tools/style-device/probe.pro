@@ -14,6 +14,7 @@
 -keep class org.telegram.ui.ActionBar.Theme$ThemeInfo
 -keep class org.telegram.ui.ActionBar.Theme { public static void createChatResources(android.content.Context, boolean);
     public static *** getActiveTheme();
+    public static *** getCurrentTheme();
     public static *** getCurrentNightTheme();
     public static *** getTheme(java.lang.String);
     public static void applyTheme(org.telegram.ui.ActionBar.Theme$ThemeInfo,boolean,boolean);
@@ -38,6 +39,9 @@
 -keep class org.telegram.utils.glass.GlassEngine { public static *** getCurrentGlassSettings(); }
 -keep class org.telegram.utils.glass.GlassSettings { public final boolean isBlurEnabled; public final boolean isLiquidGlassEnabled; }
 -keepclassmembers class org.telegram.ui.ChatActivity { private *** interactionAnchorPopupWindow; public *** chatAdapter; }
+-keepclassmembers class org.telegram.ui.ChatActivity { private int startLoadFromMessageId; private int startLoadFromMessageIdSaved; private boolean loadingFromOldPosition; private boolean firstLoading; private java.util.ArrayList waitingForLoad; }
+-keepclassmembers class org.telegram.messenger.MessagesController { public static android.content.SharedPreferences getNotificationsSettings(int); }
+-keep class org.telegram.messenger.NotificationsController { public static java.lang.String getSharedPrefKey(long,long); }
 -keepclassmembers class org.telegram.ui.ChatActivity { public void scrollToLastMessage(boolean,boolean); }
 -keepclassmembers class org.telegram.messenger.MessageObject { public boolean forceUpdate; public org.telegram.tgnet.TLRPC$Message messageOwner; }
 -keep class org.telegram.ui.ChatActivity$ChatActivityAdapter { public void notifyDataSetChanged(); }

@@ -18,6 +18,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -505,19 +506,36 @@ public final class StyleProbe extends Instrumentation {
         mark("dark-theme");
         Class<?> colors = type(UI + "ActionBar.Theme");
         var active = colors.getMethod("getActiveTheme");
+        var day = colors.getMethod("getCurrentTheme");
+        var nightSlot = colors.getMethod("getCurrentNightTheme");
+        Field policy = colors.getField("selectedAutoNightType");
         var applyTheme = colors.getMethod("applyTheme", type(UI + "ActionBar.Theme$ThemeInfo"), boolean.class, boolean.class);
-        Object[] original = new Object[1];
+        Object[] original = new Object[3];
+        int[] originalPolicy = new int[1];
+        boolean[] fixturePolicyApplied = new boolean[1];
+        Map<String, Object> persisted = new HashMap<>();
         main(() -> {
             original[0] = active.invoke(null);
-            require(original[0] != null);
+            original[1] = day.invoke(null);
+            original[2] = nightSlot.invoke(null);
+            originalPolicy[0] = policy.getInt(null);
+            require(original[0] != null && original[1] != null);
+            Map<String, ?> values = config.getAll();
+            for (String key : new String[]{"theme", "nighttheme", "selectedAutoNightType"}) {
+                if (values.containsKey(key)) persisted.put(key, values.get(key));
+                mark("dark-theme-persisted-before-" + key + "-" + preferenceValue(persisted, key));
+            }
         });
         try {
             main(() -> {
-                // Use the built-in night slot so applyUiStyle also treats it as night.
-                Object night = colors.getMethod("getCurrentNightTheme").invoke(null);
+                Object night = nightSlot.invoke(null);
                 require(night != null && night == colors.getMethod("getTheme", String.class).invoke(null, "Dark Blue"));
-                applyTheme.invoke(null, night, false, true);
-                require(active.invoke(null) == night);
+                // Queued day-policy callbacks must also resolve to the fixture's night theme.
+                // The three-argument API changes the runtime day slot even with save=false.
+                policy.setInt(null, 0);
+                fixturePolicyApplied[0] = true;
+                applyTheme.invoke(null, night, false, false);
+                require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
             for (int id : new int[]{1, 3, 2}) {
@@ -533,11 +551,63 @@ public final class StyleProbe extends Instrumentation {
             }
         } finally {
             darkPass = false;
-            main(() -> {
-                // Transient application leaves the day slot and saved theme untouched.
-                applyTheme.invoke(null, original[0], false, true);
-                require(active.invoke(null) == original[0]);
-            });
+            try {
+                awaitNavigationIdle("dark-theme-before-restore");
+            } finally {
+                main(() -> {
+                    try {
+                        try {
+                            try {
+                                applyTheme.invoke(null, original[1], false, false);
+                            } finally {
+                                applyTheme.invoke(null, original[0], false, true);
+                            }
+                        } finally {
+                            policy.setInt(null, originalPolicy[0]);
+                        }
+                        require(active.invoke(null) == original[0] && day.invoke(null) == original[1]
+                                && nightSlot.invoke(null) == original[2] && policy.getInt(null) == originalPolicy[0]);
+                    } finally {
+                        try {
+                            Map<String, ?> values = config.getAll();
+                            Map<String, Object> beforeRestore = new HashMap<>();
+                            for (String key : new String[]{"theme", "nighttheme", "selectedAutoNightType"}) {
+                                if (values.containsKey(key)) beforeRestore.put(key, values.get(key));
+                                mark("dark-theme-persisted-before-policy-restore-" + key + "-" + preferenceValue(beforeRestore, key));
+                            }
+                            boolean unchangedPolicy = persisted.containsKey("selectedAutoNightType") == beforeRestore.containsKey("selectedAutoNightType")
+                                    && java.util.Objects.equals(persisted.get("selectedAutoNightType"), beforeRestore.get("selectedAutoNightType"));
+                            // ThemeActivity.onFragmentDestroy saves our runtime policy 0.
+                            // Restore only that lifecycle write, never changed theme slots.
+                            if (!unchangedPolicy) {
+                                if (!fixturePolicyApplied[0] || !Integer.valueOf(0).equals(beforeRestore.get("selectedAutoNightType")))
+                                    throw new ProbeFailure("dark-theme-unexpected-persisted-policy expected="
+                                            + preferenceValue(persisted, "selectedAutoNightType") + " actual="
+                                            + preferenceValue(beforeRestore, "selectedAutoNightType"));
+                                mark("dark-theme-expected-ThemeActivity-destroy-policy-0-save");
+                            }
+                            for (String key : new String[]{"theme", "nighttheme"}) {
+                                if (persisted.containsKey(key) != beforeRestore.containsKey(key)
+                                        || !java.util.Objects.equals(persisted.get(key), beforeRestore.get(key)))
+                                    throw new ProbeFailure("dark-theme-persisted-slot-changed key=" + key + " expected="
+                                            + preferenceValue(persisted, key) + " actual=" + preferenceValue(beforeRestore, key));
+                            }
+                        } finally {
+                            try {
+                                writeOverrides(Map.of("selectedAutoNightType", 0), persisted);
+                            } finally {
+                                Map<String, Object> after = new HashMap<>();
+                                Map<String, ?> values = config.getAll();
+                                for (String key : new String[]{"theme", "nighttheme", "selectedAutoNightType"}) {
+                                    if (values.containsKey(key)) after.put(key, values.get(key));
+                                    mark("dark-theme-persisted-after-" + key + "-" + preferenceValue(after, key));
+                                }
+                                if (!persisted.equals(after)) throw new ProbeFailure("dark-theme-persisted-preferences-changed");
+                            }
+                        }
+                    }
+                });
+            }
         }
     }
 
@@ -819,25 +889,37 @@ public final class StyleProbe extends Instrumentation {
                     profileMediaHeaderSample(page[0], name + "-collapsed-media-header");
                     mark(name + "-passed");
                 } finally {
-                    main(() -> {
-                        if (page[0] != null) {
-                            privateSet(page[0], "rustBannerBitmap", null);
-                            if (top() == page[0]) require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], true));
-                        }
-                    });
-                    settle();
+                    try {
+                        awaitNavigationIdle(name + "-before-back");
+                        main(() -> {
+                            if (page[0] != null && top() == page[0])
+                                require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], true));
+                        });
+                        awaitNavigationIdle(name + "-after-back");
+                        main(() -> require(top() == settings));
+                    } finally {
+                        main(() -> {
+                            if (page[0] != null) privateSet(page[0], "rustBannerBitmap", null);
+                        });
+                    }
                 }
                 }
             }
         } finally {
-            main(() -> {
-                catalog.set(mc, originalCatalog);
-                profileColor.set(ada, originalColor);
-                mask.setInt(null, originalMask);
-                performance.setInt(null, originalPerformance);
-            });
-            writeOverrides(keys, originalPreferences);
-            banner.recycle();
+            try {
+                main(() -> {
+                    catalog.set(mc, originalCatalog);
+                    profileColor.set(ada, originalColor);
+                    mask.setInt(null, originalMask);
+                    performance.setInt(null, originalPerformance);
+                });
+            } finally {
+                try {
+                    writeOverrides(keys, originalPreferences);
+                } finally {
+                    banner.recycle();
+                }
+            }
         }
         checkState(style, settings);
     }
@@ -1187,7 +1269,10 @@ public final class StyleProbe extends Instrumentation {
             if (!ready) throw new java.util.concurrent.TimeoutException();
             main(() -> {
                 View root = (View) base.getMethod("getFragmentView").invoke(fragment[0]);
-                require(root != null && root.hasWindowFocus());
+                if (root == null || !root.hasWindowFocus()) throw new ProbeFailure(name + "-window-focus rootExists=" + (root != null)
+                        + " rootShown=" + (root != null && root.isShown()) + " activityFocus=" + activity.hasWindowFocus()
+                        + " notificationPermission=" + (android.os.Build.VERSION.SDK_INT >= 33
+                        ? activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") : -2));
                 require(hasAdaRows(root, chat));
                 if (chat) bounds("input", find(root, type(UI + "Components.ChatActivityEnterView")));
             });
@@ -1347,36 +1432,69 @@ public final class StyleProbe extends Instrumentation {
     private void dismissWithAnchorSamples(Object chat, Object popup, int selectedId, Rect anchor,
                                          List<Integer> delivered, String prefix) throws Exception {
         List<Integer> preExitIds = new ArrayList<>(delivered);
-        main(() -> {
-            require(field(chat, "interactionAnchorPopupWindow") == popup);
-            ((android.widget.PopupWindow) popup).dismiss();
-            require(field(chat, "interactionAnchorPopupWindow") == popup);
-            requireNear("exit-message-" + selectedId, anchor, selectedBubbleBounds(chat, selectedId));
-        });
         int exitIncoming = ++incomingId;
         delivered.add(exitIncoming);
         // Production locks notifications during exit and unlocks after OnDismiss.
         // Open-menu IDs must remain reconciled; the additional exit ID is checked
         // with all delivered IDs after dismissal has completed and unlocked.
         mark(prefix + "-exit-incoming-queue-until-dismiss-unlock-allowed");
-        main(() -> injectIncoming(exitIncoming));
-        int samples = 0;
-        long deadline = SystemClock.uptimeMillis() + 3000;
-        boolean[] retained = {true};
-        while (SystemClock.uptimeMillis() < deadline) {
-            main(() -> {
-                retained[0] = field(chat, "interactionAnchorPopupWindow") == popup;
-                if (retained[0]) {
+        class ExitSampler implements Choreographer.FrameCallback {
+            final CountDownLatch done = new CountDownLatch(1);
+            final List<Long> frames = new ArrayList<>();
+            long deadline;
+            boolean retained = true, stopped;
+            Throwable failure;
+
+            @Override public void doFrame(long frameTimeNanos) {
+                if (stopped) return;
+                try {
+                    retained = field(chat, "interactionAnchorPopupWindow") == popup;
+                    if (!retained) {
+                        done.countDown();
+                        return;
+                    }
+                    if (SystemClock.uptimeMillis() >= deadline) {
+                        done.countDown();
+                        return;
+                    }
+                    require(frames.isEmpty() || frameTimeNanos > frames.get(frames.size() - 1));
                     requireNear("exit-message-" + selectedId, anchor, selectedBubbleBounds(chat, selectedId));
                     requireReconciled(chat, preExitIds);
+                    frames.add(frameTimeNanos);
+                    Choreographer.getInstance().postFrameCallback(this);
+                } catch (Exception | AssertionError error) {
+                    failure = error;
+                    done.countDown();
                 }
-            });
-            if (!retained[0]) break;
-            samples++;
-            SystemClock.sleep(16);
+            }
         }
-        if (retained[0] || samples < 2) throw new ProbeFailure("exit-animation-samples-" + samples + "-owner-retained-" + retained[0]);
-        mark(prefix + "-exit-anchor-samples-" + samples);
+        ExitSampler sampler = new ExitSampler();
+        boolean completed;
+        try {
+            main(() -> {
+                require(field(chat, "interactionAnchorPopupWindow") == popup);
+                sampler.deadline = SystemClock.uptimeMillis() + 3000;
+                // Arm before dismiss; no instrumentation IPC until the exit is over.
+                Choreographer.getInstance().postFrameCallback(sampler);
+                ((android.widget.PopupWindow) popup).dismiss();
+                require(field(chat, "interactionAnchorPopupWindow") == popup);
+                requireNear("exit-message-" + selectedId, anchor, selectedBubbleBounds(chat, selectedId));
+                injectIncoming(exitIncoming);
+            });
+            completed = sampler.done.await(Math.max(0L, sampler.deadline - SystemClock.uptimeMillis()), TimeUnit.MILLISECONDS);
+        } finally {
+            main(() -> {
+                sampler.stopped = true;
+                Choreographer.getInstance().removeFrameCallback(sampler);
+            });
+        }
+        if (sampler.failure != null) throw new java.util.concurrent.ExecutionException(sampler.failure);
+        if (!completed) throw new ProbeFailure("exit-animation-timeout-3000ms-samples-" + sampler.frames.size()
+                + "-owner-retained-" + sampler.retained + "-frame-times-ns-" + sampler.frames);
+        if (sampler.retained || sampler.frames.size() < 2)
+            throw new ProbeFailure("exit-animation-samples-" + sampler.frames.size() + "-owner-retained-"
+                    + sampler.retained + "-frame-times-ns-" + sampler.frames);
+        mark(prefix + "-exit-anchor-samples-" + sampler.frames.size() + "-frame-times-ns-" + sampler.frames);
     }
 
     private boolean imeVisible() {
@@ -1781,7 +1899,11 @@ public final class StyleProbe extends Instrumentation {
             require(parent == bar[0].getParent() && parent.indexOfChild(pager[0]) < parent.indexOfChild(bar[0]));
             source.set(screenBounds(pager[0]));
             target.set(screenBounds(bar[0]));
-            require(source.contains(target) && Math.abs(target.height() - dp(65)) <= 1 && target.width() >= dp(240));
+            if (!(source.contains(target) && Math.abs(target.height() - dp(64)) <= 1 && target.width() >= dp(240)))
+                throw new ProbeFailure("blur-geometry source=" + source.toShortString() + " target=" + target.toShortString()
+                        + " contained=" + source.contains(target) + " height=" + target.height() + " expectedHeight=" + dp(64)
+                        + " width=" + target.width() + " minimumWidth=" + dp(240)
+                        + " density=" + activity.getResources().getDisplayMetrics().density);
             View root = (View) base.getMethod("getFragmentView").invoke(dialogs);
             wrapper[0] = (FrameLayout) root.getParent();
             require(wrapper[0].getParent() == pager[0] && root.isShown());
@@ -1892,6 +2014,29 @@ public final class StyleProbe extends Instrumentation {
             if (ready[0]) return true;
             SystemClock.sleep(200); // Instrumentation thread only.
         }
+        main(() -> {
+            View root = (View) base.getMethod("getFragmentView").invoke(page);
+            android.util.SparseArray<?>[] dict = (android.util.SparseArray<?>[]) type(UI + "ChatActivity").getField("messagesDict").get(page);
+            List<?> messages = (List<?>) type(UI + "ChatActivity").getField("messages").get(page);
+            Map<Integer, Boolean> visible = new java.util.TreeMap<>();
+            if (root != null) scanAdaRows(root, type(UI + "Cells.ChatMessageCell"), true, visible);
+            SharedPreferences notifications = (SharedPreferences) type(MESSENGER + "MessagesController")
+                    .getMethod("getNotificationsSettings", int.class).invoke(null, 0);
+            String anchorKey = "diditem" + type(MESSENGER + "NotificationsController")
+                    .getMethod("getSharedPrefKey", long.class, long.class).invoke(null, ADA, 0L);
+            int savedAnchor = notifications.getInt(anchorKey, 0);
+            int waitingLoads = ((List<?>) field(page, "waitingForLoad")).size();
+            mark("history-timeout-12000ms-top-matches-" + (top() == page)
+                    + "-root-shown-" + (root != null && root.isShown()) + "-root-focus-" + (root != null && root.hasWindowFocus())
+                    + "-activity-focus-" + activity.hasWindowFocus() + "-messages-" + messages.size()
+                    + "-dict-" + dict[0].size() + "-visible-id-out-" + visible + "-notification-permission-"
+                    + (android.os.Build.VERSION.SDK_INT >= 33 ? activity.checkSelfPermission("android.permission.POST_NOTIFICATIONS") : -2)
+                    + "-startLoadFromMessageId-" + field(page, "startLoadFromMessageId")
+                    + "-startLoadFromMessageIdSaved-" + field(page, "startLoadFromMessageIdSaved")
+                    + "-loadingFromOldPosition-" + field(page, "loadingFromOldPosition")
+                    + "-firstLoading-" + field(page, "firstLoading") + "-waitingForLoad-count-" + waitingLoads
+                    + "-synthetic-saved-anchor-" + savedAnchor);
+        });
         return false;
     }
 

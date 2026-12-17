@@ -31,6 +31,17 @@ status_setter = profile[start:profile.index("\n        };", start)]
 android_utilities = (JAVA / "org/telegram/messenger/AndroidUtilities.java").read_text()
 start = android_utilities.index("    public static float computePerceivedBrightness(int color) {")
 brightness = android_utilities[start:android_utilities.index("\n    }", start) + 6]
+base_fragment = (JAVA / "org/telegram/ui/ActionBar/BaseFragment.java").read_text()
+start = base_fragment.index("    public int getNavigationBarColor() {")
+base_navigation = base_fragment[start:base_fragment.index("\n    public void setNavigationBarColor", start)]
+start = profile.find("    public int getNavigationBarColor() {")
+# Before the fix ProfileActivity inherits BaseFragment's actual method. This
+# fallback lets CI exercise the baseline bug rather than fail source extraction.
+navigation = base_navigation if start < 0 else profile[start:profile.index("\n    @Override", start)]
+start = profile.find("    private void updateProfileNavigationBarColor() {")
+navigation_refresh = "    private void updateProfileNavigationBarColor() {}\n" if start < 0 else profile[start:profile.index("\n    }", start) + 6]
+start = profile.index("    private MessagesController.PeerColor getProfileTintColor(")
+profile_tint = profile[start:profile.index("\n    private MessagesController.PeerColor resolvePeerColor", start)]
 
 SOURCES = {
     "android/graphics/Color.java": """
@@ -266,7 +277,8 @@ class InterfaceStyle {
 }
 class ProfileSurface { static int materialContainer() { return 0xffe1e4f1; } }
 class Theme {
-    static int key_windowBackgroundGray=1,key_windowBackgroundWhiteGrayText=2;
+    static int key_windowBackgroundGray=1,key_windowBackgroundWhiteGrayText=2,key_windowBackgroundWhite=3;
+    static int getColor(int key,NavProvider provider) { return provider.color; }
     static int multAlpha(int c,float alpha) { return c; }
     static int adaptHSV(int c,float s,float v) { return c; }
 }
@@ -287,7 +299,9 @@ class CherrygramAppearanceConfig {
     static final CherrygramAppearanceConfig INSTANCE=new CherrygramAppearanceConfig();
     static final int PROFILE_DESIGN_CHERRYGRAM=1;
     int design=1;
+    boolean profileBackgroundColor=true;
     int getProfileDesign() { return design; }
+    boolean getProfileBackgroundColor() { return profileBackgroundColor; }
 }
 class StatusBase {
     int rendered;
@@ -306,6 +320,47 @@ class StatusPolicy extends StatusBase {
     float getBackdropProgress() { return backdropProgress; }
     int getContentColor(int key) { return blurContent; }
 """ + status_setter + """
+}
+class NavProvider {
+    int color;boolean tinting;
+    NavProvider(int color) { this.color=color; }
+    boolean isTinting() { return tinting; }
+}
+interface AttachedSheet {
+    boolean attachedToParent();
+    int getNavigationBarColor(int color);
+}
+class NavBase {
+    java.util.ArrayList<AttachedSheet> sheetsStack;
+    NavProvider outer=new NavProvider(0xfff3f4f5);
+    NavProvider getResourceProvider() { return outer; }
+""" + base_navigation + """
+}
+class NavView { boolean shown=true;boolean isShown() { return shown; } }
+class MessagesController { static class PeerColor {} }
+class NotificationCenter {
+    static final int needCheckSystemBarColors=1;
+    static final NotificationCenter instance=new NotificationCenter();
+    int requests;
+    static NotificationCenter getGlobalInstance() { return instance; }
+    void postNotificationName(int event,boolean current) { requests++; }
+}
+class NavPolicy extends NavBase {
+    NavProvider peerResourcesProvider=new NavProvider(0xff203e50);
+    boolean fullyVisible=true,last=true;
+    NavView fragmentView=new NavView();
+    MessagesController.PeerColor peerColor=new MessagesController.PeerColor();
+    boolean settings;
+    Integer lastProfileNavigationBarColor;
+    boolean isLastFragment() { return last; }
+    boolean isSettings() { return settings; }
+    void resolveTint() { peerResourcesProvider.tinting=getProfileTintColor(peerColor)!=null; }
+    int getThemedColor(int key) {
+        if(key!=Theme.key_windowBackgroundWhite) throw new AssertionError("Must match navigation protection surface");
+        return peerResourcesProvider.color;
+    }
+""" + profile_tint + navigation + navigation_refresh + """
+    void refresh() { updateProfileNavigationBarColor(); }
 }
 public class ProfileBannerSurfaceTest {
     static int checks;
@@ -379,7 +434,64 @@ public class ProfileBannerSurfaceTest {
             require(p.rendered==incoming,"Disabled profile design was changed");
         }
     }
+    static void navigationCases() {
+        NavPolicy p=new NavPolicy();
+        CherrygramAppearanceConfig.INSTANCE.design=1;
+        CherrygramAppearanceConfig.INSTANCE.profileBackgroundColor=true;p.resolveTint();
+        require(p.getNavigationBarColor()==0xff203e50,"Dark peer profile inherited light outer navigation");
+        require(AndroidUtilities.computePerceivedBrightness(p.getNavigationBarColor())<.721f,
+                "Dark peer surface would request dark Android icons");
+        p.outer.color=0xff111213;
+        require(p.getNavigationBarColor()==0xff203e50,"Outer dark theme replaced selected navigation surface");
+        p.peerResourcesProvider.color=0xffe5ede7;
+        require(p.getNavigationBarColor()==0xffe5ede7,"Light selected navigation surface was forced dark");
+        // Execute the production tint-selection method for each inactive case.
+        for(String inactive:new String[]{"unselected","background-off","design2","settings"}) {
+            p.peerColor=inactive.equals("unselected") ? null : new MessagesController.PeerColor();
+            CherrygramAppearanceConfig.INSTANCE.profileBackgroundColor=!inactive.equals("background-off");
+            CherrygramAppearanceConfig.INSTANCE.design=inactive.equals("design2") ? 2 : 1;
+            p.settings=inactive.equals("settings");p.resolveTint();p.outer.color=0xfff3f4f5;
+            require(!p.peerResourcesProvider.tinting,inactive+" activated profile tint");
+            require(p.getNavigationBarColor()==0xfff3f4f5,inactive+" lost outer theme fallback");
+        }
+        CherrygramAppearanceConfig.INSTANCE.profileBackgroundColor=true;
+        CherrygramAppearanceConfig.INSTANCE.design=1;p.settings=false;
+        p.peerResourcesProvider.tinting=true;p.peerResourcesProvider.color=0xff203e50;
+        p.sheetsStack=new java.util.ArrayList<>();
+        java.util.ArrayList<Integer> inputs=new java.util.ArrayList<>();
+        p.sheetsStack.add(new AttachedSheet() {
+            public boolean attachedToParent() { return true; }
+            public int getNavigationBarColor(int color) { inputs.add(color);return 0xffaabbcc; }
+        });
+        p.sheetsStack.add(new AttachedSheet() {
+            public boolean attachedToParent() { return false; }
+            public int getNavigationBarColor(int color) { throw new AssertionError("Detached sheet applied"); }
+        });
+        p.sheetsStack.add(new AttachedSheet() {
+            public boolean attachedToParent() { return true; }
+            public int getNavigationBarColor(int color) { inputs.add(color);return 0xffddeeff; }
+        });
+        require(p.getNavigationBarColor()==0xffddeeff,"Attached sheets lost final navigation ownership");
+        require(inputs.equals(java.util.List.of(0xff203e50,0xffaabbcc)),"Sheet transforms lost order/peer base");
+        p.peerResourcesProvider.tinting=false;inputs.clear();p.getNavigationBarColor();
+        require(inputs.equals(java.util.List.of(0xfff3f4f5,0xffaabbcc)),"Fallback skipped/duplicated sheets");
+        p.sheetsStack=null;p.peerResourcesProvider.tinting=true;
+        int requests=NotificationCenter.instance.requests;
+        p.refresh();require(NotificationCenter.instance.requests==requests+1,"Visible tint change did not refresh system bars");
+        p.refresh();require(NotificationCenter.instance.requests==requests+1,"Unchanged navigation caused repeated notifications");
+        p.peerResourcesProvider.tinting=false;p.refresh();
+        require(NotificationCenter.instance.requests==requests+2,"Removing peer tint did not restore system bars");
+        p.fullyVisible=false;p.peerResourcesProvider.tinting=true;p.refresh();
+        require(NotificationCenter.instance.requests==requests+2,"Hidden profile refreshed system bars");
+        p.fullyVisible=true;p.last=false;p.refresh();
+        require(NotificationCenter.instance.requests==requests+2,"Covered profile refreshed system bars");
+        p.last=true;p.fragmentView.shown=false;p.refresh();
+        require(NotificationCenter.instance.requests==requests+2,"Unshown root refreshed system bars");
+        p.fragmentView.shown=true;p.refresh();
+        require(NotificationCenter.instance.requests==requests+3,"Visible return failed to apply current tint");
+    }
     public static void main(String[] args) {
+        navigationCases();
         statusCases();
         int[] backgrounds={0xff98463e,0xff16191d,0xfff4f4f4,0xff326e7b};
         for(int kind=0;kind<4;kind++) for(int base:backgrounds) for(int h:new int[]{180,420,800}) {
@@ -416,7 +528,7 @@ public class ProfileBannerSurfaceTest {
         InterfaceStyle.material=false;InterfaceStyle.custom=false;policy.update();
         require(policy.peerResourcesProvider.profileCanvas==null,"Material canvas leaked into another style");
         System.out.println("Profile banner production-block host checks passed: "+checks+
-                " assertions; production status setter dark/light/selected/banner/blur/design preservation; photo/GIF/video/gradient, 4 backdrops, 3 header heights, transition/capture/hidden/collapsed and custom-theme policy.");
+                " assertions; production navigation/tint/sheet/visible-refresh policy; status setter dark/light/selected/banner/blur/design preservation; photo/GIF/video/gradient, 4 backdrops, 3 header heights, transition/capture/hidden/collapsed and custom-theme policy.");
         System.out.println("Scope: sampled host Porter-Duff model; Android GPU/blur/decoding/screenshots NOT validated here.");
     }
 }
