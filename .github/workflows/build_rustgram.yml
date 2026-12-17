@@ -15,6 +15,10 @@ on:
         description: 'Diagnose the CI255 Android 16 AVD using its existing APK and probe; no release build'
         type: boolean
         default: false
+      ghost_regression:
+        description: 'Run only the production ghost/read regression on the host JVM'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,7 +59,7 @@ jobs:
           if-no-files-found: error
 
   verify:
-    if: ${{ !inputs.emulator_diagnostic }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -182,6 +186,8 @@ jobs:
         run: python3 Tools/tests/chat_interaction_anchor.py
       - name: Verify Local Premium ad policy and cache generations
         run: python3 Tools/tests/local_premium_ads.py
+      - name: Verify ghost reads after successful outgoing messages
+        run: python3 Tools/tests/ghost_read_on_send.py
       - name: Verify banner owner migration and effective font cache
         run: |
           for suite in banner_account_isolation style_font_cache; do
@@ -239,7 +245,7 @@ jobs:
         run: python3 Tools/tests/avatar_shape.py
 
   verify-media:
-    if: ${{ !inputs.emulator_diagnostic }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -258,7 +264,7 @@ jobs:
           exit "$failed"
 
   verify-worker:
-    if: ${{ !inputs.emulator_diagnostic }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -277,7 +283,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir dist
 
   warm-rust:
-    if: ${{ !inputs.emulator_diagnostic }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -387,7 +393,7 @@ jobs:
           retention-days: 1
 
   warm-wallet:
-    if: ${{ !inputs.emulator_diagnostic }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -698,7 +704,7 @@ jobs:
           retention-days: 1
 
   verify-wamr-x86:
-    if: ${{ !inputs.emulator_diagnostic }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -1047,6 +1053,19 @@ jobs:
           name: RustGram-Style-Device${{ matrix.suffix }}
           path: device-results/
           if-no-files-found: error
+
+  ghost-regression:
+    if: github.event_name == 'workflow_dispatch' && inputs.ghost_regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify actual production ghost/read boundaries
+        run: python3 Tools/tests/ghost_read_on_send.py
 
   emulator-diagnostic:
     if: github.event_name == 'workflow_dispatch' && inputs.emulator_diagnostic
