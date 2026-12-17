@@ -318,7 +318,7 @@ class ParseChat {
 }
 '''
 
-temp_root = Path(os.environ.get("TMPDIR", "/data/data/com.termux/files/usr/tmp/opencode"))
+temp_root = os.environ.get("RUNNER_TEMP") or os.environ.get("TMPDIR") or tempfile.gettempdir()
 with tempfile.TemporaryDirectory(prefix="chat-interaction-anchor-", dir=temp_root) as directory:
     tmp = Path(directory)
     (tmp / "AnchorFixture.java").write_text(support + fixture)
