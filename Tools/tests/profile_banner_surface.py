@@ -7,6 +7,8 @@ it is NOT evidence of Android GPU output, blur quality, latency or frame time.
 Production APK screenshots with light/dark/custom colours and blur on/off remain
 required on Android. Media decoding and crop geometry have separate regressions
 in banner_header.py; this fixture supplies already-decoded rectangular media.
+The status cases execute the actual onlineTextView.setTextColor override with
+independent endpoint/contrast oracles. No Android text rasterization is modeled.
 """
 from pathlib import Path
 import os
@@ -24,11 +26,21 @@ start = profile.index("                if (rustBannerVisible && y1 > 0)")
 overlay = profile[start:profile.index("                if (hasEmoji && !capturing)", start)]
 start = profile.index("            peerResourcesProvider.profileCanvas = InterfaceStyle.isMaterial()")
 surface = profile[start:profile.index("            listView.invalidate();", start)]
+start = profile.index("            public void setTextColor(int color) {", profile.index("        onlineTextView = new AnimatedClickableSmallTextView"))
+status_setter = profile[start:profile.index("\n        };", start)]
+android_utilities = (JAVA / "org/telegram/messenger/AndroidUtilities.java").read_text()
+start = android_utilities.index("    public static float computePerceivedBrightness(int color) {")
+brightness = android_utilities[start:android_utilities.index("\n    }", start) + 6]
 
 SOURCES = {
     "android/graphics/Color.java": """
 package android.graphics;
-public class Color { public static final int TRANSPARENT=0, BLACK=0xff000000; }
+public class Color {
+    public static final int TRANSPARENT=0, BLACK=0xff000000;
+    public static int red(int c) { return (c>>>16)&255; }
+    public static int green(int c) { return (c>>>8)&255; }
+    public static int blue(int c) { return c&255; }
+}
 """,
     "android/graphics/Shader.java": """
 package android.graphics;
@@ -189,9 +201,16 @@ class Base {
     void setWillNotDraw(boolean value) {}
 }
 class Utilities { static float clamp01(float value) { return Math.max(0,Math.min(1,value)); } }
-class AndroidUtilities { static int statusBarHeight=24; }
+class AndroidUtilities {
+    static int statusBarHeight=24;
+""" + brightness + """
+}
 class ColorUtils {
     static int setAlphaComponent(int color,int alpha) { return (color&0xffffff)|(alpha<<24); }
+    static int blendARGB(int a,int b,float t) {
+        int c=0;for(int s:new int[]{0,8,16,24}) c|=(int)(((a>>>s)&255)*(1-t)+((b>>>s)&255)*t)<<s;
+        return c;
+    }
 }
 class Playback {
     int changes; boolean visible;
@@ -246,7 +265,11 @@ class InterfaceStyle {
     static boolean hasCustomColors() { return custom; }
 }
 class ProfileSurface { static int materialContainer() { return 0xffe1e4f1; } }
-class Theme { static int key_windowBackgroundGray=1; }
+class Theme {
+    static int key_windowBackgroundGray=1,key_windowBackgroundWhiteGrayText=2;
+    static int multAlpha(int c,float alpha) { return c; }
+    static int adaptHSV(int c,float s,float v) { return c; }
+}
 class ListView { int color;void setBackgroundColor(int color) { this.color=color; } }
 class Provider { Integer profileCanvas; }
 class SurfacePolicy {
@@ -259,6 +282,30 @@ class SurfacePolicy {
     void update() {
 """ + surface + """
     }
+}
+class CherrygramAppearanceConfig {
+    static final CherrygramAppearanceConfig INSTANCE=new CherrygramAppearanceConfig();
+    static final int PROFILE_DESIGN_CHERRYGRAM=1;
+    int design=1;
+    int getProfileDesign() { return design; }
+}
+class StatusBase {
+    int rendered;
+    public void setTextColor(int color) { rendered=color; }
+}
+class StatusTop { boolean hasColorById=true; int color1,color2; }
+class StatusPolicy extends StatusBase {
+    int onlineTextColor,blurContent=0xff394a55;
+    float contentLight,backdropProgress,headerBlurFactor;
+    boolean[] isOnline={false};
+    // Banner media is intentionally not a contrast-policy input. A selected
+    // header has the same status background after its photo fades away.
+    boolean rustBannerVisible;
+    StatusTop topView=new StatusTop();
+    StatusBase showStatusButton;
+    float getBackdropProgress() { return backdropProgress; }
+    int getContentColor(int key) { return blurContent; }
+""" + status_setter + """
 }
 public class ProfileBannerSurfaceTest {
     static int checks;
@@ -281,7 +328,59 @@ public class ProfileBannerSurfaceTest {
         }
         return canvas;
     }
+    static double linear(int channel) {
+        double c=channel/255.0;
+        return c<=.04045 ? c/12.92 : Math.pow((c+.055)/1.055,2.4);
+    }
+    static double luminance(int c) {
+        return .2126*linear((c>>>16)&255)+.7152*linear((c>>>8)&255)+.0722*linear(c&255);
+    }
+    static double contrast(int foreground,int background) {
+        int rendered=mix(background,foreground,(foreground>>>24)/255f);
+        double a=luminance(rendered),b=luminance(background);
+        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    }
+    static void statusCases() {
+        final int incoming=0xff456c80, dark=0xff284e68;
+        for(boolean banner:new boolean[]{false,true}) for(boolean online:new boolean[]{false,true}) {
+            CherrygramAppearanceConfig.INSTANCE.design=1;
+            StatusPolicy p=new StatusPolicy();p.rustBannerVisible=banner;p.isOnline[0]=online;
+            p.topView.color1=p.topView.color2=dark;
+            p.setTextColor(incoming);
+            int expected=online ? 0xffffffff : 0xccffffff;
+            require(p.rendered==expected,"Design1 dark selected status endpoint");
+            require(contrast(p.rendered,dark)>=4.5,"Small status text lacks 4.5:1 contrast");
+            require(p.onlineTextColor==incoming,"Raw header-state cache overwritten");
+            // Subsequent theme/status/layout writers still go through this setter.
+            p.setTextColor(0xff35546b);
+            require(p.rendered==expected,"Normal status update lost selected-header contrast");
+            p.headerBlurFactor=.5f;p.setTextColor(incoming);
+            require(near(p.rendered,mix(expected,p.blurContent,.5f)),"Intermediate header blur changed");
+            p.headerBlurFactor=1;p.setTextColor(incoming);
+            require(p.rendered==p.blurContent,"Collapsed glass foreground must use its content colour");
+            p.headerBlurFactor=0;p.topView.color1=p.topView.color2=0xfff6eadb;p.setTextColor(incoming);
+            require(p.rendered==incoming,"Light selected profile was whitened");
+            p.topView.hasColorById=false;p.topView.color1=p.topView.color2=dark;p.setTextColor(incoming);
+            require(p.rendered==incoming,"Unselected/custom theme status was changed");
+            p.topView=null;p.setTextColor(incoming);
+            require(p.rendered==incoming,"Missing header changed theme status");
+            CherrygramAppearanceConfig.INSTANCE.design=2;p.topView=new StatusTop();
+            p.topView.color1=p.topView.color2=dark;p.contentLight=1;p.backdropProgress=1;
+            p.setTextColor(incoming);
+            require(p.rendered==expected,"Design2 existing coloured-backdrop endpoint changed");
+            p.contentLight=0;p.setTextColor(incoming);
+            require(p.rendered==incoming,"Design2 existing light-background policy changed");
+            p.contentLight=1;p.backdropProgress=.5f;p.setTextColor(incoming);
+            require(near(p.rendered,mix(incoming,expected,.5f)),"Design2 backdrop transition changed");
+            p.headerBlurFactor=1;p.setTextColor(incoming);
+            require(p.rendered==p.blurContent,"Design2 collapsed glass colour changed");
+            CherrygramAppearanceConfig.INSTANCE.design=0;p.contentLight=0;p.headerBlurFactor=0;
+            p.setTextColor(incoming);
+            require(p.rendered==incoming,"Disabled profile design was changed");
+        }
+    }
     public static void main(String[] args) {
+        statusCases();
         int[] backgrounds={0xff98463e,0xff16191d,0xfff4f4f4,0xff326e7b};
         for(int kind=0;kind<4;kind++) for(int base:backgrounds) for(int h:new int[]{180,420,800}) {
             TopView view=new TopView(new Context());view.media(kind);
@@ -317,7 +416,7 @@ public class ProfileBannerSurfaceTest {
         InterfaceStyle.material=false;InterfaceStyle.custom=false;policy.update();
         require(policy.peerResourcesProvider.profileCanvas==null,"Material canvas leaked into another style");
         System.out.println("Profile banner production-block host checks passed: "+checks+
-                " assertions; photo/GIF/video/gradient, 4 backdrops, 3 header heights, transition/capture/hidden/collapsed and custom-theme policy.");
+                " assertions; production status setter dark/light/selected/banner/blur/design preservation; photo/GIF/video/gradient, 4 backdrops, 3 header heights, transition/capture/hidden/collapsed and custom-theme policy.");
         System.out.println("Scope: sampled host Porter-Duff model; Android GPU/blur/decoding/screenshots NOT validated here.");
     }
 }

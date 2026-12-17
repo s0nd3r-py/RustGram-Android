@@ -9,7 +9,7 @@
 -keep class me.s0nd3r.rustgram.core.RustThemePickerActivity { <init>(); }
 -keep class org.telegram.ui.LaunchActivity { *** getLastFragment(); *** getActionBarLayout(); boolean presentFragment(...); }
 -keep class org.telegram.ui.ActionBar.BaseFragment { boolean finishFragment(boolean); *** getFragmentView(); }
--keep interface org.telegram.ui.ActionBar.INavigationLayout
+-keep interface org.telegram.ui.ActionBar.INavigationLayout { public boolean isTransitionAnimationInProgress(); }
 -keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider
 -keep class org.telegram.ui.ActionBar.Theme$ThemeInfo
 -keep class org.telegram.ui.ActionBar.Theme { public static void createChatResources(android.content.Context, boolean);
@@ -55,11 +55,12 @@
 -keep class org.telegram.ui.Components.glass.GlassTabView { *** getBackupImageView(); }
 -keepclassmembers class org.telegram.ui.MainTabsActivity { public *** tabs; }
 -keep class org.telegram.ui.ContactsActivity { <init>(android.os.Bundle); void setInitialSearchString(...); }
--keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); private *** peerColor; private *** topView; private *** rustBannerBitmap; private boolean rustBannerVisible; private *** extraHeight; private *** searchTransitionOffset; private *** mediaHeaderAnimationProgress; private *** cgMusicDim; }
+-keep class org.telegram.ui.ProfileActivity { <init>(android.os.Bundle); private *** peerColor; private *** topView; private *** rustBannerBitmap; private boolean rustBannerVisible; private *** extraHeight; private *** searchTransitionOffset; private *** mediaHeaderAnimationProgress; private *** cgMusicDim; private *** onlineTextView; private *** headerBlurFactor; private void refreshRustBannerForegroundColors(); private void updateProfileData(boolean); }
+-keep class org.telegram.ui.ActionBar.SimpleTextView { public android.text.TextPaint getPaint(); public java.lang.CharSequence getText(); }
 -keepclassmembers class org.telegram.ui.ProfileActivity$TopView { private int currentColor; }
 -keepclassmembers class org.telegram.ui.ActionBar.BaseFragment { protected *** actionBar; }
 -keep class org.telegram.ui.ActionBar.ActionBar { public static int getCurrentActionBarHeight(); public boolean getOccupyStatusBar(); }
--keepclassmembers class org.telegram.messenger.AndroidUtilities { public static int statusBarHeight; }
+-keep class org.telegram.messenger.AndroidUtilities { public static int statusBarHeight; }
 -keep class uz.unnarsx.cherrygram.preferences.AppearancePreferencesEntry { <init>(); }
 -keep class uz.unnarsx.cherrygram.preferences.MessagesAndProfilesPreferencesEntry { <init>(); }
 -keep class uz.unnarsx.cherrygram.preferences.tabs.MainTabsPreferencesEntry { <init>(); }
@@ -99,6 +100,7 @@
     public static boolean isBlurSupported();
     public static int getValue();
     public static int getValue(boolean);
+    public static int getPowerSaverLevel();
     public static boolean isPowerSaverApplied();
     private static int value;
 }

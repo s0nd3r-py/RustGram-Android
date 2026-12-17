@@ -6355,7 +6355,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             public void setTextColor(int color) {
                 onlineTextColor = color;
                 // on the coloured background light, as the name: the peer's colours of the old header aren't seen on it
-                final float light = contentLight * getBackdropProgress();
+                float light = contentLight * getBackdropProgress();
+                if (CherrygramAppearanceConfig.INSTANCE.getProfileDesign() == CherrygramAppearanceConfig.PROFILE_DESIGN_CHERRYGRAM
+                        && topView != null && topView.hasColorById) {
+                    // This design colours the header without creating a full-screen backdrop.
+                    final int middle = ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f);
+                    if (AndroidUtilities.computePerceivedBrightness(middle) < 0.78f) {
+                        light = 1f;
+                    }
+                }
                 if (light > 0f) {
                     color = ColorUtils.blendARGB(color, isOnline[0] ? 0xFFFFFFFF : 0xCCFFFFFF, light);
                 }

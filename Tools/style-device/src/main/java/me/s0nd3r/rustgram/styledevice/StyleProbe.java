@@ -150,7 +150,7 @@ public final class StyleProbe extends Instrumentation {
             mark("final-preferences");
             require(config.contains(STYLE) == hadStyle && config.getInt(STYLE, 2) == initialStyle);
             main(() -> require(currentStyle() == initialStyle && top() == settings));
-            require(expectedPreferences.equals(userPreferences()));
+            checkUserPreferences(stage);
             if (!missing.isEmpty()) throw new ProbeFailure("missing=" + String.join(",", missing));
             result.putString("probe", "passed");
             finish(Activity.RESULT_OK, result);
@@ -598,47 +598,89 @@ public final class StyleProbe extends Instrumentation {
                 String name = style + "-telegram-" + targets[i];
                 Class<?> destination = type(UI + targets[i]);
                 Object[] opened = new Object[1];
-                mark(name + "-click");
-                try {
-                    main(() -> {
-                        require(top() == settings);
-                        Object list = field(settings, "listView");
-                        Object adapter = type(UI + "Components.UniversalRecyclerView").getField("adapter").get(list);
-                        Object item = type(UI + "Components.UniversalAdapter").getMethod("findItem", int.class).invoke(adapter, itemId);
-                        if (item == null) throw new ProbeFailure("settings-item-" + itemId + "-absent");
-                        var click = settings.getClass().getDeclaredMethod("onClick", type(UI + "Components.UItem"), View.class,
-                                int.class, float.class, float.class);
-                        click.setAccessible(true);
-                        mark(name + "-create");
-                        click.invoke(settings, item, list, -1, 0f, 0f);
-                        mark(name + "-present-animated");
-                        opened[0] = top();
-                        require(destination.isInstance(opened[0]) && opened[0] != settings);
-                        if (itemId == 2 || itemId == 8) require((Integer) field(opened[0], "currentType") == 0);
-                    });
-                    settle();
-                    mark(name + "-layout");
-                    requireVisibleContent(opened[0]);
-                    mark(name + "-draw");
-                    capture(name, opened[0]);
-                    scrollPage(opened[0]);
-                    requireVisibleContent(opened[0]);
-                    capture(name + "-scrolled", opened[0]);
-                } catch (Exception | AssertionError failure) {
-                    recordFailure(name + "-open-layout-draw", failure);
-                    throw failure;
-                } finally {
-                    mark(name + "-back-animated");
-                    main(() -> {
-                        Object current = top();
-                        if (current != settings) require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(current, true));
-                    });
-                    settle();
-                    checkState(style, settings);
-                    mark(name + "-passed");
-                }
+                Step visit = () -> {
+                    mark(name + "-click");
+                    try {
+                        main(() -> {
+                            require(top() == settings);
+                            Object list = field(settings, "listView");
+                            Object adapter = type(UI + "Components.UniversalRecyclerView").getField("adapter").get(list);
+                            Object item = type(UI + "Components.UniversalAdapter").getMethod("findItem", int.class).invoke(adapter, itemId);
+                            if (item == null) throw new ProbeFailure("settings-item-" + itemId + "-absent");
+                            var click = settings.getClass().getDeclaredMethod("onClick", type(UI + "Components.UItem"), View.class,
+                                    int.class, float.class, float.class);
+                            click.setAccessible(true);
+                            mark(name + "-create");
+                            click.invoke(settings, item, list, -1, 0f, 0f);
+                            mark(name + "-present-animated");
+                            opened[0] = top();
+                            require(destination.isInstance(opened[0]) && opened[0] != settings);
+                            if (itemId == 2 || itemId == 8) require((Integer) field(opened[0], "currentType") == 0);
+                        });
+                        settle();
+                        mark(name + "-layout");
+                        requireVisibleContent(opened[0]);
+                        mark(name + "-draw");
+                        capture(name, opened[0]);
+                        mark(name + "-preferences-before-scroll");
+                        checkUserPreferences(stage);
+                        scrollPage(opened[0]);
+                        requireVisibleContent(opened[0]);
+                        capture(name + "-scrolled", opened[0]);
+                        mark(name + "-preferences-after-scroll");
+                        checkUserPreferences(stage);
+                    } catch (Exception | AssertionError failure) {
+                        recordFailure(name + "-open-layout-draw", failure);
+                        throw failure;
+                    } finally {
+                        mark(name + "-back-animated");
+                        main(() -> {
+                            Object current = top();
+                            if (current != settings) require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(current, true));
+                        });
+                        settle();
+                        checkState(style, settings);
+                        mark(name + "-passed");
+                    }
+                };
+                if (itemId == 9) withLiteModeDefaults(visit);
+                else visit.run();
             }
         });
+    }
+
+    private void withLiteModeDefaults(Step visit) throws Exception {
+        checkUserPreferences("lite-defaults-before");
+        Class<?> lite = type(MESSENGER + "LiteMode");
+        int[] live = new int[2];
+        main(() -> {
+            live[0] = (Integer) lite.getMethod("getValue", boolean.class).invoke(null, true);
+            live[1] = (Integer) lite.getMethod("getPowerSaverLevel").invoke(null);
+        });
+        Map<String, Object> original = expectedPreferences;
+        Map<String, Object> keys = new HashMap<>();
+        keys.put("lite_mode6", null);
+        keys.put("lite_mode_battery_level", null);
+        Map<String, Object> defaults = new HashMap<>();
+        // onFragmentDestroy saves both live values, including previously absent defaults.
+        // Predict those writes before opening the page; never adopt its output as expected.
+        if (!config.contains("lite_mode6")) defaults.put("lite_mode6", live[0]);
+        if (!config.contains("lite_mode_battery_level")) defaults.put("lite_mode_battery_level", live[1]);
+        expectedPreferences = new HashMap<>(original);
+        expectedPreferences.putAll(defaults);
+        try {
+            writeOverrides(defaults, defaults);
+            checkUserPreferences("lite-defaults-prepared");
+            visit.run();
+            main(() -> {
+                require((Integer) lite.getMethod("getValue", boolean.class).invoke(null, true) == live[0]);
+                require((Integer) lite.getMethod("getPowerSaverLevel").invoke(null) == live[1]);
+            });
+        } finally {
+            expectedPreferences = original;
+            writeOverrides(keys, original);
+            checkUserPreferences("lite-defaults-restored");
+        }
     }
 
     private void requireVisibleContent(Object page) throws Exception {
@@ -687,6 +729,8 @@ public final class StyleProbe extends Instrumentation {
         try {
             main(() -> { catalog.set(mc, fixtureCatalog); profileColor.set(ada, fixtureColor); });
             for (int design : new int[]{1, 2}) {
+                // Cherrygram tints the profile with the night peer palette even in a light theme.
+                int expectedBackground = design == 1 ? night : (darkPass ? night : light);
                 values.put("AP_ProfileDesign", design);
                 values.put("CP_ProfileBackgroundColor", true);
                 writeOverrides(keys, values);
@@ -746,15 +790,19 @@ public final class StyleProbe extends Instrumentation {
                         privateSet(page[0], "rustBannerVisible", true);
                         ((View) field(page[0], "topView")).setBackgroundColor(Color.BLACK);
                         require((Integer) field(field(page[0], "topView"), "currentColor") == Color.BLACK);
+                        var refresh = page[0].getClass().getDeclaredMethod("refreshRustBannerForegroundColors");
+                        refresh.setAccessible(true);
+                        refresh.invoke(page[0]);
                     });
                     mark(name + "-bitmap-loader-bypass");
                     capture(name + "-expanded", page[0]);
                     main(() -> require(((Number) field(page[0], "extraHeight")).floatValue() > dp(8)));
-                    profileColorSample(page[0], darkPass ? night : light, name + "-expanded");
+                    profileColorSample(page[0], expectedBackground, name + "-expanded");
+                    profileStatusRefresh(page[0], design, expectedBackground, name + "-expanded");
                     scrollPage(page[0]);
                     capture(name + "-collapsed", page[0]);
                     main(() -> require(((Number) field(page[0], "extraHeight")).floatValue() <= dp(1)));
-                    profileColorSample(page[0], darkPass ? night : light, name + "-collapsed");
+                    profileColorSample(page[0], expectedBackground, name + "-collapsed");
                     mark(name + "-passed");
                 } finally {
                     main(() -> {
@@ -778,6 +826,68 @@ public final class StyleProbe extends Instrumentation {
             banner.recycle();
         }
         checkState(style, settings);
+    }
+
+    private void profileStatusRefresh(Object page, int design, int expectedBackground, String name) throws Exception {
+        checkUserPreferences(name + "-before-refresh");
+        profileStatusContrast(page, design, expectedBackground, name + "-before-refresh");
+        main(() -> {
+            var update = page.getClass().getDeclaredMethod("updateProfileData", boolean.class);
+            update.setAccessible(true);
+            update.invoke(page, false);
+            ((View) base.getMethod("getFragmentView").invoke(page)).requestLayout();
+        });
+        settle();
+        profileStatusContrast(page, design, expectedBackground, name + "-after-refresh");
+        require(config.getInt("AP_ProfileDesign", -1) == design && config.getBoolean("CP_ProfileBackgroundColor", false));
+        checkUserPreferences(name + "-after-refresh");
+        // Do not reset the black witness or refresh foregrounds here: ordinary updates
+        // must preserve both the production foreground and the peer-colour backdrop.
+        profileColorSample(page, expectedBackground, name + "-after-refresh");
+        capture(name + "-after-refresh", page);
+    }
+
+    private void profileStatusContrast(Object page, int design, int expectedBackground, String name) throws Exception {
+        main(() -> {
+            Object status = field(page, "onlineTextView");
+            View view = (View) status;
+            Class<?> textType = type(UI + "ActionBar.SimpleTextView");
+            CharSequence text = (CharSequence) textType.getMethod("getText").invoke(status);
+            require(top() == page && view.isShown() && view.getGlobalVisibleRect(new Rect())
+                    && text != null && text.length() > 0 && Color.alpha(expectedBackground) == 255);
+            require(((Number) field(page, "extraHeight")).floatValue() > dp(8));
+            if (design == 1) {
+                // Only the expanded Cherrygram header has the known dark peer backdrop.
+                // A collapsed glass header can use a different surface altogether.
+                require(((Number) field(page, "headerBlurFactor")).floatValue() == 0f);
+            }
+            Paint paint = (Paint) textType.getMethod("getPaint").invoke(status);
+            int color = paint.getColor();
+            double opacity = Color.alpha(color) / 255d;
+            for (View layer = view; layer != null; layer = layer.getParent() instanceof View ? (View) layer.getParent() : null) {
+                opacity *= layer.getAlpha();
+            }
+            int composited = Color.rgb(
+                    (int) Math.round(Color.red(color) * opacity + Color.red(expectedBackground) * (1 - opacity)),
+                    (int) Math.round(Color.green(color) * opacity + Color.green(expectedBackground) * (1 - opacity)),
+                    (int) Math.round(Color.blue(color) * opacity + Color.blue(expectedBackground) * (1 - opacity)));
+            double foreground = profileLuminance(composited), background = profileLuminance(expectedBackground);
+            double contrast = (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
+            mark(name + (design == 1 ? "-status-required-minimum-4.5" : "-status-measurement-only-no-threshold")
+                    + "-color-" + Integer.toHexString(color) + "-background-"
+                    + Integer.toHexString(expectedBackground) + "-opacity-" + opacity + "-contrast-" + contrast);
+            if (design == 1 && contrast < 4.5) throw new ProbeFailure(name + "-status-contrast-" + contrast + "-minimum-4.5");
+        });
+    }
+
+    private static double profileLuminance(int color) {
+        return .2126 * profileLinearChannel(Color.red(color)) + .7152 * profileLinearChannel(Color.green(color))
+                + .0722 * profileLinearChannel(Color.blue(color));
+    }
+
+    private static double profileLinearChannel(int channel) {
+        double value = channel / 255d;
+        return value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4);
     }
 
     private void profileColorSample(Object page, int expected, String name) throws Exception {
@@ -1036,7 +1146,7 @@ public final class StyleProbe extends Instrumentation {
                 selectedId[0] = messageId(message);
                 require((Boolean) cls.getMethod("createMenu", View.class, boolean.class, boolean.class,
                                 float.class, float.class, boolean.class)
-                        .invoke(chat, cell[0], false, false, cell[0].getWidth() / 2f, cell[0].getHeight() / 2f, true));
+                        .invoke(chat, cell[0], true, false, cell[0].getWidth() / 2f, cell[0].getHeight() / 2f, true));
             });
             settle();
             main(() -> {
@@ -1725,7 +1835,7 @@ public final class StyleProbe extends Instrumentation {
         expectedPreferences.putAll(overrides);
         try {
             writeOverrides(overrides, overrides);
-            require(expectedPreferences.equals(userPreferences()));
+            checkUserPreferences(stage);
             for (int id : new int[]{1, 3, 2}) {
                 apply(id);
                 mark(id + "-effective-overrides");
@@ -1771,6 +1881,35 @@ public final class StyleProbe extends Instrumentation {
         return snapshot;
     }
 
+    private void checkUserPreferences(String context) {
+        Map<String, Object> actual = userPreferences();
+        java.util.TreeSet<String> keys = new java.util.TreeSet<>(expectedPreferences.keySet());
+        keys.addAll(actual.keySet());
+        StringBuilder differences = new StringBuilder();
+        for (String key : keys) {
+            if (expectedPreferences.containsKey(key) == actual.containsKey(key)
+                    && java.util.Objects.equals(expectedPreferences.get(key), actual.get(key))) continue;
+            if (differences.length() > 0) differences.append("; ");
+            differences.append(key).append(" expected=").append(preferenceValue(expectedPreferences, key))
+                    .append(" actual=").append(preferenceValue(actual, key));
+        }
+        if (differences.length() > 0) throw new ProbeFailure("preference-mismatch at=" + context + ": " + differences);
+    }
+
+    private static String preferenceValue(Map<String, Object> values, String key) {
+        if (!values.containsKey(key)) return "<absent>";
+        Object value = values.get(key);
+        if (value == null) return "<null>";
+        Object printable = value;
+        if (value instanceof java.util.Set<?> entries) {
+            java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
+            for (Object entry : entries) sorted.add(String.valueOf(entry));
+            printable = sorted;
+        }
+        return value.getClass().getName() + "(" + String.valueOf(printable)
+                .replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r") + ")";
+    }
+
     private void apply(int id) throws Exception {
         mark(id + "-switch");
         main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, id, settings));
@@ -1783,12 +1922,27 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void checkState(int id, Object page) throws Exception {
-        main(() -> require(currentStyle() == id && top() == page &&
-                ((View) base.getMethod("getFragmentView").invoke(page)).isShown()));
+        String origin = stage;
+        main(() -> {
+            int actualStyle = currentStyle();
+            Object actualPage = top();
+            View view = (View) base.getMethod("getFragmentView").invoke(page);
+            if (actualStyle != id || actualPage != page || view == null || !view.isShown()) {
+                Object layout = activity.getClass().getMethod("getActionBarLayout").invoke(activity);
+                boolean transitioning = (Boolean) type(UI + "ActionBar.INavigationLayout")
+                        .getMethod("isTransitionAnimationInProgress").invoke(layout);
+                throw new ProbeFailure("state-mismatch at=" + origin + " expectedStyle=" + id + " actualStyle=" + actualStyle
+                        + " expectedPage=" + page.getClass().getName()
+                        + " actualPage=" + (actualPage == null ? "<null>" : actualPage.getClass().getName())
+                        + " samePage=" + (actualPage == page) + " transitioning=" + transitioning + " view=" + (view == null ? "<null>"
+                        : "shown=" + view.isShown() + ",attached=" + view.isAttachedToWindow() + ",visibility=" + view.getVisibility()));
+            }
+        });
         mark(id + "-saved-style");
-        require(config.getInt(STYLE, -1) == id);
+        int savedStyle = config.getInt(STYLE, -1);
+        if (savedStyle != id) throw new ProbeFailure("saved-style-mismatch at=" + origin + " expected=" + id + " actual=" + savedStyle);
         mark(id + "-user-preferences");
-        require(expectedPreferences.equals(userPreferences()));
+        checkUserPreferences(origin);
     }
 
     private void screen(int id, String name, String className, Bundle args) throws Exception {

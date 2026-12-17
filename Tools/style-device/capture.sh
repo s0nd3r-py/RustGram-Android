@@ -3,18 +3,29 @@ set -euo pipefail
 mkdir -p device-results
 collect_diagnostics() {
     local exit_code=$?
+    local -a diagnostic_pids=()
+    local pid
     printf 'capture_exit_code=%s\n' "$exit_code" > device-results/capture-exit.txt
-    timeout 10s adb devices -l > device-results/adb-devices.txt 2>&1 || true
-    timeout 15s adb logcat -b crash -d > device-results/crash.txt 2>&1 || true
-    timeout 15s adb logcat -d -s StyleProbe AndroidRuntime ActivityManager > device-results/runtime.txt 2>&1 || true
-    timeout 15s adb shell dumpsys activity lastanr > device-results/last-anr.txt 2>&1 || true
-    timeout 15s adb pull /data/anr device-results/anr > device-results/anr-pull.txt 2>&1 || true
-    timeout 10s adb exec-out screencap -p > device-results/final-frame.png || true
-    timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ > device-results/probe-pull.txt 2>&1 || true
     if [[ -d device-checkpoint ]]; then
-        mkdir -p device-results/checkpoint
-        cp -a device-checkpoint/. device-results/checkpoint/
+        mkdir -p device-results/checkpoint && cp -a device-checkpoint/. device-results/checkpoint/ || true
     fi
+    # A lost emulator must not serialize seven transport timeouts or hide the exit code.
+    timeout -k 2s 10s adb devices -l </dev/null > device-results/adb-devices.txt 2>&1 &
+    diagnostic_pids+=("$!")
+    timeout -k 2s 15s adb logcat -b crash -d </dev/null > device-results/crash.txt 2>&1 &
+    diagnostic_pids+=("$!")
+    timeout -k 2s 15s adb logcat -d -s StyleProbe AndroidRuntime ActivityManager </dev/null > device-results/runtime.txt 2>&1 &
+    diagnostic_pids+=("$!")
+    timeout -k 2s 15s adb shell dumpsys activity lastanr </dev/null > device-results/last-anr.txt 2>&1 &
+    diagnostic_pids+=("$!")
+    timeout -k 2s 15s adb pull /data/anr device-results/anr </dev/null > device-results/anr-pull.txt 2>&1 &
+    diagnostic_pids+=("$!")
+    timeout -k 2s 10s adb exec-out screencap -p </dev/null > device-results/final-frame.png 2> device-results/final-frame-error.txt &
+    diagnostic_pids+=("$!")
+    timeout -k 2s 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ </dev/null > device-results/probe-pull.txt 2>&1 &
+    diagnostic_pids+=("$!")
+    for pid in "${diagnostic_pids[@]}"; do wait "$pid" || true; done
+    return "$exit_code"
 }
 trap collect_diagnostics EXIT
 printf 'tested_commit=%s\nviewport=%s\n' "${GITHUB_SHA:-$(git rev-parse HEAD)}" "${1:-default}" > device-results/capture-inputs.txt
@@ -76,11 +87,12 @@ timeout 22m adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.sty
     tee device-results/status.txt |
     while IFS= read -r line; do
         printf '%s\n' "$line"
-        if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|profile|apply-palette|material-variants|return-appearance|return-chat)$ ]]; then
+        if [[ $viewport == android16 && $line != "$last_checkpoint" && $line =~ ^INSTRUMENTATION_STATUS:\ stage=(dark-)?[123]-(contacts|profile|apply-palette|material-variants|return-appearance|return-profile|return-chat)$ ]]; then
             # Preserve completed frames separately if the AVD disconnects. Only the final pull counts for validation.
             last_checkpoint=$line
             mkdir -p device-checkpoint
-            timeout 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-checkpoint/ </dev/null >/dev/null 2>&1 || true
+            printf '%s\n' "$line" > device-checkpoint/checkpoint-stage.txt
+            timeout -k 2s 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-checkpoint/ </dev/null > device-checkpoint/checkpoint-pull.txt 2>&1 || true
         fi
         if [[ $line == 'INSTRUMENTATION_STATUS: stage=1-dialogs-blur-miuix-capturing-'* ]]; then
             collect_metrics

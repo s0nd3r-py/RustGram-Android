@@ -2,6 +2,7 @@ package me.s0nd3r.rustgram.design
 
 import android.content.Context
 import android.os.Build
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
@@ -510,6 +513,19 @@ private fun MaterialChoice(label: String, detail: String?, checked: Boolean, fir
     }
 }
 
+@Composable
+private fun MiuixSheetNavigationBar(surface: Color) {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    // Choose the stronger black/white contrast on the actual sheet surface.
+    val darkIcons = surface.luminance() > 0.179f
+    DisposableEffect(window, darkIcons) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val previous = controller.isAppearanceLightNavigationBars
+        controller.isAppearanceLightNavigationBars = darkIcons
+        onDispose { controller.isAppearanceLightNavigationBars = previous }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, labels: List<String>,
@@ -546,6 +562,7 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
     if (style == 1) {
         if (sheet) WindowBottomSheet(show = visible, title = title, backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
             onDismissRequest = requestDismiss, onDismissFinished = finish) {
+            MiuixSheetNavigationBar(MiuixTheme.colorScheme.surfaceContainer)
             // WindowBottomSheet applies imePadding only. Reserve the action before measuring the list.
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
                 Box(Modifier.weight(1f, fill = false)) { choices() }

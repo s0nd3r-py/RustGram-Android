@@ -1011,6 +1011,19 @@ jobs:
         if: always()
         run: |
           mkdir -p device-results
+          timeout -k 2s 10s free -m > device-results/host-memory.txt 2>&1 || true
+          timeout -k 2s 10s df -h > device-results/host-disk.txt 2>&1 || true
+          for metric in memory.events memory.current memory.max; do
+            timeout -k 2s 5s cat "/sys/fs/cgroup/$metric" > "device-results/host-cgroup-$metric.txt" 2>&1 || true
+          done
+          # Collect numeric process state and names only, never command arguments or environment.
+          timeout -k 2s 10s ps -eo pid,ppid,comm,rss,vsz,stat > device-results/host-processes.txt 2>&1 || true
+          # Keep only host memory/cgroup/emulator failures; no unfiltered kernel dump.
+          timeout -k 2s 10s sudo -n dmesg --color=never 2> device-results/host-kernel-error.txt |
+            tail -n 2000 |
+            grep -Ei 'out of memory|oom[-_ :]|killed process|memory cgroup|cgroup.*memory|qemu|emulator' |
+            sed -E 's/0x[[:xdigit:]]{8,}/<address>/g; s/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<ip>/g; s#/(home|root|tmp|run|mnt)/[^[:space:]]+#<path>#g' |
+            tail -n 200 > device-results/host-kernel-memory.txt || true
           timeout 10s adb devices -l > device-results/adb-devices-final.txt 2>&1 || true
           timeout 15s adb logcat -b crash -d > device-results/crash-final.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
