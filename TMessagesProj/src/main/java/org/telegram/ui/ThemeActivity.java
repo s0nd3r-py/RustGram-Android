@@ -128,6 +128,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
+import me.s0nd3r.rustgram.core.RustFontController;
+import me.s0nd3r.rustgram.core.RustThemeController;
+import me.s0nd3r.rustgram.core.RustThemePickerActivity;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator;
 import uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable;
 
@@ -157,6 +162,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
     @Keep
     private int backgroundRow;
+    private int appearanceHeaderRow;
+    private int uiStyleRow;
+    private int colorSchemeRow;
+    private int customFontRow;
     private int textSizeHeaderRow;
     @Keep
     private int textSizeRow;
@@ -691,6 +700,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
         textSizeRow = -1;
         backgroundRow = -1;
+        appearanceHeaderRow = -1;
+        uiStyleRow = -1;
+        colorSchemeRow = -1;
+        customFontRow = -1;
         changeUserColor = -1;
         settingsRow = -1;
         directShareRow = -1;
@@ -764,6 +777,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             createNewThemeRow = rowCount++;
             lastShadowRow = rowCount++;
         } else if (currentType == THEME_TYPE_BASIC) {
+            appearanceHeaderRow = rowCount++;
+            uiStyleRow = rowCount++;
+            colorSchemeRow = rowCount++;
+            customFontRow = rowCount++;
             textSizeHeaderRow = rowCount++;
             textSizeRow = rowCount++;
             backgroundRow = rowCount++;
@@ -1221,7 +1238,13 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         ((DefaultItemAnimator) listView.getItemAnimator()).setDelayAnimations(false);
         frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         listView.setOnItemClickListener((view, position, x, y) -> {
-            if (position == enableAnimationsRow) {
+            if (position == uiStyleRow) {
+                RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
+            } else if (position == colorSchemeRow) {
+                presentFragment(new RustThemePickerActivity(true));
+            } else if (position == customFontRow) {
+                showCustomFontDialog();
+            } else if (position == enableAnimationsRow) {
                 SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                 boolean animations = preferences.getBoolean("view_animations", true);
                 SharedPreferences.Editor editor = preferences.edit();
@@ -1662,6 +1685,37 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         if (listAdapter != null) {
             updateRows(true);
         }
+    }
+
+    private void showCustomFontDialog() {
+        if (getContext() == null) return;
+        int cur = CherrygramAppearanceConfig.INSTANCE.getCustomFont();
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
+        builder.setTitle(getString(R.string.RG_CustomFont));
+        android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        builder.setView(list);
+        for (int i = RustFontController.FONT_DEFAULT; i <= RustFontController.FONT_GOOGLE_SANS; i++) {
+            final int fontId = i;
+            org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
+            cell.setPadding(dp(4), 0, dp(4), 0);
+            cell.setCheckColor(
+                    Theme.getColor(Theme.key_dialogRadioBackground, getResourceProvider()),
+                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked, getResourceProvider())
+            );
+            cell.setTextTypeface(RustFontController.getPreviewTypeface(fontId));
+            cell.setTextAndValue(RustFontController.getFontTitle(fontId), cur == fontId);
+            cell.setOnClickListener(v -> {
+                builder.getDismissRunnable().run();
+                RustFontController.applyCustomFont(fontId);
+                Theme.applyCommonTheme();
+                getParentLayout().rebuildAllFragmentViews(false, false);
+                updateRows(true);
+            });
+            list.addView(cell);
+        }
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
     }
 
     @Override
@@ -2430,7 +2484,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         } else {
                             Theme.ThemeAccent accent = accentsAdapter.themeAccents.get(position);
 
-                            if (currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasFixedRustScheme()) {
+                            if (currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
                                 me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
                                 Theme.switchThemeWithReveal(currentTheme, currentType == THEME_TYPE_NIGHT, accent.id, view1);
                                 EmojiThemes.saveCustomTheme(currentTheme, accent.id);
@@ -2576,7 +2630,13 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             switch (holder.getItemViewType()) {
                 case TYPE_TEXT_SETTING: {
                     TextSettingsCell cell = (TextSettingsCell) holder.itemView;
-                    if (position == nightThemeRow) {
+                    if (position == uiStyleRow) {
+                        cell.setTextAndValue(getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(InterfaceStyle.current()), true);
+                    } else if (position == colorSchemeRow) {
+                        cell.setTextAndValue(getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName(), true);
+                    } else if (position == customFontRow) {
+                        cell.setTextAndValue(getString(R.string.RG_CustomFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()), false);
+                    } else if (position == nightThemeRow) {
                         if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_NONE || Theme.getCurrentNightTheme() == null) {
                             cell.setTextAndValue(getString(R.string.AutoNightTheme), getString(R.string.AutoNightThemeOff), false);
                         } else {
@@ -2674,6 +2734,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         } else {
                             headerCell.setText(getString("ColorTheme", R.string.ColorTheme));
                         }
+                    } else if (position == appearanceHeaderRow) {
+                        headerCell.setText(getString(R.string.AP_Header_Appearance));
                     } else if (position == textSizeHeaderRow) {
                         headerCell.setText(getString("TextSizeHeader", R.string.TextSizeHeader));
                     } else if (position == chatListHeaderRow) {
@@ -2845,7 +2907,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
         @Override
         public int getItemViewType(int position) {
-            if (position == scheduleFromRow || position == distanceRow ||
+            if (position == uiStyleRow || position == colorSchemeRow || position == customFontRow ||
+                    position == scheduleFromRow || position == distanceRow ||
                     position == scheduleToRow || position == scheduleUpdateLocationRow ||
                     position == contactsReimportRow || position == contactsSortRow ||
                     position == bluetoothScoRow || position == searchEngineRow) {
@@ -2860,7 +2923,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             } else if (position == nightDisabledRow || position == nightScheduledRow || position == nightAutomaticRow || position == nightSystemDefaultRow) {
                 return TYPE_THEME_TYPE;
             } else if (position == scheduleHeaderRow || position == automaticHeaderRow || position == preferedHeaderRow ||
-                    position == settingsRow || position == themeHeaderRow || position == textSizeHeaderRow ||
+                    position == settingsRow || position == themeHeaderRow || position == appearanceHeaderRow || position == textSizeHeaderRow ||
                     position == chatListHeaderRow || position == bubbleRadiusHeaderRow || position == swipeGestureHeaderRow ||
                     position == selectThemeHeaderRow || position == appIconHeaderRow || position == mediaSoundHeaderRow ||
                     position == otherHeaderRow) {

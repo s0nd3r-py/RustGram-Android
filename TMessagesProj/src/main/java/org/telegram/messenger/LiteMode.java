@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 
-import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.vkryl.core.BitwiseUtils;
 
 public class LiteMode {
@@ -214,11 +213,6 @@ public class LiteMode {
         if (flag == FLAG_CHAT_FORUM_TWOCOLUMN && AndroidUtilities.isTablet()) {
             // always enabled for tablets
             return true;
-        }
-        // Keep the stored mask intact for settings, toggles and returning to iOS.
-        int glassFlags = FLAG_CHAT_BLUR | FLAG_LIQUID_GLASS;
-        if ((flag & glassFlags) != 0 && InterfaceStyle.isModern()) {
-            flag &= ~glassFlags;
         }
         if (!isBlurSupported()) {
             flag &= ~FLAG_CHAT_BLUR;

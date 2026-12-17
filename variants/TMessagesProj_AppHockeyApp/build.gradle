@@ -4,6 +4,7 @@ plugins {
     id 'com.google.firebase.crashlytics'
 }
 apply plugin: 'org.telegram.build-app-plugin'
+apply from: rootProject.file('gradle/firebase.gradle')
 
 repositories {
     mavenCentral()

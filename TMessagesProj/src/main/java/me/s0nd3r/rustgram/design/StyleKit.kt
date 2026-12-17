@@ -2,6 +2,7 @@ package me.s0nd3r.rustgram.design
 
 import android.content.Context
 import android.os.Build
+import androidx.core.view.WindowCompat
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.border
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
@@ -55,6 +58,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Search
+import top.yukonga.miuix.kmp.icon.basic.Check
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.Text as MiText
 import top.yukonga.miuix.kmp.basic.TextButton as MiButton
@@ -207,25 +211,11 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
             val defaults = if (dark) miDark() else miLight()
             if (accent == null && surface == null) return@remember defaults
             val container = surface?.compositeOver(defaults.surfaceContainer) ?: defaults.surfaceContainer
-            val primary = accent?.compositeOver(container) ?: defaults.primary
-            val ink = defaults.onSurfaceContainer.readableOn(container)
-            val canvas = if (surface == null) defaults.surface else container
-            val field = if (surface == null) defaults.surfaceContainerHigh else ink.copy(alpha = .09f).compositeOver(container)
-            val button = if (surface == null) defaults.secondaryVariant else ink.copy(alpha = .07f).compositeOver(container)
-            val hint = defaults.onSurfaceContainerHigh.readableOn(field)
-            defaults.copy(
-                primary = primary, primaryVariant = primary, onPrimary = defaults.onPrimary.readableOn(primary),
-                disabledPrimary = primary.copy(alpha = .30f).compositeOver(container),
-                background = container, onBackground = ink,
-                surface = canvas, onSurface = ink.readableOn(canvas),
-                surfaceContainer = container, onSurfaceContainer = ink,
-                onSurfaceVariantSummary = defaults.onSurfaceVariantSummary.readableOn(container),
-                surfaceContainerHigh = field, onSurfaceContainerHigh = hint,
-                surfaceContainerHighest = field, onSurfaceContainerHighest = hint,
-                secondaryVariant = button, onSecondaryVariant = ink.readableOn(button),
-                dividerLine = ink.copy(alpha = .10f).compositeOver(canvas),
-                onError = defaults.onError.readableOn(defaults.error)
-            )
+            miuixCustomPalette(dark, defaults.surface, container, container,
+                defaults.onSurfaceContainer.copy(alpha = .06f).compositeOver(container),
+                defaults.onSurfaceContainer, defaults.onSurfaceVariantSummary,
+                accent?.compositeOver(container) ?: defaults.primary,
+                defaults.tertiaryContainer, defaults.onTertiaryContainer)
         }
         val typography = remember(materialFamily) {
             val defaults = defaultTextStyles()
@@ -253,21 +243,18 @@ internal fun DesignTheme(style: Int, dark: Boolean, colors: ColorScheme?, accent
 internal data class Destination(val label: String, val icon: ImageVector)
 
 internal val LocalDestinationIconResource = staticCompositionLocalOf<(ImageVector) -> Int?> { { null } }
+internal val LocalDestinationContent = staticCompositionLocalOf<(@Composable (ImageVector, Modifier) -> Boolean)?> { null }
 
 /** Keep the existing Original/Solar vectors; extra packs share native resource mappings. */
 @Composable
 internal fun DestinationIcon(icon: ImageVector, description: String?, modifier: Modifier, tint: Color,
-                             miuix: Boolean = false) {
+                              miuix: Boolean = false) {
+    if (LocalDestinationContent.current?.invoke(icon, modifier) == true) return
     val resource = LocalDestinationIconResource.current(icon)
     if (resource != null) {
         Icon(painterResource(resource), description, modifier, tint = tint)
     } else if (miuix) {
-        val original = when (icon) {
-            DestinationChatIcon -> miChat
-            Icons.Default.Search -> MiuixIcons.Basic.Search
-            else -> icon
-        }
-        MiIcon(original, description, modifier, tint = tint)
+        MiIcon(icon, description, modifier, tint = tint)
     } else {
         Icon(icon, description, modifier, tint = tint)
     }
@@ -275,28 +262,6 @@ internal fun DestinationIcon(icon: ImageVector, description: String?, modifier: 
 
 // Keep the exact count in accessibility descriptions and only shorten the visible badge.
 internal fun String.destinationBadge(): String = if (count { it.isDigit() } > 2) "99+" else this
-
-private val miChat by lazy {
-    ImageVector.Builder("Conversation", 26.dp, 26.dp, 24f, 24f).apply {
-        path(fill = SolidColor(Color.Black), pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd) {
-            moveTo(12f, 2f)
-            curveTo(5.6f, 2f, 2f, 5.6f, 2f, 11f)
-            curveTo(2f, 14f, 3f, 16f, 5f, 17.6f)
-            lineTo(4.2f, 21f)
-            curveTo(4f, 22f, 4.6f, 22.3f, 5.5f, 21.9f)
-            lineTo(10f, 20f)
-            curveTo(17.5f, 21f, 22f, 17f, 22f, 11f)
-            curveTo(22f, 5.6f, 18.4f, 2f, 12f, 2f)
-            close()
-            for (x in listOf(7.5f, 12f, 16.5f)) {
-                moveTo(x - 1.25f, 11f)
-                curveTo(x - 1.25f, 9.3f, x + 1.25f, 9.3f, x + 1.25f, 11f)
-                curveTo(x + 1.25f, 12.7f, x - 1.25f, 12.7f, x - 1.25f, 11f)
-                close()
-            }
-        }
-    }.build()
-}
 
 @Composable
 internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badges: Map<Int, String>,
@@ -306,13 +271,13 @@ internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badg
     val surface = chrome ?: colors.surface
     val ink = colors.onSurfaceContainer.readableOn(surface)
     val direction = LocalLayoutDirection.current
-    // NavigationBarItem states and metrics from MIUIX 0.8.7. Selection changes
+    // NavigationBarItem states and metrics from the pinned upstream source. Selection changes
     // content opacity and weight; the upstream component has no selection pill.
     // The native host owns the frosted background, insets and complete touch stream.
     // MainTabsLayout uses physical-left slots. Keep that ordering for its menu
     // anchors and gesture mapping, while labels retain the locale's direction.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Row(Modifier.fillMaxWidth().height(64.dp)
+    Row(Modifier.fillMaxWidth().height(MiuixTokens.NAVIGATION_ITEM.dp)
         .selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         entries.forEachIndexed { index, item ->
             val active = selected == index
@@ -320,11 +285,11 @@ internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badg
             val source = remember { MutableInteractionSource() }
             val composePressed by source.collectIsPressedAsState()
             val pressed = pressedIndex == index || composePressed
-            val tint = ink.copy(alpha = when {
-                pressed && active -> .5f
-                pressed -> .6f
+            val tint = ink.copy(alpha = ink.alpha * when {
+                pressed && active -> MiuixTokens.SELECTED_PRESSED_ALPHA
+                pressed -> MiuixTokens.UNSELECTED_PRESSED_ALPHA
                 active -> 1f
-                else -> .4f
+                else -> MiuixTokens.UNSELECTED_ALPHA
             })
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
             Box(Modifier.weight(1f).fillMaxHeight()
@@ -335,16 +300,17 @@ internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badg
             }.combinedClickable(interactionSource = source, indication = null,
                 role = Role.Tab, onLongClick = { hold(index) }, onClick = { click(index) }),
                 contentAlignment = if (labels) Alignment.TopCenter else Alignment.Center) {
-                Column(Modifier.fillMaxWidth().padding(top = if (labels) 8.dp else 0.dp).clearAndSetSemantics { },
+                Column(Modifier.fillMaxWidth().padding(top = if (labels) MiuixTokens.NAVIGATION_ICON_TOP.dp else 0.dp).clearAndSetSemantics { },
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    DestinationIcon(item.icon, null, Modifier.size(26.dp), tint = tint, miuix = true)
-                    if (labels) MiText(item.label, Modifier.padding(horizontal = 2.dp).padding(bottom = 8.dp).heightIn(max = 26.dp),
-                        color = tint, autoSize = TextAutoSize.StepBased(10.sp, 12.sp, .5.sp),
+                    DestinationIcon(item.icon, null, Modifier.size(MiuixTokens.NAVIGATION_ICON.dp), tint = tint, miuix = true)
+                    if (labels) MiText(item.label, Modifier.padding(horizontal = 2.dp).heightIn(max = 22.dp),
+                        color = tint, autoSize = TextAutoSize.StepBased(10.sp, MiuixTokens.NAVIGATION_LABEL.sp, .5.sp),
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                         lineHeight = 1.33.em, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (badge != null) {
-                    MiText(badge.destinationBadge(), Modifier.align(Alignment.TopCenter).offset(12.dp, 4.dp)
+                    MiText(badge.destinationBadge(), Modifier.align(if (labels) Alignment.TopCenter else Alignment.Center)
+                        .offset(12.dp, if (labels) 4.dp else (-10).dp)
                         .clearAndSetSemantics { }.background(colors.error, CircleShape)
                         .widthIn(min = 18.dp).heightIn(max = 20.dp).padding(horizontal = 4.dp),
                         color = colors.onError, autoSize = TextAutoSize.StepBased(8.sp, 11.sp),
@@ -404,7 +370,7 @@ internal fun StyleSearch(style: Int, value: String, hint: String, change: (Strin
 internal fun ComposeAction(style: Int, label: String, click: () -> Unit) {
     if (style == 1) {
         MiFab(onClick = click, modifier = Modifier.size(56.dp), minWidth = 56.dp, minHeight = 56.dp) {
-            MiIcon(Icons.Default.Add, label, tint = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
+            DestinationIcon(Icons.Default.Edit, label, Modifier.size(28.dp), tint = MiuixTheme.colorScheme.onPrimary, miuix = true)
         }
     } else if (style == MATERIAL_STYLE) {
         val colors = MaterialTheme.colorScheme
@@ -492,7 +458,7 @@ private fun ChoiceList(style: Int, labels: List<String>, descriptions: List<Stri
                         else -> colors.onSurfaceContainer
                     }),
                     summaryColor = BasicComponentDefaults.summaryColor(summary),
-                    endActions = { if (checked) MiIcon(Icons.Default.Check, null, tint = primary) },
+                    endActions = { if (checked) MiIcon(MiuixIcons.Basic.Check, null, tint = primary, modifier = Modifier.size(20.dp)) },
                     onClick = { choose(index) }
                 )
             } else if (style == MATERIAL_STYLE) {
@@ -547,6 +513,19 @@ private fun MaterialChoice(label: String, detail: String?, checked: Boolean, fir
     }
 }
 
+@Composable
+private fun MiuixSheetNavigationBar(surface: Color) {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: return
+    // Choose the stronger black/white contrast on the actual sheet surface.
+    val darkIcons = surface.luminance() > 0.179f
+    DisposableEffect(window, darkIcons) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val previous = controller.isAppearanceLightNavigationBars
+        controller.isAppearanceLightNavigationBars = darkIcons
+        onDispose { controller.isAppearanceLightNavigationBars = previous }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, labels: List<String>,
@@ -583,6 +562,7 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
     if (style == 1) {
         if (sheet) WindowBottomSheet(show = visible, title = title, backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
             onDismissRequest = requestDismiss, onDismissFinished = finish) {
+            MiuixSheetNavigationBar(MiuixTheme.colorScheme.surfaceContainer)
             // WindowBottomSheet applies imePadding only. Reserve the action before measuring the list.
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
                 Box(Modifier.weight(1f, fill = false)) { choices() }

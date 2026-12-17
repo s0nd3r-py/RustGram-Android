@@ -230,10 +230,18 @@ object CherrygramAppearanceConfig {
     val customAccentArgb: Int get() = sharedPreferences.getInt("RG_PaletteAccent_v1_$paletteStyle",
         sharedPreferences.getInt("RG_CustomAccentArgb_v1", 0))
 
+    // Selecting a Telegram theme suspends the overlay without deleting the style's choice.
+    var paletteEnabled: Boolean
+        get() = sharedPreferences.getBoolean("RG_PaletteEnabled_v1_$paletteStyle", colorSchemeId.isNotEmpty())
+        set(value) = sharedPreferences.edit().putBoolean("RG_PaletteEnabled_v1_$paletteStyle", value).apply()
+    val effectiveColorSchemeId: String get() = if (paletteEnabled) colorSchemeId else ""
+    val effectiveCustomAccentArgb: Int get() = if (paletteEnabled) customAccentArgb else 0
+
     fun savePalette(id: String, accent: Int) {
         val style = paletteStyle
         sharedPreferences.edit().putString("RG_Palette_v1_$style", id)
-            .putInt("RG_PaletteAccent_v1_$style", accent).apply()
+            .putInt("RG_PaletteAccent_v1_$style", accent)
+            .putBoolean("RG_PaletteEnabled_v1_$style", id.isNotEmpty()).apply()
     }
     var customFont: Int
         get() = sharedPreferences.getInt("RG_CustomFont_v2",

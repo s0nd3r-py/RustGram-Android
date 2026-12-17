@@ -70,6 +70,15 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 public class RustThemePickerActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
     private static final int MENU_DAY_NIGHT = 1;
+    private final boolean subsection;
+
+    public RustThemePickerActivity() {
+        this(false);
+    }
+
+    public RustThemePickerActivity(boolean subsection) {
+        this.subsection = subsection;
+    }
 
     private static class Accent {
         final int argb;
@@ -255,17 +264,17 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                     material ? new MiniChat(preset.colors(false)) : null,
                     material ? new MiniChat(preset.colors(true)) : null));
         }
-        // Keep a previously selected Rust preset visible just long enough to let the
-        // user replace it. Do not put the legacy catalogue back into the picker.
-        String selectedId = RustThemeController.selectedPickerId();
+        // Keep the saved Rust preset available for explicit restoration after choosing
+        // a Telegram theme. Do not put the legacy catalogue back into the picker.
+        String selectedId = CherrygramAppearanceConfig.INSTANCE.getColorSchemeId();
         if (!selectedId.isEmpty() && !TextUtils.equals(selectedId, RustThemeController.SCHEME_AUTO_RUST)
                 && StylePalettes.find(catalogStyle, selectedId) == null
                 && RustEventDispatcher.themePreset(selectedId) != null) {
             legacyPresetId = selectedId;
             // The old Rust model is intentionally not part of the Java catalogue. The
-            // active theme still supplies a useful one-off preview while it is selected.
+            // active theme still supplies a useful one-off preview for the saved entry.
             presetEntries.add(new PresetEntry(
-                    selectedId, RustThemeController.getActiveSchemeName(),
+                    selectedId, RustEventDispatcher.themePreset(selectedId).getName(),
                     Theme.getColor(Theme.key_chat_wallpaper),
                     Theme.getColor(Theme.key_windowBackgroundWhite),
                     Theme.getColor(Theme.key_windowBackgroundWhiteBlackText),
@@ -303,16 +312,16 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
 
     private void updateRows(boolean notify) {
         rowCount = 0;
-        uiStyleRow = rowCount++;
+        uiStyleRow = subsection ? -1 : rowCount++;
         previewRow = rowCount++;
         presetsRow = rowCount++;
         accentHeaderRow = rowCount++;
         accentsRow = rowCount++;
         schemeInfoRow = rowCount++;
-        optionsHeaderRow = rowCount++;
-        browseTelegramThemesRow = rowCount++;
-        autoNightRow = rowCount++;
-        lastShadowRow = rowCount++;
+        optionsHeaderRow = subsection ? -1 : rowCount++;
+        browseTelegramThemesRow = subsection ? -1 : rowCount++;
+        autoNightRow = subsection ? -1 : rowCount++;
+        lastShadowRow = subsection ? -1 : rowCount++;
         if (notify && listAdapter != null) {
             listAdapter.notifyDataSetChanged();
         }
@@ -327,12 +336,14 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(getString(R.string.ColorTheme));
         actionBar.setAllowOverlayTitle(false);
-        ActionBarMenu menu = actionBar.createMenu();
-        sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
-        sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
-        sunDrawable.setCurrentFrame(lastIsDark ? sunDrawable.getFramesCount() - 1 : 0);
-        dayNightItem = menu.addItem(MENU_DAY_NIGHT, sunDrawable);
-        updateDayNightItem();
+        if (!subsection) {
+            ActionBarMenu menu = actionBar.createMenu();
+            sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
+            sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
+            sunDrawable.setCurrentFrame(lastIsDark ? sunDrawable.getFramesCount() - 1 : 0);
+            dayNightItem = menu.addItem(MENU_DAY_NIGHT, sunDrawable);
+            updateDayNightItem();
+        }
 
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -427,7 +438,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         super.onResume();
         if (fragmentView != null) rebuildPresetEntries(fragmentView.getContext());
         // The night settings screen can change the schedule without switching the current theme.
-        if (listAdapter != null) {
+        if (listAdapter != null && autoNightRow >= 0) {
             listAdapter.notifyItemChanged(autoNightRow);
         }
     }
@@ -440,7 +451,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
                 rebuildPresetEntries(fragmentView.getContext());
             }
             onThemeColorsChanged();
-            if (listAdapter != null) {
+            if (listAdapter != null && autoNightRow >= 0) {
                 listAdapter.notifyItemChanged(autoNightRow);
             }
         }
@@ -949,7 +960,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             if (entry == null) return;
             strokePaint.setAlpha(255);
             boolean selected = TextUtils.equals(RustThemeController.selectedPickerId(), entry.id);
-            int custom = selected ? CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb() : 0;
+            int custom = selected ? CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() : 0;
             int accent = custom != 0 ? custom : entry.primary;
             int onAccent = custom != 0 ? contrastingInk(custom) : entry.onPrimary;
             boolean material = InterfaceStyle.isMaterial();
@@ -1075,7 +1086,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
             super.onInitializeAccessibilityNodeInfo(info);
             info.setClassName("android.widget.RadioButton");
             info.setCheckable(true);
-            info.setChecked(CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb() == accentArgb);
+            info.setChecked(CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() == accentArgb);
         }
 
         void setColorArgb(int argb) {
@@ -1084,7 +1095,7 @@ public class RustThemePickerActivity extends BaseFragment implements Notificatio
         }
 
         void updateCheckedState(boolean animate) {
-            boolean checked = CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb() == accentArgb;
+            boolean checked = CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() == accentArgb;
             float target = checked ? 1f : 0f;
             if (animator != null) animator.cancel();
             if (animate && isAttachedToWindow()) {

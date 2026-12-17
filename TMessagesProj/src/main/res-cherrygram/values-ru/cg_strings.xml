@@ -995,7 +995,7 @@
     <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
     <string name="RG_ChatEffects">Эффекты чата и Premium</string>
     <string name="RG_LocalPremium">Локальный Premium</string>
-    <string name="RG_LocalPremiumInfo">Скрывает рекламу в каналах, чатах с ботами, поиске и видео. Добавляет звезду Premium, эмодзи-статус и больше 10 закреплённых чатов в основном списке.</string>
+    <string name="RG_LocalPremiumInfo">Скрывает встроенную рекламу в каналах, чатах с ботами, поиске, ленте и видео. Добавляет звезду Premium, эмодзи-статус и больше 10 закреплённых чатов в основном списке.</string>
     <string name="RG_LocalOnly">Только на этом устройстве</string>
     <string name="RG_LocalStatus">Локальный эмодзи-статус</string>
     <string name="RG_ClearLocalStatus">Сбросить эмодзи-статус</string>

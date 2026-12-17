@@ -34,7 +34,8 @@ def block(source, signature):
 adapter = block(picker, 'private class ListAdapter extends')
 intercept = 'public boolean onInterceptTouchEvent(MotionEvent e)'
 page = picker[picker.index('listView = new RecyclerListView('):picker.index('listView.setSections();')]
-palette = picker[picker.index('private static final int MENU_DAY_NIGHT'):picker.index('private static class PresetEntry')]
+# Extract only the accent model/catalogue, excluding the enclosing activity's constructors.
+palette = picker[picker.index('private static class Accent {'):picker.index('private static class PresetEntry')]
 strings = {s.get('name'): s.text for s in ElementTree.parse(JAVA.parent / 'res/values/strings.xml').findall('string')}
 
 
@@ -172,7 +173,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         String scheme = "material_violet";
         int accent;
         String getColorSchemeId() { return scheme; }
-        int getCustomAccentArgb() { return accent; }
+        int getEffectiveCustomAccentArgb() { return accent; }
     }
     static class RustThemeController {
         static String selectedPickerId() { return CherrygramAppearanceConfig.INSTANCE.getColorSchemeId(); }

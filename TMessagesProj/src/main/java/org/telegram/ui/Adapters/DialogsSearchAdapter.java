@@ -139,6 +139,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     private int reqForumId = 0;
     private String sponsoredQuery;
     private int sponsoredReqId;
+    private long sponsoredRequestGeneration;
     private int lastForumReqId;
     public DialogsSearchAdapterDelegate delegate;
     private int needMessagesSearch;
@@ -1136,7 +1137,10 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             } else {
                 final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
                 req.q = sponsoredQuery = query;
+                final long requestGeneration = sponsoredRequestGeneration;
+                final long premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
                 sponsoredReqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (requestGeneration != sponsoredRequestGeneration || premiumGeneration != MessagesController.getLocalPremiumAdsGeneration()) return;
                     if (!TextUtils.equals(req.q, sponsoredQuery)) return;
                     sponsoredReqId = 0;
                     if (MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
@@ -2526,6 +2530,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     private void cancelSponsoredRequest() {
+        sponsoredRequestGeneration++;
         if (sponsoredReqId != 0) {
             ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
             sponsoredReqId = 0;
@@ -2561,7 +2566,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void seenSponsoredPeer(TLRPC.TL_sponsoredPeer sponsoredPeer) {
-        if (sponsoredPeer == null) return;
+        if (sponsoredPeer == null || MessagesController.getInstance(currentAccount).isSponsoredDisabled() || !sponsoredPeers.contains(sponsoredPeer)) return;
         boolean sent = false;
         for (byte[] r : seenSponsoredPeers) {
             if (Arrays.equals(r, sponsoredPeer.random_id)) {
@@ -2578,7 +2583,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void clickedSponsoredPeer(TLRPC.TL_sponsoredPeer sponsoredPeer) {
-        if (sponsoredPeer == null) return;
+        if (sponsoredPeer == null || MessagesController.getInstance(currentAccount).isSponsoredDisabled() || !sponsoredPeers.contains(sponsoredPeer)) return;
         TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
         req.random_id = sponsoredPeer.random_id;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);

@@ -2852,6 +2852,69 @@ public class MessagesStorage extends BaseController {
         });
     }
 
+    /** Storage-only topic RPC scopes, capped at the accepted send's inbox snapshot. */
+    public void loadTopics(long dialogId, int maxId, Consumer<LongSparseIntArray> callback) {
+        storageQueue.postRunnable(() -> {
+            LongSparseIntArray topics = getTopicsReadIdsInternal(dialogId, maxId);
+            // readSavedHistory needs the same cached peer access hashes as loadTopics.
+            if (isMonoForum(dialogId)) {
+                ArrayList<Long> userIds = new ArrayList<>();
+                ArrayList<Long> chatIds = new ArrayList<>();
+                for (int i = 0; i < topics.size(); i++) {
+                    long peerId = topics.keyAt(i);
+                    if (peerId > 0) {
+                        userIds.add(peerId);
+                    } else {
+                        chatIds.add(-peerId);
+                    }
+                }
+                ArrayList<TLRPC.User> users = new ArrayList<>();
+                ArrayList<TLRPC.Chat> chats = new ArrayList<>();
+                try {
+                    if (!userIds.isEmpty()) {
+                        getUsersInternal(userIds, users);
+                    }
+                    if (!chatIds.isEmpty()) {
+                        getChatsInternal(TextUtils.join(",", chatIds), chats);
+                    }
+                } catch (Exception e) {
+                    checkSQLException(e);
+                }
+                AndroidUtilities.runOnUIThread(() -> {
+                    getMessagesController().putUsers(users, true);
+                    getMessagesController().putChats(chats, true);
+                    callback.accept(topics);
+                });
+            } else {
+                callback.accept(topics);
+            }
+        });
+    }
+
+    private LongSparseIntArray getTopicsReadIdsInternal(long dialogId, int maxId) {
+        LongSparseIntArray result = new LongSparseIntArray();
+        SQLiteCursor cursor = null;
+        try {
+            cursor = database.queryFinalized(String.format(Locale.US,
+                    "SELECT topic_id FROM topics WHERE did = %d AND top_message > 0 UNION SELECT topic_id FROM messages_topics WHERE uid = %d AND mid > 0 AND mid <= %d",
+                    dialogId, dialogId, maxId));
+            while (cursor.next()) {
+                long topicId = cursor.longValue(0);
+                // A topic created after the snapshot is not part of an ordinary forum read.
+                if (maxId > 0 && topicId != 0 && (isMonoForum(dialogId) || topicId <= maxId)) {
+                    result.put(topicId, maxId);
+                }
+            }
+        } catch (Exception e) {
+            checkSQLException(e);
+        } finally {
+            if (cursor != null) {
+                cursor.dispose();
+            }
+        }
+        return result;
+    }
+
     public void loadGroupedMessagesForTopicUpdates(ArrayList<TopicsController.TopicUpdate> topics) {
         if (topics == null) {
             return;
@@ -9227,6 +9290,10 @@ public class MessagesStorage extends BaseController {
 
 
     public void processPendingRead(long dialogId, int maxPositiveId, int maxNegativeId, int scheduledCount) {
+        processPendingRead(dialogId, maxPositiveId, maxNegativeId, scheduledCount, false);
+    }
+
+    public void processPendingRead(long dialogId, int maxPositiveId, int maxNegativeId, int scheduledCount, boolean readOnSend) {
         int maxDate = lastSavedDate;
         storageQueue.postRunnable(() -> {
             SQLiteCursor cursor = null;
@@ -9277,12 +9344,14 @@ public class MessagesStorage extends BaseController {
                     state.step();
                     state.dispose();
 
-                    state = database.executeFast("DELETE FROM unread_push_messages WHERE uid = ? AND date <= ?");
-                    state.requery();
-                    state.bindLong(1, dialogId);
-                    state.bindInteger(2, maxDate);
-                    state.step();
-                    state.dispose();
+                    if (!readOnSend) {
+                        state = database.executeFast("DELETE FROM unread_push_messages WHERE uid = ? AND date <= ?");
+                        state.requery();
+                        state.bindLong(1, dialogId);
+                        state.bindInteger(2, maxDate);
+                        state.step();
+                        state.dispose();
+                    }
                     state = null;
                 } else {
                     currentMaxId = maxNegativeId;
@@ -9319,7 +9388,12 @@ public class MessagesStorage extends BaseController {
 
                 database.commitTransaction();
 
-                if (isForum(dialogId, FORUM_TYPE_DIRECT | FORUM_TYPE_CHAT_TABS | FORUM_TYPE_BOT)) {
+                if (readOnSend && isForum(dialogId, FORUM_TYPE_CHAT | FORUM_TYPE_DIRECT | FORUM_TYPE_CHAT_TABS | FORUM_TYPE_BOT)) {
+                    LongSparseIntArray topicIds = getTopicsReadIdsInternal(dialogId, maxPositiveId);
+                    for (int i = 0; i < topicIds.size(); i++) {
+                        updateRepliesMaxReadIdInternal(dialogId, topicIds.keyAt(i), topicIds.valueAt(i), -1, true);
+                    }
+                } else if (isForum(dialogId, FORUM_TYPE_DIRECT | FORUM_TYPE_CHAT_TABS | FORUM_TYPE_BOT)) {
                     updateTopicsWithReadFromAllInternal(dialogId, oldMaxId, currentMaxId);
                 }
 
@@ -12860,6 +12934,10 @@ public class MessagesStorage extends BaseController {
     }
 
     private void updateRepliesMaxReadIdInternal(final long dialogId, long mid, int readMaxId, int unreadCount) {
+        updateRepliesMaxReadIdInternal(dialogId, mid, readMaxId, unreadCount, false);
+    }
+
+    private void updateRepliesMaxReadIdInternal(final long dialogId, long mid, int readMaxId, int unreadCount, boolean readOnSend) {
         SQLitePreparedStatement state = null;
         SQLiteCursor cursor = null;
         try {
@@ -12892,20 +12970,39 @@ public class MessagesStorage extends BaseController {
                 state = null;
             }
 
-            cursor = database.queryFinalized(String.format(Locale.US, "SELECT max_read_id FROM topics WHERE did = %d AND topic_id = %d", dialogId, mid));
             boolean updateTopic = false;
-            if (cursor.next()) {
-                int currentMaxId = cursor.intValue(0);
-                if (readMaxId >= currentMaxId) {
-                    updateTopic = true;
+            if (readOnSend) {
+                // Topic counts can include server history missing from messages_topics.
+                // On a strict advance, subtract only cached unread rows newly covered by
+                // this boundary. Zero is authoritative only when the topic top is covered.
+                // SQLite evaluates all SET expressions against the old max_read_id.
+                database.executeFast(String.format(Locale.US,
+                        "UPDATE topics SET unread_count = CASE WHEN top_message <= %d THEN 0 ELSE MAX(0, unread_count - (SELECT COUNT(mid) FROM messages_topics" + unreadTopicsIndexedBy + " WHERE uid = %d AND topic_id = %d AND mid > topics.max_read_id AND mid <= %d AND read_state IN(0, 2) AND out = 0)) END, " +
+                        "unread_mentions = CASE WHEN top_message <= %d THEN 0 ELSE MAX(0, unread_mentions - (SELECT COUNT(mid) FROM messages_topics WHERE uid = %d AND topic_id = %d AND mid > topics.max_read_id AND mid <= %d AND read_state IN(0, 1) AND out = 0 AND mention = 1)) END, " +
+                        "max_read_id = %d WHERE did = %d AND topic_id = %d AND max_read_id < %d",
+                        readMaxId, dialogId, mid, readMaxId,
+                        readMaxId, dialogId, mid, readMaxId,
+                        readMaxId, dialogId, mid, readMaxId)).stepThis().dispose();
+            } else {
+                cursor = database.queryFinalized(String.format(Locale.US, "SELECT max_read_id FROM topics WHERE did = %d AND topic_id = %d", dialogId, mid));
+                if (cursor.next()) {
+                    int currentMaxId = cursor.intValue(0);
+                    if (readMaxId >= currentMaxId) {
+                        updateTopic = true;
+                    }
                 }
+                cursor.dispose();
+                cursor = null;
             }
-            cursor.dispose();
-            cursor = null;
 
             database.executeFast(String.format(Locale.US, "UPDATE messages_topics" + unreadTopicsIndexedBy + " SET read_state = read_state | 1 WHERE uid = %d AND topic_id = %d AND mid <= %d AND read_state IN(0, 2) AND out = 0", dialogId, mid, readMaxId)).stepThis().dispose();
             //mark mentions as read
             database.executeFast(String.format(Locale.US, "UPDATE messages_topics SET read_state = read_state | 2 WHERE uid = %d AND topic_id = %d AND mid <= %d AND read_state IN(0, 1) AND out = 0", dialogId, mid, readMaxId)).stepThis().dispose();
+
+            if (readOnSend) {
+                // Preserve unknown history counts and avoid absolute UI/badge callbacks.
+                return;
+            }
 
             int unreadMentionsCount = -1;
             if (unreadCount < 0) {
@@ -12956,11 +13053,13 @@ public class MessagesStorage extends BaseController {
 
                 int finalUnreadCount = unreadCount;
                 int finalUnreadMentionsCount = unreadMentionsCount;
-                AndroidUtilities.runOnUIThread(() -> {
-                    getMessagesController().getTopicsController().updateMaxReadId(-dialogId, mid, readMaxId, finalUnreadCount, finalUnreadMentionsCount);
-                });
+                if (!readOnSend) {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        getMessagesController().getTopicsController().updateMaxReadId(-dialogId, mid, readMaxId, finalUnreadCount, finalUnreadMentionsCount);
+                    });
 
-                resetForumBadgeIfNeed(dialogId);
+                    resetForumBadgeIfNeed(dialogId);
+                }
             }
         } catch (Exception e) {
             checkSQLException(e);

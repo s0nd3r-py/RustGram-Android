@@ -18,6 +18,8 @@ import org.telegram.tgnet.tl.TL_feed;
 
 import java.util.ArrayList;
 
+import me.s0nd3r.rustgram.features.RustChatEffectsConfig;
+
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.donates.adsgram.AdsGramCell;
 import uz.unnarsx.cherrygram.donates.adsgram.AdsGramResponse;
@@ -110,6 +112,24 @@ public class NewsAds {
         public int firstAfterPosts = 1, postsBetween = DEFAULT_POSTS_BETWEEN;
         private boolean loading, exhausted, spacingSet;
         private int requestId = -1;
+        private long requestGeneration;
+        private long premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
+
+        public void clearAds() {
+            requestGeneration++;
+            premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
+            if (requestId >= 0) ConnectionsManager.getInstance(account).cancelRequest(requestId, true);
+            requestId = -1;
+            loading = exhausted = spacingSet = adsGramNoFill = false;
+            adsGram = null;
+            pending.clear();
+            placed.clear();
+        }
+
+        private boolean accepts(long generation) {
+            return !RustChatEffectsConfig.localPremium() && generation == requestGeneration
+                && premiumGeneration == MessagesController.getLocalPremiumAdsGeneration();
+        }
 
         public Queue(int account, boolean forYou) {
             this.account = account;
@@ -126,13 +146,17 @@ public class NewsAds {
 
         /** Asks for more ads, unless some wait, a request runs or the server had none this session. */
         public void load(int classGuid, Runnable onLoaded) {
+            if (premiumGeneration != MessagesController.getLocalPremiumAdsGeneration()) clearAds();
+            if (RustChatEffectsConfig.localPremium()) return;
             if (loading || exhausted || !pending.isEmpty()) return;
             loading = true;
-            if (cgLoad(classGuid, onLoaded)) return;
+            final long generation = ++requestGeneration;
+            if (cgLoad(classGuid, onLoaded, generation)) return;
             TL_feed.TL_feed_getSponsoredMessages req = new TL_feed.TL_feed_getSponsoredMessages();
             req.for_you = forYou;
             ConnectionsManager connections = ConnectionsManager.getInstance(account);
             requestId = connections.sendRequestTyped(req, AndroidUtilities::runOnUIThread, (res, error) -> {
+                if (!accepts(generation)) return;
                 requestId = -1;
                 loading = false;
                 if (!(res instanceof TLRPC.TL_messages_sponsoredMessages) || res.messages.isEmpty()) {
@@ -169,7 +193,7 @@ public class NewsAds {
         }
 
         public void markViewed(Ad ad) {
-            if (ad == null || ad.viewed) return;
+            if (!accepts(requestGeneration) || ad == null || ad.viewed || !placed.contains(ad)) return;
             if (cgMarkViewed(ad)) return;
             ad.viewed = true;
             TLRPC.TL_messages_viewSponsoredMessage req = new TLRPC.TL_messages_viewSponsoredMessage();
@@ -178,7 +202,7 @@ public class NewsAds {
         }
 
         public void markClicked(Ad ad, boolean media) {
-            if (ad == null || ad.banner != null) return;
+            if (!accepts(requestGeneration) || ad == null || ad.banner != null || !placed.contains(ad)) return;
             TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
             req.random_id = ad.message.random_id;
             req.media = media;
@@ -188,10 +212,12 @@ public class NewsAds {
         private Boolean adsGram;
         private boolean adsGramNoFill;
 
-        private boolean cgLoad(int classGuid, Runnable onLoaded) {
+        private boolean cgLoad(int classGuid, Runnable onLoaded, long generation) {
+            if (!accepts(generation)) return true;
             if (adsGram == null) adsGram = NewsAdsGram.isEnabled();
             if (adsGram && !adsGramNoFill) {
                 NewsAdsGram.load(account, banner -> {
+                    if (!accepts(generation)) return;
                     loading = false;
                     if (banner == null) {
                         adsGramNoFill = true;
@@ -205,6 +231,7 @@ public class NewsAds {
                     Ad ad = new Ad(NewsAdsGram.toSponsoredMessage(banner));
                     ad.banner = banner;
                     pending.add(ad);
+                    AdsGramCell.openTracking(banner.getTracking("render"));
                     if (onLoaded != null) onLoaded.run();
                 });
                 return true;

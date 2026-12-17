@@ -38,6 +38,8 @@ internal fun MaterialDestinationBar(entries: List<Destination>, selected: Int, b
     Surface(Modifier.fillMaxSize(), color = surface,
         shape = RoundedCornerShape(MaterialExpressiveTokens.LARGE_INCREASED.dp)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            // The native slots start at MAIN_TABS_MARGIN + 4 dp; the overlay
+            // already consumed MAIN_TABS_MARGIN. These 4 dp align drawing and hit targets.
             Row(Modifier.fillMaxSize().padding(horizontal = 4.dp).selectableGroup()) {
                 entries.forEachIndexed { index, entry ->
                     val active = selected == index

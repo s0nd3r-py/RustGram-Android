@@ -35,6 +35,7 @@ import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.SettingsActivity;
+import org.telegram.ui.ThemeActivity;
 
 import java.util.ArrayList;
 import java.util.Set;
@@ -42,7 +43,6 @@ import java.util.Set;
 import kotlin.Pair;
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper;
 import me.s0nd3r.rustgram.core.RustEmojiManager;
-import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustMotionBlurController;
 import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
@@ -75,9 +75,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int glareEffectsSectionRow = 11;
     private final int glareEffectsStyleRow = 12;
     private final int appIconRow = 13;
-    private final int uiStyleRow = 14;
-    private final int colorSchemeRow = 15;
-    private final int customFontRow = 16;
+    private final int appearanceRow = 14;
     private final int emojiPackRow = 17;
     private final int avatarShapeRow = 18;
     private final int motionBlurTypeRow = 19;
@@ -126,14 +124,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
-        items.add(UItem.asButton(uiStyleRow, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
-                .slug("uiStyle")
-        );
-        items.add(UItem.asButton(colorSchemeRow, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
-                .slug("colorScheme")
-        );
-        items.add(UItem.asButton(customFontRow, getString(R.string.RG_CustomFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
-                .slug("customFont")
+        items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
+                .slug("appearance")
         );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
@@ -416,12 +408,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createTabs(this);
         } else if (item.id == messagesAndProfilesRow) {
             CherrygramPreferencesNavigator.INSTANCE.createMessagesAndProfiles(this);
-        } else if (item.id == uiStyleRow) {
-            RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
-        } else if (item.id == colorSchemeRow) {
-            RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
-        } else if (item.id == customFontRow) {
-            showCustomFontDialog(view);
+        } else if (item.id == appearanceRow) {
+            presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC));
         } else if (item.id == emojiPackRow) {
             RustEmojiManager.selectOrInstallPack(this, view, () -> updateRows(true));
         } else if (item.id == avatarShapeRow) {
@@ -523,38 +511,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             syncClawdPetState();
             updateRows(true);
         });
-    }
-
-    private void showCustomFontDialog(View view) {
-        if (getContext() == null) return;
-        int cur = CherrygramAppearanceConfig.INSTANCE.getCustomFont();
-        org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext(), getResourceProvider());
-        builder.setTitle(getString(R.string.RG_CustomFont));
-        android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
-        list.setOrientation(android.widget.LinearLayout.VERTICAL);
-        builder.setView(list);
-        for (int i = RustFontController.FONT_DEFAULT; i <= RustFontController.FONT_GOOGLE_SANS; i++) {
-            final int fontId = i;
-            org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
-            cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
-            cell.setCheckColor(
-                    Theme.getColor(Theme.key_dialogRadioBackground, getResourceProvider()),
-                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked, getResourceProvider())
-            );
-            cell.setTextTypeface(RustFontController.getPreviewTypeface(fontId));
-            cell.setTextAndValue(RustFontController.getFontTitle(fontId), cur == fontId);
-            cell.setOnClickListener(v -> {
-                builder.getDismissRunnable().run();
-                RustFontController.applyCustomFont(fontId);
-                SettingsHelper.updateButtonValue(view, RustFontController.getFontTitle(fontId));
-                Theme.applyCommonTheme();
-                getParentLayout().rebuildAllFragmentViews(false, false);
-                updateRows(true);
-            });
-            list.addView(cell);
-        }
-        builder.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(builder.create());
     }
 
     private void showAvatarShapeDialog(View view) {

@@ -32,6 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.basic.Card as MiCard
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text as MiText
 
 private val scenarios = listOf("Chats", "Conversation", "Profile", "Contacts", "Search", "Settings")
 private val tabs = listOf(Destination("Chats", DestinationChatIcon),
@@ -52,6 +55,8 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
     var origin by rememberSaveable { mutableIntStateOf(0) }
     var draft by rememberSaveable { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var miuixPreset by rememberSaveable { mutableStateOf("") }
+    var materialPreset by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     fun navigate(next: Int) {
         focus.clearFocus()
@@ -61,8 +66,13 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
     BackHandler(screen != 0) { navigate(origin) }
     systemBars(dark)
     val context = LocalContext.current
-    val colors = remember(context, dark, dynamic) { materialColors(context, dark, dynamic) }
-    DesignTheme(style, dark, colors) {
+    val preset = if (style == 1) miuixPreset else materialPreset
+    val roles = remember(style, preset, dark) { StylePalettes.find(style, preset)?.colors(dark) }
+    val colors = remember(context, dark, dynamic, roles) {
+        if (style == 3 && roles != null) materialPalette(roles, dark) else materialColors(context, dark, dynamic)
+    }
+    val miuix = remember(roles, dark) { if (style == 1 && roles != null) miuixPalette(roles, dark) else null }
+    DesignTheme(style, dark, colors, miuix = miuix) {
         val p = if (style == 1) with(MiuixTheme.colorScheme) {
             Palette(surface, surfaceContainer, onSurfaceContainer, onSurfaceSecondary.readableOn(surfaceContainer),
                 primary, onPrimary, lerp(surfaceContainer, primary, .18f))
@@ -72,7 +82,9 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
         val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Column(Modifier.fillMaxSize().background(p.page).safeDrawingPadding().imePadding()) {
             if (!capture && !keyboard) {
-                PreviewControls(p, style, dynamic, dark, screen, ::navigate, { dark = !dark }) {
+                PreviewControls(p, style, dynamic, dark, screen, preset, ::navigate, { dark = !dark }, {
+                    if (style == 1) miuixPreset = it else materialPreset = it
+                }) {
                     style = if (it == 2) 1 else 3
                     dynamic = it == 1
                 }
@@ -109,7 +121,7 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
             }
             val tab = tabScreens.indexOf(screen)
             if (tab >= 0 && !keyboard) {
-                if (style == 1) Box(Modifier.fillMaxWidth().height(72.dp)) {
+                if (style == 1) Box(Modifier.fillMaxWidth().height(MiuixTokens.NAVIGATION_HOST.dp)) {
                     MiuixDestinationBar(tabs, tab, mapOf(0 to "5"), { navigate(tabScreens[it]) }, {})
                 } else Box(Modifier.fillMaxWidth().height(72.dp).padding(6.dp)) {
                     MaterialDestinationBar(tabs, tab, mapOf(0 to "5"), emptyList(), true) { navigate(tabScreens[it]) }
@@ -121,15 +133,16 @@ fun StylePreviewContent(initialStyle: Int, initialDark: Boolean, initialScreen: 
 
 @Composable
 private fun PreviewControls(p: Palette, style: Int, dynamic: Boolean, dark: Boolean, screen: Int,
-                            navigate: (Int) -> Unit, toggle: () -> Unit, choose: (Int) -> Unit) {
+                             preset: String, navigate: (Int) -> Unit, toggle: () -> Unit,
+                             palette: (String) -> Unit, choose: (Int) -> Unit) {
     var menu by remember { mutableIntStateOf(0) }
     val theme = if (style == 1) 2 else if (dynamic) 1 else 0
     Row(Modifier.fillMaxWidth().background(p.card).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         listOf(listOf("Material Mint", "Material Auto", "MIUIX")[theme], if (dark) "Dark" else "Light",
-            scenarios[screen]).forEachIndexed { i, label ->
+            scenarios[screen], StylePalettes.find(style, preset)?.name ?: "Auto colors").forEachIndexed { i, label ->
             Row(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable(role = Role.Button,
-                onClickLabel = listOf("Choose style", "Switch appearance", "Choose screen")[i]) {
+                onClickLabel = listOf("Choose style", "Switch appearance", "Choose screen", "Choose colors")[i]) {
                 if (i == 1) toggle() else menu = i + 1
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, color = p.accent.readableOn(p.card), fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -138,6 +151,15 @@ private fun PreviewControls(p: Palette, style: Int, dynamic: Boolean, dark: Bool
         }
     }
     if (menu != 0) {
+        if (menu == 4) {
+            val presets = StylePalettes.forStyle(style)
+            Choices(style, false, "Colors", "Cancel", listOf("Auto") + presets.map { it.name }, null,
+                presets.indexOfFirst { it.id == preset } + 1, { menu = 0 }, "Search") {
+                palette(if (it == 0) "" else presets[it - 1].id)
+                menu = 0
+            }
+            return
+        }
         val styles = menu == 1
         val labels = if (Build.VERSION.SDK_INT >= 31) listOf("Material Mint", "Material Auto · Dynamic Color", "MIUIX")
             else listOf("Material Mint", "MIUIX")
@@ -185,8 +207,8 @@ private fun Directory(p: Palette, style: Int, screen: Int, compose: () -> Unit, 
             if (screen != 0) Box(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 StyleSearch(style, query, if (contacts) "Find a contact" else "Search messages") { query = it }
             }
-            LazyColumn(Modifier.padding(horizontal = if (style == 1) 12.dp else 0.dp)
-                .clip(RoundedCornerShape(if (style == 1) 22.dp else 0.dp)),
+            LazyColumn(Modifier.padding(horizontal = if (style == 1) MiuixTokens.GUTTER.dp else 0.dp)
+                .clip(RoundedCornerShape(if (style == 1) MiuixTokens.CARD.dp else 0.dp)),
                 contentPadding = PaddingValues(bottom = 88.dp)) {
                 if (matches.isEmpty()) item { Text("No results", Modifier.padding(22.dp), color = p.muted) }
                 items(if (contacts) matches.sortedBy { people[it].name } else matches, key = { it }) { index ->
@@ -279,8 +301,7 @@ private fun Preferences(p: Palette, style: Int, screen: Int, profile: () -> Unit
     var selected by rememberSaveable { mutableIntStateOf(1) }
     var enabled by rememberSaveable { mutableStateOf(true) }
     var previews by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)
-        .background(p.card, RoundedCornerShape(22.dp)).padding(vertical = 10.dp)) {
+    val content: @Composable ColumnScope.() -> Unit = {
         Row(Modifier.fillMaxWidth().clickable(enabled = screen == 5, onClick = profile).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Avatar(p, 7)
@@ -297,6 +318,19 @@ private fun Preferences(p: Palette, style: Int, screen: Int, profile: () -> Unit
             PreferenceToggle(style, "Notifications", null, enabled, true) { enabled = it }
             PreferenceToggle(style, "Message previews", "Include message text on the lock screen", previews, enabled) { previews = it }
             PreferenceToggle(style, "Vibration", "Unavailable on this device", false, false) {}
+        }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+        if (style == 1) {
+            SmallTitle(if (screen == 2) "Privacy" else "General")
+            MiCard(Modifier.fillMaxWidth().padding(horizontal = MiuixTokens.GUTTER.dp), content = content)
+        } else {
+            Text(if (screen == 2) "Privacy" else "General", Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleSmall, color = p.accent)
+            Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp), color = p.card,
+                shape = RoundedCornerShape(MaterialExpressiveTokens.GROUP_EDGE.dp)) {
+                Column(content = content)
+            }
         }
     }
 }

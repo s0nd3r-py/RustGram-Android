@@ -1675,6 +1675,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         public TopView(Context context) {
             super(context);
             setWillNotDraw(false);
+            rustBannerMaskPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
         }
 
         @Override
@@ -1703,6 +1704,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         private final Paint rustBannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rustScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rustBannerMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rustBannerRect = new RectF();
         private android.graphics.LinearGradient rustGradShader, rustTopScrimShader, rustBottomFadeShader;
         private int rustCachedW, rustCachedH, rustCachedBgColor, rustCachedC1, rustCachedC2;
@@ -1897,8 +1899,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (hasMedia || (!hasColorById && !hasEmoji)) {
                         final int w = Math.max(1, getMeasuredWidth());
                         final int bannerH = Math.max(1, y1);
-                        // The header continues under the actions. Fade to its actual color,
-                        // rather than the list background, which leaves a rectangular seam.
+                        // Fade the banner away to reveal the profile backdrop already drawn
+                        // below it, including its selected colours and transition progress.
                         final int background = currentColor;
                         final float fadeStart = bannerH * 0.20f;
                         final float fadeEnd = bannerH * 0.62f;
@@ -1911,11 +1913,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0,
                                     Math.max(1, AndroidUtilities.statusBarHeight + dp(64)),
                                     0x50000000, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+                            // DST_OUT uses only alpha; these mask colours never tint the profile.
                             rustBottomFadeShader = new android.graphics.LinearGradient(0, fadeStart, 0, fadeEnd,
-                                    new int[]{ColorUtils.setAlphaComponent(background, 0),
-                                            ColorUtils.setAlphaComponent(background, 64),
-                                            ColorUtils.setAlphaComponent(background, 200), background},
+                                    new int[]{Color.TRANSPARENT, 0x40000000, 0xC8000000, Color.BLACK},
                                     new float[]{0f, 0.42f, 0.80f, 1f}, Shader.TileMode.CLAMP);
+                            rustBannerMaskPaint.setShader(rustBottomFadeShader);
                             rustCachedW = w;
                             rustCachedH = bannerH;
                             rustCachedBgColor = background;
@@ -1928,13 +1930,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             rustBannerPlayback.setVisible(rustBannerActive && alpha > 0.01f);
                         }
                         if (alpha > 0.01f) {
-                            canvas.save();
-                            canvas.clipRect(0, 0, w, bannerH);
-                            rustBannerPaint.setShader(hasMedia ? null : rustGradShader);
-                            rustBannerPaint.setColor(background);
-                            rustBannerPaint.setAlpha((int) (255 * alpha));
-                            canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
-                            rustBannerPaint.setShader(null);
+                            // Only the visible part needs an offscreen layer. Masking must
+                            // never erase the backdrop or the glass capture beneath it.
+                            canvas.saveLayerAlpha(0, 0, w, fadeEnd, Math.round(255 * alpha));
+                            canvas.clipRect(0, 0, w, fadeEnd);
+                            rustBannerPaint.setAlpha(255);
+                            if (!hasMedia) {
+                                rustBannerPaint.setShader(rustGradShader);
+                                canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
+                                rustBannerPaint.setShader(null);
+                            }
                             if (hasMedia) {
                                 android.graphics.Bitmap bitmap = rustBannerBitmap;
                                 if (hasGif && rustBannerMovieCanvas != null) {
@@ -1961,7 +1966,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 if (hasVideo) {
                                     rustBannerVideoDrawable.setBounds(Math.round(rustBannerRect.left), Math.round(rustBannerRect.top),
                                             Math.round(rustBannerRect.right), Math.round(rustBannerRect.bottom));
-                                    rustBannerVideoDrawable.setAlpha((int) (255 * alpha));
+                                    rustBannerVideoDrawable.setAlpha(255);
                                     rustBannerVideoDrawable.draw(canvas);
                                     rustBannerVideoDrawable.setAlpha(255);
                                 } else {
@@ -1972,15 +1977,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 // A neutral scrim keeps white names legible over bright photos.
                                 rustScrimPaint.setShader(null);
                                 rustScrimPaint.setColor(0x28000000);
-                                rustScrimPaint.setAlpha((int) (40 * alpha));
+                                rustScrimPaint.setAlpha(40);
                                 canvas.drawRect(0, 0, w, bannerH, rustScrimPaint);
-                                rustScrimPaint.setAlpha((int) (255 * alpha));
+                                rustScrimPaint.setAlpha(255);
                                 rustScrimPaint.setShader(rustTopScrimShader);
                                 canvas.drawRect(0, 0, w, AndroidUtilities.statusBarHeight + dp(64), rustScrimPaint);
                             }
-                            rustScrimPaint.setAlpha((int) (255 * alpha));
-                            rustScrimPaint.setShader(rustBottomFadeShader);
-                            canvas.drawRect(0, fadeStart, w, bannerH, rustScrimPaint);
+                            canvas.drawRect(0, fadeStart, w, fadeEnd, rustBannerMaskPaint);
                             rustScrimPaint.setShader(null);
                             rustScrimPaint.setAlpha(255);
                             rustBannerPaint.setAlpha(255);
@@ -4890,7 +4893,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         // surface / surfaceContainer through the standard gray and white theme keys.
         InterfaceStyle.observe(listView, () -> {
             if (!InterfaceStyle.isMaterial() && peerResourcesProvider.profileCanvas == null) return;
-            peerResourcesProvider.profileCanvas = InterfaceStyle.isMaterial()
+            peerResourcesProvider.profileCanvas = InterfaceStyle.isMaterial() && !InterfaceStyle.hasCustomColors()
                     ? ProfileSurface.materialContainer() : null;
             int canvasColor = getThemedColor(Theme.key_windowBackgroundGray);
             listView.setBackgroundColor(canvasColor);
@@ -6352,7 +6355,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             public void setTextColor(int color) {
                 onlineTextColor = color;
                 // on the coloured background light, as the name: the peer's colours of the old header aren't seen on it
-                final float light = contentLight * getBackdropProgress();
+                float light = contentLight * getBackdropProgress();
+                if (CherrygramAppearanceConfig.INSTANCE.getProfileDesign() == CherrygramAppearanceConfig.PROFILE_DESIGN_CHERRYGRAM
+                        && topView != null && topView.hasColorById) {
+                    // This design colours the header without creating a full-screen backdrop.
+                    final int middle = ColorUtils.blendARGB(topView.color1, topView.color2, 0.5f);
+                    if (AndroidUtilities.computePerceivedBrightness(middle) < 0.78f) {
+                        light = 1f;
+                    }
+                }
                 if (light > 0f) {
                     color = ColorUtils.blendARGB(color, isOnline[0] ? 0xFFFFFFFF : 0xCCFFFFFF, light);
                 }
@@ -14368,6 +14379,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     @Override
+    public int getNavigationBarColor() {
+        if (!peerResourcesProvider.isTinting()) {
+            return super.getNavigationBarColor();
+        }
+        // Match the surface used by drawNavigationBarProtection, including sheets above it.
+        int color = getThemedColor(Theme.key_windowBackgroundWhite);
+        if (sheetsStack != null) {
+            for (int i = 0; i < sheetsStack.size(); ++i) {
+                AttachedSheet sheet = sheetsStack.get(i);
+                if (sheet.attachedToParent()) {
+                    color = sheet.getNavigationBarColor(color);
+                }
+            }
+        }
+        return color;
+    }
+
+    @Override
     public Drawable getThemedDrawable(String drawableKey) {
         Drawable drawable = resourcesProvider != null ? resourcesProvider.getDrawable(drawableKey) : null;
         return drawable != null ? drawable : super.getThemedDrawable(drawableKey);
@@ -17529,6 +17558,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (giftsView != null) giftsView.setRenderingPaused(false);
         writeButtonSetBackground();
         fullyVisible = true;
+        updateProfileNavigationBarColor();
         createBirthdayEffect();
         // a main tab that appears without a transition (animations off, or a tab switch done in one frame)
         // never gets onTransitionAnimationEnd, so the header is left without its pull-down padding
@@ -19661,6 +19691,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } else {
                 rebindRows.run();
             }
+        }
+        updateProfileNavigationBarColor();
+    }
+
+    private Integer lastProfileNavigationBarColor;
+
+    private void updateProfileNavigationBarColor() {
+        if (!fullyVisible || !isLastFragment() || fragmentView == null || !fragmentView.isShown()) {
+            return;
+        }
+        final int color = getNavigationBarColor();
+        if (lastProfileNavigationBarColor == null || lastProfileNavigationBarColor != color) {
+            lastProfileNavigationBarColor = color;
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needCheckSystemBarColors, true);
         }
     }
 

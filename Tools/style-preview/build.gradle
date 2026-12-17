@@ -13,7 +13,7 @@ kotlin {
 def sharedSource = layout.buildDirectory.dir('generated/styleKit')
 def copyStyleKit = tasks.register('copyStyleKit', Sync) {
     from('../../TMessagesProj/src/main/java/me/s0nd3r/rustgram/design') {
-        include 'StyleKit.kt', 'MaterialExpressiveTokens.kt', 'DestinationBar.kt',
+        include 'StyleKit.kt', 'MiuixTokens.kt', 'MaterialExpressiveTokens.kt', 'DestinationBar.kt',
             'ComposePalettes.kt', 'StylePalettes.java', 'MaterialTones.java'
     }
     into sharedSource

@@ -41,9 +41,7 @@ import org.telegram.ui.ActionBar.SimpleActionBarMenu
 import org.telegram.ui.ActionBar.Theme
 import top.yukonga.miuix.kmp.basic.Icon as MiIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiIconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 
@@ -149,18 +147,16 @@ private fun PreferenceBar(title: String, backLabel: String, onBack: () -> Unit) 
     InterfaceStyle.revision
     val arrow = Icons.AutoMirrored.Filled.ArrowBack
     if (InterfaceStyle.isMiuix()) {
-        // Miuix 0.8.7 still applies systemBars.top internally. The native header already
-        // reserved it. Pin the small title from frame one, before largeTitle is measured.
-        val state = rememberTopAppBarState(initialHeightOffset = -10000f)
-        TopAppBar(
+        // This fixed native header uses the library's actual small bar. Expanded
+        // titles belong to a scroll-connected Scaffold, not a collapsed fake title.
+        // 0.8.7 always applies systemBars.top; the native host already reserved it.
+        SmallTopAppBar(
             title = title,
-            largeTitle = "",
             modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.systemBars),
             defaultWindowInsetsPadding = false,
             horizontalPadding = 8.dp,
-            scrollBehavior = MiuixScrollBehavior(state, canScroll = { false }),
             navigationIcon = {
-                MiIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp).size(48.dp)) {
+                MiIconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp).size(MiuixTokens.TOUCH.dp)) {
                     MiIcon(arrow, backLabel, tint = MiuixTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
             }

@@ -2817,6 +2817,13 @@ public class ChatActivity extends BaseFragment implements
     private boolean newsPreviewNeedScroll;
     private int newsAnchorMessageId;
     private int newsAnchorTop = Integer.MIN_VALUE;
+    // Incoming rows must not move the message being held/selected. Resolve its position after insertion.
+    private int interactionAnchorMessageId;
+    private long interactionAnchorDialogId;
+    private int interactionAnchorTop = Integer.MIN_VALUE;
+    private boolean interactionAnchorPending;
+    private ActionBarPopupWindow interactionAnchorPopupWindow;
+    private MessageObject interactionAnchorPopupMessage;
     // The post opened from News: a reply it has but not loaded yet shows as "Loading..." (as the reply bot's do) instead
     // of the post moving down when the reply arrives. Kept after the anchor is released, so the header never drops.
     private int newsReplyMessageId;
@@ -3562,6 +3569,9 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        interactionAnchorPopupWindow = null;
+        interactionAnchorPopupMessage = null;
+        releaseInteractionAnchor();
         AndroidUtilities.cancelRunOnUIThread(addToChatsOfferEnd); // [NEWS-ADD-CHATS]
         if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
         TranscribeButton.stopLocal(dialog_id); // [DICTATION] on-device transcriptions of this chat's voice messages
@@ -7200,6 +7210,19 @@ public class ChatActivity extends BaseFragment implements
         chatLayoutManager = new GridLayoutManagerFixed(context, 1000, LinearLayoutManager.VERTICAL, !reversed) {
 
             boolean computingScroll;
+            private boolean fixGaps = true;
+
+            @Override
+            public void setNeedFixGap(boolean value) {
+                fixGaps = value;
+                super.setNeedFixGap(value);
+            }
+
+            @Override
+            public void scrollToPosition(int position) {
+                releaseInteractionAnchor();
+                super.scrollToPosition(position);
+            }
 
             @Override
             public int getStartForFixGap() {
@@ -7257,6 +7280,7 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public void scrollToPositionWithOffset(int position, int offset, boolean bottom) {
+                releaseInteractionAnchor();
                 if (!bottom) {
                     offset = (int) (offset - getPaddingTop() + chatListViewPaddingTop);
                 }
@@ -7270,6 +7294,7 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public void smoothScrollToPosition(RecyclerView recyclerView, RecyclerView.State state, int position) {
+                releaseInteractionAnchor();
                 scrollByTouch = false;
                 LinearSmoothScrollerCustom linearSmoothScroller = new LinearSmoothScrollerCustom(recyclerView.getContext(), LinearSmoothScrollerCustom.POSITION_MIDDLE);
                 linearSmoothScroller.setTargetPosition(position);
@@ -7315,16 +7340,27 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public void onLayoutChildren(RecyclerView.Recycler recycler, RecyclerView.State state) {
-                applyNewsAnchorToLayout(this);
-                if (BuildVars.DEBUG_PRIVATE_VERSION) {
-                    super.onLayoutChildren(recycler, state);
+                final boolean interactionAnchored = applyInteractionAnchorToLayout(this);
+                if (interactionAnchored) {
+                    // Gap correction would bottom-align a short history and move the selected row again.
+                    super.setNeedFixGap(false);
                 } else {
-                    try {
+                    applyNewsAnchorToLayout(this);
+                }
+                try {
+                    if (BuildVars.DEBUG_PRIVATE_VERSION) {
                         super.onLayoutChildren(recycler, state);
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                        AndroidUtilities.runOnUIThread(() -> chatAdapter.notifyDataSetChanged(false));
+                    } else {
+                        try {
+                            super.onLayoutChildren(recycler, state);
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                            AndroidUtilities.runOnUIThread(() -> chatAdapter.notifyDataSetChanged(false));
+                        }
                     }
+                } finally {
+                    // Keep the exact enclosing policy, including a news preview's disabled gap correction.
+                    super.setNeedFixGap(fixGaps);
                 }
             }
 
@@ -7338,6 +7374,9 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public int scrollVerticallyBy(int dy, RecyclerView.Recycler recycler, RecyclerView.State state) {
                 if (chatListView == null || chatListView.getAdapter() == null || recycler == null || state == null) return 0;
+                if (dy != 0) {
+                    releaseInteractionAnchor();
+                }
                 if (!CherrygramChatsConfig.INSTANCE.getDisableSwipeToNext() && dy < 0 && pullingDownOffset != 0) {
                     pullingDownOffset += dy;
                     if (pullingDownOffset < 0) {
@@ -7487,6 +7526,9 @@ public class ChatActivity extends BaseFragment implements
 
             @Override
             public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    releaseInteractionAnchor();
+                }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                     if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         scrollableViewNoiseSuppressor.setScrollSettling(false);
@@ -9605,6 +9647,9 @@ public class ChatActivity extends BaseFragment implements
         textSelectionHelper.setCallback(new TextSelectionHelper.Callback() {
             @Override
             public void onStateChanged(boolean isSelected) {
+                if (!isSelected && interactionAnchorPopupWindow == null) {
+                    releaseInteractionAnchor();
+                }
                 swipeBackEnabled = !isSelected;
                 if (isSelected) {
                     if (slidingView != null) {
@@ -17301,6 +17346,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void clearChatData(boolean full) {
+        releaseInteractionAnchor();
         releaseNewsAnchor();
         if (newsPreviewShown) {
             newsPreviewShown = false;
@@ -17624,6 +17670,7 @@ public class ChatActivity extends BaseFragment implements
         if (currentReadMaxId == null) {
             currentReadMaxId = 0;
         }
+        final boolean passiveReadBlocked = getMessagesController().isDialogReadBlocked(dialog_id);
         int maxPositiveUnreadId = Integer.MIN_VALUE;
         int maxNegativeUnreadId = Integer.MAX_VALUE;
         int maxUnreadDate = Integer.MIN_VALUE;
@@ -17900,10 +17947,10 @@ public class ChatActivity extends BaseFragment implements
             }
             if (chatMode != MODE_SCHEDULED && messageObject != null) {
                 int id = messageObject.getId();
-                if (
+                if (!passiveReadBlocked && (
                     !isThreadChat() && visibleToBeRead && (!messageObject.isOut() && messageObject.isUnread() || messageObject.messageOwner.from_scheduled && id > currentReadMaxId) ||
                      (isThreadChat() || ChatObject.isMonoForum(currentChat)) && id > 0 && id > currentReadMaxId && id > replyMaxReadId
-                ) {
+                )) {
                     MessageObject.GroupedMessages group = getValidGroupedMessage(messageObject);
                     if (group != null) {
                         for (MessageObject msg : group.messages) {
@@ -18245,7 +18292,7 @@ public class ChatActivity extends BaseFragment implements
         }
         updateFloatingTopicView();
         invalidateChatListViewTopPadding();
-        if (!firstLoading && !paused && !inPreviewMode && (chatMode == 0 || chatMode == MODE_SUGGESTIONS) && !getMessagesController().ignoreSetOnline) {
+        if (!firstLoading && !paused && !inPreviewMode && (chatMode == 0 || chatMode == MODE_SUGGESTIONS) && !getMessagesController().ignoreSetOnline && !passiveReadBlocked) {
             int scheduledRead = 0;
             if ((maxPositiveUnreadId != Integer.MIN_VALUE || maxNegativeUnreadId != Integer.MAX_VALUE)) {
                 int counterDecrement = 0;
@@ -23330,7 +23377,7 @@ public class ChatActivity extends BaseFragment implements
                 continue;
             }
             if (getTopicId() != 0 && obj.messageOwner.action instanceof TLRPC.TL_messageActionTopicCreate) {
-                if (obj.isUnread()) {
+                if (obj.isUnread() && !getMessagesController().isDialogReadBlocked(dialog_id)) {
                     obj.setIsRead();
                     newUnreadMessageCount--;
                     if (newUnreadMessageCount < 0) {
@@ -24481,7 +24528,9 @@ public class ChatActivity extends BaseFragment implements
                     }
                     for (int a = 0, size2 = messages.size(); a < size2; a++) {
                         MessageObject obj = messages.get(a);
-                        if (!obj.isOut() && obj.getId() > 0 && obj.getId() <= (int) messageId) {
+                        if (!obj.isOut() && (currentEncryptedChat != null
+                                ? messageId < 0 && obj.getId() < 0 && obj.getId() >= messageId
+                                : obj.getId() > 0 && obj.getId() <= messageId)) {
                             if (!obj.isUnread()) {
                                 break;
                             }
@@ -27799,6 +27848,7 @@ public class ChatActivity extends BaseFragment implements
         processNewMessages(arr, true);
     }
     private void processNewMessages(ArrayList<MessageObject> arr, final boolean animatedFromBottom) {
+        captureInteractionAnchor();
         FileLog.d("processNewMessages " + arr.size() + " messages");
         layOutWidgetsForSideMenu(arr);
 
@@ -28554,7 +28604,10 @@ public class ChatActivity extends BaseFragment implements
                     diff = 0;
                 }
                 if (!isAd) {
-                    if (lastVisible == 0 && diff <= AndroidUtilities.dp(5) && !hasDraftsReplaces || hasFromMe) {
+                    if (hasFromMe) {
+                        releaseInteractionAnchor();
+                    }
+                    if (hasFromMe || !hasMessageInteraction() && lastVisible == 0 && diff <= AndroidUtilities.dp(5) && !hasDraftsReplaces) {
                         newUnreadMessageCount = 0;
                         if (!firstLoading && chatMode != MODE_SCHEDULED) {
                             if (paused) {
@@ -28582,7 +28635,7 @@ public class ChatActivity extends BaseFragment implements
                         scrollToMessage = ((ChatActionCell) child).getMessageObject();
                     }
                     int scrollToIndex = messages.indexOf(scrollToMessage);
-                    if (child != null && scrollToIndex >= 0) {
+                    if (!interactionAnchorPending && child != null && scrollToIndex >= 0) {
                         chatLayoutManager.scrollToPositionWithOffset(chatAdapter.messagesStartRow + scrollToIndex, getScrollingOffsetForView(child));
                     }
                 }
@@ -28730,6 +28783,129 @@ public class ChatActivity extends BaseFragment implements
         newsAnchorTop = Integer.MIN_VALUE;
     }
 
+    private void releaseInteractionAnchor() {
+        interactionAnchorMessageId = 0;
+        interactionAnchorDialogId = 0;
+        interactionAnchorTop = Integer.MIN_VALUE;
+        interactionAnchorPending = false;
+    }
+
+    private boolean isInteractionMessagePresent(MessageObject message) {
+        if (message == null || message.deleted) {
+            return false;
+        }
+        final int loadIndex = message.getDialogId() == dialog_id ? 0 : 1;
+        final MessageObject current = messagesDict[loadIndex].get(message.getId());
+        return current != null && !current.deleted && current.getDialogId() == message.getDialogId() && messages.contains(current);
+    }
+
+    private boolean hasMessageInteraction() {
+        if (interactionAnchorPopupWindow != null && isInteractionMessagePresent(interactionAnchorPopupMessage)) {
+            return true;
+        }
+        if (isInteractionMessagePresent(getInteractionTextMessage())) {
+            return true;
+        }
+        for (int a = 0; a < 2; a++) {
+            for (int i = 0; i < selectedMessagesIds[a].size(); i++) {
+                if (isInteractionMessagePresent(selectedMessagesIds[a].valueAt(i))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private MessageObject getInteractionTextMessage() {
+        if (!hasTextSelection()) {
+            return null;
+        }
+        final ChatMessageCell cell = textSelectionHelper.getSelectedCell();
+        if (cell != null) {
+            return cell.getMessageObject();
+        }
+        // RecyclerView can detach the selected cell between the predictive and final layout passes.
+        final MessageObject anchor = getInteractionAnchorMessage();
+        return textSelectionHelper.isSelected(anchor) ? anchor : null;
+    }
+
+    private MessageObject getInteractionAnchorMessage() {
+        final int loadIndex = interactionAnchorDialogId == dialog_id ? 0 : 1;
+        final MessageObject message = messagesDict[loadIndex].get(interactionAnchorMessageId);
+        return message != null && !message.deleted && message.getDialogId() == interactionAnchorDialogId ? message : null;
+    }
+
+    private void captureInteractionAnchor() {
+        if (chatListView == null || chatAdapter == null || chatAdapter.isFiltered || !hasMessageInteraction()) {
+            releaseInteractionAnchor();
+            return;
+        }
+        // Several notifications can arrive before RecyclerView lays out the inserted rows.
+        if (interactionAnchorPending && getInteractionAnchorMessage() != null && messages.contains(getInteractionAnchorMessage())) {
+            return;
+        }
+        releaseInteractionAnchor();
+        final MessageObject popupMessage = interactionAnchorPopupWindow != null ? interactionAnchorPopupMessage : null;
+        final MessageObject textMessage = getInteractionTextMessage();
+        View anchor = null;
+        MessageObject anchorMessage = null;
+        int priority = Integer.MAX_VALUE;
+        for (int i = 0; i < chatListView.getChildCount(); i++) {
+            final View child = chatListView.getChildAt(i);
+            if (!(child instanceof ChatMessageCell) || child.getBottom() <= chatListView.getPaddingTop() || child.getTop() >= chatListView.getHeight() - chatListView.getPaddingBottom()) {
+                continue;
+            }
+            final MessageObject message = ((ChatMessageCell) child).getMessageObject();
+            if (!isInteractionMessagePresent(message)) {
+                continue;
+            }
+            int candidatePriority = Integer.MAX_VALUE;
+            if (popupMessage != null && message.getDialogId() == popupMessage.getDialogId()) {
+                if (message.getId() == popupMessage.getId()) {
+                    candidatePriority = 0;
+                } else if (popupMessage.getGroupId() != 0 && message.getGroupId() == popupMessage.getGroupId()) {
+                    candidatePriority = 1;
+                }
+            }
+            if (textMessage != null && message.getDialogId() == textMessage.getDialogId() && message.getId() == textMessage.getId()) {
+                candidatePriority = Math.min(candidatePriority, 2);
+            }
+            final int loadIndex = message.getDialogId() == dialog_id ? 0 : 1;
+            if (selectedMessagesIds[loadIndex].indexOfKey(message.getId()) >= 0) {
+                candidatePriority = Math.min(candidatePriority, 3);
+            }
+            if (candidatePriority < priority) {
+                priority = candidatePriority;
+                anchor = child;
+                anchorMessage = message;
+            }
+        }
+        if (anchor != null) {
+            interactionAnchorMessageId = anchorMessage.getId();
+            interactionAnchorDialogId = anchorMessage.getDialogId();
+            interactionAnchorTop = anchor.getTop();
+            interactionAnchorPending = true;
+        }
+    }
+
+    private boolean applyInteractionAnchorToLayout(LinearLayoutManager layoutManager) {
+        if (!interactionAnchorPending) {
+            return false;
+        }
+        if (chatListView == null || chatAdapter == null || chatAdapter.isFiltered || !hasMessageInteraction()) {
+            releaseInteractionAnchor();
+            return false;
+        }
+        final MessageObject message = getInteractionAnchorMessage();
+        final int index = message != null ? messages.indexOf(message) : -1;
+        if (index < 0 || chatAdapter.messagesStartRow < 0) {
+            releaseInteractionAnchor();
+            return false;
+        }
+        layoutManager.setPendingScrollPositionNoLayout(chatAdapter.messagesStartRow + index, interactionAnchorTop - chatListView.getPaddingTop(), false);
+        return true;
+    }
+
     // Called at the start of every layout pass (also posted ones that skip onLayout): forces the opened post to its recorded top
     private void applyNewsAnchorToLayout(LinearLayoutManager layoutManager) {
         if (newsAnchorMessageId == 0 || newsAnchorTop == Integer.MIN_VALUE || chatListView == null || chatAdapter == null || chatAdapter.isFiltered || chatListView.isFastScrollAnimationRunning()) {
@@ -28747,6 +28923,9 @@ public class ChatActivity extends BaseFragment implements
 
     // Keeps the post opened from news at the same place while history, pinned panel, translate bar, etc. load around it
     private void applyNewsAnchor() {
+        if (interactionAnchorMessageId != 0 && hasMessageInteraction()) {
+            return;
+        }
         if (newsAnchorMessageId == 0 || chatListView == null || chatAdapter == null || chatAdapter.isFiltered || chatListView.isFastScrollAnimationRunning()) {
             return;
         }
@@ -28882,6 +29061,13 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (channelId != 0) {
             return;
+        }
+        final long deletedDialogId = loadIndex == 0 ? dialog_id : mergeDialogId;
+        if (interactionAnchorDialogId == deletedDialogId && markAsDeletedMessages.contains(interactionAnchorMessageId)) {
+            releaseInteractionAnchor();
+        }
+        if (interactionAnchorPopupMessage != null && interactionAnchorPopupMessage.getDialogId() == deletedDialogId && markAsDeletedMessages.contains(interactionAnchorPopupMessage.getId())) {
+            interactionAnchorPopupMessage = null;
         }
         if (replyingMessageObject != null && markAsDeletedMessages.contains(replyingMessageObject.getId())) {
             replyingMessageObject = null;
@@ -33370,6 +33556,9 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void hideActionMode() {
+        if (interactionAnchorPopupWindow == null) {
+            releaseInteractionAnchor();
+        }
         if (actionBar != null) {
             if (!actionBar.isActionModeShowed()) {
                 return;
@@ -35297,6 +35486,18 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
             };
+            final ActionBarPopupWindow messagePopupWindow = scrimPopupWindow;
+            releaseInteractionAnchor();
+            interactionAnchorPopupWindow = messagePopupWindow;
+            interactionAnchorPopupMessage = message;
+            // PopupWindow calls this after the exit animation; dismiss() above clears scrimPopupWindow earlier.
+            messagePopupWindow.setOnDismissListener(() -> {
+                if (interactionAnchorPopupWindow == messagePopupWindow) {
+                    interactionAnchorPopupWindow = null;
+                    interactionAnchorPopupMessage = null;
+                    releaseInteractionAnchor();
+                }
+            });
             scrimPopupWindow.setPauseNotifications(true);
             scrimPopupWindow.setDismissAnimationDuration(220);
             scrimPopupWindow.setOutsideTouchable(true);
@@ -37783,6 +37984,9 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void clearSelectionMode(boolean suppressUpdateMessageObject) {
+        if (interactionAnchorPopupWindow == null) {
+            releaseInteractionAnchor();
+        }
         for (int a = 1; a >= 0; a--) {
             selectedMessagesIds[a].clear();
             selectedMessagesCanCopyIds[a].clear();

@@ -19,6 +19,7 @@ import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.annotation.NonNull;
 import androidx.core.util.Consumer;
@@ -26,6 +27,8 @@ import androidx.core.util.Consumer;
 import com.google.gson.Gson;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.Components.UItem;
@@ -35,6 +38,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Random;
 
+import me.s0nd3r.rustgram.features.RustChatEffectsConfig;
+
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.Response;
@@ -42,13 +47,67 @@ import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry;
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
-public class AdsScreen extends BaseCGPreferencesEntry {
+public class AdsScreen extends BaseCGPreferencesEntry implements NotificationCenter.NotificationCenterDelegate {
 
     private final int adsRow = 1;
 
     private AlertDialog progressDialog;
     private int loadedAds;
     private int expectedAds;
+    private long requestGeneration;
+    private long premiumGeneration;
+    private boolean destroyed;
+
+    @Override
+    public boolean onFragmentCreate() {
+        if (!super.onFragmentCreate()) return false;
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.localPremiumChanged);
+        return true;
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        destroyed = true;
+        clearAds();
+        getNotificationCenter().removeObserver(this, NotificationCenter.localPremiumChanged);
+        super.onFragmentDestroy();
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.localPremiumChanged) {
+            clearAds();
+            if (listView != null && listView.adapter != null) listView.adapter.update(false);
+        }
+    }
+
+    private boolean accepts(long generation) {
+        return !destroyed && !RustChatEffectsConfig.localPremium() && generation == requestGeneration
+            && premiumGeneration == MessagesController.getLocalPremiumAdsGeneration();
+    }
+
+    private void dismissProgress() {
+        if (progressDialog != null) {
+            progressDialog.dismiss();
+            progressDialog = null;
+        }
+    }
+
+    private void clearAds() {
+        requestGeneration++;
+        dismissProgress();
+        clearCell(compactBannerCell);
+        clearCell(largeBannerCell);
+        loadedAds = expectedAds = 0;
+        adsGramResponseForCompactBanner = adsGramResponseForLargeBanner = null;
+        compactBannerCell = largeBannerCell = null;
+    }
+
+    private void clearCell(AdsGramCell cell) {
+        if (cell == null) return;
+        if (cell.getParent() instanceof ViewGroup) ((ViewGroup) cell.getParent()).removeView(cell);
+        cell.setAd(null);
+    }
 
     private AdsGramCell compactBannerCell;
     private AdsGramResponse adsGramResponseForCompactBanner;
@@ -69,6 +128,7 @@ public class AdsScreen extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
+        if (RustChatEffectsConfig.localPremium() || !accepts(requestGeneration)) return;
 
         if (loadedAds >= expectedAds) {
             if (adsGramResponseForLargeBanner != null && adsGramResponseForLargeBanner.banner != null && adsGramResponseForLargeBanner.banner.getTracking("return") != null) {
@@ -91,12 +151,13 @@ public class AdsScreen extends BaseCGPreferencesEntry {
 
     @Override
     public View createView(Context context) {
-        loadADS();
+        if (!RustChatEffectsConfig.localPremium()) loadADS();
         return super.createView(context);
     }
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (RustChatEffectsConfig.localPremium()) return;
         /*items.add(
                 SettingsActivity.SettingCell.Factory.of(
                         adsRow,
@@ -152,6 +213,10 @@ public class AdsScreen extends BaseCGPreferencesEntry {
     }
 
     private void loadADS() {
+        clearAds();
+        if (destroyed || RustChatEffectsConfig.localPremium()) return;
+        premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
+        final long generation = requestGeneration;
         progressDialog = new AlertDialog(
                 getParentActivity(),
                 AlertDialog.ALERT_TYPE_SPINNER,
@@ -159,6 +224,7 @@ public class AdsScreen extends BaseCGPreferencesEntry {
         );
 
         AndroidUtilities.runOnUIThread(() -> {
+            if (!accepts(generation)) return;
             try {
                 if (!getParentActivity().isFinishing()) progressDialog.show();
             } catch (Exception e) {
@@ -204,6 +270,10 @@ public class AdsScreen extends BaseCGPreferencesEntry {
                     if (getContext() == null || getParentActivity() == null) {
                         return;
                     }
+                    if (response == null) {
+                        onAdLoaded();
+                        return;
+                    }
 
                     adsGramResponseForCompactBanner = response;
 
@@ -222,6 +292,10 @@ public class AdsScreen extends BaseCGPreferencesEntry {
                     if (getContext() == null || getParentActivity() == null) {
                         return;
                     }
+                    if (response == null) {
+                        onAdLoaded();
+                        return;
+                    }
 
                     adsGramResponseForLargeBanner = response;
 
@@ -233,17 +307,18 @@ public class AdsScreen extends BaseCGPreferencesEntry {
     }
 
     private void loadSingleAd(String blockId, int adHeight, Consumer<AdsGramResponse> callback) {
-        loadSingleAd(blockId, adHeight, callback, false);
+        loadSingleAd(blockId, adHeight, callback, false, requestGeneration);
     }
 
-    private void loadSingleAd(String blockId, int adHeight, Consumer<AdsGramResponse> callback, boolean isRetryWithRu) {
-        if (getContext() == null || getParentActivity() == null) {
+    private void loadSingleAd(String blockId, int adHeight, Consumer<AdsGramResponse> callback, boolean isRetryWithRu, long generation) {
+        if (!accepts(generation) || getContext() == null || getParentActivity() == null) {
             return;
         }
 
         AdsGramApi adsGramApi = new AdsGramApi(getContext());
 
-        AdsGramApi.fetchRealIp(ip -> {
+        AdsGramApi.fetchRealIp(ip -> AndroidUtilities.runOnUIThread(() -> {
+            if (!accepts(generation)) return;
             adsGramApi.loadAd(
                     blockId,
                     getUserConfig().getClientUserId(),
@@ -256,23 +331,14 @@ public class AdsScreen extends BaseCGPreferencesEntry {
                         @Override
                         public void onFailure(@NonNull Call call, @NonNull IOException e) {
                             CherrygramLogger.e(e, true);
-
-                            AndroidUtilities.runOnUIThread(() -> {
-                                try {
-                                    if (!getParentActivity().isFinishing() && progressDialog.isShowing()) progressDialog.dismiss();
-                                } catch (Exception e2) {
-                                    CherrygramLogger.e(e2);
-                                }
-                            });
-                            callback.accept(null);
+                            finish(null);
                         }
 
                         @Override
                         public void onResponse(@NonNull Call call, @NonNull Response response) throws IOException {
                             try (response) {
                                 if (!response.isSuccessful()) {
-                                    dismissProgress();
-                                    callback.accept(null);
+                                    finish(null);
                                     return;
                                 }
 
@@ -282,40 +348,38 @@ public class AdsScreen extends BaseCGPreferencesEntry {
                                 try {
                                     parsed = new Gson().fromJson(body, AdsGramResponse.class);
                                 } catch (Exception e) {
-                                    dismissProgress();
-                                    callback.accept(null);
+                                    finish(null);
                                     return;
                                 }
 
                                 if (parsed == null || parsed.banner == null) {
                                     if (!isRetryWithRu) {
-                                        AndroidUtilities.runOnUIThread(() ->
-                                                loadSingleAd(blockId, adHeight, callback, true)
-                                        );
+                                        AndroidUtilities.runOnUIThread(() -> {
+                                            if (accepts(generation)) loadSingleAd(blockId, adHeight, callback, true, generation);
+                                        });
                                         return;
                                     }
-                                    dismissProgress();
-                                    callback.accept(null);
+                                    finish(null);
                                     return;
                                 }
 
-                                dismissProgress();
-                                callback.accept(parsed);
+                                finish(parsed);
+                            } catch (Exception e) {
+                                CherrygramLogger.e(e);
+                                finish(null);
                             }
                         }
 
-                        private void dismissProgress() {
+                        private void finish(AdsGramResponse parsed) {
                             AndroidUtilities.runOnUIThread(() -> {
-                                try {
-                                    if (!getParentActivity().isFinishing() && progressDialog.isShowing()) progressDialog.dismiss();
-                                } catch (Exception e2) {
-                                    CherrygramLogger.e(e2);
-                                }
+                                if (!accepts(generation)) return;
+                                dismissProgress();
+                                callback.accept(parsed);
                             });
                         }
                     }
             );
-        });
+        }));
     }
 
     private void onAdLoaded() {

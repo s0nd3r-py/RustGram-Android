@@ -10,6 +10,15 @@ on:
       - main
       - master
   workflow_dispatch:
+    inputs:
+      emulator_diagnostic:
+        description: 'Validate CI264 AVDs using its existing APK and probe with the current capture harness; no release build'
+        type: boolean
+        default: false
+      ghost_regression:
+        description: 'Run only the production ghost/read regression on the host JVM'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +59,7 @@ jobs:
           if-no-files-found: error
 
   verify:
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,6 +180,14 @@ jobs:
           python3 Tools/tests/vault_identity.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify per-style palette migration and day/night persistence
         run: python3 Tools/tests/palette_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
+      - name: Verify production theme persistence and live state
+        run: python3 Tools/tests/theme_actual_state.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc" --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
+      - name: Verify message interaction anchors during incoming updates
+        run: python3 Tools/tests/chat_interaction_anchor.py
+      - name: Verify Local Premium ad policy and cache generations
+        run: python3 Tools/tests/local_premium_ads.py
+      - name: Verify ghost reads after successful outgoing messages
+        run: python3 Tools/tests/ghost_read_on_send.py
       - name: Verify banner owner migration and effective font cache
         run: |
           for suite in banner_account_isolation style_font_cache; do
@@ -190,6 +208,30 @@ jobs:
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
       - name: Verify banner layout and looping lifecycle
         run: python3 Tools/tests/banner_header.py
+      - name: Reproduce profile navigation contrast regression before the fix
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          baseline = 'f0810eba806084516c9801bd71d39268ff1ba842'
+          source = 'TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java'
+          subprocess.run(['git', 'fetch', '--depth=1', 'origin', baseline], check=True)
+          previous = Path(os.environ['RUNNER_TEMP']) / 'ProfileActivity-before-navigation-fix.java'
+          previous.write_bytes(subprocess.check_output(['git', 'show', baseline + ':' + source]))
+          environment = dict(os.environ, PROFILE_BANNER_SOURCE=str(previous))
+          result = subprocess.run([sys.executable, 'Tools/tests/profile_banner_surface.py'],
+                                  env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          print(result.stdout, end='')
+          expected = 'java.lang.AssertionError: Dark peer profile inherited light outer navigation'
+          if result.returncode == 0 or expected not in result.stdout:
+              raise SystemExit('Baseline did not reproduce the expected profile navigation assertion')
+          print('PASS observed expected baseline navigation failure at ' + baseline)
+          PY
+      - name: Verify profile banner composition over selected peer colors
+        run: python3 Tools/tests/profile_banner_surface.py
       - name: Verify the persistent app greeting notification
         run: python3 Tools/tests/greeting_notification.py
       - name: Verify Telegram API credential validation
@@ -225,6 +267,7 @@ jobs:
         run: python3 Tools/tests/avatar_shape.py
 
   verify-media:
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -243,6 +286,7 @@ jobs:
           exit "$failed"
 
   verify-worker:
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -261,6 +305,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir dist
 
   warm-rust:
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -370,6 +415,7 @@ jobs:
           retention-days: 1
 
   warm-wallet:
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -680,6 +726,7 @@ jobs:
           retention-days: 1
 
   verify-wamr-x86:
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -845,7 +892,7 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
@@ -859,6 +906,78 @@ jobs:
             -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
             -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
             -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
+
+      - name: Verify generated production Firebase configuration
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          app = Path('TMessagesProj_App')
+          config = json.loads((app / 'google-services.json').read_text())
+          client, = [c for c in config['client'] if c['client_info']['android_client_info']['package_name'] == 'me.s0nd3r.rustgram']
+          expected = {
+              'project_id': 'rustgram-8ed6a',
+              'google_app_id': client['client_info']['mobilesdk_app_id'],
+              'gcm_defaultSenderId': config['project_info']['project_number'],
+          }
+          resources = [app / 'build/generated/res/processAfatReleaseGoogleServices/values/values.xml']
+          resources = [p for p in resources if p.is_file()]
+          assert resources, 'Missing production Google Services resources'
+          for path in resources:
+              actual = {node.get('name'): node.text for node in ET.parse(path).getroot()}
+              assert all(actual.get(k) == v for k, v in expected.items()), 'Production Firebase resource mismatch'
+          manifests = [p for p in (app / 'build/intermediates/merged_manifests').rglob('AndroidManifest.xml') if 'afatrelease' in str(p).lower()]
+          assert manifests, 'Missing merged production manifest'
+          ns = '{http://schemas.android.com/apk/res/android}'
+          for path in manifests:
+              root = ET.parse(path).getroot()
+              assert root.get('package') == 'me.s0nd3r.rustgram', 'Production package changed'
+              providers = [n for n in root.findall('application/provider') if n.get(ns + 'name') == 'com.google.firebase.provider.FirebaseInitProvider']
+              assert len(providers) == 1, 'Missing or duplicated Firebase initialization provider'
+              assert providers[0].get(ns + 'authorities') == 'me.s0nd3r.rustgram.firebaseinitprovider', 'Firebase provider package mismatch'
+              assert providers[0].get(ns + 'exported') == 'false', 'Firebase initialization provider must remain private'
+              metadata = {n.get(ns + 'name'): n.get(ns + 'value') for n in root.findall('application/meta-data')}
+              assert metadata.get('firebase_analytics_collection_deactivated') == 'true', 'Production Analytics privacy policy changed'
+              assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics must await saved consent'
+              assert metadata.get('google_analytics_adid_collection_enabled') == 'false', 'Production advertising-ID policy changed'
+          Path('firebase-build-evidence.json').write_text(json.dumps({
+              'project_id': expected['project_id'], 'application_id': 'me.s0nd3r.rustgram',
+              'resource_files': list(map(str, resources)), 'merged_manifests': list(map(str, manifests)),
+              'checks': 'PASS', 'cloud_delivery': 'not verified',
+          }, indent=2) + '\n')
+          print('PASS production Firebase generated resources, merged manifest, package and consent defaults')
+          PY
+
+      - name: Upload Firebase build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustGram-Firebase-Build-Evidence
+          path: firebase-build-evidence.json
+          if-no-files-found: error
+
+      - name: Verify debug Firebase registration handling
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+
+          package = 'me.s0nd3r.rustgram.debug'
+          config = json.loads(Path('TMessagesProj_App/google-services.json').read_text())
+          registered = any(c['client_info']['android_client_info']['package_name'] == package for c in config['client'])
+          result = subprocess.run([
+              './gradlew', ':TMessagesProj_App:processAfatDebugGoogleServices',
+              '-x', 'buildRustCore', '-PSKIP_CMAKE_BUILD=true', '--no-daemon', '--console=plain',
+          ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          expected = f"No Firebase Android client for '{package}'"
+          valid = result.returncode == 0 if registered else result.returncode != 0 and expected in result.stdout
+          if not valid:
+              print('\n'.join(result.stdout.splitlines()[-100:]))
+              raise SystemExit('Unexpected debug Firebase registration result')
+          print('PASS debug Firebase registration: ' + ('registered client processed' if registered else 'missing client rejected with registration instructions'))
+          PY
 
       - name: Verify trusted APK signing identity
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
@@ -939,10 +1058,10 @@ jobs:
           retention-days: 1
 
       - name: Build isolated instrumentation with the disposable app key
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         with:
           name: RustGram-Style-Instrumentation
           path: Tools/style-device/build/outputs/apk/release/*.apk
@@ -950,7 +1069,7 @@ jobs:
           retention-days: 2
 
   style-device:
-    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive')
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
     needs: build-android
     runs-on: ubuntu-latest
     strategy:
@@ -968,7 +1087,7 @@ jobs:
             # Emulator 37.3.10 loses its ADB transport during the API 36 contacts scenario.
             emulator: '15004761'
             suffix: '-Android16'
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.api == 36 && 35 || 30 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -984,6 +1103,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Record device test inputs before emulator startup
+        run: |
+          mkdir -p device-results
+          printf 'tested_commit=%s\napi=%s\nviewport=%s\nabi=arm64-v8a-on-x86_64\n' "$GITHUB_SHA" '${{ matrix.api }}' '${{ matrix.viewport }}' > device-results/inputs.txt
+          find device-app device-probe -name '*.apk' -exec sha256sum {} + > device-results/apk-sha256.txt
+          printf '%s\n' 'production-settings-callback-animated-back/light-dark/styles-1-3-2/physical-hit-test-and-back-handler-not-covered' 'production-message-menu-incoming-dict-and-list-reconciliation-open-and-exit-follow-scroll/light-dark/styles-1-3-2' 'keyboard-message-menu-incoming/light-dark/styles-1-3' 'profile-peer-color/designs-1-2/light-dark/styles-1-3-2/bitmap-loader-bypass' 'profile-blur-and-liquid-requested-effective-GlassEngine-on-off/design1/light-dark/styles-1-3-2' 'local-premium-off-on-off/visible-explicit-sponsored-placement/light-dark/style3/request-callbacks-and-real-entitlements-host-fixture-only' > device-results/scenarios.txt
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -991,12 +1116,149 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_4
-          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swiftshader -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
+          disable-animations: false
+          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           script: bash Tools/style-device/capture.sh ${{ matrix.viewport }}
+      - name: Collect transport diagnostics even if emulator startup failed
+        if: always()
+        run: |
+          mkdir -p device-results
+          timeout -k 2s 10s free -m > device-results/host-memory.txt 2>&1 || true
+          timeout -k 2s 10s df -h > device-results/host-disk.txt 2>&1 || true
+          for metric in memory.events memory.current memory.max; do
+            timeout -k 2s 5s cat "/sys/fs/cgroup/$metric" > "device-results/host-cgroup-$metric.txt" 2>&1 || true
+          done
+          # Older hosted runners mount the v1 memory controller instead of v2 memory.events.
+          for metric in memory.oom_control memory.failcnt memory.usage_in_bytes memory.limit_in_bytes; do
+            timeout -k 2s 5s cat "/sys/fs/cgroup/memory/$metric" > "device-results/host-cgroup-v1-$metric.txt" 2>&1 || true
+          done
+          # Collect numeric process state and names only, never command arguments or environment.
+          timeout -k 2s 10s ps -eo pid,ppid,comm,rss,vsz,stat > device-results/host-processes.txt 2>&1 || true
+          # Keep only host memory/cgroup/emulator failures; no unfiltered kernel dump.
+          timeout -k 2s 10s sudo -n dmesg --color=never 2> device-results/host-kernel-error.txt |
+            tail -n 2000 |
+            grep -Ei 'out of memory|oom[-_ :]|killed process|memory cgroup|cgroup.*memory|qemu|emulator' |
+            sed -E 's/0x[[:xdigit:]]{8,}/<address>/g; s/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<ip>/g; s#/(home|root|tmp|run|mnt)/[^[:space:]]+#<path>#g' |
+            tail -n 200 > device-results/host-kernel-memory.txt || true
+          timeout 10s adb devices -l > device-results/adb-devices-final.txt 2>&1 || true
+          timeout 15s adb logcat -b crash -d > device-results/crash-final.txt 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: RustGram-Style-Device${{ matrix.suffix }}
+          path: device-results/
+          if-no-files-found: error
+
+  ghost-regression:
+    if: github.event_name == 'workflow_dispatch' && inputs.ghost_regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify actual production ghost/read boundaries
+        run: python3 Tools/tests/ghost_read_on_send.py
+
+  emulator-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && inputs.emulator_diagnostic
+    runs-on: ubuntu-latest
+    env:
+      TESTED_SOURCE_SHA: f0810eba806084516c9801bd71d39268ff1ba842
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - viewport: default
+            api: 31
+            suffix: ''
+          - viewport: compact
+            api: 31
+            suffix: '-Compact'
+          - viewport: android16
+            api: 36
+            emulator: '15004761'
+            suffix: '-Android16'
+    timeout-minutes: ${{ matrix.api == 36 && 35 || 30 }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f0810eba806084516c9801bd71d39268ff1ba842
+          path: tested-source
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Release-APK
+          path: device-app
+          run-id: 50122871125
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Style-Instrumentation
+          path: device-probe
+          run-id: 50122871125
+          github-token: ${{ github.token }}
+      - name: Record diagnostic provenance and enable KVM
+        run: |
+          mkdir -p device-results
+          printf 'diagnostic_only=true\nartifact_run=50122871125\nartifact_and_probe_commit=f0810eba806084516c9801bd71d39268ff1ba842\nharness_commit=%s\napi=%s\nviewport=%s\n' "$GITHUB_SHA" '${{ matrix.api }}' '${{ matrix.viewport }}' > device-results/diagnostic-inputs.txt
+          find device-app device-probe -name '*.apk' -exec sha256sum {} + > device-results/apk-sha256.txt
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.emulator || '' }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: false
+          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
+          pre-emulator-launch-script: bash Tools/style-device/trace-emulator-launch.sh
+          script: bash Tools/style-device/capture.sh ${{ matrix.viewport }}
+      - name: Collect emulator exit and bounded host diagnostics
+        if: always()
+        run: |
+          mkdir -p device-results
+          timeout -k 2s 10s free -m > device-results/host-memory.txt 2>&1 || true
+          timeout -k 2s 10s ps -eo pid,ppid,comm,rss,vsz,stat > device-results/host-processes.txt 2>&1 || true
+          for path in /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.oom_control /sys/fs/cgroup/memory/memory.failcnt; do
+            timeout -k 2s 5s cat "$path" >> device-results/host-oom.txt 2>&1 || true
+          done
+          # Record only structural crash metadata; never publish raw process memory.
+          python3 - <<'PY'
+          import json, os, pathlib, struct
+          result = []
+          root = pathlib.Path(os.environ.get('TMPDIR', '/tmp')) / 'android-runner'
+          for path in list(root.rglob('*.dmp'))[:10]:
+              try:
+                  with path.open('rb') as stream:
+                      header = stream.read(32)
+                      if len(header) != 32 or header[:4] != b'MDMP':
+                          continue
+                      count, directory = struct.unpack_from('<II', header, 8)
+                      record = {'file': path.name, 'size': path.stat().st_size}
+                      for index in range(min(count, 128)):
+                          stream.seek(directory + 12 * index)
+                          kind, size, offset = struct.unpack('<III', stream.read(12))
+                          if kind == 6 and size >= 12:
+                              stream.seek(offset + 8)
+                              record['exception_code'] = hex(struct.unpack('<I', stream.read(4))[0])
+                      result.append(record)
+              except (OSError, struct.error) as error:
+                  result.append({'file': path.name, 'error_type': type(error).__name__})
+          pathlib.Path('device-results/emulator-crash-metadata.json').write_text(json.dumps(result, indent=2) + '\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RustGram-Emulator-Diagnostic-CI264${{ matrix.suffix }}
           path: device-results/
           if-no-files-found: error
 

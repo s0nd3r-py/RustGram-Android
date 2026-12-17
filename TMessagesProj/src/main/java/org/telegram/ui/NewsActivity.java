@@ -255,6 +255,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     // [NEWS-ADS] For you's and Added's ads (feed.getSponsoredMessages, for_you as the tab); search has none.
     private final NewsAds.Queue[] adQueues = new NewsAds.Queue[2];
+    private final AdRebuildAnchor[] adRebuildAnchors = new AdRebuildAnchor[2];
 
     @Override public boolean onFragmentCreate() {
         if (!super.onFragmentCreate()) return false;
@@ -263,6 +264,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsSettingsUpdated);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.dialogsNeedReload);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.localPremiumChanged);
         loadArchiveForSources();
         // [NEWS-SETTINGS] the saved settings without loading a feed; News opens on the tab the user left it on
         shownTab = NewsSettings.isOpenAdded(currentAccount) ? 1 : 0;
@@ -274,7 +276,12 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.channelNewsUpdated) {
+        if (id == NotificationCenter.localPremiumChanged) {
+            for (int page = 0; page < adQueues.length; page++) {
+                if (adQueues[page] != null) adQueues[page].clearAds();
+                rebuildWithoutAds(page);
+            }
+        } else if (id == NotificationCenter.channelNewsUpdated) {
             loadFeed(1, true);
         } else if (id == NotificationCenter.newsSettingsUpdated) {
             // [NEWS-SETTINGS] the server's settings differ from the device's (another session, or the first load)
@@ -611,7 +618,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         FeedList list = new FeedList(context, page, (items, adapter) -> {
             if (page == SEARCH && TextUtils.isEmpty(searchQuery)) return;
             NewsAds.Queue adQueue = adQueue(page);
-            int adDesign = adQueue == null ? NewsAds.DESIGN_OFF : NewsAds.getDesign();
+            int adDesign = adQueue == null || me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium() ? NewsAds.DESIGN_OFF : NewsAds.getDesign();
             HashMap<String, NewsAds.Ad> adsAfter = new HashMap<>();
             if (adQueue != null) for (NewsAds.Ad ad : adQueue.placed) if (!ad.hidden && ad.afterKey != null) adsAfter.put(ad.afterKey, ad);
             FeedAdCell.Style adStyle = new FeedAdCell.Style();
@@ -2159,6 +2166,9 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         getNotificationCenter().removeObserver(this, NotificationCenter.newsSettingsUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.newsFeedRead);
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
+        getNotificationCenter().removeObserver(this, NotificationCenter.localPremiumChanged);
+        for (NewsAds.Queue queue : adQueues) if (queue != null) queue.clearAds();
+        for (AdRebuildAnchor anchor : adRebuildAnchors) if (anchor != null) anchor.cancel();
         Bulletin.removeDelegate(this);
         super.onFragmentDestroy();
         for (FeedState state : feeds) {
@@ -2485,6 +2495,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     }
 
     private void onAdClick(FeedAdCell cell, int part) {
+        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) return;
         if (part == FeedAdCell.PART_LABEL && NewsAds.hasLabelDots()) {
             // The dots promise the ad's menu (About These Ads is in it).
             showAdMenu(cell);
@@ -2501,6 +2512,76 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     // MARK: [NEWS-ADS] sponsored posts from the server
 
+    private class AdRebuildAnchor extends RecyclerView.AdapterDataObserver {
+        private final int page, top;
+        private final String key;
+        private final UniversalRecyclerView list;
+        private final long premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
+        private boolean awaitingUpdate = true;
+        private final Runnable restore = this::restore;
+
+        AdRebuildAnchor(int page, UniversalRecyclerView list, String key, int top) {
+            this.page = page;
+            this.list = list;
+            this.key = key;
+            this.top = top;
+            list.adapter.registerAdapterDataObserver(this);
+        }
+
+        @Override public void onChanged() {
+            if (!awaitingUpdate) return;
+            list.adapter.unregisterAdapterDataObserver(this);
+            awaitingUpdate = false;
+            list.post(restore);
+        }
+
+        private void restore() {
+            if (adRebuildAnchors[page] == this && !destroyed && feeds[page].list == list
+                    && premiumGeneration == MessagesController.getLocalPremiumAdsGeneration()) {
+                for (int i = 0; i < list.adapter.getItemCount(); i++) {
+                    UItem item = list.adapter.getItem(i);
+                    if (item.object instanceof MessageObject && key.equals(readKey(((MessageObject) item.object).messageOwner))) {
+                        list.layoutManager.scrollToPositionWithOffset(i, top);
+                        break;
+                    }
+                }
+            }
+            cancel();
+        }
+
+        private void cancel() {
+            if (awaitingUpdate) {
+                list.adapter.unregisterAdapterDataObserver(this);
+                awaitingUpdate = false;
+            }
+            list.removeCallbacks(restore);
+            if (adRebuildAnchors[page] == this) adRebuildAnchors[page] = null;
+        }
+    }
+
+    private void rebuildWithoutAds(int page) {
+        if (adRebuildAnchors[page] != null) adRebuildAnchors[page].cancel();
+        FeedState state = feeds[page];
+        UniversalRecyclerView list = state.list;
+        if (list == null) return;
+        String anchorKey = null;
+        int anchorTop = 0;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (!(child instanceof FeedItemCell) || child.getBottom() <= list.getPaddingTop()) continue;
+            MessageObject message = ((FeedItemCell) child).getMessage();
+            if (message == null) continue;
+            anchorKey = readKey(message.messageOwner);
+            anchorTop = child.getTop() - list.getPaddingTop();
+            break;
+        }
+        if (anchorKey != null) {
+            adRebuildAnchors[page] = new AdRebuildAnchor(page, list, anchorKey, anchorTop);
+        }
+        list.adapter.update(false);
+        if (state.loaded) requestAds(page);
+    }
+
     private NewsAds.Queue adQueue(int page) {
         if (page < 0 || page >= adQueues.length) return null;
         if (adQueues[page] == null) adQueues[page] = new NewsAds.Queue(currentAccount, page == 0);
@@ -2509,6 +2590,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     /** The tab's next ads, asked for alongside its posts (a no-op while some wait or the server had none this session). */
     private void requestAds(int page) {
+        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) return;
         NewsAds.Queue queue = adQueue(page);
         if (queue == null || destroyed || NewsAds.getDesign() == NewsAds.DESIGN_OFF) return;
         queue.load(classGuid, () -> {
@@ -2527,6 +2609,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
      * to the last one.
      */
     private void placeAds(int page) {
+        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) return;
         NewsAds.Queue queue = adQueue(page);
         FeedState state = feeds[page];
         if (queue == null || destroyed || state.list == null || !state.loaded || state.loading && state.refreshing || state.error) return;
@@ -2614,6 +2697,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
 
     /** The ad's link, as a channel's ad opens it. */
     private void openAd(NewsAds.Ad ad) {
+        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium() || queueOf(ad) == null) return;
         if (ad == null || TextUtils.isEmpty(ad.url) || getParentActivity() == null) return;
         if (cgOpenAdsGram(ad)) return;
         NewsAds.Queue queue = queueOf(ad);
@@ -2641,6 +2725,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
      */
     /** The menu over the ad where it stands, as it is (compact or expanded), whether long-pressed or opened by its label. */
     private void showAdMenu(FeedAdCell cell) {
+        if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()) return;
         NewsAds.Ad ad = cell.getAd();
         if (ad == null || fragmentView == null) return;
         ItemOptions options = ItemOptions.makeOptions(this, cell, true);
