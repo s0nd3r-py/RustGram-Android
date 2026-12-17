@@ -28,7 +28,7 @@ collect_diagnostics() {
     return "$exit_code"
 }
 trap collect_diagnostics EXIT
-printf 'tested_commit=%s\nviewport=%s\n' "${GITHUB_SHA:-$(git rev-parse HEAD)}" "${1:-default}" > device-results/capture-inputs.txt
+printf 'tested_commit=%s\nharness_commit=%s\nviewport=%s\n' "${TESTED_SOURCE_SHA:-${GITHUB_SHA:-$(git rev-parse HEAD)}}" "${GITHUB_SHA:-$(git rev-parse HEAD)}" "${1:-default}" > device-results/capture-inputs.txt
 [[ $(timeout 10s adb shell getprop ro.kernel.qemu) == 1 || $(timeout 10s adb shell getprop ro.boot.qemu) == 1 ]]
 timeout 10s adb shell getprop ro.build.version.sdk > device-results/api.txt
 if [[ $(cat device-results/api.txt | tr -d '\r\n') == 31 ]]; then
@@ -66,6 +66,7 @@ fi
 adb shell wm size > device-results/viewport.txt
 adb shell wm density >> device-results/viewport.txt
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+    adb shell settings put global "$setting" 1
     value=$(adb shell settings get global "$setting" | tr -d '\r')
     printf '%s=%s\n' "$setting" "$value" >> device-results/animation-scales.txt
     awk -v value="$value" 'BEGIN { exit !(value + 0 > 0) }'

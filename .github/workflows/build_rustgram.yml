@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       emulator_diagnostic:
-        description: 'Diagnose the CI255 Android 16 AVD using its existing APK and probe; no release build'
+        description: 'Validate CI264 AVDs using its existing APK and probe with the current capture harness; no release build'
         type: boolean
         default: false
       ghost_regression:
@@ -1143,6 +1143,22 @@ jobs:
   emulator-diagnostic:
     if: github.event_name == 'workflow_dispatch' && inputs.emulator_diagnostic
     runs-on: ubuntu-latest
+    env:
+      TESTED_SOURCE_SHA: f0810eba806084516c9801bd71d39268ff1ba842
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - viewport: default
+            api: 31
+            suffix: ''
+          - viewport: compact
+            api: 31
+            suffix: '-Compact'
+          - viewport: android16
+            api: 36
+            emulator: '15004761'
+            suffix: '-Android16'
     timeout-minutes: 30
     permissions:
       contents: read
@@ -1151,38 +1167,39 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: cee371d28c971578e41d5905b29a7db856242cc4
+          ref: f0810eba806084516c9801bd71d39268ff1ba842
           path: tested-source
       - uses: actions/download-artifact@v4
         with:
           name: RustGram-Release-APK
           path: device-app
-          run-id: 50085891322
+          run-id: 50122871125
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: RustGram-Style-Instrumentation
           path: device-probe
-          run-id: 50085891322
+          run-id: 50122871125
           github-token: ${{ github.token }}
       - name: Record diagnostic provenance and enable KVM
         run: |
           mkdir -p device-results
-          printf 'diagnostic_only=true\nartifact_run=50085891322\nartifact_and_probe_commit=cee371d28c971578e41d5905b29a7db856242cc4\nworkflow_commit=%s\n' "$GITHUB_SHA" > device-results/diagnostic-inputs.txt
+          printf 'diagnostic_only=true\nartifact_run=50122871125\nartifact_and_probe_commit=f0810eba806084516c9801bd71d39268ff1ba842\nharness_commit=%s\napi=%s\nviewport=%s\n' "$GITHUB_SHA" '${{ matrix.api }}' '${{ matrix.viewport }}' > device-results/diagnostic-inputs.txt
           find device-app device-probe -name '*.apk' -exec sha256sum {} + > device-results/apk-sha256.txt
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 36
-          emulator-build: '15004761'
+          api-level: ${{ matrix.api }}
+          emulator-build: ${{ matrix.emulator || '' }}
           target: google_apis
           arch: x86_64
           profile: pixel_4
-          emulator-options: -no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim -verbose
+          disable-animations: false
+          emulator-options: ${{ matrix.api == 36 && '-no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim' || '-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim' }}
           pre-emulator-launch-script: bash Tools/style-device/trace-emulator-launch.sh
-          script: bash tested-source/Tools/style-device/capture.sh android16
+          script: bash Tools/style-device/capture.sh ${{ matrix.viewport }}
       - name: Collect emulator exit and bounded host diagnostics
         if: always()
         run: |
@@ -1219,7 +1236,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: RustGram-Emulator-Diagnostic-CI255
+          name: RustGram-Emulator-Diagnostic-CI264${{ matrix.suffix }}
           path: device-results/
           if-no-files-found: error
 
