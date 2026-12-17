@@ -1107,7 +1107,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_4
-          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim -verbose
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim -verbose
           pre-emulator-launch-script: bash Tools/style-device/trace-emulator-launch.sh
           script: bash tested-source/Tools/style-device/capture.sh android16
       - name: Collect emulator exit and bounded host diagnostics

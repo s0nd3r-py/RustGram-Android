@@ -4,6 +4,9 @@ set -euo pipefail
 launcher="${ANDROID_HOME:?}/emulator/emulator"
 [[ -f "$launcher" && ! -e "$launcher.real" ]]
 mv "$launcher" "$launcher.real"
+mkdir -p "${GITHUB_WORKSPACE:?}/device-results"
+"$launcher.real" -help-gpu > "$GITHUB_WORKSPACE/device-results/emulator-gpu-help.txt" 2>&1
+grep -q 'swangle' "$GITHUB_WORKSPACE/device-results/emulator-gpu-help.txt"
 cat > "$launcher" <<'WRAPPER'
 #!/usr/bin/env bash
 if [[ " $* " != *' -avd '* ]]; then
