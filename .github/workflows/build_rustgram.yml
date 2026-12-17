@@ -885,6 +885,52 @@ jobs:
             -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
             -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
 
+      - name: Verify generated production Firebase configuration
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          app = Path('TMessagesProj_App')
+          config = json.loads((app / 'google-services.json').read_text())
+          client, = [c for c in config['client'] if c['client_info']['android_client_info']['package_name'] == 'me.s0nd3r.rustgram']
+          expected = {
+              'project_id': 'rustgram-8ed6a',
+              'google_app_id': client['client_info']['mobilesdk_app_id'],
+              'gcm_defaultSenderId': config['project_info']['project_number'],
+          }
+          resources = list((app / 'build/generated/res/google-services').rglob('values.xml'))
+          resources = [p for p in resources if 'afatrelease' in str(p).lower().replace('/', '')]
+          assert resources, 'Missing production Google Services resources'
+          for path in resources:
+              actual = {node.get('name'): node.text for node in ET.parse(path).getroot()}
+              assert all(actual.get(k) == v for k, v in expected.items()), 'Production Firebase resource mismatch'
+          manifests = [p for p in (app / 'build/intermediates/merged_manifests').rglob('AndroidManifest.xml') if 'afatrelease' in str(p).lower()]
+          assert manifests, 'Missing merged production manifest'
+          ns = '{http://schemas.android.com/apk/res/android}'
+          for path in manifests:
+              root = ET.parse(path).getroot()
+              assert root.get('package') == 'me.s0nd3r.rustgram', 'Production package changed'
+              metadata = {n.get(ns + 'name'): n.get(ns + 'value') for n in root.findall('application/meta-data')}
+              assert metadata.get('firebase_analytics_collection_deactivated') == 'true', 'Production Analytics privacy policy changed'
+              assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics must await saved consent'
+              assert metadata.get('google_analytics_adid_collection_enabled') == 'false', 'Production advertising-ID policy changed'
+          Path('firebase-build-evidence.json').write_text(json.dumps({
+              'project_id': expected['project_id'], 'application_id': 'me.s0nd3r.rustgram',
+              'resource_files': list(map(str, resources)), 'merged_manifests': list(map(str, manifests)),
+              'checks': 'PASS', 'cloud_delivery': 'not verified',
+          }, indent=2) + '\n')
+          print('PASS production Firebase generated resources, merged manifest, package and consent defaults')
+          PY
+
+      - name: Upload Firebase build evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustGram-Firebase-Build-Evidence
+          path: firebase-build-evidence.json
+          if-no-files-found: error
+
       - name: Verify trusted APK signing identity
         if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         run: |
