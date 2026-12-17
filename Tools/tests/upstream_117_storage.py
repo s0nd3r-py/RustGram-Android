@@ -79,8 +79,8 @@ def sources(root):
             void updateWidgets(long did) { widgets++; }
             void addLoadPeerInfo(Object p, Object u, Object c) {}
             void addUsersAndChatsFromMessage(Object m,Object u,Object c,Object x) {}
-            void getChatsInternal(String ids,Object result) { peerLoads.add("chats:"+ids); }
-            void getUsersInternal(Object ids,Object result) { peerLoads.add("users:"+ids); }
+            void getChatsInternal(String ids,ArrayList<TLRPC.Chat> result) { peerLoads.add("chats:"+ids); }
+            void getUsersInternal(ArrayList<Long> ids,ArrayList<TLRPC.User> result) { peerLoads.add("users:"+TextUtils.join(",",ids)); }
             public static class Queue {
                 final ArrayList<Runnable> tasks = new ArrayList<>();
                 void postRunnable(Runnable r) { tasks.add(r); }

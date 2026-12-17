@@ -2872,7 +2872,7 @@ public class MessagesStorage extends BaseController {
                 ArrayList<TLRPC.Chat> chats = new ArrayList<>();
                 try {
                     if (!userIds.isEmpty()) {
-                        getUsersInternal(TextUtils.join(",", userIds), users);
+                        getUsersInternal(userIds, users);
                     }
                     if (!chatIds.isEmpty()) {
                         getChatsInternal(TextUtils.join(",", chatIds), chats);
