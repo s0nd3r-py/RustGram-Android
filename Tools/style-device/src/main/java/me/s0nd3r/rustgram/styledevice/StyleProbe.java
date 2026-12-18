@@ -72,6 +72,7 @@ public final class StyleProbe extends Instrumentation {
     private Object settings;
     private static final String LOCAL_NAME = "Alex Morgan";
     private Object localUser;
+    private boolean offlineSelfActive; // Main-thread only; disposable, firewalled AVD fixture.
     private final List<Step> restoreHeader = new ArrayList<>();
     private ViewGroup content;
     private LinearLayout cells;
@@ -82,6 +83,7 @@ public final class StyleProbe extends Instrumentation {
     private boolean darkPass;
     private String restartPhase;
     private String stage = "launch";
+    private String failureStage;
     private int incomingId = 20000;
     private int qaLane, qaStyle = 2, qaPass;
     private String argumentFailure;
@@ -160,6 +162,7 @@ public final class StyleProbe extends Instrumentation {
                     }
                 }
             } catch (Throwable failure) {
+                if (failureStage == null) failureStage = stage;
                 probeFailure = failure;
                 throw failure;
             } finally {
@@ -179,6 +182,7 @@ public final class StyleProbe extends Instrumentation {
             mark("passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
+            if (failureStage != null) stage = failureStage;
             recordFailure(stage, failure);
             if (qaLane > 0) result.putString("failureStack", android.util.Log.getStackTraceString(failure));
             failure = appFailure(failure);
@@ -266,6 +270,18 @@ public final class StyleProbe extends Instrumentation {
                 configType.getMethod("getInstance", int.class).invoke(null, 0)));
     }
 
+    private void checkFixtureIdentity() throws Exception {
+        if (!offlineSelfActive) {
+            checkOffline();
+            return;
+        }
+        Class<?> cls = type(MESSENGER + "UserConfig");
+        Object uc = cls.getMethod("getInstance", int.class).invoke(null, 0);
+        require(cls.getField("selectedAccount").getInt(null) == 0 && localUser != null);
+        require(cls.getMethod("getCurrentUser").invoke(uc) == localUser
+                && cls.getField("clientUserId").getLong(uc) == 800100L);
+    }
+
     private Step bindAvatar(Object image) throws Exception {
         Class<?> view = type(UI + "Components.BackupImageView");
         Object receiver = view.getMethod("getImageReceiver").invoke(image);
@@ -277,7 +293,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void bindHeader() throws Exception {
-        checkOffline();
+        checkFixtureIdentity();
         Class<?> cls = type(UI + "SettingsActivity");
         Field title = cls.getDeclaredField("titleView"), subtitle = cls.getDeclaredField("subtitleView");
         Field avatar = cls.getDeclaredField("avatarView");
@@ -318,8 +334,8 @@ public final class StyleProbe extends Instrumentation {
         settle();
     }
 
-    // One deterministic, observational lane per disposable offline emulator. Never use
-    // withOfflineSelf here: even a temporary UserConfig.currentUser activates the account.
+    // One deterministic, observational lane per disposable, firewalled emulator.
+    // Authenticated-only pages receive a scoped fictional self, with no saved session.
     private void runQaLane() throws Exception {
         qaStarted = SystemClock.uptimeMillis();
         mark("fixtures-view-local-identity-disposable-offline-history");
@@ -378,8 +394,10 @@ public final class StyleProbe extends Instrumentation {
                                 targets[qaLane], args);
                 }
             };
-            if (qaLane == 8) withLiteModeDefaults(visit);
-            else visit.run();
+            Step preparedVisit = qaLane == 8 ? () -> withLiteModeDefaults(visit) : visit;
+            if ((qaLane >= 2 && qaLane <= 9) || qaLane == 12 || qaLane == 16
+                    || qaLane == 17 || qaLane == 19) withOfflineSelf(preparedVisit);
+            else preparedVisit.run();
             main(this::checkOffline);
             checkState(qaStyle, settings);
             mark(name + "-passed-elapsed-ms-" + (SystemClock.uptimeMillis() - qaStarted));
@@ -397,7 +415,13 @@ public final class StyleProbe extends Instrumentation {
         settle();
         awaitNavigationIdle(name + "-before-observe");
         mark(name + "-visible");
-        requireQaContent(page);
+        try { requireQaContent(page); }
+        catch (Exception | AssertionError failure) {
+            if (failureStage == null) failureStage = stage;
+            try { capture(name, page); }
+            catch (Exception | AssertionError captureFailure) { failure.addSuppressed(captureFailure); }
+            throw failure;
+        }
         checkState(qaStyle, page);
         capture(name, page);
         for (int scroll = 1; scroll <= 3; scroll++) {
@@ -406,7 +430,7 @@ public final class StyleProbe extends Instrumentation {
             requireQaContent(page);
             capture(name + "-scroll-" + scroll, page);
             checkState(qaStyle, page);
-            main(this::checkOffline);
+            main(this::checkFixtureIdentity);
         }
     }
 
@@ -806,23 +830,44 @@ public final class StyleProbe extends Instrumentation {
         Field user = cls.getDeclaredField("currentUser"), uid = cls.getField("clientUserId");
         user.setAccessible(true);
         Object[] previous = new Object[2];
+        boolean[] restoreRequired = new boolean[1];
         SharedPreferences auth = getTargetContext().getSharedPreferences("userconfing", Context.MODE_PRIVATE);
         Object persistedUser = auth.getAll().get("user");
-        main(() -> {
-            checkOffline();
-            previous[0] = user.get(uc);
-            previous[1] = uid.getLong(uc);
-            user.set(uc, localUser);
-            uid.setLong(uc, 800100L);
-        });
-        try { scenario.run(); }
-        finally {
+        Throwable scenarioFailure = null;
+        try {
             main(() -> {
-                user.set(uc, previous[0]);
-                uid.setLong(uc, (Long) previous[1]);
                 checkOffline();
-                require(java.util.Objects.equals(persistedUser, auth.getAll().get("user")));
+                require(!offlineSelfActive && localUser != null);
+                previous[0] = user.get(uc);
+                previous[1] = uid.getLong(uc);
+                restoreRequired[0] = true;
+                user.set(uc, localUser);
+                uid.setLong(uc, 800100L);
+                offlineSelfActive = true;
+                checkFixtureIdentity();
             });
+            scenario.run();
+        } catch (Exception | AssertionError failure) {
+            if (qaLane > 0 && failureStage == null) failureStage = stage;
+            scenarioFailure = failure;
+            throw failure;
+        } finally {
+            try {
+                main(() -> {
+                    if (restoreRequired[0]) {
+                        try { user.set(uc, previous[0]); }
+                        finally {
+                            try { uid.setLong(uc, (Long) previous[1]); }
+                            finally { offlineSelfActive = false; }
+                        }
+                    }
+                    checkOffline();
+                    require(java.util.Objects.equals(persistedUser, auth.getAll().get("user")));
+                });
+            } catch (Exception | AssertionError cleanupFailure) {
+                if (scenarioFailure == null) throw cleanupFailure;
+                scenarioFailure.addSuppressed(cleanupFailure);
+            }
         }
     }
 
@@ -927,7 +972,15 @@ public final class StyleProbe extends Instrumentation {
     private void requireVisibleContent(Object page) throws Exception {
         main(() -> {
             View root = (View) base.getMethod("getFragmentView").invoke(page);
-            require(top() == page && root != null && root.isShown() && visibleText(root) >= 2);
+            Object actual = top();
+            int count = root == null ? 0 : visibleText(root);
+            if (actual != page || root == null || !root.isShown() || count < 2)
+                throw new ProbeFailure("visible-content expectedPage=" + page.getClass().getName()
+                        + " actualPage=" + (actual == null ? "<null>" : actual.getClass().getName())
+                        + " samePage=" + (actual == page) + " visibleTextViews=" + count
+                        + " root=" + (root == null ? "<null>" : "shown=" + root.isShown()
+                        + ",attached=" + root.isAttachedToWindow() + ",focus=" + root.hasWindowFocus()
+                        + ",bounds=" + screenBounds(root).toShortString()));
         });
     }
 
@@ -1270,6 +1323,10 @@ public final class StyleProbe extends Instrumentation {
             View root = (View) base.getMethod("getFragmentView").invoke(page);
             View list = find(root, type(UI + "Components.RecyclerListView"));
             area[0] = screenBounds(list == null ? root : list);
+            if (!root.hasWindowFocus() || !activity.hasWindowFocus())
+                throw new ProbeFailure("scroll-window-not-focused page=" + page.getClass().getName()
+                        + " bounds=" + area[0].toShortString() + " rootFocus=" + root.hasWindowFocus()
+                        + " activityFocus=" + activity.hasWindowFocus());
         });
         Rect r = area[0];
         long start = SystemClock.uptimeMillis();
@@ -1408,7 +1465,7 @@ public final class StyleProbe extends Instrumentation {
                 }
                 present(page[0]);
                 if (!chat) {
-                    checkOffline();
+                    checkFixtureIdentity();
                     Object[] tabs = (Object[]) type(UI + "MainTabsActivity").getField("tabs").get(page[0]);
                     if (tabs == null || tabs.length == 0) return;
                     var image = type(UI + "Components.glass.GlassTabView").getMethod("getBackupImageView");
@@ -1441,6 +1498,7 @@ public final class StyleProbe extends Instrumentation {
             }
         } catch (Exception | AssertionError failure) {
             scenarioFailure = failure;
+            if (qaLane > 0 && failureStage == null) failureStage = stage;
             throw failure;
         } finally {
             try {
@@ -2412,11 +2470,14 @@ public final class StyleProbe extends Instrumentation {
         try {
             main(() -> {
                 if (qaLane == 2 && className.equals(UI + "ThemeActivity"))
-                    page[0] = cls.getConstructor(int.class).newInstance(cls.getField("THEME_TYPE_BASIC").getInt(null));
+                    page[0] = cls.getConstructor(int.class).newInstance(0); // THEME_TYPE_BASIC; R8 inlines the field.
                 else if (qaLane == 7 && className.equals(UI + "SessionsActivity"))
-                    page[0] = cls.getConstructor(int.class).newInstance(cls.getField("TYPE_DEVICES").getInt(null));
+                    page[0] = cls.getConstructor(int.class).newInstance(0); // TYPE_DEVICES; R8 inlines the field.
                 else page[0] = args == null ? cls.getConstructor().newInstance() : cls.getConstructor(Bundle.class).newInstance(args);
                 if (name.equals("search")) cls.getMethod("setInitialSearchString", String.class).invoke(page[0], "Ada");
+                if (qaLane == 2 || qaLane == 12 || qaLane == 16)
+                    type(UI + "ActionBar.Theme").getMethod("createChatResources", Context.class, boolean.class)
+                            .invoke(null, activity, false); // Normally initialized by the authenticated dialogs screen.
                 present(page[0]);
             });
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
@@ -2430,6 +2491,7 @@ public final class StyleProbe extends Instrumentation {
             mark(id + "-return-" + name);
         } catch (Exception | AssertionError failure) {
             scenarioFailure = failure;
+            if (qaLane > 0 && failureStage == null) failureStage = stage;
             throw failure;
         } finally {
             try {

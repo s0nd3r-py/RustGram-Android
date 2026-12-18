@@ -2134,7 +2134,8 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public boolean isAvatarInMenuPill() {
-        return isCentered() && avatarImageView != null && avatarImageView.getVisibility() != GONE;
+        return !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                && isCentered() && avatarImageView != null && avatarImageView.getVisibility() != GONE;
     }
 
     protected boolean isPreviewMode() {
@@ -2160,6 +2161,10 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public void alignAvatarCenter(View actionBarView, float targetCx, float targetCy) {
+        if (me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) {
+            resetAvatarAlignment();
+            return;
+        }
         if (!isCentered() || avatarImageView == null || getParent() != actionBarView
                 || avatarImageView.getVisibility() != VISIBLE || avatarImageView.getWidth() == 0
         ) {

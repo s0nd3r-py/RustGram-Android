@@ -1904,6 +1904,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final int background = currentColor;
                         final float fadeStart = bannerH * 0.20f;
                         final float fadeEnd = bannerH * 0.62f;
+                        final int bannerLayerBottom = Math.min(bannerH, (int) Math.ceil(fadeEnd) + 2);
                         if (rustGradShader == null || rustCachedW != w || rustCachedH != bannerH
                                 || rustCachedBgColor != background || rustCachedC1 != rustBannerGradColor1
                                 || rustCachedC2 != rustBannerGradColor2) {
@@ -1932,8 +1933,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         if (alpha > 0.01f) {
                             // Only the visible part needs an offscreen layer. Masking must
                             // never erase the backdrop or the glass capture beneath it.
-                            canvas.saveLayerAlpha(0, 0, w, fadeEnd, Math.round(255 * alpha));
-                            canvas.clipRect(0, 0, w, fadeEnd);
+                            // Keep the fractional fade endpoint inside the layer, with
+                            // fully erased pixels before its raster-aligned clip edge.
+                            canvas.saveLayerAlpha(0, 0, w, bannerLayerBottom, Math.round(255 * alpha));
+                            canvas.clipRect(0, 0, w, bannerLayerBottom);
                             rustBannerPaint.setAlpha(255);
                             if (!hasMedia) {
                                 rustBannerPaint.setShader(rustGradShader);
@@ -1983,7 +1986,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 rustScrimPaint.setShader(rustTopScrimShader);
                                 canvas.drawRect(0, 0, w, AndroidUtilities.statusBarHeight + dp(64), rustScrimPaint);
                             }
-                            canvas.drawRect(0, fadeStart, w, fadeEnd, rustBannerMaskPaint);
+                            canvas.drawRect(0, fadeStart, w, bannerLayerBottom, rustBannerMaskPaint);
                             rustScrimPaint.setShader(null);
                             rustScrimPaint.setAlpha(255);
                             rustBannerPaint.setAlpha(255);
@@ -6389,6 +6392,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             onlineTextView.setTypeface(regular);
             nameTextView.setTextSizePx(dp(material ? MaterialExpressiveTokens.TITLE_LARGE : InterfaceStyle.isMiuix() ? 18f : 17.5f));
             onlineTextView.setTextSizePx(dp(InterfaceStyle.isModern() ? 14f : 13.5f));
+            updateGooey();
         });
         onlineTextView.setGravity(Gravity.LEFT);
         onlineTextView.setPivotX(dp(8));
@@ -6452,7 +6456,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         }
-        giftsView.setBubbles(newDesign);
+        giftsView.setBubbles(newDesign || CherrygramAppearanceConfig.INSTANCE.getProfileDesign() == CherrygramAppearanceConfig.PROFILE_DESIGN_CHERRYGRAM);
         // Cherrygram 254241cfe5aa1ee6b73c991c4cd6818cc2c932c4 integration,
         // GPL v3 or later with ADDITIONAL_TERMS.md; adapted for RustGram's wrapper.
         giftsView.onHeaderVisibilityChanged(headerTitlesAlpha > 0f);
@@ -7061,6 +7065,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             avatarGooey.setVisibility(pullUpProgress >= 1.0f ? View.GONE : View.VISIBLE);
         } else {
             avatarGooey.setHideProgress(pullUpProgress);
+        }
+        if (InterfaceStyle.isModern()) {
+            // Preserve avatar movement and story visibility without the cutout's
+            // black blur silhouette in Material and MIUIX.
+            avatarGooey.setBlurIntensity(0f);
+            avatarGooey.setGooeyEnabled(false);
         }
         if (storyView != null && playProfileAnimation != 2) {
             storyView.setAlpha(pullUpProgress > 0 ? lerp(1.0f, 0.0f, ilerp(pullUpProgress, 0, 0.5f)) : 1.0f);
@@ -10328,6 +10338,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             checkCanSendStoryForPosting();
         } else if (id == NotificationCenter.updateInterfaces) {
             int mask = (Integer) args[0];
+            if (userId != 0 && (mask & MessagesController.UPDATE_MASK_STATUS) != 0
+                    && args.length > 1 && args[1] instanceof Long && (Long) args[1] == userId
+                    && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+                me.s0nd3r.rustgram.presence.RemoteProfileData cached = me.s0nd3r.rustgram.presence.RustPresenceSync.getCachedProfileFast(userId);
+                if (cached != null) {
+                    applyRustRemoteProfile(cached, userId == getUserConfig().getClientUserId());
+                }
+            }
             boolean infoChanged = (mask & MessagesController.UPDATE_MASK_AVATAR) != 0 || (mask & MessagesController.UPDATE_MASK_NAME) != 0 || (mask & MessagesController.UPDATE_MASK_STATUS) != 0 || (mask & MessagesController.UPDATE_MASK_EMOJI_STATUS) != 0;
             if (userId != 0) {
                 if (infoChanged) {

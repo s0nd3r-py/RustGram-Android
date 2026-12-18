@@ -253,6 +253,14 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        // Usage access and notification-listener grants return from system settings.
+        RustPresenceManager.detectAndSyncNow(currentAccount);
+        updateRows(true);
+    }
+
+    @Override
     public void onFragmentDestroy() {
         if (previewCard != null) {
             previewCard.release();
