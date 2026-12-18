@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import zipfile
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--compiler-classpath", required=True)
@@ -206,7 +207,16 @@ fun main() {
 '''
 
 expanded_compiler = [path for entry in args.compiler_classpath.split(os.pathsep)
-                     for path in (glob.glob(entry) if "*" in entry else [entry])]
+                      for path in (glob.glob(entry) if "*" in entry else [entry])]
+# Gradle embeds a relocated compiler; the standalone Kotlin distribution does not.
+compiler_classes = set()
+for path in expanded_compiler:
+    if Path(path).is_file() and zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as archive:
+            compiler_classes.update(archive.namelist())
+if "org/jetbrains/kotlin/com/intellij/openapi/Disposable.class" not in compiler_classes:
+    assert "com/intellij/openapi/Disposable.class" in compiler_classes, "Compiler classpath lacks IntelliJ Disposable"
+    syntax = syntax.replace("org.jetbrains.kotlin.com.intellij.", "com.intellij.")
 compile_classpath = os.pathsep.join([args.stdlib, *[path for path in expanded_compiler
     if Path(path).name.startswith(("kotlinx-coroutines-core-", "annotations-"))]])
 with tempfile.TemporaryDirectory(prefix="rustgram-choice-sheet-") as directory:
