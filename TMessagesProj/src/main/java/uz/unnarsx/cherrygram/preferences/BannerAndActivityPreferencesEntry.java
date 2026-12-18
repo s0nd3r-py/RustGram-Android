@@ -106,13 +106,13 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        items.add(UItem.asHeader(getString(R.string.RG_Banner_Header)));
         if (previewCard == null) {
             previewCard = new BannerPreviewCard(getContext());
         }
         previewCard.refresh();
-        items.add(UItem.asCustom(previewCard, 152));
+        items.add(UItem.asCustom(previewCard, LayoutHelper.WRAP_CONTENT));
 
-        items.add(UItem.asHeader(getString(R.string.RG_Banner_Header)));
         items.add(UItem.asButton(bannerModeRow, R.drawable.msg_gallery, getString(R.string.RG_Banner_Mode), getBannerModeLabel())
                 .slug("bannerMode"));
         if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
@@ -130,27 +130,41 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(SettingsHelper.asSwitchCG(sharePresenceRow, getString(R.string.RG_Presence_Share))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getSharePresenceEnabled())
                 .slug("sharePresence"));
-        items.add(SettingsHelper.asSwitchCG(shareVoiceRow, getString(R.string.RG_Presence_ShareVoice), getString(R.string.RG_Presence_ShareVoice_Desc))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareVoice())
-                .slug("shareVoice"));
+        items.add(UItem.asShadow(null));
 
-        String gameDesc = RustPresenceManager.hasUsageStatsPermission(getContext())
-                ? null
-                : getString(R.string.RG_Presence_ShareGames_NeedPerm);
-        items.add(SettingsHelper.asSwitchCG(shareGamesRow, getString(R.string.RG_Presence_ShareGames), gameDesc)
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareGames())
-                .slug("shareGames"));
-        items.add(UItem.asButton(excludedGamesRow, R.drawable.msg_block, getString(R.string.RG_Presence_GameExclusions))
-                .slug("excludedGames"));
+        // These source preferences remain saved when sharing is switched off.
+        if (CherrygramAppearanceConfig.INSTANCE.getSharePresenceEnabled()) {
+            items.add(SettingsHelper.asSwitchCG(shareVoiceRow, getString(R.string.RG_Presence_ShareVoice), getString(R.string.RG_Presence_ShareVoice_Desc))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareVoice())
+                    .slug("shareVoice"));
+            items.add(UItem.asShadow(null));
 
-        String musicDesc = RustPresenceManager.hasMediaListenerPermission(getContext())
-                ? null
-                : getString(R.string.RG_Presence_ShareMusic_NeedPerm);
-        items.add(SettingsHelper.asSwitchCG(shareMusicRow, getString(R.string.RG_Presence_ShareMusic), musicDesc)
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic())
-                .slug("shareMusic"));
-        items.add(UItem.asButton(excludedMusicRow, R.drawable.msg_block, getString(R.string.RG_Presence_MusicExclusions))
-                .slug("excludedMusic"));
+            String gameDesc = RustPresenceManager.hasUsageStatsPermission(getContext())
+                    ? null
+                    : getString(R.string.RG_Presence_ShareGames_NeedPerm);
+            items.add(SettingsHelper.asSwitchCG(shareGamesRow, getString(R.string.RG_Presence_ShareGames), gameDesc)
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareGames())
+                    .slug("shareGames"));
+            if (CherrygramAppearanceConfig.INSTANCE.getPresenceShareGames()) {
+                items.add(UItem.asButton(excludedGamesRow, R.drawable.msg_block, getString(R.string.RG_Presence_GameExclusions))
+                        .slug("excludedGames"));
+            }
+            items.add(UItem.asShadow(null));
+
+            String musicDesc = RustPresenceManager.hasMediaListenerPermission(getContext())
+                    ? null
+                    : getString(R.string.RG_Presence_ShareMusic_NeedPerm);
+            items.add(SettingsHelper.asSwitchCG(shareMusicRow, getString(R.string.RG_Presence_ShareMusic), musicDesc)
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic())
+                    .slug("shareMusic"));
+            if (CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic()) {
+                items.add(UItem.asButton(excludedMusicRow, R.drawable.msg_block, getString(R.string.RG_Presence_MusicExclusions))
+                        .slug("excludedMusic"));
+            }
+            items.add(UItem.asShadow(null));
+        }
+
+        items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         items.add(SettingsHelper.asSwitchCG(realtimePetSyncRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
                 .slug("petRealtimeSync"));
@@ -179,6 +193,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramAppearanceConfig.INSTANCE.setSharePresenceEnabled(next);
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
+            updateRows(true);
         } else if (item.id == shareVoiceRow) {
             boolean next = !CherrygramAppearanceConfig.INSTANCE.getPresenceShareVoice();
             CherrygramAppearanceConfig.INSTANCE.setPresenceShareVoice(next);
@@ -953,10 +968,13 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         BannerPreviewCard(Context context) {
             super(context);
             setWillNotDraw(false);
+            setMinimumHeight(dp(136));
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             rimPaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStrokeWidth(dp(1));
             avatarView = new BackupImageView(context);
             avatarView.setRoundRadius(dp(30));
+            avatarView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
 
             LinearLayout col = new LinearLayout(context);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -964,14 +982,16 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             col.addView(avatarView, LayoutHelper.createLinear(60, 60));
 
             nameView = new TextView(context);
-            nameView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
             nameView.setTypeface(AndroidUtilities.bold());
             nameView.setTextColor(Color.WHITE);
             nameView.setSingleLine(true);
             nameView.setEllipsize(TextUtils.TruncateAt.END);
-            col.addView(nameView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
+            nameView.setGravity(Gravity.CENTER);
+            nameView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            col.addView(nameView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
 
-            addView(col, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+            addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 32, 12, 32, 12));
             refresh();
         }
 
@@ -996,6 +1016,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         }
 
         void refresh() {
+            setContentDescription(getString(R.string.RG_Banner_Header) + ", " + getBannerModeLabel());
             TLRPC.User me = getUserConfig().getCurrentUser();
             if (me != null) {
                 nameView.setText(UserObject.getUserName(me));
