@@ -85,10 +85,13 @@ class DeletedReactionsTest {
     static class MessagesController {
         static final MessagesController instance = new MessagesController();
         int limit = 1, uniqueLimit = 20, updates;
+        long sendAsDialog = Long.MIN_VALUE, sendAsPeer = 7;
         static MessagesController getInstance(int account) { return instance; }
         int getMaxUserReactionsCount() { return limit; }
         int getChatMaxUniqReactions(long dialog) { return uniqueLimit; }
-        TLRPC.Peer getSendAsSelectedPeer(long dialog) { return new TLRPC.Peer(7); }
+        TLRPC.Peer getSendAsSelectedPeer(long dialog) {
+            return new TLRPC.Peer(dialog == sendAsDialog ? sendAsPeer : 7);
+        }
         TLRPC.Peer getInputPeer(long dialog) { return new TLRPC.Peer(dialog); }
         void processUpdates(TLRPC.Updates response, boolean difference) { updates++; }
     }
@@ -262,6 +265,64 @@ class DeletedReactionsTest {
                 "thread routing or clear-reaction request changed");
         System.out.println("PASS deleted outgoing suppression; live payload, history, callback, thread routing and clearing");
     }
+    static void sendAsDomain() {
+        var controller = MessagesController.instance;
+        var a = emoji("👍"); var b = custom(99);
+        for (boolean thread : new boolean[]{false, true}) {
+            for (int limit : new int[]{1, 2}) {
+                MessageObject message = new MessageObject();
+                message.messageOwner.dialog_id = -123;
+                message.messageOwner.isThreadMessage = thread;
+                if (thread) message.messageOwner.fwd_from = new TLRPC.Forward();
+                controller.limit = limit;
+                controller.sendAsDialog = thread ? -456 : -123;
+                controller.sendAsPeer = -900;
+                var reactions = message.messageOwner.reactions = new TLRPC.TL_messageReactions();
+                reactions.can_see_list = true;
+                var paid = row(new TLRPC.TL_reactionPaid(), 25, true);
+                reactions.results.add(paid);
+                var foreign = new TLRPC.TL_messagePeerReaction();
+                foreign.peer_id = new TLRPC.Peer(7); foreign.reaction = a.toTLReaction();
+                var foreignCount = row(a.toTLReaction(), 4, false);
+                reactions.recent_reactions.add(foreign);
+                reactions.results.add(foreignCount);
+                var paidRecent = new TLRPC.TL_messagePeerReaction();
+                paidRecent.peer_id = new TLRPC.Peer(-900); paidRecent.reaction = paid.reaction;
+                reactions.recent_reactions.add(paidRecent);
+                for (int i = 0; i < 1000; i++) {
+                    var chosen = i % 2 == 0 ? a : b;
+                    check(message.selectReaction(chosen, false, false), "send-as replacement rejected");
+                    check(reactions.recent_reactions.get(0).peer_id.id == -900,
+                            "send-as used dialog identity instead of thread source");
+                    check(reactions.recent_reactions.contains(foreign)
+                                    && reactions.recent_reactions.contains(paidRecent),
+                            "send-as removed another peer or paid reaction");
+                    if (limit == 1) {
+                        check(reactions.recent_reactions.size() == 3,
+                                "send-as replacement accumulated recent rows");
+                        check(foreignCount.count == (i % 2 == 0 ? 5 : 4),
+                                "send-as changed another peer aggregate");
+                    } else {
+                        check(!message.selectReaction(chosen, false, false), "send-as toggle rejected");
+                        check(reactions.recent_reactions.equals(List.of(foreign, paidRecent)),
+                                "send-as toggle left stale recent rows");
+                        check(foreignCount.count == 4, "send-as toggle changed foreign count");
+                    }
+                    check(paid.count == 25 && paid.chosen, "send-as changed paid count");
+                }
+                if (limit == 1) {
+                    check(!message.selectReaction(b, false, false), "send-as final toggle rejected");
+                }
+                check(reactions.recent_reactions.equals(List.of(foreign, paidRecent))
+                                && reactions.results.equals(List.of(paid, foreignCount)),
+                        "send-as cleanup changed foreign or paid rows");
+            }
+        }
+        controller.limit = 1;
+        controller.sendAsDialog = Long.MIN_VALUE;
+        controller.sendAsPeer = 7;
+        System.out.println("PASS send-as channel and thread identity, replacement, toggle, foreign and paid preservation");
+    }
     static void entry() {
         var star = new ReactionsLayoutInBubble.VisibleReaction(); star.isStar = true;
         for (var reaction : List.of(emoji("👍"), custom(99), star)) {
@@ -288,7 +349,7 @@ class DeletedReactionsTest {
         System.out.println("PASS UI null/schedule/deleted guards, live paid entry and deletion during menu deferral");
     }
     public static void main(String[] args) {
-        deletedDomain(); ordinaryDomain(); outgoing(); entry();
+        deletedDomain(); ordinaryDomain(); sendAsDomain(); outgoing(); entry();
         System.out.println("PASS " + checks + " assertions over extracted production Java");
     }
 }
