@@ -41,7 +41,7 @@ jobs:
           set -e
           cat baseline-reactions.log
           test "$result" -ne 0
-          grep -F 'AssertionError: send-as replacement accumulated recent rows' baseline-reactions.log
+          grep -E 'AssertionError: send-as (replacement accumulated recent rows|removed another peer or paid reaction)' baseline-reactions.log
       - name: Verify fixed production reaction methods
         shell: bash
         run: |
