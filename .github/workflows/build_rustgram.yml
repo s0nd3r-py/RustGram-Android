@@ -11,6 +11,10 @@ on:
       - master
   workflow_dispatch:
     inputs:
+      qa_matrix:
+        description: 'Build once and exercise 20 isolated offline Android UI lanes; collect screenshots, crashes and frame timings'
+        type: boolean
+        default: false
       emulator_diagnostic:
         description: 'Validate CI264 AVDs using its existing APK and probe with the current capture harness; no release build'
         type: boolean
@@ -907,7 +911,7 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
+        if: github.event_name == 'workflow_dispatch' && (inputs.qa_matrix || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
@@ -1073,15 +1077,88 @@ jobs:
           retention-days: 1
 
       - name: Build isolated instrumentation with the disposable app key
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
+        if: github.event_name == 'workflow_dispatch' && (inputs.qa_matrix || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
+        if: github.event_name == 'workflow_dispatch' && (inputs.qa_matrix || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         with:
           name: RustGram-Style-Instrumentation
           path: Tools/style-device/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 2
+
+  qa-device:
+    if: github.event_name == 'workflow_dispatch' && inputs.qa_matrix
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include:
+          - {lane: 1, area: main-settings, style: 3}
+          - {lane: 2, area: themes, style: 2}
+          - {lane: 3, area: privacy, style: 3}
+          - {lane: 4, area: notifications, style: 1}
+          - {lane: 5, area: data-storage, style: 3}
+          - {lane: 6, area: folders, style: 2}
+          - {lane: 7, area: sessions, style: 1}
+          - {lane: 8, area: power-saving, style: 3}
+          - {lane: 9, area: language, style: 2}
+          - {lane: 10, area: appearance, style: 1}
+          - {lane: 11, area: chat-settings, style: 3}
+          - {lane: 12, area: messages-profiles, style: 2}
+          - {lane: 13, area: banner-activity, style: 3}
+          - {lane: 14, area: engine, style: 1}
+          - {lane: 15, area: plugins, style: 2}
+          - {lane: 16, area: palette-picker, style: 3}
+          - {lane: 17, area: profile, style: 2}
+          - {lane: 18, area: chat, style: 3}
+          - {lane: 19, area: dialogs, style: 1}
+          - {lane: 20, area: sheets-dialogs, style: 3}
+    name: 'Android QA ${{ matrix.lane }}: ${{ matrix.area }} (style ${{ matrix.style }})'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Release-APK
+          path: device-app
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustGram-Style-Instrumentation
+          path: device-probe
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Record isolated scenario
+        env:
+          QA_LANE: ${{ matrix.lane }}
+          QA_STYLE: ${{ matrix.style }}
+          QA_AREA: ${{ matrix.area }}
+        run: |
+          mkdir -p device-results
+          printf 'tested_commit=%s\nlane=%s\narea=%s\nstyle=%s\napi=31\nmode=scripted-offline-instrumentation\n' "$GITHUB_SHA" "$QA_LANE" "$QA_AREA" "$QA_STYLE" > device-results/inputs.txt
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QA_LANE: ${{ matrix.lane }}
+          QA_STYLE: ${{ matrix.style }}
+        with:
+          api-level: 31
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: false
+          emulator-options: '-no-window -gpu swiftshader_indirect -memory 4096 -no-snapshot -noaudio -no-boot-anim'
+          script: bash Tools/style-device/capture.sh compact
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RustGram-QA-${{ matrix.lane }}-${{ matrix.area }}
+          path: device-results/
+          if-no-files-found: error
 
   style-device:
     if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')

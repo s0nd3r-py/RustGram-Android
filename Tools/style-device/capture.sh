@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p device-results
+qa_lane=${QA_LANE:-0}
+qa_style=${QA_STYLE:-2}
+[[ $qa_lane =~ ^([0-9]|1[0-9]|20)$ && $qa_style =~ ^[123]$ ]] || {
+    echo 'Expected QA_LANE=0..20 and QA_STYLE=1..3' >&2
+    exit 2
+}
 collect_diagnostics() {
     local exit_code=$?
     local -a diagnostic_pids=()
@@ -85,7 +91,7 @@ sha256sum "${apps[0]}" device-probe/*.apk > device-results/installed-apk-sha256.
 # Read only numeric summaries while instrumentation is still running.
 collect_metrics() {
     timeout 10s adb shell dumpsys gfxinfo me.s0nd3r.rustgram </dev/null | awk -F: '
-        /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/ {
+        /^[[:space:]]*(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/ {
             if ($2 ~ /^[[:space:]]*[0-9]+/) print $1, $2 + 0
         }
     ' > device-results/gfxinfo-aggregate.txt || true
@@ -94,6 +100,25 @@ collect_metrics() {
             print "TOTAL", $(i+1), $(i+2) + 0 }
     ' > device-results/meminfo-aggregate.txt || true
 }
+if [[ $qa_lane != 0 ]]; then
+    printf 'lane=%s\nstyle=%s\n' "$qa_lane" "$qa_style" >> device-results/capture-inputs.txt
+    adb shell dumpsys gfxinfo me.s0nd3r.rustgram reset > device-results/gfxinfo-reset.txt
+    # Each lane runs six fixed enter/scroll/back passes. A failed probe remains failed
+    # even when diagnostics or screenshot extraction succeed afterwards.
+    timeout -k 5s 8m adb shell am instrument -w -r --abi arm64-v8a \
+        -e qaLane "$qa_lane" -e uiStyle "$qa_style" \
+        me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
+        tee device-results/instrumentation.txt
+    collect_metrics
+    timeout 15s adb shell dumpsys gfxinfo me.s0nd3r.rustgram framestats > device-results/frame-stats.txt
+    timeout 10s adb shell dumpsys display > device-results/display.txt
+    adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
+    grep -qx "INSTRUMENTATION_RESULT: probe=qa-lane-$qa_lane-passed" device-results/instrumentation.txt
+    grep -qx 'INSTRUMENTATION_CODE: -1' device-results/instrumentation.txt
+    test -s "device-results/$qa_style-lane-complete-settings.png"
+    printf 'probe=qa-lane-%s-passed\nstyle=%s\nresult_code=-1\n' "$qa_lane" "$qa_style" > device-results/validated.txt
+    exit 0
+fi
 # This AVD is disposable, synthetic, and firewalled before either APK is installed.
 # Preserve instrumentation failures verbatim so app crashes cannot disappear behind a status filter.
 viewport=${1:-default}
