@@ -36004,7 +36004,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     public void selectReaction(View cell, MessageObject primaryMessage, ReactionsContainerLayout reactionsLayout, View fromView, float x, float y, ReactionsLayoutInBubble.VisibleReaction visibleReaction, boolean fromDoubleTap, boolean bigEmoji, boolean addToRecent, boolean withoutAnimation) {
-        if (isInScheduleMode() || primaryMessage == null) {
+        if (isInScheduleMode() || primaryMessage == null || primaryMessage.deleted || primaryMessage.rustDeleted) {
             return;
         }
         if (scrimPopupWindow != null && getMessageMenuHelper().allowNewMessageMenu() && (visibleReaction == null || !visibleReaction.isStar)) {

@@ -112,6 +112,8 @@ object RustPresenceManager {
     private var lastSubmittedDedup = ""
     private var lastSubmittedAtMs = 0L
     private var registeredObserverAccount = -1
+    private var detectionOwnerUid = 0L
+    private var pendingWorkerDetectRunnable: Runnable? = null
 
     private val pendingPauseClearRunnable = Runnable {
         detectAndSyncNow()
@@ -165,6 +167,8 @@ object RustPresenceManager {
         started = false
         AndroidUtilities.cancelRunOnUIThread(pollRunnable)
         AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
+        pendingWorkerDetectRunnable?.let { Utilities.globalQueue.cancelRunnable(it) }
+        pendingWorkerDetectRunnable = null
         if (Looper.myLooper() == Looper.getMainLooper()) {
             unregisterObservers()
         } else {
@@ -364,7 +368,34 @@ object RustPresenceManager {
 
     @JvmStatic
     fun detectAndSyncNow(account: Int = UserConfig.selectedAccount) {
-        if (UserConfig.getInstance(account).clientUserId <= 0L) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            AndroidUtilities.runOnUIThread { detectAndSyncNow(account) }
+            return
+        }
+        // Configuration access below is scoped to selectedAccount. Never detect for
+        // an old screen/account after a queued callback or account switch.
+        if (account != UserConfig.selectedAccount) return
+        val ownerUid = UserConfig.getInstance(account).clientUserId
+        if (ownerUid <= 0L) return
+        pendingWorkerDetectRunnable?.let { Utilities.globalQueue.cancelRunnable(it) }
+        pendingWorkerDetectRunnable = null
+        if (detectionOwnerUid != ownerUid) {
+            synchronized(presenceLock) {
+                detectionOwnerUid = ownerUid
+                lastSubmittedDedup = ""
+                lastSubmittedAtMs = 0L
+                activeVoiceChatId = 0L
+                voiceStartedAtSec = 0L
+                lastGamePackage = ""
+                gameStartedAtSec = 0L
+                lastMusicKey = ""
+                musicStartedAtSec = 0L
+                lastMusicActiveMs = 0L
+                lastMusicArtKey = ""
+                lastMusicArtB64 = ""
+                AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
+            }
+        }
 
         val voipActive = VoIPService.getSharedInstance()?.groupCall != null
         if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused() && !voipActive) {
@@ -379,7 +410,6 @@ object RustPresenceManager {
             return
         }
 
-        val ctx = ApplicationLoader.applicationContext
         val nowSec = System.currentTimeMillis() / 1000L
 
         // Priority 1: Active Voice Chat in a PUBLIC group/channel ONLY
@@ -422,18 +452,20 @@ object RustPresenceManager {
         activeVoiceChatId = 0L
 
         // Priority 2 (heavy SystemService lookup moved to worker queue): Games -> Music
-        Utilities.globalQueue.cancelRunnable(pendingWorkerDetectRunnable)
-        Utilities.globalQueue.postRunnable(pendingWorkerDetectRunnable, 120L)
+        val worker = Runnable { detectBackgroundPresenceSynchronized(account, ownerUid) }
+        pendingWorkerDetectRunnable = worker
+        Utilities.globalQueue.postRunnable(worker, 120L)
     }
 
-    private val pendingWorkerDetectRunnable = Runnable {
-        detectBackgroundPresenceSynchronized()
-    }
-
-    private fun detectBackgroundPresenceSynchronized() {
+    private fun detectBackgroundPresenceSynchronized(account: Int, ownerUid: Long) {
         synchronized(presenceLock) {
-            val account = UserConfig.selectedAccount
-            if (UserConfig.getInstance(account).clientUserId <= 0L) return
+            if (account != UserConfig.selectedAccount || UserConfig.getInstance(account).clientUserId != ownerUid) return
+            // Consent, power state and higher-priority voice activity may have
+            // changed during the debounce; do not publish the old game/music job.
+            if (!CherrygramAppearanceConfig.sharePresenceEnabled || RustControlCenterConfig.isPresenceSuppressedByAutomation()) return
+            if (me.s0nd3r.rustgram.core.RustLifecyclePowerObserver.isBackgroundPaused()) return
+            val voip = VoIPService.getSharedInstance()
+            if (CherrygramAppearanceConfig.presenceShareVoice && voip?.groupCall != null && !voip.getChat()?.username.isNullOrEmpty()) return
             val ctx = ApplicationLoader.applicationContext
             val nowSec = System.currentTimeMillis() / 1000L
 
@@ -495,7 +527,7 @@ object RustPresenceManager {
                 }
             }
             val nowMs = System.currentTimeMillis()
-            if (lastMusicKey.isNotEmpty() && nowMs - lastMusicActiveMs < MUSIC_PAUSE_GRACE_MS) {
+            if (CherrygramAppearanceConfig.presenceShareMusic && lastMusicKey.isNotEmpty() && nowMs - lastMusicActiveMs < MUSIC_PAUSE_GRACE_MS) {
                 // Grace window prevents activity flicker while skipping tracks / buffering.
                 AndroidUtilities.cancelRunOnUIThread(pendingPauseClearRunnable)
                 AndroidUtilities.runOnUIThread(pendingPauseClearRunnable, MUSIC_PAUSE_GRACE_MS + 150L)

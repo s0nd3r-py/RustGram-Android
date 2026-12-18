@@ -263,6 +263,27 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
             @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                if (child == listView && !InterfaceStyle.isModern()
+                        && simpleActionBar != null && simpleActionBar.getHeight() > 0) {
+                    final float toolbarBottom = simpleActionBar.getY() + simpleActionBar.getHeight()
+                            - simpleActionBar.getExtraHeight();
+                    // Keep the expanded banner/header behind the glass. Once collapsed, mask
+                    // sharp rows only; the direct list capture and avatar siblings stay intact.
+                    if (top() + listView.getY() <= toolbarBottom) {
+                        final int saveCount = canvas.save();
+                        try {
+                            canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
+                            return super.drawChild(canvas, child, drawingTime);
+                        } finally {
+                            canvas.restoreToCount(saveCount);
+                        }
+                    }
+                }
+                return super.drawChild(canvas, child, drawingTime);
+            }
+
+            @Override
             protected void dispatchDraw(Canvas canvas) {
                 final boolean contentChanged = listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating());
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates

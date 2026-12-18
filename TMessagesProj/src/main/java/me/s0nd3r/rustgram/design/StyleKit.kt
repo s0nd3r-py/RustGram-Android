@@ -72,6 +72,7 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme as miDark
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miLight
 import top.yukonga.miuix.kmp.extra.WindowBottomSheet
 import top.yukonga.miuix.kmp.extra.WindowDialog
+import kotlinx.coroutines.CancellationException
 
 private const val MATERIAL_STYLE = 3
 
@@ -532,20 +533,46 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
                      descriptions: List<String>?, selected: Int, dismiss: () -> Unit, searchHint: String, choose: (Int) -> Unit) {
     var visible by remember { mutableStateOf(true) }
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var completed by remember { mutableStateOf(false) }
+    val materialSheet = style == MATERIAL_STYLE && sheet
+    val sheetState = if (materialSheet) rememberModalBottomSheetState() else null
     fun closeAfterAnimation(action: () -> Unit) {
-        if (!visible) return
+        if (!visible || completed) return
         pending = action
         visible = false
     }
     val finish: () -> Unit = {
         val action = pending
         pending = null
+        if (action != null) completed = true
         action?.invoke()
     }
     val requestDismiss = { closeAfterAnimation(dismiss) }
-    val select: (Int) -> Unit = if (style == 1) {
+    val select: (Int) -> Unit = if (style == 1 || materialSheet) {
         { index -> closeAfterAnimation { choose(index) } }
     } else choose
+    val sheetDismiss: () -> Unit = {
+        requestDismiss()
+        // Gesture/scrim/back dismissal can already have hidden the sheet,
+        // including while interrupting our programmatic hide.
+        if (sheetState?.isVisible == false) finish()
+    }
+    LaunchedEffect(visible, sheetState) {
+        if (!visible && !completed && sheetState != null) {
+            try {
+                sheetState.hide()
+            } catch (cancelled: CancellationException) {
+                // A gesture can interrupt hide. Keep the host and discard the
+                // pending selection so a cancelled animation cannot apply it.
+                if (!completed) {
+                    pending = null
+                    visible = true
+                }
+                throw cancelled
+            }
+            if (!sheetState.isVisible) finish()
+        }
+    }
     val choices: @Composable () -> Unit = {
         if (labels.size < 8) ChoiceList(style, labels, descriptions, selected, null, !sheet, select)
         else Column {
@@ -579,13 +606,15 @@ internal fun Choices(style: Int, sheet: Boolean, title: String, cancel: String, 
                 color = colors.onSurface.readableOn(surface))
         }
         val cancelAction: @Composable () -> Unit = {
-            TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = MaterialExpressiveTokens.TOUCH.dp)) {
+            TextButton(onClick = if (materialSheet) requestDismiss else dismiss,
+                modifier = Modifier.heightIn(min = MaterialExpressiveTokens.TOUCH.dp)) {
                 Text(cancel, style = MaterialTheme.typography.labelLarge, color = colors.primary.readableOn(surface))
             }
         }
         if (sheet) {
             val radius = MaterialExpressiveTokens.EXTRA_LARGE.dp
-            ModalBottomSheet(onDismissRequest = dismiss, containerColor = surface, tonalElevation = 0.dp,
+            ModalBottomSheet(onDismissRequest = sheetDismiss, sheetState = requireNotNull(sheetState),
+                containerColor = surface, tonalElevation = 0.dp,
                 shape = RoundedCornerShape(topStart = radius, topEnd = radius)) {
                 Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) { heading() }
                 Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = MaterialExpressiveTokens.GUTTER.dp)) {

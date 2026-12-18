@@ -87,7 +87,27 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     public View createView(Context context) {
         materialPreferenceBar = false;
         lastThemeGeneration = ThemeBind.generation();
-        contentView = new FrameLayout(context);
+        contentView = new FrameLayout(context) {
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final View header = getHeader();
+                if (child == listView && needActionBarPadding() && !InterfaceStyle.isModern()
+                        && header != null && header.getHeight() > 0) {
+                    // Clip only the sharp on-screen rows. Telegram captures the list directly,
+                    // outside this parent, so the glass still receives the full overscan.
+                    final float toolbarBottom = header.getY() + header.getHeight()
+                            - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0);
+                    final int saveCount = canvas.save();
+                    try {
+                        canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
+                        return super.drawChild(canvas, child, drawingTime);
+                    } finally {
+                        canvas.restoreToCount(saveCount);
+                    }
+                }
+                return super.drawChild(canvas, child, drawingTime);
+            }
+        };
         ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray);
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, (item, view, position, x, y) -> handleItemLongClick(listView, item, view, position, x, y));

@@ -224,6 +224,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean glassOnlyBack;
     private boolean glassModeIsForum;
 
+    private boolean useGlassPills() {
+        return !me.s0nd3r.rustgram.design.InterfaceStyle.isModern();
+    }
+
     private ChatAvatarContainer chatAvatarContainer;
     public boolean doNotDrawCenterGlass;
 
@@ -342,6 +346,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     @Override
+    public boolean hasButtonGlass() {
+        return useGlassPills();
+    }
+
+    @Override
     public void setMenuGlassFrostedProgress(float progress) {
         if (menuGlassSource != null) {
             menuGlassSource.setProgress(progress);
@@ -351,7 +360,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     @Override
     public boolean getMenuItemGlassRect(ActionBarMenuItem item, RectF out) {
         final int p = dp(6);
-        if (item.getParent() == menu && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
+        if (useGlassPills() && item.getParent() == menu && glassDrawableMenu != null && !doNotDrawGlassMenu && !glassOnlyBack
                 && searchFactor == 0 && getActionModeFactor() == 0 && !glassDrawableMenu.getBounds().isEmpty()) {
             out.set(glassDrawableMenu.getBounds());
             out.inset(p, p);
@@ -994,12 +1003,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void onDrawCrossfadeContent(Canvas canvas, boolean front, boolean hideBackDrawable, float progress) {
-        if (crossfadeGlassMenu && !crossfadeMenuWithAvatar) {
+        final boolean glassPills = useGlassPills();
+        final boolean menuWithAvatar = glassPills && crossfadeMenuWithAvatar;
+        if (glassPills && crossfadeGlassMenu && !menuWithAvatar) {
             glassDrawableMenu.draw(canvas);
         }
         for (int i = 0; i < getChildCount(); i++) {
             View ch = getChildAt(i);
-            if (!crossfadeMenuWithAvatar && (!hideBackDrawable || ch != backButtonImageView) && ch.getVisibility() == View.VISIBLE && ch instanceof ActionBarMenu) {
+            if (!menuWithAvatar && (!hideBackDrawable || ch != backButtonImageView) && ch.getVisibility() == View.VISIBLE && ch instanceof ActionBarMenu) {
                 canvas.save();
                 canvas.translate(ch.getX(), ch.getY());
                 ch.draw(canvas);
@@ -1009,18 +1020,18 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
         canvas.save();
         canvas.translate(front ? getWidth() * progress * 0.5f : -getWidth() * 0.4f * (1f - progress), 0);
-        if (crossfadeGlassTitle) {
+        if (glassPills && crossfadeGlassTitle) {
             glassDrawable.draw(canvas);
         }
-        if (crossfadeGlassBack && !hideBackDrawable) {
+        if (glassPills && crossfadeGlassBack && !hideBackDrawable) {
             glassDrawableBack.draw(canvas);
         }
-        if (crossfadeGlassMenu && crossfadeMenuWithAvatar) {
+        if (glassPills && crossfadeGlassMenu && menuWithAvatar) {
             glassDrawableMenu.draw(canvas);
         }
         for (int i = 0; i < getChildCount(); i++) {
             View ch = getChildAt(i);
-            if ((!hideBackDrawable || ch != backButtonImageView) && ch.getVisibility() == View.VISIBLE && ch.getAlpha() != 0 && (crossfadeMenuWithAvatar || !(ch instanceof ActionBarMenu))) {
+            if ((!hideBackDrawable || ch != backButtonImageView) && ch.getVisibility() == View.VISIBLE && ch.getAlpha() != 0 && (menuWithAvatar || !(ch instanceof ActionBarMenu))) {
                 canvas.save();
                 canvas.translate(ch.getX(), ch.getY());
                 ch.draw(canvas);
@@ -2161,7 +2172,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (chatAvatarContainer != null && glassMode) {
+        if (useGlassPills() && chatAvatarContainer != null && glassMode) {
             if (ev.getAction() == MotionEvent.ACTION_DOWN) {
                 final int x = (int) ev.getX();
                 final int y = (int) ev.getY();
@@ -2479,7 +2490,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
      * screen opened from the title grows out of (BotProfileWidgetActivity). False when the bar draws none.
      */
     public boolean getCenterGlassRect(Rect out) {
-        if (glassDrawable == null || glassOnlyBack || !drawGlassTitle) {
+        if (!useGlassPills() || glassDrawable == null || glassOnlyBack || !drawGlassTitle) {
             return false;
         }
         glassDrawable.getBoundsWithPaddingInset(out);
@@ -2669,6 +2680,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int p = dp(6);
         final int s = dp(46);
         final boolean inCrossfade = parentFragment != null && parentFragment.getParentLayout() != null && parentFragment.getParentLayout().isActionBarInCrossfade();
+        final boolean glassPills = useGlassPills();
         crossfadeGlassTitle = crossfadeGlassBack = crossfadeGlassMenu = crossfadeMenuWithAvatar = false;
 
         final float actionModeFactor = getActionModeFactor();
@@ -2691,7 +2703,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 int titleWidth = (int) Math.ceil(titleTextView[0].getTextWidth()) + p * 2 + dp(48);
                 int titleLeft = (getWidth() - titleWidth) / 2 + Math.round(titleTextView[0].getTranslationX());
                 glassDrawable.setBounds(titleLeft, t, titleLeft + titleWidth, b);
-                if (!doNotDrawCenterGlass) {
+                if (glassPills && !doNotDrawCenterGlass) {
                     glassDrawable.draw(canvas);
                 }
             } else {
@@ -2759,9 +2771,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
                 glassDrawable.setBounds(left, t, right, b);
                 if (inCrossfade) {
-                    crossfadeGlassTitle = true;
+                    crossfadeGlassTitle = glassPills;
                 } else {
-                    if (!doNotDrawCenterGlass) {
+                    if (glassPills && !doNotDrawCenterGlass) {
                         glassDrawable.draw(canvas);
                     }
                 }
@@ -2777,8 +2789,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
             glassDrawableBack.setBounds(0, t, backPillWidth, b);
             if (inCrossfade) {
-                crossfadeGlassBack = true;
-            } else {
+                crossfadeGlassBack = glassPills;
+            } else if (glassPills) {
                 glassDrawableBack.draw(canvas);
             }
         }
@@ -2786,14 +2798,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             glassDrawableMenu.setBounds(getWidth() - Math.max(s, menuWidth) - p * 2, t, getWidth(), b);
             glassDrawableMenu.setAlpha(hasForcedMenuWidth || isTitleCentered() ? 255 : (int) (255 * animatorHasMenuItems.getFloatValue()));
             if (inCrossfade) {
-                crossfadeGlassMenu = true;
-            } else {
+                crossfadeGlassMenu = glassPills;
+            } else if (glassPills) {
                 glassDrawableMenu.draw(canvas);
             }
         }
 
-        if (chatAvatarContainer2 != null && chatAvatarContainer2.isCentered() && isAvatarAlignAllowed()) {
-            if (glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu) {
+        if (chatAvatarContainer2 != null && (!glassPills || chatAvatarContainer2.isCentered() && isAvatarAlignAllowed())) {
+            if (glassPills && glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu) {
                 crossfadeMenuWithAvatar = true;
                 chatAvatarContainer2.alignAvatarCenter(this,
                         glassDrawableMenu.getBounds().exactCenterX(),

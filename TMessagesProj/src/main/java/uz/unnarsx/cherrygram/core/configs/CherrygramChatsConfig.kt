@@ -42,16 +42,16 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     /** Appearance start */
     private var savedCenterChatTitle by sharedPreferences.boolean("AP_CenterChatTitle_v2", true)
     var centerChatTitle: Boolean
-        get() = !InterfaceStyle.isMiuix() && savedCenterChatTitle
+        get() = !InterfaceStyle.isModern() && savedCenterChatTitle
         set(value) { savedCenterChatTitle = value }
     var centerChatTitle_AdaptiveWidth by sharedPreferences.boolean("AP_CenterChatTitle_AdaptiveWidth_v2", true)
     private var savedUnreadBadge by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton", savedCenterChatTitle)
     var unreadBadgeOnBackButton: Boolean
-        get() = !InterfaceStyle.isMiuix() && savedUnreadBadge
+        get() = !InterfaceStyle.isModern() && savedUnreadBadge
         set(value) { savedUnreadBadge = value }
     private var savedIosUnreadBadge by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton_iOS", savedCenterChatTitle)
     var unreadBadgeOnBackButton_iOS: Boolean
-        get() = !InterfaceStyle.isMiuix() && savedIosUnreadBadge
+        get() = !InterfaceStyle.isModern() && savedIosUnreadBadge
         set(value) { savedIosUnreadBadge = value }
 
     /** Chat shortcuts start */
@@ -75,7 +75,7 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     var discussInsteadOfMute by sharedPreferences.boolean("CP_DiscussInsteadOfMute", true)
     private var savedIosInputField by sharedPreferences.boolean("CP_iOSMessageInputField", true)
     var iOSMessageInputField: Boolean
-        get() = !InterfaceStyle.isMiuix() && savedIosInputField
+        get() = !InterfaceStyle.isModern() && savedIosInputField
         set(value) { savedIosInputField = value }
     var hideSendAsChannel by sharedPreferences.boolean("CP_HideSendAsChannel", false)
     var hideMuteUnmuteButton by sharedPreferences.boolean("CP_HideMuteUnmuteButton", false)

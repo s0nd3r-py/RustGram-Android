@@ -4026,7 +4026,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         BaseFragment parentFragment,
         Runnable callback
     ) {
-        if (messageObject == null || parentFragment == null) {
+        if (messageObject == null || parentFragment == null || messageObject.deleted || messageObject.rustDeleted) {
             return;
         }
         TLRPC.TL_messages_sendReaction req = new TLRPC.TL_messages_sendReaction();

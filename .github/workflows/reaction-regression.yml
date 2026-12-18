@@ -1,0 +1,54 @@
+name: Send-as reaction regression
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/post269-quality
+    paths:
+      - TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java
+      - Tools/tests/deleted_reactions.py
+      - .github/workflows/reaction-regression.yml
+
+permissions:
+  contents: read
+
+jobs:
+  reactions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ab5bc063a1fd1fb8159a7d39a831b45ff2b84ba1
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reproduce stale send-as rows on baseline with candidate regression
+        shell: bash
+        run: |
+          cp candidate/Tools/tests/deleted_reactions.py baseline/Tools/tests/deleted_reactions.py
+          set +e
+          python3 baseline/Tools/tests/deleted_reactions.py > baseline-reactions.log 2>&1
+          result=$?
+          set -e
+          cat baseline-reactions.log
+          test "$result" -ne 0
+          grep -E 'AssertionError: send-as (replacement accumulated recent rows|removed another peer or paid reaction)' baseline-reactions.log
+      - name: Verify fixed production reaction methods
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 candidate/Tools/tests/deleted_reactions.py 2>&1 | tee candidate-reactions.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: send-as-reaction-evidence
+          path: '*-reactions.log'

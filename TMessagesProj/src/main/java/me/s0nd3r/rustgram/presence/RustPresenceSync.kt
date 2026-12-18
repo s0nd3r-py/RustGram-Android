@@ -796,6 +796,7 @@ object RustPresenceSync {
     private val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
     private val lastProfileForceFetchMs = HashMap<Long, Long>()
     private val profileMemCache = LruCache<Long, RemoteProfileData>(256)
+    private val partialProfileCache = ConcurrentHashMap.newKeySet<Long>()
 
     @JvmStatic
     fun getCachedProfileFast(userId: Long): RemoteProfileData? {
@@ -808,6 +809,7 @@ object RustPresenceSync {
     fun invalidateProfileCache(userId: Long) {
         if (userId > 0L) {
             profileMemCache.remove(userId)
+            partialProfileCache.remove(userId)
         }
     }
 
@@ -826,7 +828,7 @@ object RustPresenceSync {
                 nowMs - lastMs >= 12_000L
             }
         }
-        if (!effectiveForce) {
+        if (!effectiveForce && !partialProfileCache.contains(userId)) {
             getCachedProfileFast(userId)?.let {
                 callback(it)
                 return
@@ -862,6 +864,7 @@ object RustPresenceSync {
             val parsed = parseProfileJson(userId, raw)
             if (parsed != null) {
                 profileMemCache.put(userId, parsed)
+                partialProfileCache.remove(userId)
             }
             val callbacks = synchronized(lock) {
                 inFlightProfileCallbacks.remove(userId) ?: emptyList()
@@ -983,7 +986,33 @@ object RustPresenceSync {
             if (!synced) {
                 synced = httpFallback("POST", "/v1/presence/update", json, token) != null
             }
+            if (synced) {
+                val presence = if (kind == "none") null else RemotePresenceInfo(
+                    kind, title, subtitle, extraId, username, iconKey, startedAtSec, artB64
+                )
+                onPresencePublished(account, myUid, presence)
+            }
             Log.i(TAG, "syncPresenceAsync kind=$kind hasArt=${artB64.isNotEmpty()} ok=$synced")
+        }
+    }
+
+    private fun onPresencePublished(account: Int, ownerUid: Long, presence: RemotePresenceInfo?) {
+        AndroidUtilities.runOnUIThread {
+            // An account slot may have been logged out/reused while publishing.
+            if (UserConfig.getInstance(account).clientUserId != ownerUid) return@runOnUIThread
+            // HTTP publication also works when the native library is unavailable.
+            val previous = runCatching { getCachedProfileFast(ownerUid) }.getOrNull()
+            val updated = previous?.copy(presence = presence)
+                ?: RemoteProfileData(ownerUid, null, presence, getCachedBadge(ownerUid))
+            // A presence-only entry must not prevent the first full profile fetch.
+            if (previous == null) partialProfileCache.add(ownerUid)
+            profileMemCache.put(ownerUid, updated)
+            if (previous == null || previous.presence != presence) {
+                // The UID lets open profiles consume this cache update without a fetch.
+                NotificationCenter.getInstance(account).postNotificationName(
+                    NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_STATUS, ownerUid
+                )
+            }
         }
     }
 

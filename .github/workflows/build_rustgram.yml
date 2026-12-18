@@ -188,6 +188,13 @@ jobs:
         run: python3 Tools/tests/local_premium_ads.py
       - name: Verify ghost reads after successful outgoing messages
         run: python3 Tools/tests/ghost_read_on_send.py
+      - name: Verify deleted reactions, profile labels and glass fallback
+        run: |
+          python3 Tools/tests/deleted_reactions.py
+          python3 Tools/tests/profile_detail_measure.py
+          python3 Tools/tests/material_glass_policy.py \
+            --compiler-classpath "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/*" \
+            --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
       - name: Verify banner owner migration and effective font cache
         run: |
           for suite in banner_account_isolation style_font_cache; do
@@ -208,6 +215,14 @@ jobs:
           java -cp /tmp/rustgram-java-tests RustDialogOrderTest
       - name: Verify banner layout and looping lifecycle
         run: python3 Tools/tests/banner_header.py
+      - name: Verify live presence, choice dismissal and toolbar clipping
+        run: |
+          for suite in TMessagesProj/src/main/java/me/s0nd3r/rustgram/presence/tests/presence_lifecycle.py Tools/tests/choice_sheet_lifecycle.py; do
+            python3 "$suite" \
+              --compiler-classpath "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/*" \
+              --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
+          done
+          python3 Tools/tests/toolbar_content_clip.py
       - name: Reproduce profile navigation contrast regression before the fix
         run: |
           python3 - <<'PY'
@@ -892,7 +907,7 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
+        if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs

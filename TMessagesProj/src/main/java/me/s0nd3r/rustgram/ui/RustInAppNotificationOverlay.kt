@@ -24,6 +24,7 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import me.s0nd3r.rustgram.core.RustFontController
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
@@ -286,7 +287,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         } else {
             BlurredBackgroundDrawableViewFactory(colorSource)
         }
-        factory.setLiquidGlassEffectAllowed(true)
+        factory.setLiquidGlassEffectAllowed(!InterfaceStyle.isMaterial())
         factory.setGlassEngine(engine)
         factory.setOutset(AndroidUtilities.dp(8f))
         glassEngine = engine
@@ -415,6 +416,11 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun updateColors() {
+        // This host survives style changes. Restore the iOS opt-in after a
+        // Material launch; the engine's effective settings gate it on every style.
+        if (!InterfaceStyle.isMaterial()) {
+            glassDrawable?.setLiquidGlassEffectAllowed()
+        }
         cardBgPaint.color = Theme.getColor(Theme.key_windowBackgroundWhite)
         val titleCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         val subCol = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2)

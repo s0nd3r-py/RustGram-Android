@@ -2,11 +2,14 @@
 """Compile and exercise the production profile banner overlay and surface policy.
 
 The Canvas fake samples Porter-Duff composition at requested coordinates. This
-checks layer bounds, backdrop preservation, transitions and invalidation policy;
+checks layer bounds, transparent guard samples, backdrop preservation, transitions and invalidation policy;
 it is NOT evidence of Android GPU output, blur quality, latency or frame time.
 Production APK screenshots with light/dark/custom colours and blur on/off remain
 required on Android. Media decoding and crop geometry have separate regressions
 in banner_header.py; this fixture supplies already-decoded rectangular media.
+Coordinates are point samples, including subpixel coordinates, NOT pixel-area
+coverage or antialiased clipping. A HEAD failure on the integer guard contract
+does not reproduce the Android fractional-edge artifact.
 The status cases execute the actual onlineTextView.setTextColor override with
 independent endpoint/contrast oracles. No Android text rasterization is modeled.
 """
@@ -149,6 +152,7 @@ public class Canvas {
     private float[] pixel; private boolean visible=true;
     public final float x,y;
     public int layers; public float layerWidth,layerHeight;
+    public boolean sampledInsideLayer; public float isolatedLayerAlpha=Float.NaN;
     public Canvas(float x,float y,int backdrop) { this.x=x;this.y=y;pixel=rgba(backdrop,1); }
     private static float[] rgba(int c,float alpha) {
         float a=(c>>>24)/255f*alpha;
@@ -162,12 +166,14 @@ public class Canvas {
     public int saveLayerAlpha(float l,float t,float r,float b,int alpha) {
         stack.push(new State(pixel,visible,alpha,true));
         pixel=new float[4]; clipRect(l,t,r,b);
+        sampledInsideLayer=visible;
         layers++; layerWidth=r-l; layerHeight=b-t; return stack.size();
     }
     public void save() { stack.push(new State(pixel.clone(),visible,255,false)); }
     public void restore() {
         State state=stack.pop();
         if(state.layer) {
+            isolatedLayerAlpha=pixel[3];
             for(int i=0;i<4;i++) pixel[i]*=state.alpha/255f;
             pixel=over(state.pixel,pixel);
         }
@@ -378,8 +384,12 @@ public class ProfileBannerSurfaceTest {
         require(canvas.balanced(),"Canvas state leaked");
         if(canvas.layers>0) {
             require(canvas.layers==1,"Nested banner layers");
-            require(canvas.layerWidth==320 && canvas.layerHeight<=view.y1*.621f,
-                    "Layer grew beyond visible banner");
+            float firstFullTailRow=(float)Math.ceil(view.y1*.62f);
+            require(canvas.layerWidth==320 && canvas.layerHeight==Math.rint(canvas.layerHeight)
+                    && canvas.layerHeight>=Math.min(view.y1,firstFullTailRow+1),
+                    "Missing integer-aligned guard with a fully erased row beyond fadeEnd (geometry only)");
+            require(canvas.layerHeight<=Math.min(view.y1,firstFullTailRow+2),
+                    "Banner guard exceeded two rows beyond ceil(fadeEnd)");
         }
         return canvas;
     }
@@ -490,9 +500,38 @@ public class ProfileBannerSurfaceTest {
         p.fragmentView.shown=true;p.refresh();
         require(NotificationCenter.instance.requests==requests+3,"Visible return failed to apply current tint");
     }
+    static void transparentTailCases() {
+        // Nonintegral fade endpoints exercise the production mask inside the
+        // extended layer, rather than accepting unchanged samples outside it.
+        for(int h:new int[]{181,359,421,799}) for(int kind=0;kind<4;kind++)
+                for(int base:new int[]{0,0xff98463e,0xff16191d,0xfff4f4f4,0xff326e7b})
+                for(float progress:new float[]{.5f,1f}) for(boolean capture:new boolean[]{false,true}) {
+            TopView view=new TopView(new Context());view.media(kind);
+            view.y1=h;view.v=h;view.extraHeight=h-view.height;
+            view.playProfileAnimation=1;view.avatarAnimationProgress=progress;view.capturing=capture;
+            float end=h*.62f;
+            require(end!=Math.floor(end),"Expected a fractional fade endpoint");
+            Canvas probe=render(view,base,end);
+            // Includes the exact endpoint, subpixel tail positions, and centres
+            // of both complete guard rows, right up to the integer clip edge.
+            for(float y:new float[]{end,Math.nextUp(end),end+.125f,
+                    (float)Math.ceil(end)+.5f,probe.layerHeight-.5f,Math.nextDown(probe.layerHeight)}) {
+                Canvas canvas=render(view,base,y);
+                require(canvas.sampledInsideLayer,"Tail sample bypassed the banner layer");
+                require(canvas.isolatedLayerAlpha==0f,
+                        "Banner guard retained alpha beyond fadeEnd: h="+h+" y="+y+" kind="+kind);
+                require(canvas.color()==base,
+                        "Erased banner guard changed backdrop: h="+h+" y="+y+" kind="+kind);
+            }
+            // The assertion above cannot pass merely because all media vanished.
+            require(render(view,base,h*.30f).color()!=base,"Visible banner disappeared in tail case");
+            require(render(view,base,probe.layerHeight).color()==base,"Content escaped integer layer edge");
+        }
+    }
     public static void main(String[] args) {
         navigationCases();
         statusCases();
+        transparentTailCases();
         int[] backgrounds={0xff98463e,0xff16191d,0xfff4f4f4,0xff326e7b};
         for(int kind=0;kind<4;kind++) for(int base:backgrounds) for(int h:new int[]{180,420,800}) {
             TopView view=new TopView(new Context());view.media(kind);
@@ -528,8 +567,8 @@ public class ProfileBannerSurfaceTest {
         InterfaceStyle.material=false;InterfaceStyle.custom=false;policy.update();
         require(policy.peerResourcesProvider.profileCanvas==null,"Material canvas leaked into another style");
         System.out.println("Profile banner production-block host checks passed: "+checks+
-                " assertions; production navigation/tint/sheet/visible-refresh policy; status setter dark/light/selected/banner/blur/design preservation; photo/GIF/video/gradient, 4 backdrops, 3 header heights, transition/capture/hidden/collapsed and custom-theme policy.");
-        System.out.println("Scope: sampled host Porter-Duff model; Android GPU/blur/decoding/screenshots NOT validated here.");
+                " assertions; production navigation/tint/sheet/visible-refresh policy; status setter dark/light/selected/banner/blur/design preservation; photo/GIF/video/gradient, 4 backdrops, 3 header heights, transition/capture/hidden/collapsed and custom-theme policy; fractional fade endpoint tails at 4 additional heights, transparent + 4 opaque backdrops, half/full transition and capture on/off.");
+        System.out.println("Scope: point-sampled host Porter-Duff and integer guard geometry model; Android edge coverage/GPU/blur/decoding/screenshots NOT validated here.");
     }
 }
 """,
