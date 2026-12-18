@@ -53,6 +53,7 @@ import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.LauncherIconController.LauncherIcon;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -85,8 +86,10 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         View view = super.createView(context);
         listView.setVisibility(View.GONE);
         List<LauncherIcon> icons = Build.VERSION.SDK_INT < 27
-                ? Arrays.asList(LauncherIcon.CHERRY, LauncherIcon.PREMIUM, LauncherIcon.TURBO, LauncherIcon.NOX)
-                : Arrays.asList(LauncherIcon.values());
+                ? new ArrayList<>(Arrays.asList(LauncherIcon.CHERRY, LauncherIcon.PREMIUM, LauncherIcon.TURBO))
+                : new ArrayList<>(Arrays.asList(LauncherIcon.values()));
+        // Keep the legacy alias resolvable for existing selections, but omit the last Nox option.
+        icons.remove(LauncherIcon.NOX);
         boolean rtl = LocaleController.isRTL;
         selection = new IconPickerSelection<>(icons, rtl, LauncherIconController.getCurrentIcon(),
                 selection == null ? null : selection.preview());

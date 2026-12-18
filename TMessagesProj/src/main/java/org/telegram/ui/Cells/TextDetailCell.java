@@ -47,7 +47,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
     private final ImageView imageView;
     private boolean needDivider;
     private boolean contentDescriptionValueFirst;
-    private boolean multiline;
+    private final int horizontalPadding;
 
     private Theme.ResourcesProvider resourcesProvider;
 
@@ -66,7 +66,8 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
     public TextDetailCell(Context context, int horizPadding, Theme.ResourcesProvider resourcesProvider, boolean textMultiline, boolean valueMultiline) {
         super(context);
         this.resourcesProvider = resourcesProvider;
-        this.multiline = textMultiline || valueMultiline;
+        horizontalPadding = dp(horizPadding);
+        setMinimumHeight(dp(60));
 
         textView = new SpoilersTextView(context, resourcesProvider);
         textView.setOnLinkLongPressListener(span -> {
@@ -79,14 +80,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
         });
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
         textView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
-        if (textMultiline) {
-            setMinimumHeight(dp(60));
-        } else {
-            textView.setLines(1);
-            textView.setMaxLines(1);
-            textView.setSingleLine(true);
-        }
-        textView.setEllipsize(TextUtils.TruncateAt.END);
+        textView.setSingleLine(false);
         textView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         textView.setPadding(dp(6), dp(2), dp(6), dp(5));
         addView(textView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT, horizPadding - 6, 8 - 2, horizPadding - 6, textMultiline ? 27 : 0));
@@ -109,16 +103,10 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
                 span.onClick(valueTextView);
             }
         });
-        if (valueMultiline) {
-            setMinimumHeight(dp(60));
-        } else {
-            valueTextView.setLines(1);
-            valueTextView.setSingleLine(true);
-        }
+        valueTextView.setSingleLine(false);
         valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         valueTextView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
         valueTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        valueTextView.setEllipsize(TextUtils.TruncateAt.END);
         valueTextView.setPadding(0, dp(1), 0, dp(6));
         if (textMultiline) {
             addView(valueTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), horizPadding, 33 - 1, horizPadding, 10 - 6));
@@ -144,21 +132,15 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
                 span.onClick(valueTextView);
             }
         });
-        if (this.multiline = multiline) {
-            setMinimumHeight(dp(60));
-        } else {
-            rightValueTextView.setLines(1);
-            rightValueTextView.setSingleLine(true);
-        }
+        rightValueTextView.setSingleLine(false);
         rightValueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         rightValueTextView.setGravity(LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
         rightValueTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        rightValueTextView.setEllipsize(TextUtils.TruncateAt.END);
         rightValueTextView.setPadding(0, dp(1), 0, dp(6));
         if (textMultiline) {
-            addView(rightValueTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT), horizPadding, 33 - 1, horizPadding, 10 - 6));
+            addView(rightValueTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT), horizPadding, 33 - 1, horizPadding, 10 - 6));
         } else {
-            addView(rightValueTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT, horizPadding, 33 - 1, horizPadding, 10 - 6));
+            addView(rightValueTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT, horizPadding, 33 - 1, horizPadding, 10 - 6));
         }
 
         updateColors();
@@ -187,9 +169,45 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        final int width = MeasureSpec.getSize(widthMeasureSpec);
+        final int endPadding = hasImage() ? Math.max(horizontalPadding + dp(48), dp(66)) : horizontalPadding;
+        final FrameLayout.LayoutParams textParams = (FrameLayout.LayoutParams) textView.getLayoutParams();
+        final FrameLayout.LayoutParams valueParams = (FrameLayout.LayoutParams) valueTextView.getLayoutParams();
+        final FrameLayout.LayoutParams rightParams = (FrameLayout.LayoutParams) rightValueTextView.getLayoutParams();
+        textParams.leftMargin = (LocaleController.isRTL ? endPadding : horizontalPadding) - dp(6);
+        textParams.rightMargin = (LocaleController.isRTL ? horizontalPadding : endPadding) - dp(6);
+        valueParams.leftMargin = rightParams.leftMargin = LocaleController.isRTL ? endPadding : horizontalPadding;
+        valueParams.rightMargin = rightParams.rightMargin = LocaleController.isRTL ? horizontalPadding : endPadding;
+
+        // Measure natural line heights before assigning the second row's position.
+        // A fixed 32dp top and 60dp cell can clip larger fonts or wrapped labels.
+        final int freeHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        textView.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width - textParams.leftMargin - textParams.rightMargin), MeasureSpec.AT_MOST), freeHeight);
+        final int valueWidth = Math.max(0, width - valueParams.leftMargin - valueParams.rightMargin);
+        final boolean hasRightValue = rightValueTextView.getVisibility() != View.GONE && !TextUtils.isEmpty(rightValueTextView.getText());
+        int rightWidth = 0;
+        if (hasRightValue) {
+            // Leave at least half of the row for the main value, even when both wrap.
+            rightValueTextView.measure(MeasureSpec.makeMeasureSpec(Math.max(0, valueWidth / 2 - dp(8)), MeasureSpec.AT_MOST), freeHeight);
+            rightParams.width = rightValueTextView.getMeasuredWidth();
+            rightWidth = rightValueTextView.getMeasuredWidth() + dp(8);
+            if (LocaleController.isRTL) {
+                valueParams.leftMargin += rightWidth;
+            } else {
+                valueParams.rightMargin += rightWidth;
+            }
+        }
+        valueTextView.measure(MeasureSpec.makeMeasureSpec(Math.max(0, valueWidth - rightWidth), MeasureSpec.EXACTLY), freeHeight);
+        final int valueHeight = Math.max(valueTextView.getMeasuredHeight(), hasRightValue ? rightValueTextView.getMeasuredHeight() : 0);
+        valueParams.topMargin = rightParams.topMargin = Math.max(dp(32), textParams.topMargin + textView.getMeasuredHeight());
+        if ((valueParams.gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM) {
+            // Keep the existing FrameLayout bottom anchoring for textMultiline callers.
+            textParams.bottomMargin = Math.max(dp(27), valueHeight + valueParams.bottomMargin);
+        }
+        final int height = Math.max(dp(60), valueParams.topMargin + valueHeight + valueParams.bottomMargin) + (needDivider ? 1 : 0);
         super.onMeasure(
-            MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-            multiline ? heightMeasureSpec : MeasureSpec.makeMeasureSpec(dp(60) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(resolveSize(height, heightMeasureSpec), MeasureSpec.EXACTLY)
         );
     }
 
@@ -215,7 +233,6 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
     }
 
     public void setImage(Drawable drawable, CharSequence imageContentDescription) {
-        ((MarginLayoutParams) valueTextView.getLayoutParams()).rightMargin = !LocaleController.isRTL && drawable != null ? dp(28 + 12 + 12 + 6) : dp(23);
         imageView.setImageDrawable(drawable);
         imageView.setFocusable(drawable != null);
         imageView.setContentDescription(imageContentDescription);
@@ -226,13 +243,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
             ThemeBind.selectorBackground(imageView, Theme.createSimpleSelectorCircleDrawable(dp(48), Color.TRANSPARENT, Theme.getColor(Theme.key_listSelector, resourcesProvider)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
             imageView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         }
-        int margin = dp(23) + (drawable == null ? 0 : dp(48));
-        if (LocaleController.isRTL) {
-            ((MarginLayoutParams) textView.getLayoutParams()).leftMargin = margin;
-        } else {
-            ((MarginLayoutParams) textView.getLayoutParams()).rightMargin = margin;
-        }
-        textView.requestLayout();
+        requestLayout();
     }
 
     public boolean hasImage() {

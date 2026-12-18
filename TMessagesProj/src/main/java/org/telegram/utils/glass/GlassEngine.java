@@ -30,6 +30,7 @@ import java.util.ArrayList;
 
 import me.vkryl.core.BitwiseUtils;
 import me.vkryl.core.reference.ReferenceList;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 
 public class GlassEngine {
     public static final int FLAG_INVALIDATED_SCROLL = 1;
@@ -662,7 +663,9 @@ public class GlassEngine {
 
     private static void checkGlassSettings() {
         final boolean isBlurEnabled = LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR);
-        final boolean isLiquidGlassEnabled = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+        // Material surfaces may blur, but never refract. Keep the saved LiteMode choice intact.
+        final boolean isLiquidGlassEnabled = !InterfaceStyle.isMaterial()
+                && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
 
         final boolean glassSettingsInvalidated = glassSettings == null
             || glassSettings.isBlurEnabled != isBlurEnabled
@@ -681,6 +684,7 @@ public class GlassEngine {
 
     /** Changes with the glass settings (LiteMode reports its changes here): a cheap check for drawables drawn by hand. */
     public static int getGlassSettingsGenerationId() {
+        checkGlassSettings();
         return glassSettingsGenerationId;
     }
 

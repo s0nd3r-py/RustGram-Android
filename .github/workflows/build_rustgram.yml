@@ -188,6 +188,13 @@ jobs:
         run: python3 Tools/tests/local_premium_ads.py
       - name: Verify ghost reads after successful outgoing messages
         run: python3 Tools/tests/ghost_read_on_send.py
+      - name: Verify deleted reactions, profile labels and glass fallback
+        run: |
+          python3 Tools/tests/deleted_reactions.py
+          python3 Tools/tests/profile_detail_measure.py
+          python3 Tools/tests/material_glass_policy.py \
+            --compiler-classpath "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/*" \
+            --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
       - name: Verify banner owner migration and effective font cache
         run: |
           for suite in banner_account_isolation style_font_cache; do

@@ -739,7 +739,8 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     private boolean isLiquidGlassEffectEnabled() {
-        return liquidGlassEffectAllowed && getGlassSettings().isBlurEnabled
+        return !me.s0nd3r.rustgram.design.InterfaceStyle.isMaterial()
+            && liquidGlassEffectAllowed && getGlassSettings().isBlurEnabled
             && getGlassSettings().isLiquidGlassEnabled && Build.VERSION.SDK_INT >= 33;
     }
 
