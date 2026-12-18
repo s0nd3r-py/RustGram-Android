@@ -83,10 +83,26 @@ public final class StyleProbe extends Instrumentation {
     private String restartPhase;
     private String stage = "launch";
     private int incomingId = 20000;
+    private int qaLane, qaStyle = 2, qaPass;
+    private String argumentFailure;
+    private long qaStarted;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         restartPhase = args == null ? null : args.getString("restart");
+        try {
+            if (args != null && args.containsKey("qaLane")) {
+                // am instrument -e supplies strings; programmatic callers may supply integers.
+                qaLane = Integer.parseInt(String.valueOf(args.get("qaLane")));
+                require(qaLane >= 1 && qaLane <= 20);
+            }
+            if (args != null && args.containsKey("uiStyle"))
+                qaStyle = Integer.parseInt(String.valueOf(args.get("uiStyle")));
+            require(qaStyle >= 1 && qaStyle <= 3);
+            require(qaLane == 0 || restartPhase == null);
+        } catch (RuntimeException | AssertionError failure) {
+            argumentFailure = "expected qaLane=1..20, uiStyle=1..3; restart and qaLane are exclusive";
+        }
         start();
     }
 
@@ -100,7 +116,10 @@ public final class StyleProbe extends Instrumentation {
 
     @Override public void onStart() {
         Bundle result = new Bundle();
+        result.putInt("qaLane", qaLane);
+        result.putInt("uiStyle", qaStyle);
         try {
+            if (argumentFailure != null) throw new ProbeFailure(argumentFailure);
             Context app = getTargetContext();
             output = new File(app.getFilesDir(), "style-device");
             require(output.isDirectory() || output.mkdirs());
@@ -125,27 +144,30 @@ public final class StyleProbe extends Instrumentation {
                 finish(Activity.RESULT_OK, result);
                 return;
             }
+            Throwable probeFailure = null;
             try {
-                runScreens();
-                checkSavedOverrides();
-                runPaletteScreens();
-                // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
-                if (android.os.Build.VERSION.SDK_INT >= 36) {
-                    for (int style : new int[]{3, 2, 1}) {
-                        apply(style);
-                        contactScreens(style);
+                if (qaLane > 0) runQaLane();
+                else {
+                    runScreens();
+                    checkSavedOverrides();
+                    runPaletteScreens();
+                    // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
+                    if (android.os.Build.VERSION.SDK_INT >= 36) {
+                        for (int style : new int[]{3, 2, 1}) {
+                            apply(style);
+                            contactScreens(style);
+                        }
                     }
                 }
+            } catch (Throwable failure) {
+                probeFailure = failure;
+                throw failure;
             } finally {
                 try {
-                    main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
-                    settle();
-                } finally {
-                    SharedPreferences.Editor restore = config.edit();
-                    if (hadStyle) restore.putInt(STYLE, initialStyle);
-                    else restore.remove(STYLE);
-                    try { require(restore.commit()); }
-                    finally { main(this::clearIdentity); }
+                    restoreProbeState(hadStyle, initialStyle);
+                } catch (Throwable cleanupFailure) {
+                    if (probeFailure == null) throw cleanupFailure;
+                    probeFailure.addSuppressed(cleanupFailure);
                 }
             }
             mark("final-preferences");
@@ -153,15 +175,42 @@ public final class StyleProbe extends Instrumentation {
             main(() -> require(currentStyle() == initialStyle && top() == settings));
             checkUserPreferences(stage);
             if (!missing.isEmpty()) throw new ProbeFailure("missing=" + String.join(",", missing));
-            result.putString("probe", "passed");
+            result.putString("probe", qaLane > 0 ? "qa-lane-" + qaLane + "-passed" : "passed");
+            mark("passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             recordFailure(stage, failure);
+            if (qaLane > 0) result.putString("failureStack", android.util.Log.getStackTraceString(failure));
             failure = appFailure(failure);
-            result.putString("probe", stage + "-" + failure.getClass().getSimpleName()
+            result.putString("probe", (qaLane > 0 && !stage.startsWith(qaPrefix()) ? qaPrefix() : "")
+                    + stage + "-" + failure.getClass().getSimpleName()
                     + "-" + failure.getMessage());
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void restoreProbeState(boolean hadStyle, int initialStyle) throws Throwable {
+        Throwable failure = null;
+        // Attempt every restoration, retaining the original failure and all cleanup failures.
+        for (Step restore : new Step[]{
+                () -> {
+                    main(() -> theme.getMethod("applyUiStyle", int.class, base).invoke(null, initialStyle, settings));
+                    settle();
+                },
+                () -> {
+                    SharedPreferences.Editor editor = config.edit();
+                    if (hadStyle) editor.putInt(STYLE, initialStyle);
+                    else editor.remove(STYLE);
+                    require(editor.commit());
+                },
+                () -> main(this::clearIdentity)}) {
+            try { restore.run(); }
+            catch (Throwable next) {
+                if (failure == null) failure = next;
+                else failure.addSuppressed(next);
+            }
+        }
+        if (failure != null) throw failure;
     }
 
     // Two separate instrumentation processes on the disposable offline emulator.
@@ -251,7 +300,7 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
-    private void runScreens() throws Exception {
+    private void prepareFixtures() throws Exception {
         mark("fixtures");
         main(() -> {
             // UserConfig treats any currentUser as authenticated. Keep this object view-local.
@@ -267,6 +316,112 @@ public final class StyleProbe extends Instrumentation {
             bindHeader();
         });
         settle();
+    }
+
+    // One deterministic, observational lane per disposable offline emulator. Never use
+    // withOfflineSelf here: even a temporary UserConfig.currentUser activates the account.
+    private void runQaLane() throws Exception {
+        qaStarted = SystemClock.uptimeMillis();
+        mark("fixtures-view-local-identity-disposable-offline-history");
+        prepareFixtures();
+        apply(qaStyle);
+        main(() -> {
+            android.content.res.Configuration device = activity.getResources().getConfiguration();
+            mark("runtime-locales-" + device.getLocales().toLanguageTags() + "-font-scale-" + device.fontScale
+                    + "-system-night-mask-" + (device.uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    + "-app-dark-" + type(UI + "ActionBar.Theme").getMethod("isCurrentThemeDark").invoke(null));
+        });
+        main(() -> { checkOffline(); seedHistory(false); });
+        String[] targets = {
+                null, null, UI + "ThemeActivity", UI + "PrivacySettingsActivity",
+                UI + "NotificationsSettingsActivity", UI + "DataSettingsActivity",
+                UI + "FiltersSetupActivity", UI + "SessionsActivity", UI + "LiteModeSettingsActivity",
+                UI + "LanguageSelectActivity", PREFS + "AppearancePreferencesEntry",
+                PREFS + "ChatsPreferencesEntry", PREFS + "MessagesAndProfilesPreferencesEntry",
+                PREFS + "BannerAndActivityPreferencesEntry", PREFS + "RustEnginePreferencesEntry",
+                PREFS + "PluginsPreferencesEntry", "me.s0nd3r.rustgram.core.RustThemePickerActivity",
+                UI + "ProfileActivity"
+        };
+        // Fixed work, no random navigation, setting changes, sends, or network-dependent waits.
+        // Usually about 1-3 minutes including startup; slow/blocked UI operations still fail
+        // through the existing 30s main-thread / 10s navigation timeouts and CI job timeout.
+        for (int pass = 1; pass <= 6; pass++) {
+            qaPass = pass;
+            if (SystemClock.uptimeMillis() - qaStarted > 150000)
+                throw new ProbeFailure("lane-budget-exceeded-before-pass-" + pass);
+            mark("pass-" + pass + "-begin");
+            final String name = "pass-" + pass;
+            Step visit = () -> {
+                switch (qaLane) {
+                    case 1:
+                        observeQaPage(qaStyle + "-" + name + "-main-settings", settings);
+                        break;
+                    case 18:
+                        conversation(qaStyle, true, qaStyle + "-" + name + "-live-chat");
+                        break;
+                    case 19:
+                        conversation(qaStyle, false, qaStyle + "-" + name + "-dialogs");
+                        break;
+                    case 20:
+                        modal(qaStyle, false);
+                        modal(qaStyle, true);
+                        if (qaStyle != 2) composePicker(qaStyle, settings);
+                        checkState(qaStyle, settings);
+                        break;
+                    default:
+                        Bundle args = null;
+                        if (qaLane == 17) {
+                            args = new Bundle();
+                            args.putLong("user_id", ADA);
+                        }
+                        screen(qaStyle, name + "-" + targets[qaLane].substring(targets[qaLane].lastIndexOf('.') + 1),
+                                targets[qaLane], args);
+                }
+            };
+            if (qaLane == 8) withLiteModeDefaults(visit);
+            else visit.run();
+            main(this::checkOffline);
+            checkState(qaStyle, settings);
+            mark(name + "-passed-elapsed-ms-" + (SystemClock.uptimeMillis() - qaStarted));
+        }
+        capture(qaStyle + "-lane-complete-settings", settings);
+        if (!missing.isEmpty()) throw new ProbeFailure("missing=" + String.join(",", missing));
+    }
+
+    private void observeQaPage(String name, Object page) throws Exception {
+        if (page == settings) main(() -> {
+            View root = (View) base.getMethod("getFragmentView").invoke(page);
+            View list = find(root, type(UI + "Components.RecyclerListView"));
+            if (list != null) list.getClass().getMethod("scrollToPosition", int.class).invoke(list, 0);
+        });
+        settle();
+        awaitNavigationIdle(name + "-before-observe");
+        mark(name + "-visible");
+        requireQaContent(page);
+        checkState(qaStyle, page);
+        capture(name, page);
+        for (int scroll = 1; scroll <= 3; scroll++) {
+            mark(name + "-scroll-" + scroll);
+            scrollPage(page); // Empty/short offline lists may legitimately remain stationary.
+            requireQaContent(page);
+            capture(name + "-scroll-" + scroll, page);
+            checkState(qaStyle, page);
+            main(this::checkOffline);
+        }
+    }
+
+    private void requireQaContent(Object page) throws Exception {
+        // Chat/dialog rows draw their text on Canvas; conversation() checks the Ada
+        // rows explicitly. Counting TextViews would reject legitimate production UI.
+        if (qaLane == 18 || qaLane == 19)
+            main(() -> bounds("conversation-root", (View) base.getMethod("getFragmentView").invoke(page)));
+        else requireVisibleContent(page);
+    }
+
+    private String qaPrefix() { return "qa-lane-" + qaLane + "-style-" + qaStyle + "-"; }
+
+    private void runScreens() throws Exception {
+        prepareFixtures();
         mark("chat");
         main(this::attachCells);
         mark("chat-first-frame");
@@ -632,6 +787,7 @@ public final class StyleProbe extends Instrumentation {
     }
 
     private void recordFailure(String name, Throwable failure) {
+        if (qaLane > 0 && !name.startsWith(qaPrefix())) name = qaPrefix() + name;
         android.util.Log.e("StyleProbe", name, failure);
         if (output == null) return;
         try (PrintWriter writer = new PrintWriter(new FileOutputStream(new File(output, "failures.txt"), true))) {
@@ -1238,6 +1394,7 @@ public final class StyleProbe extends Instrumentation {
     private void conversation(int id, boolean chat, String name) throws Exception {
         Object[] page = new Object[1], fragment = new Object[1];
         List<Step> restoreTabs = new ArrayList<>();
+        Throwable scenarioFailure = null;
         try {
             main(() -> {
                 if (chat) {
@@ -1276,23 +1433,34 @@ public final class StyleProbe extends Instrumentation {
                 require(hasAdaRows(root, chat));
                 if (chat) bounds("input", find(root, type(UI + "Components.ChatActivityEnterView")));
             });
+            if (qaLane > 0) observeQaPage(name, page[0]);
             if (chat && name.equals(id + "-chat")) messageMenuIncoming(id, page[0]);
             if ("3-chat".equals(name)) {
                 attempt("3-chat-overflow", () -> chatOverflow(page[0]));
                 attempt("3-chat-attachment", () -> chatAttachment(page[0]));
             }
+        } catch (Exception | AssertionError failure) {
+            scenarioFailure = failure;
+            throw failure;
         } finally {
-            main(() -> {
-                try {
-                    for (Step restore : restoreTabs) restore.run();
-                } finally {
-                    if (page[0] != null && top() == page[0]) {
-                        require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
+            try {
+                if (qaLane > 0) awaitNavigationIdle(name + "-before-back");
+                main(() -> {
+                    try {
+                        for (Step restore : restoreTabs) restore.run();
+                    } finally {
+                        if (page[0] != null && top() == page[0]) {
+                            require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], qaLane > 0));
+                        }
                     }
-                }
-            });
-            settle();
-            checkState(id, settings);
+                });
+                settle();
+                if (qaLane > 0) awaitNavigationIdle(name + "-after-back");
+                checkState(id, settings);
+            } catch (Exception | AssertionError cleanupFailure) {
+                if (scenarioFailure == null) throw cleanupFailure;
+                scenarioFailure.addSuppressed(cleanupFailure);
+            }
         }
     }
 
@@ -2240,27 +2408,44 @@ public final class StyleProbe extends Instrumentation {
         mark(id + "-" + name);
         Class<?> cls = type(className);
         Object[] page = new Object[1];
-        main(() -> {
-            page[0] = args == null ? cls.getConstructor().newInstance() : cls.getConstructor(Bundle.class).newInstance(args);
-            if (name.equals("search")) cls.getMethod("setInitialSearchString", String.class).invoke(page[0], "Ada");
-            present(page[0]);
-        });
+        Throwable scenarioFailure = null;
         try {
+            main(() -> {
+                if (qaLane == 2 && className.equals(UI + "ThemeActivity"))
+                    page[0] = cls.getConstructor(int.class).newInstance(cls.getField("THEME_TYPE_BASIC").getInt(null));
+                else if (qaLane == 7 && className.equals(UI + "SessionsActivity"))
+                    page[0] = cls.getConstructor(int.class).newInstance(cls.getField("TYPE_DEVICES").getInt(null));
+                else page[0] = args == null ? cls.getConstructor().newInstance() : cls.getConstructor(Bundle.class).newInstance(args);
+                if (name.equals("search")) cls.getMethod("setInitialSearchString", String.class).invoke(page[0], "Ada");
+                present(page[0]);
+            });
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
-            capture(id + "-" + name, page[0]);
+            if (qaLane > 0) observeQaPage(id + "-" + name, page[0]);
+            else capture(id + "-" + name, page[0]);
             if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
             if (name.equals("appearance-nested")) {
                 attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));
                 attempt("3-appearance-messages", () -> screen(id, "appearance-messages", PREFS + "MessagesAndProfilesPreferencesEntry", null, page[0]));
             }
             mark(id + "-return-" + name);
+        } catch (Exception | AssertionError failure) {
+            scenarioFailure = failure;
+            throw failure;
         } finally {
-            main(() -> {
-                require(top() == page[0]);
-                require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], false));
-            });
-            settle();
-            checkState(id, parent);
+            try {
+                if (qaLane > 0) awaitNavigationIdle(name + "-before-back");
+                main(() -> {
+                    if (page[0] == null) return;
+                    require(top() == page[0]);
+                    require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page[0], qaLane > 0));
+                });
+                settle();
+                if (qaLane > 0) awaitNavigationIdle(name + "-after-back");
+                checkState(id, parent);
+            } catch (Exception | AssertionError cleanupFailure) {
+                if (scenarioFailure == null) throw cleanupFailure;
+                scenarioFailure.addSuppressed(cleanupFailure);
+            }
         }
     }
 
@@ -2412,6 +2597,7 @@ public final class StyleProbe extends Instrumentation {
     private void capture(String name, Object expected) throws Exception {
         if (name.endsWith("-settings")) main(this::bindHeader);
         if (darkPass) name = "dark-" + name;
+        if (qaLane > 0) name = qaPrefix() + "pass-" + qaPass + "-" + name;
         mark(name);
         settle();
         main(() -> require(top() == expected && ((View) base.getMethod("getFragmentView").invoke(expected)).isShown()));
@@ -2441,6 +2627,13 @@ public final class StyleProbe extends Instrumentation {
             require(image.compress(Bitmap.CompressFormat.PNG, 100, file));
             checkScreenshot(image);
         } finally { image.recycle(); }
+        if (qaLane > 0) {
+            Bundle evidence = new Bundle();
+            evidence.putInt("qaLane", qaLane);
+            evidence.putInt("uiStyle", qaStyle);
+            evidence.putString("screenshot", "style-device/" + name + ".png");
+            sendStatus(1, evidence);
+        }
     }
 
     private static void checkScreenshot(Bitmap image) {
@@ -2474,9 +2667,15 @@ public final class StyleProbe extends Instrumentation {
 
     private Class<?> type(String name) throws Exception { return getTargetContext().getClassLoader().loadClass(name); }
     private void mark(String next) {
+        if (qaLane > 0 && !next.startsWith(qaPrefix())) next = qaPrefix() + next;
         stage = next;
         Bundle progress = new Bundle();
         progress.putString("stage", next);
+        if (qaLane > 0) {
+            progress.putInt("qaLane", qaLane);
+            progress.putInt("uiStyle", qaStyle);
+            android.util.Log.i("StyleProbe", next);
+        }
         sendStatus(1, progress);
     }
     private int dp(int value) { return Math.round(value * activity.getResources().getDisplayMetrics().density); }
