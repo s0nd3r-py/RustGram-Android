@@ -12855,6 +12855,10 @@ public class MessageObject {
             return true;
         }
         int maxReactionsCount = MessagesController.getInstance(currentAccount).getMaxUserReactionsCount();
+        // Recent rows use the selected sender, including the source chat for thread messages.
+        final TLRPC.Peer reactionPeer = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(
+                messageOwner.isThreadMessage && messageOwner.fwd_from != null ? getFromChatId() : getDialogId());
+        final long reactionPeerId = MessageObject.getPeerId(reactionPeer);
 
         if (!choosenReactions.isEmpty() && choosenReactions.contains(newReaction)) {
             if (newReaction != null) {
@@ -12866,7 +12870,7 @@ public class MessageObject {
             }
             if (messageOwner.reactions.can_see_list) {
                 for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
-                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == UserConfig.getInstance(currentAccount).getClientUserId() && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
+                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == reactionPeerId && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
                         messageOwner.reactions.recent_reactions.remove(i);
                         i--;
                     }
@@ -12896,7 +12900,7 @@ public class MessageObject {
 
             if (messageOwner.reactions.can_see_list) {
                 for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
-                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == UserConfig.getInstance(currentAccount).getClientUserId() && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, choosenReaction.reaction)) {
+                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == reactionPeerId && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, choosenReaction.reaction)) {
                         messageOwner.reactions.recent_reactions.remove(i);
                         i--;
                     }
@@ -12928,11 +12932,7 @@ public class MessageObject {
 
         if (messageOwner.reactions.can_see_list || (messageOwner.dialog_id > 0 && maxReactionsCount > 1)) {
             TLRPC.TL_messagePeerReaction action = new TLRPC.TL_messagePeerReaction();
-            if (messageOwner.isThreadMessage && messageOwner.fwd_from != null) {
-                action.peer_id = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getFromChatId());
-            } else {
-                action.peer_id = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getDialogId());
-            }
+            action.peer_id = reactionPeer;
             messageOwner.reactions.recent_reactions.add(0, action);
 
 
