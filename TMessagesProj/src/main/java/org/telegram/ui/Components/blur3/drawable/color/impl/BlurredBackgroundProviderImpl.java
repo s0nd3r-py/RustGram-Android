@@ -44,9 +44,9 @@ public class BlurredBackgroundProviderImpl {
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
-            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
-            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
-            .setShadowColor(0x20000000, 0x04FFFFFF)
+            .setStrokeColorTop(0x11000000, 0x04FFFFFF)
+            .setStrokeColorBottom(0x14000000, 0x06FFFFFF)
+            .setShadowColor(0x1A000000, 0x00000000)
             .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
             .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
             .build();
@@ -61,8 +61,8 @@ public class BlurredBackgroundProviderImpl {
                 final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
                 return solveSrcColor(colorBg, colorTarget, alpha);
             })
-            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
-            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
+            .setStrokeColorTop(0x11000000, 0x04FFFFFF)
+            .setStrokeColorBottom(0x14000000, 0x06FFFFFF)
             .setShadowColor(0x20000000, 0x04FFFFFF)
             .setShadowLayer(dpf2(1.75f), 0, dpf2(0.6f))
             .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))

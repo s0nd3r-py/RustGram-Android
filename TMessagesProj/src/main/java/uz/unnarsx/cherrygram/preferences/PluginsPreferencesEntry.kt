@@ -2,23 +2,35 @@ package uz.unnarsx.cherrygram.preferences
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import me.s0nd3r.rustgram.core.RustPluginController
+import me.s0nd3r.rustgram.core.RustPluginInfo
+import me.s0nd3r.rustgram.features.TgWsProxyEngine
 import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.AndroidUtilities.dp
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.R
 import org.telegram.ui.ActionBar.AlertDialog
+import org.telegram.ui.ActionBar.BottomSheet
 import org.telegram.ui.ActionBar.Theme
+import org.telegram.ui.Cells.TextCheckCell
+import org.telegram.ui.Cells.TextSettingsCell
 import org.telegram.ui.Components.BulletinFactory
+import org.telegram.ui.Components.EditTextBoldCursor
 import org.telegram.ui.Components.LayoutHelper
 import org.telegram.ui.Components.UItem
 import org.telegram.ui.Components.UniversalAdapter
-import me.s0nd3r.rustgram.core.RustPluginController
-import me.s0nd3r.rustgram.core.RustPluginInfo
-import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
 
 class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
@@ -53,55 +65,62 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(UItem.asButton(pastePluginSourceRow, R.drawable.msg_edit, getString(R.string.RG_Plugins_PasteCode)))
         items.add(UItem.asShadow(getString(R.string.RG_Plugins_CompatDesc)))
 
-        items.add(UItem.asHeader(getString(R.string.RG_Plugins_Installed)))
+        items.add(UItem.asHeader("${getString(R.string.RG_Plugins_Installed)} (${plugins.size})"))
         if (plugins.isEmpty()) {
             items.add(UItem.asShadow(getString(R.string.RG_Plugins_Empty)))
             return
         }
         for (i in plugins.indices) {
             val p = plugins[i]
-            val wsStatus = if (p.id == me.s0nd3r.rustgram.features.TgWsProxyEngine.PLUGIN_ID) {
-                if (me.s0nd3r.rustgram.features.TgWsProxyEngine.isRunning()) {
-                    " · Active 127.0.0.1:${me.s0nd3r.rustgram.features.TgWsProxyEngine.getActivePort()}"
-                } else {
-                    " · Stopped"
+            val status = pluginStatusLabel(p)
+            val subtitle = buildString {
+                if (p.description.isNotBlank()) {
+                    append(p.description.trim())
+                    append('\n')
                 }
-            } else {
-                ""
+                append("v${p.version} · ${p.author}")
+                if (status.isNotEmpty()) {
+                    append(" · ")
+                    append(status)
+                }
             }
-            val sub = "${p.author} · v${p.version} · ${p.hookCount} hooks$wsStatus"
             items.add(
-                SettingsHelper.asSwitchCG(100 + i, p.name, "${p.description}\n$sub")
-                    .setChecked(p.enabled)
-                    .setClickCallback {
-                        RustPluginController.togglePlugin(p.id, !p.enabled)
-                        plugins = RustPluginController.listAll()
-                        updateRows(true)
-                    }
+                SettingsHelper.asTextDetail(
+                    100 + i,
+                    if (p.id == TgWsProxyEngine.PLUGIN_ID) R.drawable.shield_network_solar else R.drawable.msg_settings,
+                    p.name,
+                    subtitle
+                )
             )
-            items.add(UItem.asButton(500 + i, R.drawable.msg_settings, getString(R.string.RG_Plugins_Configure), p.id))
         }
-        items.add(UItem.asShadow(null))
+        items.add(UItem.asShadow("Нажмите на плагин, чтобы включить/выключить его или открыть настройки."))
+    }
+
+    private fun pluginStatusLabel(p: RustPluginInfo): String {
+        if (p.id == TgWsProxyEngine.PLUGIN_ID) {
+            return when {
+                TgWsProxyEngine.isRunning() -> "Активен · 127.0.0.1:${TgWsProxyEngine.getActivePort()}"
+                p.enabled -> "Включён (ожидание)"
+                else -> "Выключен"
+            }
+        }
+        return if (p.enabled) "Включён" else "Выключен"
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
-        if (item.id == importPluginFileRow) {
-            val act = parentActivity ?: return
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
+        when {
+            item.id == importPluginFileRow -> {
+                val act = parentActivity ?: return
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                act.startActivityForResult(intent, REQ_PICK_PLUGIN)
             }
-            act.startActivityForResult(intent, REQ_PICK_PLUGIN)
-        } else if (item.id == pastePluginSourceRow) {
-            showPastePluginDialog()
-        } else if (item.id >= 100 && item.id < 100 + plugins.size) {
-            val p = plugins[item.id - 100]
-            RustPluginController.togglePlugin(p.id, !p.enabled)
-            plugins = RustPluginController.listAll()
-            updateRows(true)
-        } else if (item.id >= 500 && item.id < 500 + plugins.size) {
-            val p = plugins[item.id - 500]
-            showPluginConfigDialog(p)
+            item.id == pastePluginSourceRow -> showPastePluginDialog()
+            item.id in 100 until (100 + plugins.size) -> {
+                showPluginSheet(plugins[item.id - 100])
+            }
         }
     }
 
@@ -135,21 +154,23 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
 
     private fun showPastePluginDialog() {
         val act = parentActivity ?: return
-        val input = EditText(act).apply {
+        val rp = resourceProvider
+        val input = EditTextBoldCursor(act).apply {
             hint = "__id__ = \"custom_plugin\"\n__name__ = \"Custom\"\n..."
             minLines = 6
             maxLines = 12
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
-            setHintTextColor(Theme.getColor(Theme.key_dialogTextGray2))
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
+            setHintTextColor(Theme.getColor(Theme.key_dialogTextGray2, rp))
+            setCursorColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
         }
         val box = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = AndroidUtilities.dp(18f)
-            setPadding(pad, AndroidUtilities.dp(8f), pad, 0)
+            val pad = dp(20f)
+            setPadding(pad, dp(8f), pad, 0)
             addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
         }
-        AlertDialog.Builder(act)
+        AlertDialog.Builder(act, rp)
             .setTitle(getString(R.string.RG_Plugins_PasteCode))
             .setView(box)
             .setPositiveButton(getString(R.string.Add)) { _, _ ->
@@ -167,56 +188,215 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
             .show()
     }
 
-    private fun showPluginConfigDialog(plugin: RustPluginInfo) {
-        val ctx = parentActivity ?: return
+    private fun showPluginSheet(plugin: RustPluginInfo) {
+        val act = parentActivity ?: return
+        val rp = resourceProvider
+        val sheet = BottomSheet(act, false, rp)
+        sheet.fixNavigationBar()
+
+        val bg = Theme.getColor(Theme.key_dialogBackground, rp)
+        val textColor = Theme.getColor(Theme.key_dialogTextBlack, rp)
+        val subColor = Theme.getColor(Theme.key_dialogTextGray2, rp)
+        val accent = Theme.getColor(Theme.key_featuredStickers_addButton, rp)
+        val isWs = plugin.id == TgWsProxyEngine.PLUGIN_ID
+
+        val container = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(16f), 0, dp(12f))
+        }
+
+        val header = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), 0, dp(20f), dp(12f))
+        }
+        val titleTv = TextView(act).apply {
+            text = "${plugin.name}  v${plugin.version}"
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19f)
+            typeface = AndroidUtilities.bold()
+            setTextColor(textColor)
+        }
+        header.addView(titleTv)
+        if (plugin.author.isNotBlank() || plugin.description.isNotBlank()) {
+            val descTv = TextView(act).apply {
+                text = listOf(plugin.description.trim(), plugin.author.trim()).filter { it.isNotEmpty() }.joinToString("\n")
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+                setTextColor(subColor)
+                setPadding(0, dp(4f), 0, 0)
+            }
+            header.addView(descTv)
+        }
+
+        val statusPill = TextView(act).apply {
+            text = pluginStatusLabel(plugin)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+            typeface = AndroidUtilities.bold()
+            val active = if (isWs) TgWsProxyEngine.isRunning() else plugin.enabled
+            val pillColor = if (active) Color(0xFF22C55E) else subColor
+            setTextColor(pillColor)
+            setPadding(dp(10f), dp(4f), dp(10f), dp(4f))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10f).toFloat()
+                setColor(ColorUtils.setAlphaComponent(pillColor, 32))
+            }
+        }
+        header.addView(statusPill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.START, 0, 8, 0, 0))
+        container.addView(header)
+
+        var currentEnabled = plugin.enabled
+        val masterSwitch = TextCheckCell(act, rp).apply {
+            setTextAndCheck("Включить плагин", currentEnabled, true)
+            setOnClickListener {
+                currentEnabled = !currentEnabled
+                RustPluginController.togglePlugin(plugin.id, currentEnabled)
+                setChecked(currentEnabled)
+                plugins = RustPluginController.listAll()
+                val refreshed = plugins.firstOrNull { it.id == plugin.id } ?: plugin.copy(enabled = currentEnabled)
+                statusPill.text = pluginStatusLabel(refreshed)
+                val active = if (isWs) TgWsProxyEngine.isRunning() else currentEnabled
+                val pillColor = if (active) 0xFF22C55E.toInt() else subColor
+                statusPill.setTextColor(pillColor)
+                (statusPill.background as? GradientDrawable)?.setColor(ColorUtils.setAlphaComponent(pillColor, 32))
+                updateRows(true)
+            }
+        }
+        container.addView(masterSwitch, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+
         val settings = RustPluginController.getSettings(plugin.id)
-        val labels = ArrayList<String>()
-        val actions = ArrayList<Runnable>()
-
-        for (item in settings) {
-            if (item.kind == "switch" && item.key.isNotEmpty()) {
-                val cur = item.currentValue.equals("true", ignoreCase = true) || item.currentValue == "1"
-                labels.add("${item.title}: ${if (cur) "ON" else "OFF"}")
-                actions.add(Runnable {
-                    RustPluginController.saveSetting(plugin.id, item.key, if (cur) "False" else "True")
-                    BulletinFactory.of(this).createSuccessBulletin("${item.title}: ${if (cur) "OFF" else "ON"}").show()
-                })
-            } else if (item.kind == "input" && item.key.isNotEmpty()) {
-                labels.add("${item.title}: ${item.currentValue}")
-                actions.add(Runnable { showEditSettingInput(plugin.id, item.key, item.title, item.currentValue) })
+        for (setting in settings) {
+            when (setting.kind) {
+                "header" -> {
+                    val h = TextView(act).apply {
+                        text = setting.title
+                        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
+                        typeface = AndroidUtilities.bold()
+                        setTextColor(accent)
+                        setPadding(dp(20f), dp(14f), dp(20f), dp(4f))
+                    }
+                    container.addView(h)
+                }
+                "switch" -> if (setting.key.isNotEmpty()) {
+                    var checked = setting.currentValue.equals("true", ignoreCase = true) || setting.currentValue == "1"
+                    val row = TextCheckCell(act, rp).apply {
+                        if (setting.subtext.isNotBlank()) {
+                            setTextAndValueAndCheck(setting.title, setting.subtext, checked, true, true)
+                        } else {
+                            setTextAndCheck(setting.title, checked, true)
+                        }
+                        setOnClickListener {
+                            checked = !checked
+                            RustPluginController.saveSetting(plugin.id, setting.key, if (checked) "True" else "False")
+                            setChecked(checked)
+                            updateRows(false)
+                        }
+                    }
+                    container.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+                }
+                "input" -> if (setting.key.isNotEmpty()) {
+                    var value = setting.currentValue
+                    val row = TextSettingsCell(act, rp).apply {
+                        setTextAndValue(setting.title, value, true)
+                        setOnClickListener {
+                            showEditSettingInput(plugin.id, setting.key, setting.title, setting.subtext, value) { newVal ->
+                                value = newVal
+                                setTextAndValue(setting.title, value, true)
+                                updateRows(false)
+                            }
+                        }
+                    }
+                    container.addView(row, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+                }
             }
         }
-        labels.add(getString(R.string.Delete))
-        actions.add(Runnable {
-            RustPluginController.deletePlugin(plugin.id)
-            plugins = RustPluginController.listAll()
-            updateRows(true)
-        })
 
-        PopupHelper.show(labels, plugin.name, -1, ctx) { idx ->
-            if (idx in actions.indices) {
-                actions[idx].run()
+        if (isWs) {
+            val restartBtn = TextView(act).apply {
+                text = "Перезапустить прокси"
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+                typeface = AndroidUtilities.bold()
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = Theme.createSimpleSelectorRoundRectDrawable(dp(12), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f))
+                setOnClickListener {
+                    TgWsProxyEngine.stop(disableProxy = false)
+                    TgWsProxyEngine.start()
+                    BulletinFactory.of(this@PluginsPreferencesEntry).createSuccessBulletin("tg-ws перезапущен").show()
+                    sheet.dismiss()
+                    updateRows(true)
+                }
             }
+            container.addView(restartBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 20, 14, 20, 6))
+        } else {
+            val deleteBtn = TextView(act).apply {
+                text = getString(R.string.Delete)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+                typeface = AndroidUtilities.bold()
+                gravity = Gravity.CENTER
+                val danger = Theme.getColor(Theme.key_text_RedRegular, rp)
+                setTextColor(danger)
+                background = Theme.createSimpleSelectorRoundRectDrawable(
+                    dp(12),
+                    ColorUtils.setAlphaComponent(danger, 22),
+                    ColorUtils.setAlphaComponent(danger, 44)
+                )
+                setOnClickListener {
+                    sheet.dismiss()
+                    RustPluginController.deletePlugin(plugin.id)
+                    plugins = RustPluginController.listAll()
+                    updateRows(true)
+                }
+            }
+            container.addView(deleteBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 20, 14, 20, 6))
         }
+
+        val scroll = ScrollView(act).apply {
+            addView(container, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        }
+        sheet.setCustomView(scroll)
+        sheet.setBackgroundColor(bg)
+        sheet.show()
     }
 
-    private fun showEditSettingInput(pluginId: String, key: String, title: String, currentValue: String) {
+    private fun Color(argb: Long): Int = argb.toInt()
+
+    private fun showEditSettingInput(
+        pluginId: String,
+        key: String,
+        title: String,
+        subtext: String,
+        currentValue: String,
+        onSaved: (String) -> Unit
+    ) {
         val act = parentActivity ?: return
-        val input = EditText(act).apply {
+        val rp = resourceProvider
+        val input = EditTextBoldCursor(act).apply {
             setText(currentValue)
-            setTextColor(Theme.getColor(Theme.key_dialogTextBlack))
+            setSingleLine(true)
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
+            setCursorColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
+            background = Theme.createEditTextDrawable(act, true)
         }
         val box = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = AndroidUtilities.dp(18f)
-            setPadding(pad, AndroidUtilities.dp(8f), pad, 0)
-            addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+            val pad = dp(20f)
+            setPadding(pad, dp(8f), pad, 0)
+            if (subtext.isNotBlank()) {
+                val hintTv = TextView(act).apply {
+                    text = subtext
+                    setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
+                    setTextColor(Theme.getColor(Theme.key_dialogTextGray2, rp))
+                    setPadding(0, 0, 0, dp(8f))
+                }
+                addView(hintTv)
+            }
+            addView(input, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46))
         }
-        AlertDialog.Builder(act)
+        AlertDialog.Builder(act, rp)
             .setTitle(title)
             .setView(box)
             .setPositiveButton(getString(R.string.Save)) { _, _ ->
-                RustPluginController.saveSetting(pluginId, key, input.text?.toString() ?: "")
+                val newVal = input.text?.toString()?.trim() ?: ""
+                RustPluginController.saveSetting(pluginId, key, newVal)
+                onSaved(newVal)
                 BulletinFactory.of(this).createSuccessBulletin(getString(R.string.Save)).show()
             }
             .setNegativeButton(getString(R.string.Cancel), null)

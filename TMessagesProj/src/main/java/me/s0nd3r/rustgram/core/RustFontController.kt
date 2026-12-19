@@ -172,6 +172,10 @@ object RustFontController {
         val ctx = ApplicationLoader.applicationContext
         if (ctx != null) {
             org.telegram.ui.ActionBar.Theme.reloadAllResources(ctx)
+            org.telegram.ui.ActionBar.Theme.createCommonMessageResources()
+            org.telegram.ui.ActionBar.Theme.createDialogsResources(ctx)
         }
+        org.telegram.messenger.NotificationCenter.getGlobalInstance()
+            .postNotificationName(org.telegram.messenger.NotificationCenter.didSetNewTheme)
     }
 }

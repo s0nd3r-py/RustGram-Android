@@ -277,25 +277,7 @@ class TelegramSettingsHelper(
 
     /** Inject options start */
     fun injectChannelAdvice(items: ArrayList<UItem>) {
-        if (CherrygramExtras.shouldCheckFollow(fragment)) {
-            val channel = cachedCherryChannel
-            if (channel != null && (channel.left || channel.kicked)) {
-
-                items.add(
-                    SettingsActivity.SuggestionCell.Factory.of(
-                        getString(R.string.CG_FollowChannelTitle),
-                        getString(R.string.CG_FollowChannelInfo),
-                        getString(R.string.AppUpdateRemindMeLater),
-                        { checkChannelSubscription(false) },
-                        getString(R.string.ProfileJoinChannel),
-                        { checkChannelSubscription(true) }
-                    )
-                )
-
-                items.add(UItem.asShadow(null))
-            }
-        }
-
+        // Removed unsolicited RustGram channel banner from the top of Settings.
     }
 
     fun injectAccounts(adapter: UniversalAdapter, items: MutableList<UItem>, accountNumbers: ArrayList<Int>, user: TLRPC.User?) {

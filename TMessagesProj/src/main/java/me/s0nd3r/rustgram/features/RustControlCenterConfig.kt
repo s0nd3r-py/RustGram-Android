@@ -298,23 +298,39 @@ object RustControlCenterConfig {
         when (presetId) {
             PRESET_STOCK -> {
                 vanillaModeEnabled = true
+                minimalistNoNoiseMode = false
+                CherrygramAppearanceConfig.drawSnowInActionBar = false
+                CherrygramChatsConfig.drawSnowInChat = false
+                CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_OFF
+                CherrygramAppearanceConfig.sharePresenceEnabled = false
+                CherrygramMessagesConfig.blurBehindMessage = false
+                CherrygramPrivacyConfig.setGhostModeEnabled(false)
             }
             PRESET_GHOST -> {
                 vanillaModeEnabled = false
+                minimalistNoNoiseMode = true
                 CherrygramPrivacyConfig.setGhostModeEnabled(true)
                 CherrygramCoreConfig.hideTypingInDialogs = true
                 CherrygramPrivacyConfig.stripUrlTrackers = true
                 CherrygramCoreConfig.urlSafetyGuard = true
                 CherrygramPrivacyConfig.hideProxySponsor = true
                 CherrygramAppearanceConfig.sharePresenceEnabled = false
+                CherrygramAppearanceConfig.drawSnowInActionBar = false
+                CherrygramChatsConfig.drawSnowInChat = false
                 streamerPrivacyMode = true
             }
             PRESET_MAX -> {
                 vanillaModeEnabled = false
+                minimalistNoNoiseMode = false
                 CherrygramPrivacyConfig.setGhostModeEnabled(false)
                 streamerPrivacyMode = false
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE
                 CherrygramAppearanceConfig.petRealtimeSync = true
+                CherrygramAppearanceConfig.petIdleOpacityPct = 100
+                CherrygramAppearanceConfig.drawSnowInActionBar = true
+                CherrygramChatsConfig.drawSnowInChat = true
+                CherrygramMessagesConfig.blurBehindMessage = true
+                CherrygramMessagesConfig.msgMenuNativeBlur = true
                 CherrygramAppearanceConfig.sharePresenceEnabled = true
                 CherrygramAppearanceConfig.presenceShareVoice = true
                 CherrygramAppearanceConfig.presenceShareGames = true
@@ -327,6 +343,7 @@ object RustControlCenterConfig {
             }
             PRESET_ECO -> {
                 vanillaModeEnabled = false
+                minimalistNoNoiseMode = true
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_OFF
                 CherrygramAppearanceConfig.sharePresenceEnabled = false
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
@@ -344,7 +361,7 @@ object RustControlCenterConfig {
         }
         activePresetId = presetId
         recordChange("preset", "Preset", prevPreset, presetId)
-        notifyUiChanged()
+        notifyUiChanged(reloadTheme = true)
     }
 
     @JvmStatic
@@ -527,11 +544,14 @@ object RustControlCenterConfig {
     }
 
     @JvmStatic
-    fun notifyUiChanged() {
+    @JvmOverloads
+    fun notifyUiChanged(reloadTheme: Boolean = false) {
         val acc = UserConfig.selectedAccount
         try {
             NotificationCenter.getInstance(acc).postNotificationName(NotificationCenter.mainUserInfoChanged)
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewTheme)
+            if (reloadTheme) {
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewTheme)
+            }
         } catch (_: Throwable) {
         }
     }

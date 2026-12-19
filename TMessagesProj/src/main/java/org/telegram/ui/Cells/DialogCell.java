@@ -1783,11 +1783,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         if (currentDialogCommunityId != 0) {
                             messageString = formatCommunityDialogNames();
                         } else if (currentDialogFolderId != 0) {
-                            if (CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList()) {
-                                messageString = getString(R.string.CG_FollowChannelInfo);
-                            } else {
-                                messageString = formatArchivedDialogNames();
-                            }
+                            messageString = formatArchivedDialogNames();
                         } else if (encryptedChat != null) {
                             currentMessagePaint = Theme.dialogs_messagePrintingPaint[paintIndex];
                             if (encryptedChat instanceof TLRPC.TL_encryptedChatRequested) {
@@ -1886,11 +1882,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             messageString = formatCommunityDialogNames();
                         } else if (!useForceThreeLines && !SharedConfig.useThreeLinesLayout && currentDialogFolderId != 0) {
                             checkMessage = false;
-                            if (CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList()) {
-                                messageString = getString(R.string.CG_FollowChannelInfo);
-                            } else {
-                                messageString = formatArchivedDialogNames();
-                            }
+                            messageString = formatArchivedDialogNames();
                         } else if (message.messageOwner instanceof TLRPC.TL_messageService && (!MessageObject.isTopicActionMessage(message) || message.messageOwner.action instanceof TLRPC.TL_messageActionTopicCreate)) {
                             if (message.messageOwner.action instanceof TLRPC.TL_messageActionPhoneCall) {
                                 final TLRPC.TL_messageActionPhoneCall actionPhoneCall = (TLRPC.TL_messageActionPhoneCall) message.messageOwner.action;

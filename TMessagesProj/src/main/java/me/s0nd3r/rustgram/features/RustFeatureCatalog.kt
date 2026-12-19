@@ -139,14 +139,46 @@ object RustFeatureCatalog {
         list += toggle("pet_low_fps_guard", Category.PETS, "Авто-пауза пета при низком FPS / скролле", "", "pet fps battery", { RustControlCenterConfig.autoHidePetOnLowFps }, { RustControlCenterConfig.autoHidePetOnLowFps = it })
         list += toggle("pet_high_bounce", Category.PETS, "Усиленный отскок при броске пета", "Экспериментальный физический импульс", "pet bounce physics", { RustControlCenterConfig.expPetHighBounce }, { RustControlCenterConfig.expPetHighBounce = it })
         list += action("pet_mode_open", Category.PETS, "Режим отображения пета Clawd", "Везде / В чатах / Выключен", "pet mode clawd", handler = { CherrygramPreferencesNavigator.createAppearance(it) })
-        list += action("pet_idle_opacity", Category.PETS, "Прозрачность спящего пета", "", "pet opacity прозрачность", { "${CherrygramAppearanceConfig.petIdleOpacityPct}%" }) { f ->
-            val next = when (CherrygramAppearanceConfig.petIdleOpacityPct) {
-                100 -> 70
-                70 -> 45
-                else -> 100
+        list += action("pet_idle_opacity", Category.PETS, "Прозрачность спящего пета", "Ползунок 25% – 100%", "pet opacity прозрачность", { "${CherrygramAppearanceConfig.petIdleOpacityPct}%" }) { f ->
+            val ctx = f.parentActivity ?: return@action
+            val rp = f.resourceProvider
+            var pending = CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100)
+            val box = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                val pad = org.telegram.messenger.AndroidUtilities.dp(20f)
+                setPadding(pad, org.telegram.messenger.AndroidUtilities.dp(12f), pad, org.telegram.messenger.AndroidUtilities.dp(4f))
             }
-            CherrygramAppearanceConfig.petIdleOpacityPct = next
-            RustControlCenterConfig.recordChange("pet_opacity", "Pet Idle Opacity", "", "$next%")
+            val label = android.widget.TextView(ctx).apply {
+                text = "Прозрачность: $pending%"
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 15f)
+                typeface = org.telegram.messenger.AndroidUtilities.bold()
+                setTextColor(org.telegram.ui.ActionBar.Theme.getColor(org.telegram.ui.ActionBar.Theme.key_dialogTextBlack, rp))
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+            }
+            val seek = org.telegram.ui.Components.SeekBarView(ctx, rp).apply {
+                setReportChanges(true)
+                setProgress((pending - 25) / 75f)
+                setDelegate(object : org.telegram.ui.Components.SeekBarView.SeekBarViewDelegate {
+                    override fun onSeekBarDrag(stop: Boolean, progress: Float) {
+                        pending = (25 + Math.round(progress * 75f)).coerceIn(25, 100)
+                        label.text = "Прозрачность: $pending%"
+                    }
+                    override fun onSeekBarPressed(pressed: Boolean) {}
+                })
+            }
+            box.addView(label, org.telegram.ui.Components.LayoutHelper.createLinear(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8))
+            box.addView(seek, org.telegram.ui.Components.LayoutHelper.createLinear(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, 38))
+            org.telegram.ui.ActionBar.AlertDialog.Builder(ctx, rp)
+                .setTitle("Прозрачность спящего пета")
+                .setView(box)
+                .setPositiveButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.Save)) { _, _ ->
+                    CherrygramAppearanceConfig.petIdleOpacityPct = pending
+                    RustControlCenterConfig.recordChange("pet_opacity", "Pet Idle Opacity", "", "$pending%")
+                    RustControlCenterConfig.notifyUiChanged()
+                    f.fragmentView?.invalidate()
+                }
+                .setNegativeButton(org.telegram.messenger.LocaleController.getString(org.telegram.messenger.R.string.Cancel), null)
+                .show()
         }
 
         // 3. BANNER & LIVE PRESENCE (12)

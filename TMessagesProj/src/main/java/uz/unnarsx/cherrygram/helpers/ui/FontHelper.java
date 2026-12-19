@@ -167,6 +167,12 @@ public class FontHelper {
     }
 
     public static Typeface createTypeface(int weight, boolean italic) {
+        final String hint = (weight >= 800 ? "extrabold" : weight >= 700 ? "bold" : weight >= 500 ? "medium" : "regular")
+                + (italic ? "_italic" : "");
+        final Typeface custom = me.s0nd3r.rustgram.core.RustFontController.resolveCustomTypeface(hint);
+        if (custom != null) {
+            return custom;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             return Typeface.create(null, weight, italic);
         }

@@ -129,6 +129,7 @@ internal class RoundVideoCameraXController(
             val lc = CameraXController.CameraLifecycle()
             lifecycle = lc
             val ctrl = CameraXController(lc, null, provider)
+            ctrl.setPreviewOnlyMode(true)
             cameraXController = ctrl
             ctrl.initCamera(
                 context,
