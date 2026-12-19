@@ -20,3 +20,10 @@ UI thread and stop animation/capture work when hidden. Move substantial compute
 to Rust where the JNI boundary and data ownership justify it. Run relevant Rust
 tests, build the Android APK, and distinguish host microbenchmarks from device
 latency, frame-time, and power measurements.
+
+## Cloned Dependency Source
+
+Read-only dependency source repositories are available under
+`.slim/clonedeps/repos/` for inspection. Do not edit these clones.
+
+- `.slim/clonedeps/repos/compose-miuix-ui__miuix/` — `compose-miuix-ui/miuix` at `25f832fc0c85b7f3cb6b4a87a7201c513566c40d`; use its component source and examples for MIUIX layout, colors, typography and interactions.

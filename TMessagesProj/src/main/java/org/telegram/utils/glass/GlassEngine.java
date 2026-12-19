@@ -30,6 +30,7 @@ import java.util.ArrayList;
 
 import me.vkryl.core.BitwiseUtils;
 import me.vkryl.core.reference.ReferenceList;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 
 public class GlassEngine {
     public static final int FLAG_INVALIDATED_SCROLL = 1;
@@ -67,7 +68,8 @@ public class GlassEngine {
 
     private final ArrayList<ViewPositionState> viewPositionStates = new ArrayList<>();
 
-    private GlassPositionsMerger positionsMerger = GlassPositionsMerger.DEFAULT;
+    /** Glasses side by side share a capture; glasses far apart vertically (a header and the tabs) get one each. */
+    private GlassPositionsMerger positionsMerger = new GlassPositionsMerger(GlassPositionsMerger.Distance.INFINITE, GlassPositionsMerger.Distance.dp(48));
 
     public void setPositionsMerger(GlassPositionsMerger positionsMerger) {
         this.positionsMerger = positionsMerger;
@@ -75,6 +77,18 @@ public class GlassEngine {
 
     public void registerDrawable(@NonNull View view, @NonNull GlassDrawable drawable) {
         viewPositionStates.add(new ViewPositionState(view, drawable));
+    }
+
+    /** A glass that goes away before the screen, e.g. of a bulletin: its area is not captured any more. */
+    public void unregisterDrawable(@NonNull GlassDrawable drawable) {
+        for (int a = viewPositionStates.size() - 1; a >= 0; a--) {
+            if (viewPositionStates.get(a).drawable == drawable) {
+                // the capture goes without its area on the next frame
+                if (viewPositionStates.remove(a).visible) {
+                    externalCapturePositionInvalidated = true;
+                }
+            }
+        }
     }
 
     private final RectF externalCapturePosition = new RectF();
@@ -256,8 +270,46 @@ public class GlassEngine {
         otherGenerationId++;
     }
 
+    /** Writes what the capture's recording depends on (see {@link GlassCaptureSignature}), once per drawn frame. */
+    public interface CaptureSignatureWriter {
+        void write(@NonNull GlassCaptureSignature out);
+    }
+
+    private @Nullable CaptureSignatureWriter captureSignatureWriter;
+    private @Nullable GlassCaptureSignature captureSignature;
+
+    /**
+     * The capture is recorded again in a frame whose signature differs from the previous frame's: a move, transform or
+     * alpha change of what is captured, by whatever animates it. Content changes stay with the scroll hooks and
+     * {@link #invalidate()}. Null for none.
+     */
+    public void setCaptureSignatureWriter(@Nullable CaptureSignatureWriter writer) {
+        captureSignatureWriter = writer;
+        if (writer != null && captureSignature == null) {
+            captureSignature = new GlassCaptureSignature();
+        }
+        if (captureSignature != null) {
+            captureSignature.reset();
+        }
+    }
+
     public void invalidateScroll() {
         scrollGenerationId++;
+    }
+
+    /** Whether a drawable of this engine is on {@code view} or on a view inside it (a check for debug builds). */
+    public boolean hasDrawableInside(@NonNull View view) {
+        for (int a = 0, N = viewPositionStates.size(); a < N; a++) {
+            View current = viewPositionStates.get(a).view;
+            while (current != null) {
+                if (current == view) {
+                    return true;
+                }
+                final ViewParent parent = current.getParent();
+                current = parent instanceof View ? (View) parent : null;
+            }
+        }
+        return false;
     }
 
     private long lastScrollGenerationId;
@@ -342,6 +394,14 @@ public class GlassEngine {
                     s.hasLostDisplayLists = false;
                     otherGenerationId++;
                 }
+            }
+        }
+
+        if (captureSignatureWriter != null && captureSignature != null) {
+            captureSignature.begin();
+            captureSignatureWriter.write(captureSignature);
+            if (captureSignature.end()) {
+                otherGenerationId++;
             }
         }
 
@@ -603,7 +663,9 @@ public class GlassEngine {
 
     private static void checkGlassSettings() {
         final boolean isBlurEnabled = LiteMode.isEnabled(LiteMode.FLAG_CHAT_BLUR);
-        final boolean isLiquidGlassEnabled = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+        // Material surfaces may blur, but never refract. Keep the saved LiteMode choice intact.
+        final boolean isLiquidGlassEnabled = !InterfaceStyle.isMaterial()
+                && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
 
         final boolean glassSettingsInvalidated = glassSettings == null
             || glassSettings.isBlurEnabled != isBlurEnabled
@@ -622,6 +684,15 @@ public class GlassEngine {
 
     /** Changes with the glass settings (LiteMode reports its changes here): a cheap check for drawables drawn by hand. */
     public static int getGlassSettingsGenerationId() {
+        checkGlassSettings();
         return glassSettingsGenerationId;
     }
+
+    /** Cherrygram start */
+    public void invalidateThemedColors() {
+        lastThemeGenerationId = Long.MIN_VALUE;
+        invalidate();
+    }
+    /** Cherrygram finish */
+
 }

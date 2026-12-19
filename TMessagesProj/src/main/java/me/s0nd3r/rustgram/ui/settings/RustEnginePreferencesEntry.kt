@@ -92,8 +92,8 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
         } else "0"
 
         items.add(UItem.asHeader(getString(R.string.RG_Engine_Telemetry)))
-        items.add(UItem.asButton(100, R.drawable.msg_speed, getString(R.string.RG_Engine_DisplayRate), fpsText))
-        items.add(UItem.asButton(101, R.drawable.msg_filled_storageusage, getString(R.string.RG_RustCacheStats), cacheText))
+        items.add(SettingsHelper.asTextDetail(100, R.drawable.msg_speed, getString(R.string.RG_Engine_DisplayRate), fpsText).setEnabled(false))
+        items.add(SettingsHelper.asTextDetail(101, R.drawable.msg_filled_storageusage, getString(R.string.RG_RustCacheStats), cacheText).setEnabled(false))
         items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary))
         items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText))
         items.add(UItem.asShadow(getString(R.string.RG_Engine_TelemetryDesc)))

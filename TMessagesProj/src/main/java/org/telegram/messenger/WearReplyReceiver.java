@@ -92,7 +92,8 @@ public class WearReplyReceiver extends BroadcastReceiver {
 
         accountInstance.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(text.toString(), dialog_id, replyToMsgId, replyToTopMsgId, null, true, null, null, null, true, 0, 0, null, false));
 
-        if (voiceMsgIds != null && voiceMsgIds.length > 0) {
+        boolean suppressRead = accountInstance.getMessagesController().isDialogReadBlocked(dialog_id);
+        if (!suppressRead && voiceMsgIds != null && voiceMsgIds.length > 0) {
             ArrayList<Integer> ids = new ArrayList<>(voiceMsgIds.length);
             for (int id : voiceMsgIds) ids.add(id);
             accountInstance.getMessagesStorage().markVoiceMessageContentAsRead(dialog_id, ids);

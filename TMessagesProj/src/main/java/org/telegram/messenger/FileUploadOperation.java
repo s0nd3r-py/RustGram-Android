@@ -93,6 +93,35 @@ public class FileUploadOperation {
 
     public volatile boolean caughtPremiumFloodWait;
 
+    // Plain/encrypted uploads, including uploads in different accounts, can
+    // share a source. AutoDeleteMediaTask itself only stores a set of paths.
+    private static final java.util.HashMap<String, Integer> uploadSourceOwners = new java.util.HashMap<>();
+    private boolean ownsUploadSource;
+
+    private void lockUploadSource() {
+        synchronized (uploadSourceOwners) {
+            if (ownsUploadSource) { return; }
+            int owners = uploadSourceOwners.getOrDefault(uploadingFilePath, 0);
+            if (owners == 0) { AutoDeleteMediaTask.lockFile(uploadingFilePath); }
+            uploadSourceOwners.put(uploadingFilePath, owners + 1);
+            ownsUploadSource = true;
+        }
+    }
+
+    private void unlockUploadSource() {
+        synchronized (uploadSourceOwners) {
+            if (!ownsUploadSource) { return; }
+            int owners = uploadSourceOwners.get(uploadingFilePath);
+            if (owners == 1) {
+                uploadSourceOwners.remove(uploadingFilePath);
+                AutoDeleteMediaTask.unlockFile(uploadingFilePath);
+            } else {
+                uploadSourceOwners.put(uploadingFilePath, owners - 1);
+            }
+            ownsUploadSource = false;
+        }
+    }
+
     public interface FileUploadOperationDelegate {
         void didFinishUploadingFile(FileUploadOperation operation, TLRPC.InputFile inputFile, TLRPC.InputEncryptedFile inputEncryptedFile, byte[] key, byte[] iv);
         void didFailedUploadingFile(FileUploadOperation operation);
@@ -121,7 +150,7 @@ public class FileUploadOperation {
             return;
         }
         state = 1;
-        AutoDeleteMediaTask.lockFile(uploadingFilePath);
+        lockUploadSource();
         Utilities.stageQueue.postRunnable(() -> {
             preferences = ApplicationLoader.applicationContext.getSharedPreferences("uploadinfo", Activity.MODE_PRIVATE);
             slowNetwork = CherrygramCoreConfig.INSTANCE.getSlowNetworkMode();
@@ -197,7 +226,7 @@ public class FileUploadOperation {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(requestTokens.valueAt(a), true);
             }
         });
-        AutoDeleteMediaTask.unlockFile(uploadingFilePath);
+        unlockUploadSource();
         delegate.didFailedUploadingFile(this);
         cleanup();
     }
@@ -221,7 +250,9 @@ public class FileUploadOperation {
         } catch (Exception e) {
             FileLog.e(e);
         }
-        AutoDeleteMediaTask.unlockFile(uploadingFilePath);
+        // Network reinitialization calls cleanup() while still uploading. Keep
+        // its ownership until a terminal state; repeated cleanup is harmless.
+        if (state != 1) { unlockUploadSource(); }
     }
 
     protected void checkNewDataAvailable(final long newAvailableSize, final long finalSize, final Float progress) {
@@ -326,9 +357,9 @@ public class FileUploadOperation {
                     isBigFile = true;
                 }
 
-                long maxUploadParts = MessagesController.getInstance(currentAccount).uploadMaxFileParts;
+                long maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFileParts.get();
                 if (AccountInstance.getInstance(currentAccount).getUserConfig().isPremium() && totalFileSize > FileLoader.DEFAULT_MAX_FILE_SIZE) {
-                    maxUploadParts = MessagesController.getInstance(currentAccount).uploadMaxFilePartsPremium;
+                    maxUploadParts = MessagesController.getInstance(currentAccount).config.uploadMaxFilePartsPremium.get();
                 }
                 uploadChunkSize = (int) Math.max(slowNetwork ? minUploadChunkSlowNetworkSize : isBigFile ? minUploadChunkSizeBig : minUploadChunkSize, (totalFileSize + 1024L * maxUploadParts - 1) / (1024L * maxUploadParts));
                 if (1024 % uploadChunkSize != 0) {

@@ -48,7 +48,6 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
-import org.telegram.ui.Stories.recorder.HintView2;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
@@ -568,7 +567,8 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         }
         text = Emoji.replaceEmoji(text, tab.getPaint().getFontMetricsInt(), false);
         tab.setText(text);
-        int tabWidth = (int) Math.ceil(HintView2.measureCorrectly(text, tab.getPaint())) + dp(32);// + tab.getPaddingLeft() + tab.getPaddingRight();
+        int tabWidth = (int) Math.ceil(Layout.getDesiredWidth(tab.getText(), tab.getPaint()))
+                + tab.getCompoundPaddingLeft() + tab.getCompoundPaddingRight();
         tabsContainer.addView(tab, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT));
         allTextWidth += tabWidth;
         positionToWidth.put(position, tabWidth);
@@ -711,7 +711,9 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     protected void dispatchDraw(@NonNull Canvas canvas) {
         canvas.save();
         if (backgroundDrawable != null) {
-            if (rectT.set(1f) < 1) {
+            // A slow frame can jump straight to 1. Apply that final clip as well, or the
+            // last tab stays clipped to the preceding frame until the next layout.
+            if (rectT.isInProgress()) {
                 checkBoundsAndClipping();
             }
             canvas.translate(getScrollX(), 0);

@@ -1,0 +1,40 @@
+package org.telegram.messenger;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
+import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.tgnet.RequestDelegate;
+import org.telegram.tgnet.TLObject;
+import org.telegram.tgnet.TLMethod;
+import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_update;
+
+public final class MessagesController {
+    final int currentAccount;
+    final MessagesStorage storage;
+    final ConnectionsManager network = new ConnectionsManager();
+    int remaps;
+    MessagesController(MessagesStorage storage) {
+        this.storage = storage;
+        currentAccount = storage.currentAccount;
+        storage.controller = this;
+    }
+    MessagesStorage getMessagesStorage() { return storage; }
+    ConnectionsManager getConnectionsManager() { return network; }
+    Object getInputPeer(long id) { return id; }
+    void loadFullChat(long chatId, int guid, boolean force) {}
+    void processMessageIDUpdate(TL_update.TL_updateMessageID update) {
+        storage.getStorageQueue().postRunnable(() -> remaps++);
+    }
+    void getDifference() {}
+    int request(int flags) { return sendStorageRequest(new TLObject(), (result, error) -> processUpdates((TLRPC.Updates) result, false), flags); }
+    int typedRequest() { return sendStorageUpdatesRequest(new TLMethod<>(), (result, error) -> {}); }
+    void ui(Runnable task, long delay) { runOnStorageUiThread(task, delay); }
+    void stage(Runnable task) { postStorageStageTask(task); }
+    void hold(TLRPC.Updates updates) { bindQueuedStorageUpdates(updates); }
+    void replay(TLRPC.Updates updates) { processQueuedStorageUpdates(updates); }
+
+    // PRODUCTION
+}

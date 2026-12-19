@@ -25,6 +25,7 @@ import androidx.annotation.RequiresApi;
 
 import org.intellij.lang.annotations.Language;
 import org.telegram.messenger.BuildConfig;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.utils.GradientProtectionDrawable;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.utils.glass.source.GlassSourceColor;
@@ -34,11 +35,13 @@ import org.telegram.utils.glass.source.GlassSource;
 import org.telegram.utils.glass.source.GlassSourceEmpty;
 
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 
 public class GlassFadeBlurredDrawable extends GlassDrawable {
     private static final int LEGACY_DOWNSAMPLE = 5;
     private static final int DOWNSAMPLED_NODE_PADDING = 1;
+    private static final AtomicBoolean shaderFailureLogged = new AtomicBoolean();
 
     private enum SourceType {
         DEFAULT,
@@ -81,17 +84,30 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                     ? new ImplOverlayOnly() : new ImplLegacy(false);
             blurredImpl = overlayImpl;
             overlayOnlyImpl = overlayImpl;
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            blurredImpl = new ImplSdk33();
-            overlayOnlyImpl = new ImplOverlayOnly();
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            blurredImpl = new ImplSdk31();
+            blurredImpl = createBlurredImpl();
             overlayOnlyImpl = new ImplOverlayOnly();
         } else {
             blurredImpl = new ImplLegacy(true);
             overlayOnlyImpl = new ImplLegacy(false);
         }
         onGlassSettingsChanged(getGlassSettings());
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private Impl createBlurredImpl() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                return new ImplSdk33();
+            } catch (RuntimeException | LinkageError error) {
+                // Some drivers reject the AGSL program. The API 31 renderer uses
+                // the same source and fade ranges without constructing a RuntimeShader.
+                if (shaderFailureLogged.compareAndSet(false, true)) {
+                    FileLog.e(error);
+                }
+            }
+        }
+        return new ImplSdk31();
     }
 
     private static SourceType resolveSourceType(@NonNull GlassSource source) {
@@ -416,7 +432,7 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                             overlayRange.marginEnd, overlayColor, LEGACY_DOWNSAMPLE));
                 } else {
                     overlayPaint.setShader(createGradient(overlayOnlyRange, axisLength,
-                            overlayOnlyRange.marginEnd, overlayOnlyColor, LEGACY_DOWNSAMPLE));
+                            overlayOnlyRange.marginEnd, overlayOnlyColor, 1));
                 }
                 shaderWidth = width;
                 shaderHeight = height;
@@ -425,6 +441,14 @@ public class GlassFadeBlurredDrawable extends GlassDrawable {
                 } else {
                     overlayOnlyDirty = false;
                 }
+            }
+
+            if (!drawContent) {
+                // only the gradient: drawn directly, never through a scaled layer (old hardware canvases do not draw a
+                // scaled layer that holds only a gradient)
+                overlayPaint.setAlpha(layerPaint.getAlpha());
+                canvas.drawRect(0f, 0f, width, height, overlayPaint);
+                return;
             }
 
             canvas.save();

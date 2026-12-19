@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences.helpers;
@@ -12,7 +17,6 @@ package uz.unnarsx.cherrygram.preferences.helpers;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.text.SpannableStringBuilder;
-import android.text.Spanned;
 import android.view.View;
 
 import org.telegram.ui.ActionBar.Theme;
@@ -118,7 +122,9 @@ public class SettingsHelper {
     }
 
     public static void updateCheckState(View view, boolean isChecked) {
-        if (view instanceof NotificationsCheckCell notificationsCheckCell) {
+        if (view instanceof me.s0nd3r.rustgram.design.PreferenceRow row) {
+            row.updateCheck(isChecked);
+        } else if (view instanceof NotificationsCheckCell notificationsCheckCell) {
             notificationsCheckCell.setChecked(isChecked);
         } else if (view instanceof TextCheckCell textCheckCell) {
             textCheckCell.setChecked(isChecked);
@@ -132,7 +138,9 @@ public class SettingsHelper {
     }
 
     public static void updateButtonValue(View view, String value) {
-        if (view instanceof TextCell textCell) {
+        if (view instanceof me.s0nd3r.rustgram.design.PreferenceRow row) {
+            row.updateValue(value);
+        } else if (view instanceof TextCell textCell) {
             textCell.setValue(value, true);
         } else if (view instanceof TextSettingsCell textSettingsCell) {
             textSettingsCell.getValueTextView().setText(value);

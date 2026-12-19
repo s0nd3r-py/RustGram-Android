@@ -1,9 +1,32 @@
+/**
+ * This is the source code of Cherrygram for Android.
+ *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
+ *
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ */
+
 package uz.unnarsx.cherrygram.core.helpers
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Rect
 import android.os.Build
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.URLSpan
+import androidx.annotation.VisibleForTesting
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
+import org.telegram.messenger.AndroidUtilities
+import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.BuildConfig
 import org.telegram.messenger.BuildVars
 import org.telegram.messenger.LocaleController
@@ -20,6 +43,87 @@ import java.util.Date
 import java.util.Locale
 
 object CGResourcesHelper {
+
+    private var notificationLauncherKey: String? = null
+    private var notificationLauncherBitmap: android.graphics.Bitmap? = null
+    private var notificationSmallForeground = 0
+    private var notificationSmallSize = 0
+    private var notificationSmallIcon: IconCompat? = null
+
+    @JvmStatic
+    fun getNotificationSmallIcon(): IconCompat {
+        return getNotificationSmallIcon(LauncherIconController.getCurrentIcon())
+    }
+
+    /** Android also uses this monochrome small icon to badge conversation avatars. */
+    @JvmStatic
+    @VisibleForTesting
+    @Synchronized
+    fun getNotificationSmallIcon(icon: LauncherIconController.LauncherIcon): IconCompat {
+        val context = ApplicationLoader.applicationContext
+        if (CherrygramCoreConfig.oldNotificationIcon) {
+            return IconCompat.createWithResource(context, R.drawable.notification)
+        }
+        val size = AndroidUtilities.dp(24f)
+        notificationSmallIcon?.let {
+            if (notificationSmallForeground == icon.foreground && notificationSmallSize == size) return it
+        }
+
+        // Render only the foreground: the launcher's opaque background would become a solid
+        // square after SystemUI applies its required status-bar/notification icon tint.
+        val foreground = requireNotNull(ContextCompat.getDrawable(context, icon.foreground)).mutate()
+        val source = Bitmap.createBitmap(size * 3, size * 3, Bitmap.Config.ARGB_8888)
+        foreground.setBounds(0, 0, source.width, source.height)
+        foreground.draw(Canvas(source))
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        val bounds = Rect(source.width, source.height, 0, 0)
+        for (y in 0 until source.height) {
+            for (x in 0 until source.width) {
+                val alpha = Color.alpha(pixels[y * source.width + x])
+                if (alpha != 0) {
+                    bounds.left = minOf(bounds.left, x)
+                    bounds.top = minOf(bounds.top, y)
+                    bounds.right = maxOf(bounds.right, x + 1)
+                    bounds.bottom = maxOf(bounds.bottom, y + 1)
+                }
+            }
+        }
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        if (!bounds.isEmpty) {
+            // Remove adaptive-icon safe-zone padding, then fit the silhouette inside 20dp.
+            val contentSize = AndroidUtilities.dp(20f).toFloat()
+            val scale = contentSize / maxOf(bounds.width(), bounds.height())
+            val width = bounds.width() * scale
+            val height = bounds.height() * scale
+            val target = android.graphics.RectF((size - width) / 2, (size - height) / 2,
+                (size + width) / 2, (size + height) / 2)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            paint.colorFilter = android.graphics.PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+            Canvas(bitmap).drawBitmap(source, bounds, target, paint)
+        }
+        source.recycle()
+        return IconCompat.createWithBitmap(bitmap).also {
+            notificationSmallForeground = icon.foreground
+            notificationSmallSize = size
+            notificationSmallIcon = it
+        }
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun getNotificationLauncherBitmap(): android.graphics.Bitmap {
+        val icon = LauncherIconController.getCurrentIcon()
+        notificationLauncherBitmap?.let { if (notificationLauncherKey == icon.key) return it }
+        val size = org.telegram.messenger.AndroidUtilities.dp(48f)
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val drawable = uz.unnarsx.cherrygram.preferences.cells.LauncherIconDrawable(
+            org.telegram.messenger.ApplicationLoader.applicationContext, icon, size)
+        drawable.draw(android.graphics.Canvas(bitmap))
+        notificationLauncherKey = icon.key
+        notificationLauncherBitmap = bitmap
+        return bitmap
+    }
 
     @JvmStatic
     fun getAppName(): String {
@@ -150,7 +254,9 @@ object CGResourcesHelper {
 
     /** Misc start */
     @JvmStatic
-    fun getProperNotificationIcon(): Int { // App notification icon synced with launcher icon
+    // Resource-only fallback for service notifications. Conversation builders use the
+    // foreground-derived IconCompat above so every selected silhouette is represented.
+    fun getProperNotificationIcon(): Int {
         if (CherrygramCoreConfig.oldNotificationIcon) {
             return R.drawable.notification
         }

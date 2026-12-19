@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'me.s0nd3r.rustgram.styledevice'
+    compileSdk 36
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    defaultConfig {
+        minSdk 31
+        targetSdk 36
+    }
+    signingConfigs {
+        disposable {
+            storeFile file('../../TMessagesProj/config/release.keystore')
+            storePassword System.getenv('RELEASE_STORE_PASSWORD')
+            keyAlias System.getenv('RELEASE_KEY_ALIAS')
+            keyPassword System.getenv('RELEASE_KEY_PASSWORD')
+        }
+    }
+    buildTypes.release.signingConfig = signingConfigs.disposable
+}

@@ -23,14 +23,19 @@ add_subdirectory(
         ${CMAKE_CURRENT_BINARY_DIR}/libyuv
         EXCLUDE_FROM_ALL)
 
-# Abseil
+# Abseil must match WebRTC M159's C++20 aliases and NDEBUG container layout.
+set(CMAKE_CXX_STANDARD 20)
 set(ABSL_PROPAGATE_CXX_STD ON)
 set(ABSL_BUILD_TESTING OFF)
 set(ABSL_ENABLE_INSTALL OFF)
+get_directory_property(ABSL_SAVED_COMPILE_DEFINITIONS COMPILE_DEFINITIONS)
+add_compile_definitions(NDEBUG)
 add_subdirectory(
         third_party/absl
         ${CMAKE_CURRENT_BINARY_DIR}/absl
         EXCLUDE_FROM_ALL)
+set_directory_properties(PROPERTIES COMPILE_DEFINITIONS "${ABSL_SAVED_COMPILE_DEFINITIONS}")
+set(CMAKE_CXX_STANDARD 17)
 
 add_library(webrtc_absl INTERFACE)
 target_link_libraries(webrtc_absl INTERFACE
@@ -91,6 +96,12 @@ set_target_properties(libdav1d PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTO
 
 add_library(libopus STATIC IMPORTED)
 set_target_properties(libopus PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libopus.a)
+
+# Each speech archive owns a prelinked/localized Rust runtime. Only its C API is global.
+add_library(tinyasr STATIC IMPORTED)
+set_target_properties(tinyasr PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtinyasr.a)
+add_library(tinylid STATIC IMPORTED)
+set_target_properties(tinylid PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtinylid.a)
 
 add_library(tde2e STATIC IMPORTED)
 set_target_properties(tde2e PROPERTIES IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtde2e.a)
@@ -181,7 +192,8 @@ add_library(${NATIVE_LIB} SHARED
 
 # HTML widgets are libtwidget.so, apart from the client library: the isolated engine process loads only it
 # (WidgetEngineService), the client never does. What the client needs of the same code (the gesture policy, the CPU
-# filter pass; no widget code reaches either) is compiled into the client library (twidget_client_sources).
+# filter pass; no widget code reaches either) is Rust in the standalone libtwidget_client.a archive,
+# attached only to the client library (twidget_client_sources).
 include(twidget/twidget.cmake)
 add_library(twidget SHARED twidget/twidget-onload.cpp twidget/twidget-seccomp.cpp)
 twidget_target_sources(twidget)
@@ -205,9 +217,11 @@ target_compile_options(${NATIVE_LIB} PUBLIC
         -ffast-math -Oz -funroll-loops -ffast-math -fno-strict-aliasing -fno-math-errno)
 
 target_compile_definitions(${NATIVE_LIB} PUBLIC
-        BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD FIXED_POINT USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
+        BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
 
 target_sources(${NATIVE_LIB} PRIVATE
+        tinyasr_jni.c
+        tinylid_jni.c
 
         third_party/xiph/opusfile/src/info.c
         third_party/xiph/opusfile/src/internal.c
@@ -217,9 +231,11 @@ target_sources(${NATIVE_LIB} PRIVATE
         third_party/xiph/ogg/src/framing.c)
 
 target_include_directories(${NATIVE_LIB} PUBLIC
+        prebuild/include/tinyasr
+        prebuild/include/tinylid
         third_party/xiph/opus/include
         third_party/xiph/opus/silk
-        third_party/xiph/opus/silk/fixed
+        third_party/xiph/opus/silk/float
         third_party/xiph/opus/celt
         third_party/xiph/opus
         third_party/xiph/opusfile/include
@@ -262,6 +278,10 @@ target_link_libraries(${NATIVE_LIB}
         libvpx
         libdav1d
         libopus
+        tinyasr
+        tinylid
+        dl
+        m
         tde2e
         tdutils
         yuv

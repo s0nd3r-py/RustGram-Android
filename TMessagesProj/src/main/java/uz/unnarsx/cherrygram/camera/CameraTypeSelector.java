@@ -1,15 +1,18 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.camera;
-
-import static org.telegram.messenger.LocaleController.getString;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -52,15 +55,11 @@ public class CameraTypeSelector extends LinearLayout {
     String[] strings = new String[]{
             "Telegram",
             "CameraX",
-            "Camera 2 (Telegram)",
-            getString(R.string.CP_CameraTypeSystem),
     };
 
     int[] icons = new int[]{
             R.drawable.camera_icon_telegram,
-            R.drawable.camera_icon_cherrygram,
-            R.drawable.camera_icon_camerax,
-            R.drawable.camera_icon_system
+            R.drawable.camera_icon_cherrygram
     };
     int currentIcon = CherrygramCameraConfig.INSTANCE.getCameraType();
 

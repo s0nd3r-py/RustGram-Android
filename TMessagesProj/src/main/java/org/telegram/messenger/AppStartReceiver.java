@@ -15,7 +15,12 @@ import android.content.Intent;
 public class AppStartReceiver extends BroadcastReceiver {
 
     public void onReceive(Context context, Intent intent) {
+        if (intent != null && me.s0nd3r.rustgram.features.GreetingNotification.ACTION_DISMISSED.equals(intent.getAction())) {
+            me.s0nd3r.rustgram.features.GreetingNotification.show(context);
+            return;
+        }
         if (intent != null && Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+            me.s0nd3r.rustgram.features.GreetingNotification.show(context);
             AndroidUtilities.runOnUIThread(() -> {
                 SharedConfig.loadConfig();
                 if (SharedConfig.passcodeHash.length() > 0) {

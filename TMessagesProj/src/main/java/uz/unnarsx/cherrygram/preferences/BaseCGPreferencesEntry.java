@@ -1,13 +1,20 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
+
+import android.graphics.Color;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
@@ -15,7 +22,6 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -24,6 +30,7 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.ColorUtils;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -32,7 +39,6 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
-import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.ActionBar.SimpleActionBar;
 import org.telegram.ui.ActionBar.Theme;
@@ -53,8 +59,10 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Locale;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.PreferenceAppBar;
+import me.s0nd3r.rustgram.design.ProfileSurface;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
-import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
 
@@ -68,16 +76,44 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     protected FrameLayout actionBarContainer;
     protected ActionBarMenuItem searchItem;
     private int lastThemeGeneration = -1;
+    private boolean materialPreferenceBar;
+
+    @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
 
     @Override
     public View createView(Context context) {
+        materialPreferenceBar = false;
         lastThemeGeneration = ThemeBind.generation();
-        contentView = new FrameLayout(context);
+        contentView = new FrameLayout(context) {
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final View header = getHeader();
+                if (child == listView && needActionBarPadding() && !InterfaceStyle.isModern()
+                        && header != null && header.getHeight() > 0) {
+                    // Clip only the sharp on-screen rows. Telegram captures the list directly,
+                    // outside this parent, so the glass still receives the full overscan.
+                    final float toolbarBottom = header.getY() + header.getHeight()
+                            - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0);
+                    final int saveCount = canvas.save();
+                    try {
+                        canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
+                        return super.drawChild(canvas, child, drawingTime);
+                    } finally {
+                        canvas.restoreToCount(saveCount);
+                    }
+                }
+                return super.drawChild(canvas, child, drawingTime);
+            }
+        };
         ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray);
 
         listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, (item, view, position, x, y) -> handleItemLongClick(listView, item, view, position, x, y));
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
+        listView.adapter.stylePreferences = true;
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
@@ -93,11 +129,11 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
 
         actionBarContainer = new FrameLayout(context);
-        actionBarContainer.addView(getHeader(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
+        final View header = getHeader();
+        actionBarContainer.addView(header, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.BOTTOM));
         contentView.addView(actionBarContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
         getBaseSimpleGlass().setViews(contentView, listView, simpleActionBar, getResourceProvider());
@@ -112,9 +148,32 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         updateActionBarVisible(true, false);
 
         fragmentView = contentView;
+        InterfaceStyle.observe(contentView, () -> {
+            if (listView.adapter != null) {
+                listView.adapter.notifyDataSetChanged();
+            }
+            updateBarSurface();
+        });
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onInsetsInternal);
         glassEngine.invalidate();
         return contentView;
+    }
+
+    @Override
+    protected void onViewCreated(View view) {
+        super.onViewCreated(view);
+        // BaseFragmentSimpleGlass has now moved the header into the root and added its bottom gap.
+        if (view == contentView && needActionBarPadding() && searchItem == null && actionBarContainer.getChildCount() == 0) {
+            boolean standardList = listView != null && listView.getParent() == contentView && listView.getVisibility() == View.VISIBLE;
+            PreferenceAppBar.bind(contentView, getHeader(), standardList, material -> {
+                if (material == materialPreferenceBar) return;
+                materialPreferenceBar = material;
+                int safeTop = Math.max(mSystemInsets.top, AndroidUtilities.statusBarHeight);
+                updateActionBarFadeHeight(safeTop);
+                listView.setPadding(listView.getPaddingLeft(), preferencePaddingTop(safeTop),
+                        listView.getPaddingRight(), listView.getPaddingBottom());
+            });
+        }
     }
 
     protected boolean handleItemLongClick(UniversalRecyclerView list, UItem item, View view, int position, float x, float y) {
@@ -124,16 +183,17 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         var slug = item.slug;
         var key = getKey();
         if (key != null && item.enabled && !TextUtils.isEmpty(slug)) {
+            Runnable copyLink = () -> {
+                if (isDeepLinkSectionSlug(slug)) {
+                    AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s", getMessagesController().linkPrefix, slug));
+                } else {
+                    AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
+                }
+                BulletinFactory.of(this).createCopyLinkBulletin().show();
+            };
             ItemOptions.makeOptions(this, view)
                     .setScrimViewBackground(list.getClipBackground(view))
-                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), () -> {
-                        if (isDeepLinkSectionSlug(slug)) {
-                            AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s", getMessagesController().linkPrefix, slug));
-                        } else {
-                            AndroidUtilities.addToClipboard(String.format(Locale.getDefault(), "https://%s/cgSettings/%s?r=%s", getMessagesController().linkPrefix, key, slug));
-                        }
-                        BulletinFactory.of(this).createCopyLinkBulletin().show();
-                    })
+                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), copyLink)
                     .setMinWidth(190)
                     .show();
             return true;
@@ -142,13 +202,26 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     }
 
     protected boolean isSearchFieldVisible() {
+        if (simpleActionBar != null && simpleActionBar.isSearchFieldVisible()) {
+            return true;
+        }
         return searchItem != null && searchItem.isSearchFieldVisible2();
     }
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (simpleActionBar != null && simpleActionBar.hasBackAction()) {
+            if (invoked) simpleActionBar.onBackPressed();
+            return false;
+        }
         if (isSearchFieldVisible()) {
-            if (invoked && actionBar != null) actionBar.closeSearchField();
+            if (invoked) {
+                if (simpleActionBar != null) {
+                    simpleActionBar.closeSearchField();
+                } else if (actionBar != null) {
+                    actionBar.closeSearchField();
+                }
+            }
             return false;
         }
         return super.onBackPressed(invoked);
@@ -184,7 +257,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         if (!animated) {
             setActionBarVisibilityFactor(visible ? 1.0f : 0.0f);
         } else {
-            actionBarVisibleAnimator = ValueAnimator.ofFloat(actionBarFadeView.getAlpha(), visible ? 1.0f : 0.0f);
+            actionBarVisibleAnimator = ValueAnimator.ofFloat(barFactor, visible ? 1.0f : 0.0f);
             actionBarVisibleAnimator.addUpdateListener(a -> setActionBarVisibilityFactor((float) a.getAnimatedValue()));
             actionBarVisibleAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
             actionBarVisibleAnimator.setDuration(420);
@@ -192,7 +265,25 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         }
     }
 
+    private float barFactor;
+    private int barSurface, scrolledSurface;
+
+    private void updateBarSurface() {
+        // The glass layout moves the header out of actionBarContainer. Keep the backdrop
+        // beneath both the native search/menu and the replacement Compose title.
+        actionBarFadeView.setVisibility(InterfaceStyle.isMiuix() ? View.GONE : View.VISIBLE);
+        actionBarContainer.setBackgroundColor(InterfaceStyle.isMiuix() ? getThemedColor(Theme.key_actionBarDefault) : Color.TRANSPARENT);
+        if (InterfaceStyle.isMaterial()) {
+            barSurface = getThemedColor(Theme.key_windowBackgroundGray);
+            scrolledSurface = ProfileSurface.materialContainer();
+        } else if (!Theme.isAnimatingColor() || actionBarFadeView.getBackground() == null) {
+            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        }
+        setActionBarVisibilityFactor(barFactor);
+    }
+
     private void setActionBarVisibilityFactor(float factor) {
+        barFactor = factor;
         if (!needActionBarPadding()) {
             if (simpleActionBar != null) {
                 simpleActionBar.setTitlesAlpha(factor);
@@ -200,12 +291,17 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                 actionBar.getTitlesContainer().setAlpha(factor);
             }
         }
-        actionBarFadeView.setAlpha(factor);
+        if (InterfaceStyle.isMaterial()) {
+            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(barSurface, scrolledSurface, factor));
+            actionBarFadeView.setAlpha(needActionBarPadding() ? 1f : factor);
+        } else {
+            actionBarFadeView.setAlpha(factor);
+        }
     }
 
     private void updateActionBarFadeHeight(int safeTop) {
         if (actionBarFadeView == null) return;
-        final int height = safeTop + ActionBar.getCurrentActionBarHeight();
+        final int height = safeTop + currentPreferenceHeight();
         ViewGroup.LayoutParams params = actionBarFadeView.getLayoutParams();
         if (params.height != height) {
             params.height = height;
@@ -242,30 +338,6 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
     @Override
     public Theme.ResourcesProvider getResourceProvider() {
         return resourcesProvider;
-    }
-
-    @Override
-    public ActionBar createActionBar(Context context) {
-        var actionBar = super.createActionBar(context);
-        actionBar.setBackgroundColor(Color.TRANSPARENT);
-        actionBar.setAddToContainer(false);
-        actionBar.setUseContainerForTitles();
-        actionBar.setOccupyStatusBar(true);
-        actionBar.setTitle(getTitle(), null, true);
-        actionBar.setTitleColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        actionBar.setItemsColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), false);
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-            @Override
-            public void onItemClick(int id) {
-                if (id == -1) {
-                    finishFragment();
-                }
-            }
-        });
-        BackDrawable backDrawable = new BackDrawable(false);
-        backDrawable.setShowStick(!CherrygramAppearanceConfig.INSTANCE.getCenterTitle());
-        actionBar.setBackButtonDrawable(backDrawable);
-        return actionBar;
     }
 
     protected View getHeader() {
@@ -366,13 +438,25 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         return true;
     }
 
+    private int currentPreferenceHeight() {
+        return materialPreferenceBar ? dp(64) : ActionBar.getCurrentActionBarHeight();
+    }
+
+    private int preferencePaddingTop(int safeTop) {
+        // BaseFragment applies a negative margin to capture the area above the list.
+        // Recompute from that margin on every inset/style change, never from old padding.
+        int overscan = -((ViewGroup.MarginLayoutParams) listView.getLayoutParams()).topMargin;
+        return overscan + (materialPreferenceBar ? safeTop : mSystemInsets.top) + currentPreferenceHeight();
+    }
+
     @Override
     public void onInsets(int left, int top, int right, int bottom) {
         final int safeTop = Math.max(top, AndroidUtilities.statusBarHeight);
         final int safeBottom = Math.max(bottom, AndroidUtilities.navigationBarHeight) + dp(12);
 
         if (listView != null) {
-            final int padTop = needActionBarPadding() ? listView.getPaddingTop() : (safeTop + dp(16));
+            final int padTop = !needActionBarPadding() ? safeTop + dp(16) :
+                    materialPreferenceBar ? preferencePaddingTop(safeTop) : listView.getPaddingTop();
             listView.setPadding(listView.getPaddingLeft(), padTop, listView.getPaddingRight(), safeBottom);
         }
         updateActionBarFadeHeight(safeTop);
@@ -395,6 +479,20 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         }
     }
 
+    // The theme delegate runs on every animation frame. Rebind rows once the last
+    // interpolated color has been committed, including interrupted transitions.
+    private final Runnable rebindThemedRows = new Runnable() {
+        @Override public void run() {
+            if (listView == null || !listView.isAttachedToWindow()) return;
+            if (Theme.isAnimatingColor() || listView.isComputingLayout()) {
+                listView.postOnAnimation(this);
+                return;
+            }
+            if (actionBarFadeView != null) updateBarSurface();
+            if (listView.adapter != null) listView.adapter.notifyDataSetChanged();
+        }
+    };
+
     @Override
     public void onThemeColorsChanged() {
         super.onThemeColorsChanged();
@@ -402,7 +500,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
             contentView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
         }
         if (actionBarFadeView != null) {
-            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+            updateBarSurface();
         }
         if (simpleActionBar != null) {
             simpleActionBar.updateColors();
@@ -414,9 +512,8 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                     ((Theme.Colorable) child).updateColors();
                 }
             }
-            if (listView.adapter != null) {
-                listView.adapter.notifyDataSetChanged();
-            }
+            listView.removeCallbacks(rebindThemedRows);
+            if (listView.isAttachedToWindow()) listView.postOnAnimation(rebindThemedRows);
             listView.invalidate();
         }
         glassEngine.invalidate();

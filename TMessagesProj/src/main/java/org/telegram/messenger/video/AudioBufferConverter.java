@@ -4,6 +4,7 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
+import me.s0nd3r.rustgram.core.RustAudioStageBridge;
 import org.telegram.messenger.video.remix.AudioRemixer;
 import org.telegram.messenger.video.remix.DefaultAudioRemixer;
 import org.telegram.messenger.video.resample.AudioResampler;
@@ -48,26 +49,55 @@ public class AudioBufferConverter {
         checkChannels(inputChannelCount, outputChannelCount);
 
         final int inputSize = inputBuffer.remaining();
+        final int remixSize = mRemixer.getRemixedSize(inputSize, inputChannelCount, outputChannelCount);
+        final int resampleSize = (int) Math.ceil((double) remixSize * outputSampleRate / (double) inputSampleRate);
+        final int outputSize = resampleSize + 10;
+
+        // Pass an owned snapshot across JNI and leave the decoder's ShortBuffer
+        // untouched until Rust has validated the entire block. On failure the
+        // existing Java pipeline remains the fallback.
+        if (inputSampleRate > 0 && outputSampleRate > 0) {
+            short[] inputSnapshot = new short[inputSize];
+            inputBuffer.duplicate().get(inputSnapshot);
+            short[] converted = new short[outputSize];
+            int convertedSize = RustAudioStageBridge.convertBlock(
+                    inputSnapshot, inputSampleRate, inputChannelCount,
+                    outputSampleRate, outputChannelCount, converted);
+            if (convertedSize >= 0 && convertedSize <= converted.length) {
+                int consumed = getNativeConsumedInputSize(inputSize, inputChannelCount, outputChannelCount);
+                inputBuffer.position(inputBuffer.position() + consumed);
+                ShortBuffer outputBuffer = createBuffer(convertedSize);
+                outputBuffer.put(converted, 0, convertedSize);
+                outputBuffer.flip();
+                return outputBuffer;
+            }
+        }
 
         // Do the remixing.
-        int remixSize = mRemixer.getRemixedSize(inputSize, inputChannelCount, outputChannelCount);
         ShortBuffer remixedBuffer = createBuffer(remixSize);
         mRemixer.remix(inputBuffer, inputChannelCount, remixedBuffer, outputChannelCount);
         remixedBuffer.rewind();
 
         // Do the resampling.
-        int resampleSize = (int) Math.ceil((double) remixSize * outputSampleRate / (double)inputSampleRate);
         // We add some extra values to avoid BufferOverflowException.
         // Problem may occur for calculation.
         // To be safe we add 10 but 1 is enough may be. Not sure.
-        resampleSize += 10;
-
-        ShortBuffer outputBuffer = createBuffer(resampleSize);
+        ShortBuffer outputBuffer = createBuffer(outputSize);
         mResampler.resample(remixedBuffer, inputSampleRate, outputBuffer, outputSampleRate, outputChannelCount);
         outputBuffer.limit(outputBuffer.position());
         outputBuffer.rewind();
 
         return outputBuffer;
+    }
+
+    private int getNativeConsumedInputSize(int inputSize, int inputChannelCount, int outputChannelCount) {
+        if (inputChannelCount == 6) {
+            return inputSize / inputChannelCount * inputChannelCount;
+        }
+        if (inputChannelCount > outputChannelCount) {
+            return inputSize / inputChannelCount * inputChannelCount;
+        }
+        return inputSize;
     }
 
     private void checkChannels(int inputChannelCount, int outputChannelCount){

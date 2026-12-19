@@ -312,3 +312,4 @@ tasks.configureEach { task ->
 }
 
 apply plugin: 'com.google.gms.google-services'
+apply from: rootProject.file('gradle/firebase.gradle')

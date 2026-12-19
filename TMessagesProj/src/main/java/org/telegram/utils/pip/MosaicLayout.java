@@ -3,6 +3,8 @@ package org.telegram.utils.pip;
 import java.util.ArrayList;
 import java.util.Arrays;
 
+import me.s0nd3r.rustgram.core.RustLayoutChartsBridge;
+
 /**
  * Splits a rectangle into a mosaic of tiles for several videos. Pure geometry, no Android.
  *
@@ -87,6 +89,11 @@ public final class MosaicLayout {
      */
     public static Result layout(float[] aspects, float[] cropWeights, float minAspect, float maxAspect, int[] previousRank, float previousAspect) {
         final int n = aspects.length;
+        if (n > 0) {
+            Result nativeResult = RustLayoutChartsBridge.layoutMosaic(aspects, cropWeights, minAspect,
+                    maxAspect, previousRank, previousAspect);
+            if (nativeResult != null) return nativeResult;
+        }
         final Result best = new Result();
         if (n == 0) {
             best.aspect = clamp(previousAspect > 0 ? previousAspect : 1f, minAspect, maxAspect);

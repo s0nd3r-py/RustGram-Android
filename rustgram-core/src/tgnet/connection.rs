@@ -613,6 +613,9 @@ async fn run_connection_task(
     let mut tls_read_buf = Vec::with_capacity(if tls_setup.is_some() { 16 * 1024 } else { 0 });
     let mut tls_framer = tls_setup.map(|(f, _)| f);
     let mut write_pos = 0;
+    // Reads can repeatedly cancel the write future in select!. Only forward
+    // write progress should extend the deadline for an unsent download batch.
+    let mut write_deadline = None;
 
     loop {
         if *cancel_rx.borrow() {
@@ -663,18 +666,33 @@ async fn run_connection_task(
                 // Keep partially written bytes until the socket becomes writable.
                 // The select loop can still receive replies and cancellation.
                 write_pos = 0;
+                if conn_type == ConnectionType::Download {
+                    write_deadline = Some(tokio::time::Instant::now() + connect_timeout);
+                }
             }
             write_res = async {
                 let pending = if tls_framer.is_some() { &tls_write_buf } else { &write_buf };
-                writer.write(&pending[write_pos..]).await
+                let write = writer.write(&pending[write_pos..]);
+                match write_deadline {
+                    Some(deadline) => tokio::time::timeout_at(deadline, write).await,
+                    None => Ok(write.await),
+                }
             }, if write_pos < write_len => {
                 match write_res {
-                    Ok(0) | Err(_) => {
+                    Err(_) => {
+                        emit_disconnect(&event_tx, &params, 2, 0, false, &mut cancel_rx).await;
+                        return;
+                    }
+                    Ok(Ok(0)) | Ok(Err(_)) => {
                         emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
                         return;
                     }
-                    Ok(n) => {
+                    Ok(Ok(n)) => {
                         write_pos += n;
+                        if write_deadline.is_some() {
+                            write_deadline = (write_pos < write_len)
+                                .then(|| tokio::time::Instant::now() + connect_timeout);
+                        }
                         event_tx.try_emit(dc_id, conn_type, conn_num, ConnectionEvent::BytesSent {
                             amount: n as i32,
                             network_type: net_type,
@@ -967,6 +985,142 @@ mod regression_tests {
         }
     }
 
+    async fn download_peer(
+        payload_len: usize,
+        event_capacity: usize,
+    ) -> (
+        TcpStream,
+        mpsc::Receiver<TaggedConnectionEvent>,
+        mpsc::Sender<OutboundPacket>,
+        watch::Sender<bool>,
+    ) {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(1024).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(1).unwrap();
+        let params = ConnectParams {
+            dc_id: 2,
+            connection_type: ConnectionType::Download,
+            connection_num: 1,
+            generation: 7,
+            target_ip: "127.0.0.1".into(),
+            target_port: listener.local_addr().unwrap().port(),
+            dc_secret: Vec::new(),
+            test_backend: false,
+            network_type: 1,
+            current_time_sec: 1700000000,
+            timeout_secs: 4,
+            proxy: None,
+        };
+        let (tx, rx) = mpsc::channel(event_capacity);
+        let (packets, outbound) = mpsc::channel(1);
+        let (cancel, cancelled) = watch::channel(false);
+        packets
+            .try_send(OutboundPacket {
+                data: make_packet_buffer(&vec![0; payload_len]),
+                report_ack: false,
+                encrypted_mtproto: true,
+            })
+            .unwrap();
+        tokio::spawn(run_connection_task(
+            params,
+            ConnectionEventSink::Tagged(tx),
+            outbound,
+            cancelled,
+        ));
+        let (peer, _) = listener.accept().await.unwrap();
+        (peer, rx, packets, cancel)
+    }
+
+    fn reply_cipher(header: &[u8]) -> super::super::transport::Aes256CtrStream {
+        let reversed: Vec<_> = header[8..56].iter().rev().copied().collect();
+        super::super::transport::Aes256CtrStream::new(
+            reversed[..32].try_into().unwrap(),
+            reversed[32..].try_into().unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn download_times_out_on_blocked_write_despite_incoming_data() {
+        tokio::time::timeout(Duration::from_secs(12), async {
+            const PAYLOAD_LEN: usize = 1024 * 1024;
+            let start = tokio::time::Instant::now();
+            let (mut peer, mut events, _packets, _cancel) = download_peer(PAYLOAD_LEN, 64).await;
+            // Consume only the header. The peer stays open without reading the
+            // rest of the batch, which exceeds the media socket send buffer.
+            let mut header = [0; 64];
+            peer.read_exact(&mut header).await.unwrap();
+            assert!(matches!(events.recv().await.unwrap().event, ConnectionEvent::Connected { .. }));
+            // Force select! to recreate its write future during the stall.
+            let mut cipher = reply_cipher(&header);
+            let mut replies = tokio::time::interval(Duration::from_millis(500));
+            let mut acks = 0;
+            let mut sent = 0;
+            loop {
+                let tag = tokio::select! {
+                    event = events.recv() => event.expect("missing download disconnect"),
+                    _ = replies.tick() => {
+                        let mut ack = [0x80, 0, 0, 1];
+                        cipher.apply_keystream(&mut ack);
+                        // A final tick can race the socket closing on timeout.
+                        let _ = peer.write_all(&ack).await;
+                        continue;
+                    }
+                };
+                assert_eq!((tag.dc_id, tag.conn_type, tag.conn_num), (2, ConnectionType::Download, 1));
+                match tag.event {
+                    ConnectionEvent::BytesSent { amount, .. } => sent += amount as usize,
+                    ConnectionEvent::BytesReceived { .. } => {}
+                    ConnectionEvent::QuickAck { generation: 7, ack_id: 1 } => acks += 1,
+                    ConnectionEvent::Disconnected {
+                        generation: 7, reason: 2, error: 0, tls_hash_mismatch: false,
+                    } => break,
+                    event => panic!("unexpected download event: {event:?}"),
+                }
+            }
+            assert!(start.elapsed() >= Duration::from_secs(4));
+            assert!(acks >= 2, "reads must continue while the write is blocked");
+            assert!(sent >= header.len() && sent < PAYLOAD_LEN, "expected a partial write");
+            assert!(events.recv().await.is_none());
+        })
+        .await
+        .expect("a blocked writer must not keep the same token indefinitely");
+    }
+
+    #[tokio::test]
+    async fn download_delivers_last_packet_before_half_close_under_actor_pressure() {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            // Connected occupies the only event slot while the peer sends its reply.
+            let (mut peer, mut events, _packets, _cancel) = download_peer(4, 1).await;
+            let mut request = [0; 69];
+            peer.read_exact(&mut request).await.unwrap();
+            let mut cipher = reply_cipher(&request);
+            let mut reply = [1, 1, 2, 3, 4];
+            cipher.apply_keystream(&mut reply);
+            peer.write_all(&reply).await.unwrap();
+            peer.shutdown().await.unwrap();
+            assert!(matches!(events.recv().await.unwrap().event, ConnectionEvent::Connected { .. }));
+            let mut received = false;
+            while let Some(tag) = events.recv().await {
+                match tag.event {
+                    ConnectionEvent::BytesSent { .. } | ConnectionEvent::BytesReceived { .. } => {}
+                    ConnectionEvent::Packet { generation: 7, buffer } if !received => {
+                        assert_eq!(buffer.as_bytes(), &[1, 2, 3, 4]);
+                        received = true;
+                    }
+                    ConnectionEvent::Disconnected { generation: 7, reason: 1, error: 0, .. } if received => {
+                        assert!(events.recv().await.is_none());
+                        return;
+                    }
+                    event => panic!("unexpected event before EOF: {event:?}"),
+                }
+            }
+            panic!("missing disconnect after FIN");
+        })
+        .await
+        .expect("a half-close must wake the download actor");
+    }
+
     #[tokio::test]
     async fn already_observed_cancellation_prevents_more_events() {
         let (events_tx, mut events_rx) = mpsc::channel(1);
@@ -1113,7 +1267,10 @@ mod regression_tests {
             packets_rx,
             cancel_rx,
         ));
-        tokio::time::timeout(Duration::from_secs(10), async {
+        // This is a byte-integrity test, including 4 MiB of debug-build AES and
+        // per-byte assertions on a single-threaded runtime. Allow slower Android
+        // hosts to finish; the separate backpressure test checks reply latency.
+        tokio::time::timeout(Duration::from_secs(30), async {
             let mut replies = 0;
             while let Some(event) = events_rx.recv().await {
                 if let ConnectionEvent::Packet { buffer, .. } = event {
@@ -1183,9 +1340,15 @@ mod regression_tests {
 
     #[tokio::test]
     async fn reply_is_received_while_large_upload_is_backpressured() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        // Restrict the peer's receive window rather than relying on a platform's
+        // default socket buffers to backpressure eight queued megabyte packets.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(1024).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(1).unwrap();
         let address = listener.local_addr().unwrap();
         let (release_tx, release_rx) = oneshot::channel::<()>();
+        let (ready_tx, ready_rx) = oneshot::channel::<()>();
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut init = [0; 64];
@@ -1198,12 +1361,14 @@ mod regression_tests {
             let mut reply = [1, b'P', b'O', b'N', b'G'];
             cipher.apply_keystream(&mut reply);
             socket.write_all(&reply).await.unwrap();
+            let _ = ready_tx.send(());
             // Stop reading: the upload cannot finish until the reply is dispatched.
             let _ = release_rx.await;
         });
         let params = ConnectParams {
             dc_id: 2,
-            connection_type: ConnectionType::Generic,
+            // Media sockets use a bounded 256 KiB send buffer, below the packet.
+            connection_type: ConnectionType::Download,
             connection_num: 0,
             generation: 1,
             target_ip: "127.0.0.1".into(),
@@ -1217,16 +1382,14 @@ mod regression_tests {
         };
         let (events_tx, mut events_rx) = mpsc::channel(64);
         let (packets_tx, packets_rx) = mpsc::channel(16);
-        for _ in 0..8 {
-            packets_tx
-                .send(OutboundPacket {
-                    data: make_packet_buffer(&vec![0; 1024 * 1024]),
-                    report_ack: false,
-                    encrypted_mtproto: true,
-                })
-                .await
-                .unwrap();
-        }
+        packets_tx
+            .send(OutboundPacket {
+                data: make_packet_buffer(&vec![0; 1024 * 1024]),
+                report_ack: false,
+                encrypted_mtproto: true,
+            })
+            .await
+            .unwrap();
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let task = tokio::spawn(run_connection_task(
             params,
@@ -1234,20 +1397,40 @@ mod regression_tests {
             packets_rx,
             cancel_rx,
         ));
-        let received = tokio::time::timeout(Duration::from_secs(5), async {
-            while let Some(event) = events_rx.recv().await {
-                if let ConnectionEvent::Packet { buffer, .. } = event {
-                    assert_eq!(buffer.as_bytes(), b"PONG");
-                    return true;
+        // Start the latency deadline after the first encryption/connect work.
+        // There is only one batch, so debug AES on a single-thread Android host
+        // cannot consume this deadline while encoding additional queued uploads.
+        let setup = tokio::time::timeout(Duration::from_secs(30), ready_rx).await;
+        let received = if matches!(setup, Ok(Ok(()))) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(event) = events_rx.recv().await {
+                    if let ConnectionEvent::Packet { buffer, .. } = event {
+                        assert_eq!(buffer.as_bytes(), b"PONG");
+                        return true;
+                    }
                 }
-            }
-            false
-        })
-        .await;
+                false
+            })
+            .await
+        } else {
+            // Release and join both tasks on setup failure as well.
+            Ok(false)
+        };
         let _ = cancel_tx.send(true);
+        // Keep the peer blocked until the socket exits on cancellation alone.
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("cancellation must interrupt a backpressured writer")
+            .unwrap();
         let _ = release_tx.send(());
-        task.await.unwrap();
-        server.await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .expect("peer must exit after release")
+            .unwrap();
+        while let Ok(event) = events_rx.try_recv() {
+            assert!(!matches!(event, ConnectionEvent::Disconnected { .. }));
+        }
+        assert!(matches!(setup, Ok(Ok(()))), "upload test setup did not reach the reply handshake");
         assert!(received.expect("upload must not block reading the reply"));
     }
 }

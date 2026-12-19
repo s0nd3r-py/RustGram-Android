@@ -84,6 +84,7 @@ import org.telegram.ui.EmptyBaseFragment;
 import org.telegram.ui.MainTabsActivity;
 import org.telegram.ui.bots.BotWebViewSheet;
 import org.telegram.ui.Components.Bulletin;
+import org.telegram.ui.Components.AttachSheetDialog;
 import org.telegram.ui.Components.ChatAttachAlert;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
@@ -826,9 +827,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             scrimPaint = new Paint();
         }
 
-        if (USE_ACTIONBAR_CROSSFADE) {
-            setWillNotDraw(false);
-        }
+        me.s0nd3r.rustgram.design.InterfaceStyle.observe(this, () -> {
+            int animation = CherrygramCoreConfig.INSTANCE.getNavigationAnimation();
+            USE_SPRING_ANIMATION = animation == CherrygramCoreConfig.ANIMATION_SPRING;
+            USE_PIXEL_ANIMATION = animation == CherrygramCoreConfig.ANIMATION_PIXEL;
+            USE_ACTIONBAR_CROSSFADE = USE_SPRING_ANIMATION && CherrygramCoreConfig.INSTANCE.getActionbarCrossfade();
+            if (USE_ACTIONBAR_CROSSFADE) setWillNotDraw(false);
+        });
 
         ViewCompat.setOnApplyWindowInsetsListener(this, this::onApplyWindowInsets);
     }
@@ -3464,6 +3469,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     if (fragment.visibleDialog instanceof BottomSheet) {
                         BottomSheet sheet = (BottomSheet) fragment.visibleDialog;
                         addStartDescriptions(sheet.getThemeDescriptions());
+                    } else if (fragment.visibleDialog instanceof AttachSheetDialog) {
+                        addStartDescriptions(((AttachSheetDialog) fragment.visibleDialog).getThemeDescriptions());
                     } else if (fragment.visibleDialog instanceof AlertDialog) {
                         AlertDialog dialog = (AlertDialog) fragment.visibleDialog;
                         addStartDescriptions(dialog.getThemeDescriptions());
@@ -3481,6 +3488,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                     addEndDescriptions(descriptions);
                     if (fragment.visibleDialog instanceof BottomSheet) {
                         addEndDescriptions(((BottomSheet) fragment.visibleDialog).getThemeDescriptions());
+                    } else if (fragment.visibleDialog instanceof AttachSheetDialog) {
+                        addEndDescriptions(((AttachSheetDialog) fragment.visibleDialog).getThemeDescriptions());
                     } else if (fragment.visibleDialog instanceof AlertDialog) {
                         addEndDescriptions(((AlertDialog) fragment.visibleDialog).getThemeDescriptions());
                     }
@@ -4086,16 +4095,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     /** RustGram start */
     private SpringAnimation currentSpringAnimation;
 
-    private final boolean USE_SPRING_ANIMATION = CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_SPRING;
+    private boolean USE_SPRING_ANIMATION;
     private final float SPRING_STIFFNESS = 700f;
     private final float SPRING_STIFFNESS_PREVIEW = 650f;
     private final float SPRING_STIFFNESS_PREVIEW_OUT = 800f;
     private final float SPRING_STIFFNESS_PREVIEW_EXPAND = 750f;
     private final float SPRING_MULTIPLIER = 1000f;
     private static final float FINISH_EARLY_PROGRESS = 0.90f;
-    private final boolean USE_ACTIONBAR_CROSSFADE = USE_SPRING_ANIMATION && CherrygramCoreConfig.INSTANCE.getActionbarCrossfade();
+    private boolean USE_ACTIONBAR_CROSSFADE;
 
-    private final boolean USE_PIXEL_ANIMATION = CherrygramCoreConfig.INSTANCE.getNavigationAnimation() == CherrygramCoreConfig.ANIMATION_PIXEL;
+    private boolean USE_PIXEL_ANIMATION;
     public static final float PIXEL_DURATION = 450f;
     public static final float PIXEL_SHIFT = 0.15f;
     public static final float PIXEL_FADE_DURATION = 110f;

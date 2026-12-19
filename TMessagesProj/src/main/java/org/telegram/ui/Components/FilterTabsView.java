@@ -8,6 +8,8 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.dpf2;
 import static org.telegram.messenger.AndroidUtilities.lerp;
@@ -41,6 +43,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ImageView;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -140,7 +146,7 @@ public class FilterTabsView extends FrameLayout {
         }
 
         public int getWidth(boolean store) {
-            iconWidth = FolderIconHelper.getTotalIconWidth();
+            iconWidth = tabMode == CherrygramAppearanceConfig.TAB_TYPE_TEXT ? 0 : FolderIconHelper.getTotalIconWidth();
             int width = titleWidth = (int) Math.ceil(HintView2.measureCorrectly(title, textPaint));
             width += iconWidth;
             int c;
@@ -361,7 +367,19 @@ public class FilterTabsView extends FrameLayout {
                 unreadKey = Theme.key_chats_tabUnreadUnactiveBackground;
                 unreadOtherKey = Theme.key_chats_tabUnreadActiveBackground;
             }
-            if (animateToKey < 0) {
+            if (useTonalSelection()) {
+                int selected = selectedTabContent();
+                int inactive = Theme.getColor(unactiveTextColorKey, resourcesProvider);
+                if (aUnactiveTextColorKey >= 0) {
+                    inactive = ColorUtils.blendARGB(inactive, Theme.getColor(aUnactiveTextColorKey, resourcesProvider), animationValue);
+                }
+                float progress = currentTab.id == id1 ? 1f : 0f;
+                if (animatingIndicator || manualScrollingToId != -1) {
+                    if (currentTab.id == id1) progress = animatingIndicatorProgress;
+                    else if (currentTab.id == id2) progress = 1f - animatingIndicatorProgress;
+                }
+                textPaint.setColor(ColorUtils.blendARGB(inactive, selected, progress));
+            } else if (animateToKey < 0) {
                 if ((animatingIndicator || manualScrollingToId != -1) && (currentTab.id == id1 || currentTab.id == id2)) {
                     textPaint.setColor(ColorUtils.blendARGB(Theme.getColor(otherKey, resourcesProvider), Theme.getColor(key, resourcesProvider), animatingIndicatorProgress));
                 } else {
@@ -914,6 +932,15 @@ public class FilterTabsView extends FrameLayout {
     private int allTabsWidth;
 
     private int additionalTabWidth;
+    private int extraTabWidth;
+
+    /** extra width added to every tab (and its selector) when there is no "All Chats" tab to spread them */
+    public void setExtraTabWidth(int width) {
+        if (extraTabWidth != width) {
+            extraTabWidth = width;
+            requestLayout();
+        }
+    }
 
     private boolean animatingIndicator;
     private float animatingIndicatorProgress;
@@ -922,6 +949,7 @@ public class FilterTabsView extends FrameLayout {
 
     private int scrollingToChild = -1;
     private final GradientDrawable selectorDrawable;
+    private final Paint modernIndicator = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private int tabLineColorKey = Theme.key_actionBarTabLine;
     private int activeTextColorKey = Theme.key_actionBarTabActiveText;
@@ -1217,7 +1245,7 @@ public class FilterTabsView extends FrameLayout {
             }
             TabView tabView = (TabView) view;
             if (isEditing) {
-                if (position != 0 || CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats()) {
+                if (position != 0 || hideAllChats()) {
                     int side = dp(6);
                     if (tabView.rect.left - side < x && tabView.rect.right + side > x) {
                         delegate.onDeletePressed(tabView.currentTab.id);
@@ -1246,7 +1274,140 @@ public class FilterTabsView extends FrameLayout {
             }
         });
         listView.setAdaptiveOverScroll();
-        addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, TABS_HEIGHT_DP, Gravity.TOP));
+        InterfaceStyle.observe(this, () -> {
+            listView.invalidateViews();
+            invalidate();
+        });
+    }
+
+    // "Show All Chats" banner under the tabs, in the same glass pill, while a tab shows only unread chats
+    public static final int TABS_HEIGHT_DP = 36;
+    public static final int UNREAD_ONLY_BANNER_HEIGHT_DP = 48;
+
+    private UnreadOnlyBanner unreadOnlyBanner;
+    private boolean unreadOnlyBannerVisible;
+    private float unreadOnlyBannerProgress;
+    private ValueAnimator unreadOnlyBannerAnimator;
+    private Runnable onUnreadOnlyBannerClick;
+    private Runnable onUnreadOnlyBannerHeightChanged;
+
+    private class UnreadOnlyBanner extends FrameLayout {
+        private final ImageView iconView;
+        private final TextView titleView;
+        private final TextView subtitleView;
+
+        UnreadOnlyBanner(Context context) {
+            super(context);
+            iconView = new ImageView(context);
+            iconView.setScaleType(ImageView.ScaleType.CENTER);
+            iconView.setImageResource(R.drawable.msg_markunread);
+            addView(iconView, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.CENTER_VERTICAL, 6, 0, 0, 0));
+
+            final LinearLayout textLayout = new LinearLayout(context);
+            textLayout.setOrientation(LinearLayout.VERTICAL);
+            textLayout.setGravity(Gravity.CENTER_HORIZONTAL);
+
+            titleView = new TextView(context);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            titleView.setTypeface(AndroidUtilities.bold());
+            titleView.setSingleLine();
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            titleView.setText(LocaleController.getString(R.string.FilterShowAllChats));
+            textLayout.addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+
+            subtitleView = new TextView(context);
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            subtitleView.setSingleLine();
+            subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+            subtitleView.setText(LocaleController.getString(R.string.FilterUnreadOnlyShown));
+            textLayout.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 1, 0, 0));
+
+            addView(textLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 56, 0, 56, 0));
+
+            setContentDescription(LocaleController.getString(R.string.FilterShowAllChats) + ", " + LocaleController.getString(R.string.FilterUnreadOnlyShown));
+            setOnClickListener(v -> {
+                if (unreadOnlyBannerVisible && onUnreadOnlyBannerClick != null) {
+                    onUnreadOnlyBannerClick.run();
+                }
+            });
+            updateColors();
+        }
+
+        void updateColors() {
+            final int textColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+            iconView.setColorFilter(new PorterDuffColorFilter(textColor, PorterDuff.Mode.SRC_IN));
+            titleView.setTextColor(textColor);
+            subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
+            setBackground(Theme.getSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), false));
+        }
+    }
+
+    public void setOnUnreadOnlyBannerListeners(Runnable onClick, Runnable onHeightChanged) {
+        onUnreadOnlyBannerClick = onClick;
+        onUnreadOnlyBannerHeightChanged = onHeightChanged;
+    }
+
+    public void setUnreadOnlyBannerVisible(boolean visible, boolean animated) {
+        if (unreadOnlyBannerVisible == visible && (animated || unreadOnlyBannerAnimator == null)) {
+            return;
+        }
+        unreadOnlyBannerVisible = visible;
+        if (visible && unreadOnlyBanner == null) {
+            unreadOnlyBanner = new UnreadOnlyBanner(getContext());
+            addView(unreadOnlyBanner, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, UNREAD_ONLY_BANNER_HEIGHT_DP, Gravity.TOP, 0, unreadOnlyBannerOnTop ? 0 : TABS_HEIGHT_DP, 0, 0));
+        }
+        if (unreadOnlyBannerAnimator != null) {
+            unreadOnlyBannerAnimator.cancel();
+            unreadOnlyBannerAnimator = null;
+        }
+        final float to = visible ? 1f : 0f;
+        if (!animated || unreadOnlyBannerProgress == to) {
+            setUnreadOnlyBannerProgress(to);
+            return;
+        }
+        unreadOnlyBannerAnimator = ValueAnimator.ofFloat(unreadOnlyBannerProgress, to);
+        unreadOnlyBannerAnimator.addUpdateListener(a -> setUnreadOnlyBannerProgress((float) a.getAnimatedValue()));
+        unreadOnlyBannerAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (unreadOnlyBannerAnimator == animation) {
+                    unreadOnlyBannerAnimator = null;
+                }
+            }
+        });
+        unreadOnlyBannerAnimator.setDuration(320);
+        unreadOnlyBannerAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        unreadOnlyBannerAnimator.start();
+    }
+
+    private void setUnreadOnlyBannerProgress(float progress) {
+        if (unreadOnlyBannerProgress == progress) {
+            return;
+        }
+        unreadOnlyBannerProgress = progress;
+        if (unreadOnlyBanner != null) {
+            if (unreadOnlyBannerOnTop) {
+                unreadOnlyBanner.setTranslationY(getUnreadOnlyBannerHeight() - dp(UNREAD_ONLY_BANNER_HEIGHT_DP));
+            }
+            unreadOnlyBanner.setAlpha(progress);
+            unreadOnlyBanner.setVisibility(progress > 0 ? VISIBLE : GONE);
+            unreadOnlyBanner.setClickable(unreadOnlyBannerVisible);
+        }
+        requestLayout();
+        invalidate();
+        if (onUnreadOnlyBannerHeightChanged != null) {
+            onUnreadOnlyBannerHeightChanged.run();
+        }
+    }
+
+    public boolean isUnreadOnlyBannerVisible() {
+        return unreadOnlyBannerVisible;
+    }
+
+    /** the animated extra height of the pill taken by the banner, px */
+    public float getUnreadOnlyBannerHeight() {
+        return dp(UNREAD_ONLY_BANNER_HEIGHT_DP) * unreadOnlyBannerProgress;
     }
 
     public void setDelegate(FilterTabsViewDelegate filterTabsViewDelegate) {
@@ -1495,10 +1656,25 @@ public class FilterTabsView extends FrameLayout {
         }
     }
 
+    private boolean useTonalSelection() {
+        // ShareAlert can supply its own contrasting tab colors.
+        return InterfaceStyle.isModern() && (activeTextColorKey == Theme.key_actionBarTabActiveText
+                || activeTextColorKey == Theme.key_profile_tabSelectedText);
+    }
+
+    private int selectedTabContent() {
+        if (InterfaceStyle.isMaterial()) return InterfaceStyle.materialIndicatorContent();
+        if (InterfaceStyle.hasCustomColors()) return Theme.getColor(activeTextColorKey, resourcesProvider);
+        // Miuix 0.8.7 onBackground differs from onSurface in the dark scheme.
+        return Theme.isCurrentThemeDark() ? 0xE6FFFFFF : 0xFF000000;
+    }
+
     @Override
     protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
+        boolean behindTabs = child == listView && useTonalSelection();
+        if (behindTabs) drawSelector(canvas);
         boolean result = super.drawChild(canvas, child, drawingTime);
-        if (child == listView) {
+        if (child == listView && !behindTabs) {
             drawSelector(canvas);
         }
         long newTime = SystemClock.elapsedRealtime();
@@ -1587,6 +1763,15 @@ public class FilterTabsView extends FrameLayout {
                         indicatorX = lerp(prevX, newX, animatingIndicatorProgress) - (x - holder.itemView.getLeft()) + dp(TAB_PADDING_WIDTH / 2f);
                     }
                     indicatorWidth = lerp(prevW, newW, animatingIndicatorProgress);
+                    if (InterfaceStyle.isMaterial()) {
+                        // Let the leading edge travel first. Follow the pager directly so
+                        // reversing a drag also reverses the stretch without a second clock.
+                        float progress = animatingIndicatorProgress;
+                        float distance = Math.abs(newX - prevX + (newW - prevW) * .5f);
+                        float stretch = Math.min(dp(8), distance * .12f) * 4 * progress * (1 - progress);
+                        indicatorX -= stretch;
+                        indicatorWidth += 2 * stretch;
+                    }
                     counterVisible = lerp(prevH, newH, animatingIndicatorProgress);
                 }
             }
@@ -1608,7 +1793,7 @@ public class FilterTabsView extends FrameLayout {
                 counterVisible = tabView.tabCounterVisible;
             }
         }
-        if (CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) {
+        if (!InterfaceStyle.isModern() && CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) {
             selectorDrawable.setStroke(AndroidUtilities.dp(1), Theme.getColor(activeTextColorKey, resourcesProvider));
             selectorDrawable.setColor(ColorUtils.setAlphaComponent(Theme.getColor(tabLineColorKey), 50));
         }
@@ -1619,7 +1804,28 @@ public class FilterTabsView extends FrameLayout {
 
             final float add = additionalTabWidth / 2f;
 
-            final int y = height / 2 - dp(14);
+            if (InterfaceStyle.isModern()) {
+                boolean tonal = useTonalSelection();
+                boolean underline = !tonal && InterfaceStyle.isMaterial();
+                float inset = underline ? 0 : dp(TAB_INTERNAL_PADDING) + add;
+                float bottom = listView.getTop() + (underline ? listView.getMeasuredHeight() - dp(9) : listView.getMeasuredHeight() / 2f + dp(14));
+                float radius = underline ? dp(1.5f) : dp(InterfaceStyle.isMiuix() ? 12 : 14);
+                int color = Theme.getColor(activeTextColorKey, resourcesProvider);
+                boolean tint = !underline && !tonal;
+                if (tonal && InterfaceStyle.isMaterial()) {
+                    color = InterfaceStyle.materialIndicator();
+                } else if (tonal) {
+                    tint = InterfaceStyle.hasCustomColors();
+                    if (!tint) color = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+                }
+                modernIndicator.setColor(color);
+                modernIndicator.setAlpha(Math.round((tint ? 31 : modernIndicator.getAlpha()) * listView.getAlpha()));
+                canvas.drawRoundRect(indicatorX - inset, bottom - dp(underline ? 3 : 28),
+                    indicatorX + indicatorWidth + inset, bottom, radius, radius, modernIndicator);
+                canvas.restore();
+                return;
+            }
+            final int y = listView.getTop() + listView.getMeasuredHeight() / 2 - dp(14);
             selectorDrawable.setBounds((int) (indicatorX - dp(TAB_INTERNAL_PADDING) - add), y, (int) (indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add), y + dp(28));
             if (!CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) selectorDrawable.setAlpha(31);
             selectorDrawable.draw(canvas);
@@ -1642,12 +1848,22 @@ public class FilterTabsView extends FrameLayout {
         canvas.save();
         canvas.clipPath(clipPath);
         super.dispatchDraw(canvas);
+        if (unreadOnlyBannerProgress > 0 && unreadOnlyBanner != null) {
+            final int wasAlpha = Theme.dividerPaint.getAlpha();
+            Theme.dividerPaint.setAlpha((int) (wasAlpha * unreadOnlyBannerProgress));
+            final float y = unreadOnlyBannerOnTop ? listView.getTop() : unreadOnlyBanner.getTop();
+            canvas.drawLine(dp(9), y, getMeasuredWidth() - dp(9), y, Theme.dividerPaint);
+            Theme.dividerPaint.setAlpha(wasAlpha);
+        }
         canvas.restore();
     }
 
     public void updateColors() {
         if (blurredBackgroundDrawable != null) {
             blurredBackgroundDrawable.updateColors();
+        }
+        if (unreadOnlyBanner != null) {
+            unreadOnlyBanner.updateColors();
         }
         invalidate();
     }
@@ -1657,9 +1873,9 @@ public class FilterTabsView extends FrameLayout {
         if (!tabs.isEmpty()) {
             final int width = MeasureSpec.getSize(widthMeasureSpec) - listViewPaddingH * 2;
             Tab firstTab = findDefaultTab();
-            if (firstTab != null || CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats()) {
+            if (firstTab != null || hideAllChats()) {
                 int trueTabsWidth;
-                if (!CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats()) {
+                if (!hideAllChats()) {
                     firstTab.setTitle(LocaleController.getString(R.string.FilterAllChats), null, false);
                     int tabWidth = firstTab.getWidth(false);
                     firstTab.setTitle(allTabsWidth > width ? LocaleController.getString(R.string.FilterAllChatsShort) : LocaleController.getString(R.string.FilterAllChats), null, false);
@@ -1680,9 +1896,25 @@ public class FilterTabsView extends FrameLayout {
                 }
                 updateTabsWidths();
                 invalidated = false;
+            } else {
+                // Tabs without an "All Chats" tab still need their positions for the swipe indicator.
+                if (additionalTabWidth != extraTabWidth) {
+                    additionalTabWidth = extraTabWidth;
+                    ignoreLayout = true;
+                    RecyclerView.ItemAnimator animator = listView.getItemAnimator();
+                    listView.setItemAnimator(null);
+                    adapter.notifyDataSetChanged();
+                    listView.setItemAnimator(animator);
+                    ignoreLayout = false;
+                }
+                updateTabsWidths();
             }
         }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        if (unreadOnlyBannerOnTop) {
+            ((LayoutParams) listView.getLayoutParams()).topMargin = (int) getUnreadOnlyBannerHeight();
+        }
+        final int height = getPaddingTop() + dp(TABS_HEIGHT_DP) + getPaddingBottom() + (int) getUnreadOnlyBannerHeight();
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
     }
 
     private Tab findDefaultTab() {
@@ -1842,7 +2074,7 @@ public class FilterTabsView extends FrameLayout {
                 invalidated = true;
                 requestLayout();
                 allTabsWidth = 0;
-                if (!CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats()) {
+                if (!hideAllChats()) {
                     final FilterTabsView.Tab defaultTab = findDefaultTab();
                     if (defaultTab != null) {
                         defaultTab.setTitle(LocaleController.getString(R.string.FilterAllChats), null, false);
@@ -1880,7 +2112,7 @@ public class FilterTabsView extends FrameLayout {
                 adapter.notifyDataSetChanged();
             }
             allTabsWidth = 0;
-            if (!CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats()) {
+            if (!hideAllChats()) {
                 final FilterTabsView.Tab defaultTab = findDefaultTab();
                 if (defaultTab != null) {
                     defaultTab.setTitle(LocaleController.getString(R.string.FilterAllChats), null, false);
@@ -1944,7 +2176,7 @@ public class FilterTabsView extends FrameLayout {
                 return;
             }
             ArrayList<MessagesController.DialogFilter> filters = MessagesController.getInstance(UserConfig.selectedAccount).getDialogFilters();
-            if (CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats()) {
+            if (hideAllChats()) {
                 int defaultPosition = 0;
                 for (int i = 0; i < filters.size(); i++) {
                     if (filters.get(i).isDefault()) {
@@ -2057,7 +2289,7 @@ public class FilterTabsView extends FrameLayout {
 
         @Override
         public int getMovementFlags(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
-            if (!CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats() && MessagesController.getInstance(UserConfig.selectedAccount).premiumFeaturesBlocked() && (!isEditing || (viewHolder.getAdapterPosition() == 0 && tabs.get(0).isDefault && !UserConfig.getInstance(UserConfig.selectedAccount).isPremium()))) {
+            if (!hideAllChats() && MessagesController.getInstance(UserConfig.selectedAccount).premiumFeaturesBlocked() && (!isEditing || (viewHolder.getAdapterPosition() == 0 && tabs.get(0).isDefault && !UserConfig.getInstance(UserConfig.selectedAccount).isPremium()))) {
                 return makeMovementFlags(0, 0);
             }
             return makeMovementFlags(ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT, 0);
@@ -2065,7 +2297,7 @@ public class FilterTabsView extends FrameLayout {
 
         @Override
         public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder source, @NonNull RecyclerView.ViewHolder target) {
-            if (!CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats() && MessagesController.getInstance(UserConfig.selectedAccount).premiumFeaturesBlocked() && ((source.getAdapterPosition() == 0 || target.getAdapterPosition() == 0) && !UserConfig.getInstance(UserConfig.selectedAccount).isPremium())) {
+            if (!hideAllChats() && MessagesController.getInstance(UserConfig.selectedAccount).premiumFeaturesBlocked() && ((source.getAdapterPosition() == 0 || target.getAdapterPosition() == 0) && !UserConfig.getInstance(UserConfig.selectedAccount).isPremium())) {
                 return false;
             }
             adapter.swapElements(source.getAdapterPosition(), target.getAdapterPosition());
@@ -2175,7 +2407,25 @@ public class FilterTabsView extends FrameLayout {
 
     }
     /** RustGram start */
+
+    /** Cherrygram start */
+    private boolean unreadOnlyBannerOnTop;
+    private boolean ignoreCherrygramStyle;
+
     int tabMode = CherrygramAppearanceConfig.INSTANCE.getTabMode();
+
+    public void addTab(int id, int stableId, CharSequence text, boolean noanimate, boolean isDefault, boolean isLocked) {
+        addTab(id, stableId, text, noanimate, isDefault, isLocked, null);
+    }
+
+    public void ignoreCherrygramStyle() {
+        ignoreCherrygramStyle = true;
+        tabMode = CherrygramAppearanceConfig.TAB_TYPE_TEXT;
+    }
+
+    private boolean hideAllChats() {
+        return !ignoreCherrygramStyle && CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats();
+    }
 
     public int getCurrentPosition() {
         return currentPosition;
@@ -2206,7 +2456,7 @@ public class FilterTabsView extends FrameLayout {
 
     public String getSelectedTabTitle() {
         for (Tab tab : tabs) {
-            if (CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats() && tab.isDefault) {
+            if (hideAllChats() && tab.isDefault) {
                 continue;
             }
 
@@ -2221,7 +2471,7 @@ public class FilterTabsView extends FrameLayout {
         List<Tab> visibleTabs = new ArrayList<>();
 
         for (Tab tab : tabs) {
-            if (CherrygramAppearanceConfig.INSTANCE.getTabsHideAllChats() && tab.isDefault) {
+            if (hideAllChats() && tab.isDefault) {
                 continue;
             }
             visibleTabs.add(tab);
@@ -2245,5 +2495,10 @@ public class FilterTabsView extends FrameLayout {
         scrollToTab(tab, nextPosition);
     }
     /** RustGram finish */
+
+    public void setUnreadOnlyBannerOnTop() {
+        unreadOnlyBannerOnTop = true;
+    }
+    /** Cherrygram finish */
 
 }

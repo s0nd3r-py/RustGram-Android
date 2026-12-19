@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
@@ -59,22 +64,22 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     private final int customBackgroundInChatsRow = 7;
 
-    private final int bottomBarSettingsRow = 9, iOSMessageInputField = 10, sendAsChannelButtonRow = 11, hideBottomBarRow = 12, recentEmojisStickersRow = 13;
+    private final int bottomBarSettingsRow = 9, iOSMessageInputField = 10, sendAsChannelButtonRow = 11, oldChannelBottomBarRow = 12, hideBottomBarRow = 13, recentEmojisStickersRow = 14;
 
-    private final int messagesPreferencesRow = 14;
+    private final int messagesPreferencesRow = 15;
 
-    private final int customChatRow = 15;
+    private final int customChatRow = 16;
 
-    private final int autoQuoteRow = 16, disableSwipeToNextRow = 17, disableVibrationRow = 18, openLinksInIVRow = 19;
+    private final int autoQuoteRow = 17, disableSwipeToNextRow = 18, disableVibrationRow = 19, openLinksInIVRow = 20;
 
-    private final int hideKbdSliderRow = 20;
+    private final int hideKbdSliderRow = 21;
 
-    private final int voiceMessagesAutoPlayRow = 21, multiMicRow = 22, recordInStereoRow = 23, muteSystemSounds = 24, playVideoOnVolumeBtnRow = 25, autoPauseVideoRow = 26;
+    private final int voiceMessagesAutoPlayRow = 22, multiMicRow = 23, recordInStereoRow = 24, muteSystemSounds = 25, playVideoOnVolumeBtnRow = 26, autoPauseVideoRow = 27, maxVideoQualityRow = 28;
 
-    private final int videoSeekSliderRow = 27;
+    private final int videoSeekSliderRow = 29;
 
-    private final int notificationSoundRow = 28, vibrateInChatsRow = 29;
-    private final int chatColorSchemeRow = 30, chatUiStyleRow = 31, confirmSendStickersRow = 32, hideDateOnScrollRow = 33, copyMsgIdShortcutRow = 34, replaceEditedWithIconRow = 35;
+    private final int notificationSoundRow = 30, vibrateInChatsRow = 31;
+    private final int chatColorSchemeRow = 32, chatUiStyleRow = 33, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -84,7 +89,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     );
 
     private static final Set<String> BOTTOM_BAR_SECTION_SLUGS = Set.of(
-            "iosInputField", "hideSendAs", "hideBottomBar", "recentsCounter"
+            "iosInputField", "hideSendAs", "oldChannelBottomBar", "hideBottomBar", "recentsCounter"
     );
 
     @Override
@@ -189,6 +194,10 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             items.add(SettingsHelper.asSwitchCG(sendAsChannelButtonRow, getString(R.string.CP_HideSendAsChannel), getString(R.string.CP_HideSendAsChannelDesc))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getHideSendAsChannel())
                     .slug("hideSendAs")
+            );
+            items.add(SettingsHelper.asSwitchCG(oldChannelBottomBarRow, getString(R.string.CP_OldChannelBottomBar), getString(R.string.CP_OldChannelBottomBar_Desc))
+                    .setChecked(CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar())
+                    .slug("oldChannelBottomBar")
             );
             items.add(SettingsHelper.asSwitchCG(hideBottomBarRow, getString(R.string.CP_HideMuteUnmuteButton))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton())
@@ -299,6 +308,10 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramChatsConfig.INSTANCE.getAutoPauseVideo())
                 .slug("videoAutoPause")
         );
+        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, applyNewSpan(getString(R.string.CP_MaxVideoQuality)), getString(R.string.CP_MaxVideoQuality_Desc))
+                .setChecked(CherrygramChatsConfig.INSTANCE.getMaxVideoQuality())
+                .slug("maxVideoQuality")
+        );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_VideoSeekDuration)));
@@ -390,6 +403,9 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getHideSendAsChannel());
 
             updateRows(true);
+        } else if (item.id == oldChannelBottomBarRow) {
+            CherrygramChatsConfig.INSTANCE.setOldChannelBottomBar(!CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar());
+            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar());
         } else if (item.id == hideBottomBarRow) {
             CherrygramChatsConfig.INSTANCE.setHideMuteUnmuteButton(!CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getHideMuteUnmuteButton());
@@ -439,6 +455,9 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == autoPauseVideoRow) {
             CherrygramChatsConfig.INSTANCE.setAutoPauseVideo(!CherrygramChatsConfig.INSTANCE.getAutoPauseVideo());
             SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getAutoPauseVideo());
+        } else if (item.id == maxVideoQualityRow) {
+            CherrygramChatsConfig.INSTANCE.setMaxVideoQuality(!CherrygramChatsConfig.INSTANCE.getMaxVideoQuality());
+            SettingsHelper.updateCheckState(view, CherrygramChatsConfig.INSTANCE.getMaxVideoQuality());
         } else if (item.id == notificationSoundRow) {
             showNotificationSoundSelector(() -> {
                 SettingsHelper.updateButtonValue(view, getNotificationSoundValue());
@@ -720,7 +739,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private static void handleMenuAlert(String title, List<MenuItemConfig> items, BaseFragment fragment) {
-        ArrayList<String> prefTitle = new ArrayList<>();
+        ArrayList<CharSequence> prefTitle = new ArrayList<>();
         ArrayList<Integer> prefIcon = new ArrayList<>();
         ArrayList<Boolean> prefCheck = new ArrayList<>();
         ArrayList<Boolean> prefCheckInvisible = new ArrayList<>();

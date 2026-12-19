@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repository": "https://github.com/affaan-m/ECC",
+    "revision": "4adeee6732a12d1540f49a4d50a38ce8c97f9a53",
+    "version": "2.2.3",
+    "skills_directory": "skills",
+    "license": "MIT",
+    "license_source": "LICENSE"
+  },
+  "destination": ".opencode/skills",
+  "skill_count": 17,
+  "upstream_file_count": 30,
+  "upstream_supporting_file_count": 13,
+  "skills": [
+    "tdd-workflow",
+    "verification-loop",
+    "search-first",
+    "security-review",
+    "rust-patterns",
+    "rust-testing",
+    "kotlin-patterns",
+    "kotlin-testing",
+    "change-impact",
+    "benchmark-optimization-loop",
+    "team-agent-orchestration",
+    "growth-log",
+    "unified-memory",
+    "continuous-learning-v2",
+    "skill-scout",
+    "strategic-compact",
+    "eval-harness"
+  ],
+  "local_adaptations": {
+    "host_policy": ".opencode/skills/change-impact/references/rustgram-host-policy.md",
+    "host_policy_sha256": "e3d93150015a3126a16069206ce425547b28c31fde69ae6917dcb63bcaacb19f",
+    "entrypoints": "A short policy reference and source/license attribution are inserted immediately after frontmatter in each SKILL.md; upstream body content is retained.",
+    "continuous_learning_v2": "Added metadata.opencode/autoinvoke=false for explicit invocation only; the original observer.enabled=false config and all automation support files are preserved without registration or execution.",
+    "benchmark_optional_link": "The unselected ../benchmark/SKILL.md link points to the pinned upstream revision instead of adding another skill.",
+    "other_support_files": "All 13 upstream supporting files are byte-for-byte copies; file modes are preserved."
+  },
+  "runtime": {
+    "installation": "native OpenCode directory discovery only",
+    "hooks_registered": false,
+    "observer_enabled": false,
+    "extra_cli_or_mcp_installed": false,
+    "host_configuration_modified": false
+  },
+  "omitted": {
+    "skill-host-compat": "Targets Codex/Cursor projections and ECC repository scripts, not native OpenCode skill discovery.",
+    "kotlin-coroutines-flows": "Kotlin concurrency/API/control is owned by the separately installed Chris counterparts."
+  },
+  "verification": {
+    "method": "Static inspection only: restricted YAML mapping/scalar syntax, name/description/metadata checks, source/body and support-file comparisons, file modes, local Markdown links, and unique project skill names.",
+    "builds_or_tests_run": false,
+    "vendored_automation_executed": false
+  },
+  "license_sha256": "326146379f01bb137c0a5d3c54770c1aa31076705c8b88a7f6b26a460f6221b2"
+}

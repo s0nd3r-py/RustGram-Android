@@ -41,6 +41,7 @@ object BotModuleManager {
     private const val GITHUB_REPO = "s0nd3r-py/RustGram-Android"
     private const val APK_FILENAME = "bot-python-feature.apk"
     private const val META_FILENAME = "module.meta"
+    private const val RUNTIME_API = "2"
 
     interface DownloadListener {
         fun onStateChanged(
@@ -157,6 +158,9 @@ object BotModuleManager {
         if (!apk.exists() || !apk.isFile || apk.length() < 1_000_000L || !meta.exists()) {
             return false
         }
+        // Version 1 used a ContextWrapper which AndroidPlatform cannot accept.
+        // Require a repaired payload even if the old download is intact.
+        if (runCatching { meta.readLines().getOrNull(3) }.getOrNull() != RUNTIME_API) return false
         val chaquopySo = File(libDir, "libchaquopy_java.so")
         return chaquopySo.exists()
     }
@@ -213,12 +217,15 @@ object BotModuleManager {
                 val clazz = loader.loadClass(PROVIDER_CLASS)
                 val instance = clazz.getDeclaredConstructor().newInstance() as BotRuntimeProvider
                 if (instance.initialize(ctx, apk.absolutePath, libDir)) {
+                    lastError = null
                     cachedProvider = instance
                     instance
                 } else {
+                    lastError = instance.initializationError ?: "Python runtime initialization failed"
                     null
                 }
             } catch (t: Throwable) {
+                lastError = "${t.javaClass.simpleName}: ${t.message.orEmpty()}"
                 FileLog.e(t)
                 null
             }
@@ -316,7 +323,7 @@ object BotModuleManager {
                     }
                     apkFile.setWritable(false, false)
                     apkFile.setReadOnly()
-                    metaFile.writeText("$abi\n${assetInfo.tagName}\n$actualSha\n")
+                    metaFile.writeText("$abi\n${assetInfo.tagName}\n$actualSha\n$RUNTIME_API\n")
                 }
 
                 extracting.set(false)
@@ -434,6 +441,10 @@ object BotModuleManager {
         val hostPkgInfo = pm.getPackageInfo(context.packageName, flags)
         val modulePkgInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
             ?: throw SecurityException("Unable to read Python module signing certificate")
+        val moduleInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_META_DATA)
+        check(moduleInfo?.applicationInfo?.metaData?.getInt("rustgram.bot.RUNTIME_API") == RUNTIME_API.toInt()) {
+            "Python runtime update is not available yet. Please retry the download later."
+        }
         val hostSigs = extractSignatures(hostPkgInfo)
         val moduleSigs = extractSignatures(modulePkgInfo)
         if (hostSigs.isEmpty() || moduleSigs.isEmpty()) {

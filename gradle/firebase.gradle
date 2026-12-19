@@ -1,0 +1,36 @@
+import groovy.json.JsonSlurper
+
+def firebaseJson = rootProject.file('TMessagesProj_App/google-services.json')
+
+// Append configuration after the plugin's onVariants callback registers the task.
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    tasks.named("process${variant.name.capitalize()}GoogleServices").configure { googleServicesTask ->
+        // Google Services 4.5.0 accepts a Property<Collection<File>>.
+        googleServicesTask.googleServicesJsonFiles.set([firebaseJson])
+
+        googleServicesTask.doFirst {
+            if (!firebaseJson.isFile()) {
+                throw new GradleException("Missing canonical Firebase configuration: ${firebaseJson}. Download google-services.json from Firebase project 'rustgram-8ed6a'.")
+            }
+
+            def firebaseConfig
+            try {
+                firebaseConfig = new JsonSlurper().parse(firebaseJson)
+            } catch (groovy.json.JsonException | IOException ignored) {
+                throw new GradleException("Cannot parse ${firebaseJson}. Replace it with google-services.json downloaded from Firebase project 'rustgram-8ed6a'.")
+            }
+
+            if (firebaseConfig.project_info?.project_id != 'rustgram-8ed6a') {
+                throw new GradleException("Invalid Firebase project in ${firebaseJson}. Download google-services.json from Firebase project 'rustgram-8ed6a'.")
+            }
+
+            def applicationId = googleServicesTask.applicationId.get()
+            def matchingClient = firebaseConfig.client?.any { client ->
+                client.client_info?.android_client_info?.package_name == applicationId
+            }
+            if (!matchingClient) {
+                throw new GradleException("No Firebase Android client for '${applicationId}' in ${firebaseJson}. Register this exact package in Firebase project 'rustgram-8ed6a' and download google-services.json containing all required Android clients. Production credentials cannot substitute for debug or beta registrations.")
+            }
+        }
+    }
+}

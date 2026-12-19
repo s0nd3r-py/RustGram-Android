@@ -92,7 +92,8 @@ public class SQLiteCursor {
 	}
 
 	public boolean next() throws SQLiteException {
-		int res = preparedStatement.step(preparedStatement.getStatementHandle());
+		inRow = false;
+		int res = preparedStatement.step();
 		if (res == -1) {
 			int repeatCount = 6;
 			while (repeatCount-- != 0) {
@@ -122,15 +123,18 @@ public class SQLiteCursor {
 	}
 
 	public int getColumnCount() {
+		preparedStatement.checkFinalizedUnchecked();
 		return columnCount(preparedStatement.getStatementHandle());
 	}
 
 	public void dispose() {
+		inRow = false;
 		preparedStatement.dispose();
 	}
 
 	void checkRow() throws SQLiteException {
-		if (!inRow) {
+		preparedStatement.checkFinalized();
+		if (!inRow || !preparedStatement.hasRow()) {
 			throw new SQLiteException("You must call next before");
 		}
 	}

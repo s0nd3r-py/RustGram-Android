@@ -5,8 +5,6 @@ import static org.telegram.messenger.SharedConfig.getDevicePerformanceClass;
 
 import android.view.View;
 
-import org.telegram.messenger.ImageLoader;
-
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -32,7 +30,6 @@ public class HwEmojis {
     }
 
     public static void beforePreparing() {
-        ImageLoader.getInstance().getCacheOutQueue().pause();
         isBeforePreparing = true;
     }
 
@@ -58,8 +55,15 @@ public class HwEmojis {
 
     public static void exec() {
         if (task != null) {
-            task.run();
+            Runnable start = task;
             task = null;
+            start.run();
+        }
+    }
+
+    public static void cancelPending(Runnable start) {
+        if (start != null && task == start) {
+            disableHw();
         }
     }
 
@@ -86,14 +90,12 @@ public class HwEmojis {
     }
 
     public static void enableHw() {
-        ImageLoader.getInstance().getCacheOutQueue().pause();
         hwEnabled = true;
         isPreparing = false;
         isBeforePreparing = false;
     }
 
     public static void disableHw() {
-        ImageLoader.getInstance().getCacheOutQueue().resume();
         hwEnabled = false;
         isPreparing = false;
         isBeforePreparing = false;

@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.os.Build;
 import android.view.HapticFeedbackConstants;
+import android.graphics.Path;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,22 +25,33 @@ import androidx.dynamicanimation.animation.SpringForce;
 import android.util.Log;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.ItemOptions;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.glass.GlassTabView;
 
 import java.util.HashSet;
 import java.util.Set;
 
 import me.vkryl.android.animator.BoolAnimator;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.vkryl.android.animator.ListAnimator;
 import me.vkryl.android.util.ClickHelper;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
 @SuppressLint("ViewConstructor")
-public class MainTabsLayout extends AnimatedLinearLayout {
+/** The tab bar's glass pill floats over the content: a menu's item lifted out of the content passes under it. */
+public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.ScrimOccluder {
+
+    @Override
+    public void getScrimOcclusions(Utilities.Callback<Path> shapes) {
+        if (getBackground() instanceof BlurredBackgroundDrawable) shapes.run(((BlurredBackgroundDrawable) getBackground()).getPath());
+    }
+
 
     private final Theme.ResourcesProvider resourcesProvider;
 
@@ -320,10 +332,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     private boolean drawCustomSelector;
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
-        if (drawCustomSelector) {
-            selectorPaint.setColor(Theme.multAlpha(
-                    Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
-        }
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
             if (child.getVisibility() != View.VISIBLE) {
@@ -337,8 +345,18 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         invalidate();
     }
 
+    private boolean materialContent;
+
+    public void setMaterialContent(boolean visible) {
+        if (materialContent == visible) return;
+        materialContent = visible;
+        requestLayout();
+        invalidate();
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (materialContent) return;
         if (drawCustomSelector) {
             final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
             final float sWidth = getInterpolatedWidthByX(x, this);
@@ -352,6 +370,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                     selectorRectF.inset(dp(2.5f), dp(3.5f));
                 }
                 final float r = Math.min(selectorRectF.width(), selectorRectF.height()) / 2f;
+                selectorPaint.setColor(isMaterialMainTabs() ? InterfaceStyle.materialIndicator() :
+                        Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
                 canvas.drawRoundRect(selectorRectF, r, r, selectorPaint);
             }
         }
@@ -438,6 +458,13 @@ public class MainTabsLayout extends AnimatedLinearLayout {
 
     public void setOnTabScrubListener(OnTabScrubListener listener) {
         this.onTabScrubListener = listener;
+    }
+
+    void performTabStationaryLongPress(int index) {
+        View tab = getChildAt(index);
+        if (tab != null && onTabScrubListener != null) {
+            onTabScrubListener.onTabStationaryLongPress(index, tab);
+        }
     }
 
     private float longPressStartX;
@@ -578,7 +605,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         @Override
         public void onLongPressCancelled(View view, float x, float y) {
             checkPivot(view, x, y);
-            checkLongMove(x, y, false, true);
             isInLongPress = false;
             AndroidUtilities.runOnUIThread(restoreDrawSelector, 450);
             lastLongSelectedView = null;
@@ -683,7 +709,25 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            clickHelper.abort(this, ev.getX(), ev.getY());
             childTouchCancelledForLongPress = false;
+        }
+        final int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL) {
+            clickHelper.abort(this, ev.getX(), ev.getY());
+            childTouchCancelledForLongPress = false;
+            super.dispatchTouchEvent(ev);
+            return true;
+        }
+        if ((action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP)
+                && (ev.getX() < 0 || ev.getX() >= getWidth() || ev.getY() < 0 || ev.getY() >= getHeight())) {
+            MotionEvent cancel = MotionEvent.obtain(ev);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            clickHelper.abort(this, ev.getX(), ev.getY());
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            childTouchCancelledForLongPress = true;
+            return true;
         }
         clickHelper.onTouchEvent(this, ev);
         if (isInLongPress) {
@@ -818,6 +862,10 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     /** RustGram start */
     private boolean isForMainTabsCG = false;
 
+    public boolean isMaterialMainTabs() {
+        return isForMainTabsCG && InterfaceStyle.isMaterial();
+    }
+
     public void setForMainTabsCG(boolean cherrygramMainTabs) {
         if (isForMainTabsCG != cherrygramMainTabs) {
             isForMainTabsCG = cherrygramMainTabs;
@@ -838,9 +886,16 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int searchOffset = dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
         int absoluteMaxLimit = screenWidth - dp(DialogsActivity.MAIN_TABS_MARGIN * 2);
-        final int effectiveWidth = width > 0 ? Math.min(width, absoluteMaxLimit) : Math.max(dp(160), screenWidth - searchOffset - dp(DialogsActivity.MAIN_TABS_MARGIN * 2));
+        final int parentLimit = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                ? absoluteMaxLimit : MeasureSpec.getSize(widthMeasureSpec);
+        final int effectiveWidth = Math.min(parentLimit, width > 0 ? Math.min(width, absoluteMaxLimit) : Math.max(dp(160), screenWidth - searchOffset - dp(DialogsActivity.MAIN_TABS_MARGIN * 2)));
         final int maxTotalWidthForTabs = Math.max(dp(120), effectiveWidth - getPaddingLeft() - getPaddingRight());
         final int minTotalWidthForTabs = Math.min(maxTotalWidthForTabs, Math.max(dp(220), (int) (maxTotalWidthForTabs * 0.92f)));
+
+        if (materialContent) {
+            measureMaterialSlots(maxTotalWidthForTabs, height, tabHeight);
+            return;
+        }
 
         int chosenPass = PASS_TEXT_SIZES_DP.length - 1;
         float lastMeasuredTextSize = -1;
@@ -941,6 +996,35 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY));
         }
 
+        calculateTotalSizesAfterMeasure();
+    }
+
+    // Compose draws the destinations, while these views own touch, scrubbing and menu anchors.
+    private void measureMaterialSlots(int available, int height, int tabHeight) {
+        final boolean labels = CherrygramAppearanceConfig.INSTANCE.getShowMainTabsTitle();
+        measureTabTexts(12f);
+        final int count = Math.max(1, visibleChildCount);
+        final float minimum = Math.min(dp(56), available / (float) count);
+        float extra = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (tabsTextWidth[i] < 0) continue;
+            // A single long translation must not squeeze adjacent touch targets.
+            final float desired = labels ? Math.min(dp(120), tabsTextWidth[i] + dp(10)) : minimum;
+            tabsTextWidthWithMargin[i] = Math.max(0, desired - minimum);
+            extra += tabsTextWidthWithMargin[i];
+        }
+        final float spare = Math.max(0, available - minimum * count);
+        final float scale = extra > spare ? spare / extra : 1f;
+        final float base = minimum + Math.max(0, spare - extra) / count;
+        float edge = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            tabsLeftPos[i] = Math.round(edge);
+            if (tabsTextWidth[i] >= 0) edge += base + tabsTextWidthWithMargin[i] * scale;
+            tabsWidth[i] = Math.round(edge) - tabsLeftPos[i];
+            getChildAt(i).measure(MeasureSpec.makeMeasureSpec(tabsWidth[i], MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(tabHeight, MeasureSpec.EXACTLY));
+        }
+        setMeasuredDimension(available + getPaddingLeft() + getPaddingRight(), height);
         calculateTotalSizesAfterMeasure();
     }
 

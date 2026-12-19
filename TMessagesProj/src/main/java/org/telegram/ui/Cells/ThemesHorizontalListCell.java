@@ -36,6 +36,7 @@ import androidx.annotation.Keep;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.utils.wallpaper.WallpaperFiles;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
@@ -45,6 +46,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
+import me.s0nd3r.rustgram.core.RustFormatsStage8;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
@@ -52,24 +54,20 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
-import org.telegram.ui.ActionBar.ThemeColors;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.RadioButton;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.ThemeActivity;
 import org.telegram.ui.ThemeSetUrlActivity;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 
 public class ThemesHorizontalListCell extends RecyclerListView implements NotificationCenter.NotificationCenterDelegate {
-
-    public static byte[] bytes = new byte[1024];
 
     private boolean drawDivider;
     private LinearLayoutManager horizontalLayoutManager;
@@ -219,123 +217,18 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             if (themeInfo == null || themeInfo.pathToFile == null) {
                 return false;
             }
-            boolean finished = false;
             File file = new File(themeInfo.pathToFile);
-            try (FileInputStream stream = new FileInputStream(file)) {
-                int currentPosition = 0;
-                int idx;
-                int read;
-                int linesRead = 0;
-                while ((read = stream.read(bytes)) != -1) {
-                    int previousPosition = currentPosition;
-                    int start = 0;
-                    for (int a = 0; a < read; a++) {
-                        if (bytes[a] == '\n') {
-                            linesRead++;
-                            int len = a - start + 1;
-                            String line = new String(bytes, start, len - 1, "UTF-8");
-                            if (line.startsWith("WLS=")) {
-                                String wallpaperLink = line.substring(4);
-                                Uri uri = Uri.parse(wallpaperLink);
-                                themeInfo.slug = uri.getQueryParameter("slug");
-                                themeInfo.pathToWallpaper = new File(ApplicationLoader.getFilesDirFixed(), Utilities.MD5(wallpaperLink) + ".wp").getAbsolutePath();
-
-                                String mode = uri.getQueryParameter("mode");
-                                if (mode != null) {
-                                    mode = mode.toLowerCase();
-                                    String[] modes = mode.split(" ");
-                                    if (modes != null && modes.length > 0) {
-                                        for (int b = 0; b < modes.length; b++) {
-                                            if ("blur".equals(modes[b])) {
-                                                themeInfo.isBlured = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-                                }
-                                String pattern = uri.getQueryParameter("pattern");
-                                if (!TextUtils.isEmpty(pattern)) {
-                                    try {
-                                        String bgColor = uri.getQueryParameter("bg_color");
-                                        if (!TextUtils.isEmpty(bgColor)) {
-                                            themeInfo.patternBgColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                            if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                                themeInfo.patternBgGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                            }
-                                            if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                                themeInfo.patternBgGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                            }
-                                            if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                                themeInfo.patternBgGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                            }
-                                        }
-                                    } catch (Exception ignore) {
-
-                                    }
-                                    try {
-                                        String rotation = uri.getQueryParameter("rotation");
-                                        if (!TextUtils.isEmpty(rotation)) {
-                                            themeInfo.patternBgGradientRotation = Utilities.parseInt(rotation);
-                                        }
-                                    } catch (Exception ignore) {
-
-                                    }
-                                    String intensity = uri.getQueryParameter("intensity");
-                                    if (!TextUtils.isEmpty(intensity)) {
-                                        themeInfo.patternIntensity = Utilities.parseInt(intensity);
-                                    }
-                                    if (themeInfo.patternIntensity == 0) {
-                                        themeInfo.patternIntensity = 50;
-                                    }
-                                }
-                            } else if (line.startsWith("WPS")) {
-                                themeInfo.previewWallpaperOffset = currentPosition + len;
-                                finished = true;
-                                break;
-                            } else {
-                                if ((idx = line.indexOf('=')) != -1) {
-                                    int key = ThemeColors.stringKeyToInt(line.substring(0, idx));
-                                    if (key == Theme.key_chat_inBubble || key == Theme.key_chat_outBubble || key == Theme.key_chat_wallpaper || key == Theme.key_chat_wallpaper_gradient_to1 || key == Theme.key_chat_wallpaper_gradient_to2 || key == Theme.key_chat_wallpaper_gradient_to3) {
-                                        String param = line.substring(idx + 1);
-                                        int value;
-                                        if (param.length() > 0 && param.charAt(0) == '#') {
-                                            try {
-                                                value = Color.parseColor(param);
-                                            } catch (Exception ignore) {
-                                                value = Utilities.parseInt(param);
-                                            }
-                                        } else {
-                                            value = Utilities.parseInt(param);
-                                        }
-                                        if (key == Theme.key_chat_inBubble) {
-                                            themeInfo.setPreviewInColor(value);
-                                        } else if (key == Theme.key_chat_outBubble){
-                                            themeInfo.setPreviewOutColor(value);
-                                        } else if (key == Theme.key_chat_wallpaper) {
-                                            themeInfo.setPreviewBackgroundColor(value);
-                                        } else if (key == Theme.key_chat_wallpaper_gradient_to1) {
-                                            themeInfo.previewBackgroundGradientColor1 = value;
-                                        } else if (key == Theme.key_chat_wallpaper_gradient_to2) {
-                                            themeInfo.previewBackgroundGradientColor2 = value;
-                                        } else if (key == Theme.key_chat_wallpaper_gradient_to3) {
-                                            themeInfo.previewBackgroundGradientColor3 = value;
-                                        }
-                                    }
-                                }
-                            }
-                            start += len;
-                            currentPosition += len;
-                        }
+            try {
+                RustFormatsStage8.AtthemeFile parsed = RustFormatsStage8.parse(file);
+                RustFormatsStage8.applyPreviewTheme(themeInfo, parsed);
+                for (RustFormatsStage8.AtthemeLine line : parsed.getLines()) {
+                    if ("WLS".equals(line.getKey())) {
+                        themeInfo.pathToWallpaper = WallpaperFiles.themePicture(line.getValue()).getAbsolutePath();
                     }
-                    if (finished || previousPosition == currentPosition) {
-                        break;
-                    }
-                    stream.getChannel().position(currentPosition);
                 }
             } catch (Throwable e) {
                 FileLog.e(e);
             }
-
             if (themeInfo.pathToWallpaper != null && !themeInfo.badWallpaper) {
                 file = new File(themeInfo.pathToWallpaper);
                 if (!file.exists()) {
@@ -745,9 +638,6 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
                 }
                 return;
             }
-        }
-        if (!TextUtils.isEmpty(themeInfo.assetName)) {
-            Theme.PatternsLoader.createLoader(false);
         }
 
         SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();

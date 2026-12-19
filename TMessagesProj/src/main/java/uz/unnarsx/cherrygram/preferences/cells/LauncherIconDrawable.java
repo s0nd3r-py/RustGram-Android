@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences.cells;
@@ -48,6 +53,8 @@ public class LauncherIconDrawable extends Drawable {
 
         Drawable bg = ContextCompat.getDrawable(context, icon.background);
         Drawable fg = icon.foreground != 0 ? ContextCompat.getDrawable(context, icon.foreground) : null;
+        if (bg != null) bg = bg.mutate();
+        if (fg != null) fg = fg.mutate();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bg instanceof AdaptiveIconDrawable) {
             adaptive = bg;
             background = null;
@@ -188,9 +195,8 @@ public class LauncherIconDrawable extends Drawable {
 
     @Override
     public void setColorFilter(@Nullable ColorFilter colorFilter) {
-        if (adaptive != null) adaptive.setColorFilter(colorFilter);
-        if (background != null) background.setColorFilter(colorFilter);
-        if (foreground != null) foreground.setColorFilter(colorFilter);
+        // This is a full-color app identity, including its opaque background.
+        // Settings cells and theme rebinding otherwise flatten it to a gray tile.
     }
 
     @Override

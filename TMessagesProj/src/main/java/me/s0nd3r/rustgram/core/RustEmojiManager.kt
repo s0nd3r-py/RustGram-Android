@@ -173,12 +173,12 @@ object RustEmojiManager {
         }
     }
 
-    private fun activatePack(packId: String, fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?) {
+    private fun activatePack(packId: String, fragment: BaseFragment, view: android.view.View?, onUpdated: Runnable?, prepared: Typeface? = null) {
         CherrygramAppearanceConfig.emojiPack = packId
         CherrygramCoreConfig.systemEmoji = false
         cachedPackId.set(null)
-        cachedTypeface.set(null)
-        getActiveEmojiTypeface()
+        cachedTypeface.set(prepared)
+        if (prepared != null) cachedPackId.set(packId) else getActiveEmojiTypeface()
         reloadEmojiRenderer(fragment)
         if (view != null) {
             SettingsHelper.updateButtonValue(view, getActivePackTitle())
@@ -201,8 +201,9 @@ object RustEmojiManager {
         progressDialog.setCanCancel(false)
         progressDialog.show()
 
-        Utilities.globalQueue.postRunnable {
-            var ok = false
+        // Keep ordinary emoji decoding on globalQueue usable during a slow font download.
+        Utilities.externalNetworkQueue.postRunnable {
+            var prepared: Typeface? = null
             var lastPct = -1
             try {
                 destFile.parentFile?.mkdirs()
@@ -239,31 +240,25 @@ object RustEmojiManager {
                                 }
                                 fos.flush()
                             }
-                            if (partFile.exists() && partFile.length() > 100_000L) {
-                                if (destFile.exists()) destFile.delete()
-                                ok = partFile.renameTo(destFile)
+                            if (partFile.length() > 100_000L && (total < 0 || partFile.length() == total) && hasValidTtfHeader(partFile)) {
+                                val typeface = Typeface.createFromFile(partFile)
+                                if (partFile.renameTo(destFile)) prepared = typeface
                             }
                         }
                     }
                 }
             } catch (t: Throwable) {
                 FileLog.e(t)
-                ok = false
-            }
-            if (partFile.exists()) {
+            } finally {
                 partFile.delete()
-            }
-            val valid = ok && hasValidTtfHeader(destFile) && Typeface.createFromFile(destFile) != null
-            if (!valid && destFile.exists()) {
-                destFile.delete()
             }
             AndroidUtilities.runOnUIThread {
                 try {
                     progressDialog.dismiss()
                 } catch (_: Throwable) {
                 }
-                if (valid) {
-                    activatePack(pack.id, fragment, view, onUpdated)
+                if (prepared != null) {
+                    activatePack(pack.id, fragment, view, onUpdated, prepared)
                 } else {
                     BulletinFactory.of(fragment).createErrorBulletin(getString(R.string.RG_EmojiPackDownloadError)).show()
                 }

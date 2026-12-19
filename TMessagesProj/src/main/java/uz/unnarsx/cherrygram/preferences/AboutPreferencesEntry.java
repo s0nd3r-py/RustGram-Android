@@ -1,9 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
+ *
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
@@ -40,6 +46,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     private static final int ROW_GITHUB = 3;
     private static final int ROW_SUPPORT = 4;
     private static final int ROW_POLICY = 5;
+    private static final int ROW_CHERRYGRAM = 6;
 
     private LauncherIconController.LauncherIcon currentIcon;
     private LauncherIconDrawable appIcon;
@@ -77,6 +84,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub"));
         items.add(UItem.asButton(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn)));
         items.add(UItem.asButton(ROW_POLICY, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy)));
+        items.add(UItem.asButton(ROW_CHERRYGRAM, R.drawable.github_cat, getString(R.string.RG_BasedOnCherrygram), "GitHub"));
         items.add(UItem.asShadow(getString(R.string.CGP_About_Credits)));
     }
 
@@ -101,6 +109,8 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
         } else if (item.id == ROW_POLICY) {
             Browser.openInTelegramBrowser(getContext(), Constants.CG_PRIVACY_URL, null);
+        } else if (item.id == ROW_CHERRYGRAM) {
+            Browser.openInTelegramBrowser(getContext(), "https://github.com/arsLan4k1390/Cherrygram", null);
         }
     }
 
@@ -118,6 +128,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         String link = item.id == ROW_GITHUB ? Constants.CG_GITHUB_URL
+                : item.id == ROW_CHERRYGRAM ? "https://github.com/arsLan4k1390/Cherrygram"
                 : item.id == ROW_POLICY ? Constants.CG_PRIVACY_URL
                 : item.id == ROW_UPDATES ? Constants.CG_APKS_CHANNEL_URL : null;
         if (link == null) return false;

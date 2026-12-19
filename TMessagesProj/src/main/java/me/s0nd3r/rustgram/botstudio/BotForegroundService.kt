@@ -144,6 +144,7 @@ class BotForegroundService : Service() {
                     if (provider == null) {
                         val msg = pythonRuntimeUnavailableMessage(applicationContext)
                         sink.onStderr(msg)
+                        BotModuleManager.getLastError()?.let { sink.onStderr(it) }
                         BotExitResult(1, null, msg, null)
                     } else {
                         handle.state = BotRunState.RUNNING

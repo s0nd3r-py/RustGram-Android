@@ -41,7 +41,7 @@ import org.telegram.ui.Components.AvatarDrawable;
 import org.telegram.ui.Components.BackgroundGradientDrawable;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.Reactions.ReactionsEffectOverlay;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
 import org.telegram.ui.Stories.recorder.StoryEntry;
@@ -377,7 +377,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             message.peer_id.user_id = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
             message2 = new MessageObject(UserConfig.selectedAccount, message, true, false);
             if (type == 0) {
-//                message2.customReplyName = LocaleController.getString(R.string.FontSizePreviewName);
+                message2.customReplyName = LocaleController.getString(R.string.FontSizePreviewName);
             } else {
                 message2.customReplyName = LocaleController.getString(R.string.NewThemePreviewName);
             }
@@ -551,6 +551,22 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         for (int a = 0; a < cells.length; a++) {
             cells[a].invalidate();
         }
+    }
+
+    @Override
+    protected boolean drawChild(Canvas canvas, android.view.View child, long drawingTime) {
+        if (child instanceof ChatMessageCell cell && me.s0nd3r.rustgram.design.InterfaceStyle.isModern()) {
+            MessageObject message = cell.getMessageObject();
+            if (message != null && message.type == MessageObject.TYPE_TEXT && message.isMediaEmpty(false)) {
+                Integer previous = org.telegram.ui.ActionBar.MessageDrawable.pushTextStyle(me.s0nd3r.rustgram.design.InterfaceStyle.current());
+                try {
+                    return super.drawChild(canvas, child, drawingTime);
+                } finally {
+                    org.telegram.ui.ActionBar.MessageDrawable.popTextStyle(previous);
+                }
+            }
+        }
+        return super.drawChild(canvas, child, drawingTime);
     }
 
     private Drawable overrideDrawable;

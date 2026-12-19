@@ -43,7 +43,8 @@ import android.util.SparseArray;
 
 import androidx.core.graphics.ColorUtils;
 
-import org.telegram.messenger.wallpaper.WallpaperGiftPatternPosition;
+import me.s0nd3r.rustgram.core.RustFormatsStage8;
+import org.telegram.utils.wallpaper.WallpaperGiftPatternPosition;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.DrawingInBackgroundThreadDrawable;
 import org.xml.sax.Attributes;
@@ -56,6 +57,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -452,6 +454,23 @@ public class SvgHelper {
             xr.setContentHandler(handler);
             xr.parse(new InputSource(stream));
             return handler.getBitmap();
+        } catch (Exception e) {
+            FileLog.e(e);
+            return null;
+        }
+    }
+
+    /** Rasterizes an SVG as an ALPHA_8 mask; the result also carries the gift slots declared in the file. */
+    public static SvgResult getMask(InputStream stream, int width, int height, ScaleMode scaleMode) {
+        try {
+            SAXParserFactory spf = SAXParserFactory.newInstance();
+            SAXParser sp = spf.newSAXParser();
+            XMLReader xr = sp.getXMLReader();
+            SVGHandler handler = new SVGHandler(width, height, null, false, 1f, scaleMode);
+            handler.alphaOnly = true;
+            xr.setContentHandler(handler);
+            xr.parse(new InputSource(stream));
+            return handler;
         } catch (Exception e) {
             FileLog.e(e);
             return null;
@@ -2221,6 +2240,10 @@ public class SvgHelper {
 
     public static String decompress(byte[] encoded) {
         try {
+            byte[] nativePath = RustFormatsStage8.decompressSvgPath(encoded);
+            if (nativePath != null) {
+                return new String(nativePath, StandardCharsets.US_ASCII);
+            }
             StringBuilder path = new StringBuilder(encoded.length * 2);
             path.append('M');
             for (int i = 0; i < encoded.length; i++) {

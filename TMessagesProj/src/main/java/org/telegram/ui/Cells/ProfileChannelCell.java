@@ -53,9 +53,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     public final DialogCell dialogCell;
 
-    public ProfileChannelCell(BaseFragment fragment, boolean isFromUser, boolean isFromGroup, Theme.ResourcesProvider resourcesProvider) {
-        super(fragment.getContext());
-        final Context context = fragment.getContext();
+    public ProfileChannelCell(Context context, BaseFragment fragment, boolean isFromUser, boolean isFromGroup, Theme.ResourcesProvider resourcesProvider) {
+        super(context);
         this.resourcesProvider = resourcesProvider;
         this.isFromUser = isFromUser;
         this.isFromGroup = isFromGroup;
@@ -105,7 +104,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             public void openStory(DialogCell dialogCell, Runnable onDone) {
                 if (fragment.getMessagesController().getStoriesController().hasStories(dialogCell.getDialogId())) {
                     fragment.getOrCreateStoryViewer().doOnAnimationReady(onDone);
-                    fragment.getOrCreateStoryViewer().open(fragment.getContext(), dialogCell.getDialogId(), StoriesListPlaceProvider.of(ProfileChannelCell.this));
+                    fragment.getOrCreateStoryViewer().open(context, dialogCell.getDialogId(), StoriesListPlaceProvider.of(ProfileChannelCell.this));
                     return;
                 }
             }
@@ -430,7 +429,11 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     /** RustGram start */
     public ProfileChannelCell(BaseFragment fragment, boolean isFromUser, boolean isFromGroup) {
-        this(fragment, isFromUser, isFromGroup, fragment.getResourceProvider());
+        this(fragment.getContext(), fragment, isFromUser, isFromGroup, fragment.getResourceProvider());
+    }
+
+    public ProfileChannelCell(BaseFragment fragment, boolean isFromUser, boolean isFromGroup, Theme.ResourcesProvider resourcesProvider) {
+        this(fragment.getContext(), fragment, isFromUser, isFromGroup, resourcesProvider);
     }
 
     private final boolean isFromGroup;

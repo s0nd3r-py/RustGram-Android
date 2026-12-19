@@ -28,6 +28,9 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 public class RadioButton extends View {
 
     private static Paint paint;
@@ -125,7 +128,7 @@ public class RadioButton extends View {
 
     private void animateToCheckedState(boolean newCheckedState) {
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
-        checkAnimator.setDuration(200);
+        checkAnimator.setDuration(icon == null && InterfaceStyle.isMaterial() ? MaterialExpressiveTokens.FAST_MS : 200);
         checkAnimator.start();
     }
 
@@ -161,6 +164,19 @@ public class RadioButton extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (icon == null && InterfaceStyle.isMaterial()) {
+            // Keep the outer ring stationary while the selection dot grows.
+            float t = Utilities.clamp(progress, 1f, 0f);
+            float cx = getWidth() * .5f, cy = getHeight() * .5f;
+            int tint = ColorUtils.blendARGB(color, checkedColor, t);
+            paint.setColor(tint);
+            canvas.drawCircle(cx, cy, Math.max(0f, (size - paint.getStrokeWidth()) * .5f), paint);
+            if (t > 0f) {
+                checkedPaint.setColor(tint);
+                canvas.drawCircle(cx, cy, size * .25f * t, checkedPaint);
+            }
+            return;
+        }
         float circleProgress;
         if (progress <= 0.5f) {
             paint.setColor(color);

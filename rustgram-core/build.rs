@@ -121,29 +121,44 @@ fn parse_cpp_constructors(path: &Path, entries: &mut BTreeMap<(bool, String), Tl
         return;
     };
     let mut current_class = String::new();
+    let mut constructor = None;
+    let mut is_function = false;
     for raw_line in content.lines() {
         let trimmed = raw_line.trim();
         if let Some(rest) = trimmed.strip_prefix("class ") {
             if let Some(name) = rest.split_whitespace().next() {
                 current_class = name.trim_end_matches(':').to_string();
+                constructor = None;
+                is_function = false;
             }
         }
         if let Some(rest) = trimmed.strip_prefix("static const uint32_t constructor = 0x") {
             let hex_part = rest.trim_end_matches(';').trim();
             if let Ok(id) = u32::from_str_radix(hex_part, 16) {
+                constructor = Some(id);
+            }
+        }
+        // The checked-in C++ schemas omit TL section markers. A request declares
+        // deserializeResponse; classify after reading its complete class body.
+        if trimmed.starts_with("TLObject *deserializeResponse(") {
+            is_function = true;
+        }
+        if trimmed == "};" {
+            if let Some(id) = constructor.take() {
                 if !current_class.is_empty() {
                     let clean_name = current_class.strip_prefix("TL_").unwrap_or(&current_class);
                     let tl_name = clean_name.replacen('_', ".", 1);
                     entries
-                        .entry((false, format!("tgnet.{}", clean_name)))
+                        .entry((is_function, format!("tgnet.{}", clean_name)))
                         .or_insert(TlEntry {
                             id,
                             name: tl_name,
                             return_type: current_class.clone(),
-                            is_function: false,
+                            is_function,
                         });
                 }
             }
+            current_class.clear();
         }
     }
 }

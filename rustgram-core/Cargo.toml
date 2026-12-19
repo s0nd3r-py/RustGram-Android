@@ -11,13 +11,19 @@ crate-type = ["cdylib"]
 [[bin]]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+default = []
+# Generate bindings on the host; Android only needs the runtime scaffolding.
+bindgen-cli = ["uniffi/cli", "uniffi/cargo-metadata"]
 
 [dependencies]
-uniffi = { version = "0.28", features = ["cli", "tokio"] }
+uniffi = { version = "0.28", default-features = false }
 jni = { version = "0.21", default-features = false }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
 rayon = "1.10"
-rusqlite = { version = "0.44", features = ["bundled", "blob", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 dashmap = "6.0"
 moka = { version = "0.12", features = ["sync"] }
 bytes = "1.7"

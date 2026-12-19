@@ -24,6 +24,7 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import me.s0nd3r.rustgram.core.RustFontController
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Emoji
@@ -286,7 +287,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         } else {
             BlurredBackgroundDrawableViewFactory(colorSource)
         }
-        factory.setLiquidGlassEffectAllowed(true)
+        factory.setLiquidGlassEffectAllowed(!InterfaceStyle.isMaterial())
         factory.setGlassEngine(engine)
         factory.setOutset(AndroidUtilities.dp(8f))
         glassEngine = engine
@@ -415,6 +416,11 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
     }
 
     fun updateColors() {
+        // This host survives style changes. Restore the iOS opt-in after a
+        // Material launch; the engine's effective settings gate it on every style.
+        if (!InterfaceStyle.isMaterial()) {
+            glassDrawable?.setLiquidGlassEffectAllowed()
+        }
         cardBgPaint.color = Theme.getColor(Theme.key_windowBackgroundWhite)
         val titleCol = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText)
         val subCol = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2)
@@ -525,6 +531,19 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
         }
     }
 
+    private fun updateBannerDrag(ev: MotionEvent) {
+        val dx = ev.rawX - downX
+        val dy = ev.rawY - downY
+        if (draggingAxis == 0 && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+            draggingAxis = if (abs(dx) > abs(dy)) 1 else 2
+        }
+        if (draggingAxis == 1) {
+            bannerContainer.translationX = dx
+        } else if (draggingAxis == 2) {
+            bannerContainer.translationY = if (dy < 0f) dy else dy * 0.2f
+        }
+    }
+
     private fun handleBannerTouch(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -548,18 +567,7 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_MOVE -> {
                 if (touchGeneration != bannerGeneration) return true
                 velocityTracker?.addMovement(ev)
-                val dx = ev.rawX - downX
-                val dy = ev.rawY - downY
-                if (draggingAxis == 0) {
-                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
-                        draggingAxis = if (abs(dx) > abs(dy)) 1 else 2
-                    }
-                }
-                if (draggingAxis == 1) {
-                    bannerContainer.translationX = dx
-                } else if (draggingAxis == 2) {
-                    bannerContainer.translationY = if (dy < 0f) dy else dy * 0.2f
-                }
+                updateBannerDrag(ev)
                 return true
             }
 
@@ -575,6 +583,8 @@ class RustInAppNotificationOverlay(context: Context) : FrameLayout(context) {
                     if (isShowing) AndroidUtilities.runOnUIThread(dismissRunnable, 2800L)
                     return true
                 }
+                // UP can be the first sample past touch slop or the dismissal threshold.
+                updateBannerDrag(ev)
                 velocityTracker?.addMovement(ev)
                 velocityTracker?.computeCurrentVelocity(1000)
                 val vx = velocityTracker?.xVelocity ?: 0f

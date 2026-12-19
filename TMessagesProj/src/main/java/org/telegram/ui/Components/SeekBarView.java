@@ -8,6 +8,9 @@
 
 package org.telegram.ui.Components;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
+
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
@@ -468,14 +471,18 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
 
         float centerY = getMeasuredHeight() / 2f;
         float left = selectorWidth / 2f, right = getMeasuredWidth() - selectorWidth / 2;
-        float top = centerY - AndroidUtilities.dp(lineWidthDp) / 2f, bottom = centerY + AndroidUtilities.dp(lineWidthDp) / 2f;
+        // Keep chapter segments, custom tracks and bipolar controls on their own geometry.
+        boolean material = lineWidthDp == 3 && !twoSided && (timestamps == null || timestamps.isEmpty())
+                && InterfaceStyle.isMaterial();
+        float halfTrack = AndroidUtilities.dp(material ? MaterialExpressiveTokens.SMALL : lineWidthDp) / 2f;
+        float top = centerY - halfTrack, bottom = centerY + halfTrack;
 
         rect.set(left, top, right, bottom);
-        drawProgressBar(canvas, rect, innerPaint1);
+        drawProgressBar(canvas, rect, innerPaint1, material);
         if (bufferedProgress > 0) {
             innerPaint1.setColor(getThemedColor(Theme.key_player_progressCachedBackground));
             rect.set(left, top, selectorWidth / 2f + bufferedProgress * (getMeasuredWidth() - selectorWidth), bottom);
-            drawProgressBar(canvas, rect, innerPaint1);
+            drawProgressBar(canvas, rect, innerPaint1, material);
         }
         if (twoSided) {
             canvas.drawRect(getMeasuredWidth() / 2 - AndroidUtilities.dp(1), getMeasuredHeight() / 2 - AndroidUtilities.dp(6), getMeasuredWidth() / 2 + AndroidUtilities.dp(1), getMeasuredHeight() / 2 + AndroidUtilities.dp(6), outerPaint1);
@@ -487,15 +494,15 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
         } else {
             if (minProgress >= 0) {
                 rect.set(left + minProgress * (right - left), top, left + thumbX, bottom);
-                drawProgressBar(canvas, rect, outerPaint1);
+                drawProgressBar(canvas, rect, outerPaint1, material);
                 int wasAlpha = outerPaint1.getAlpha();
                 rect.set(left, top, left + minProgress * (right - left), bottom);
                 outerPaint1.setAlpha((int) (0.50f * wasAlpha));
-                drawProgressBar(canvas, rect, outerPaint1);
+                drawProgressBar(canvas, rect, outerPaint1, material);
                 outerPaint1.setAlpha(wasAlpha);
             } else {
                 rect.set(left, top, left + thumbX, bottom);
-                drawProgressBar(canvas, rect, outerPaint1);
+                drawProgressBar(canvas, rect, outerPaint1, material);
             }
         }
 
@@ -536,14 +543,12 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
         }
 
         if (transitionProgress < 1f) {
-            final float oldCircleProgress = 1f - Easings.easeInQuad.getInterpolation(Math.min(1f, transitionProgress * 3f));
-            final float newCircleProgress = Easings.easeOutQuad.getInterpolation(transitionProgress);
-            if (oldCircleProgress > 0f) {
-                canvas.drawCircle(transitionThumbX + selectorWidth / 2, y + thumbSize / 2, currentRadius * oldCircleProgress, outerPaint1);
-            }
-            canvas.drawCircle(thumbX + selectorWidth / 2, y + thumbSize / 2, currentRadius * newCircleProgress, outerPaint1);
+            final float departing = 1f - Easings.easeInQuad.getInterpolation(Math.min(1f, transitionProgress * 3f));
+            final float entering = Easings.easeOutQuad.getInterpolation(transitionProgress);
+            if (departing > 0f) drawThumb(canvas, transitionThumbX + selectorWidth / 2, y + thumbSize / 2, departing, material);
+            drawThumb(canvas, thumbX + selectorWidth / 2, y + thumbSize / 2, entering, material);
         } else {
-            canvas.drawCircle(thumbX + selectorWidth / 2, y + thumbSize / 2, currentRadius, outerPaint1);
+            drawThumb(canvas, thumbX + selectorWidth / 2, y + thumbSize / 2, 1f, material);
         }
 
         drawTimestampLabel(canvas);
@@ -551,6 +556,17 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
         if (needInvalidate) {
             postInvalidateOnAnimation();
         }
+    }
+
+    private void drawThumb(Canvas canvas, float x, float y, float scale, boolean material) {
+        if (!material) {
+            canvas.drawCircle(x, y, currentRadius * scale, outerPaint1);
+            return;
+        }
+        float halfWidth = AndroidUtilities.dpf2(2f) * scale;
+        float halfHeight = Math.min(y, currentRadius + dp(6)) * scale;
+        canvas.drawRoundRect(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight,
+                halfWidth, halfWidth, outerPaint1);
     }
 
     private ArrayList<Pair<Float, CharSequence>> timestamps;
@@ -673,9 +689,10 @@ public class SeekBarView extends FrameLayout implements Theme.Colorable {
         });
     }
 
-    private void drawProgressBar(Canvas canvas, RectF rect, Paint paint) {
+    private void drawProgressBar(Canvas canvas, RectF rect, Paint paint, boolean material) {
         float radius = AndroidUtilities.dp(2);
         if (timestamps == null || timestamps.isEmpty()) {
+            if (material) radius = rect.height() / 2f;
             canvas.drawRoundRect(rect, radius, radius, paint);
         } else {
             float lineWidth = rect.bottom - rect.top;

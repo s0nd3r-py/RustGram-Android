@@ -139,6 +139,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     private int reqForumId = 0;
     private String sponsoredQuery;
     private int sponsoredReqId;
+    private long sponsoredRequestGeneration;
     private int lastForumReqId;
     public DialogsSearchAdapterDelegate delegate;
     private int needMessagesSearch;
@@ -1130,17 +1131,19 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         if (!TextUtils.equals(sponsoredQuery, query)) {
             sponsoredQuery = query;
             sponsoredPeers.clear();
-            if (sponsoredReqId != 0) {
-                ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
-                sponsoredReqId = 0;
-            }
-            if (query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
+            cancelSponsoredRequest();
+            if (query == null || query.length() < 4 || MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
                 sponsoredQuery = null;
             } else {
                 final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
                 req.q = sponsoredQuery = query;
+                final long requestGeneration = sponsoredRequestGeneration;
+                final long premiumGeneration = MessagesController.getLocalPremiumAdsGeneration();
                 sponsoredReqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (requestGeneration != sponsoredRequestGeneration || premiumGeneration != MessagesController.getLocalPremiumAdsGeneration()) return;
+                    if (!TextUtils.equals(req.q, sponsoredQuery)) return;
                     sponsoredReqId = 0;
+                    if (MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
                     if (res instanceof TLRPC.TL_contacts_sponsoredPeersEmpty) {
                         if (!sponsoredPeers.isEmpty()) {
                             sponsoredPeers.clear();
@@ -2526,6 +2529,25 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
         }
     }
 
+    private void cancelSponsoredRequest() {
+        sponsoredRequestGeneration++;
+        if (sponsoredReqId != 0) {
+            ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
+            sponsoredReqId = 0;
+        }
+    }
+
+    public void clearDisabledAds() {
+        if (sponsoredQuery == null && sponsoredPeers.isEmpty()) return;
+        if (!MessagesController.getInstance(currentAccount).isSponsoredDisabled()) return;
+        sponsoredQuery = null;
+        cancelSponsoredRequest();
+        if (!sponsoredPeers.isEmpty()) {
+            sponsoredPeers.clear();
+            notifyDataSetChanged();
+        }
+    }
+
     public void removeAllAds() {
         if (sponsoredPeers.isEmpty()) return;
 
@@ -2544,7 +2566,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void seenSponsoredPeer(TLRPC.TL_sponsoredPeer sponsoredPeer) {
-        if (sponsoredPeer == null) return;
+        if (sponsoredPeer == null || MessagesController.getInstance(currentAccount).isSponsoredDisabled() || !sponsoredPeers.contains(sponsoredPeer)) return;
         boolean sent = false;
         for (byte[] r : seenSponsoredPeers) {
             if (Arrays.equals(r, sponsoredPeer.random_id)) {
@@ -2561,7 +2583,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
     }
 
     public void clickedSponsoredPeer(TLRPC.TL_sponsoredPeer sponsoredPeer) {
-        if (sponsoredPeer == null) return;
+        if (sponsoredPeer == null || MessagesController.getInstance(currentAccount).isSponsoredDisabled() || !sponsoredPeers.contains(sponsoredPeer)) return;
         TLRPC.TL_messages_clickSponsoredMessage req = new TLRPC.TL_messages_clickSponsoredMessage();
         req.random_id = sponsoredPeer.random_id;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, null);

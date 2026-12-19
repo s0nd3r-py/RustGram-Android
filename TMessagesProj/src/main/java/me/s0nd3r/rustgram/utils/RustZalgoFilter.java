@@ -6,6 +6,7 @@ import android.text.TextUtils;
 
 import java.util.ArrayList;
 
+import me.s0nd3r.rustgram.core.RustUnicodeStage;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 
 /**
@@ -21,19 +22,34 @@ public final class RustZalgoFilter {
     }
 
     public static boolean canFilter(CharSequence text) {
-        return CherrygramCoreConfig.INSTANCE.getFilterZalgo()
-                && !TextUtils.isEmpty(text)
-                && findReplacementRanges(text) != null;
+        if (!CherrygramCoreConfig.INSTANCE.getFilterZalgo() || TextUtils.isEmpty(text)) {
+            return false;
+        }
+        RustUnicodeStage.RangeResult nativeResult = RustUnicodeStage.findZalgoRanges(text.toString());
+        if (nativeResult.nativeAvailable) {
+            return nativeResult.ranges.length > 0;
+        }
+        return findReplacementRanges(text) != null;
     }
 
     public static CharSequence filterSpannable(CharSequence text) {
-        if (!canFilter(text)) {
+        if (!CherrygramCoreConfig.INSTANCE.getFilterZalgo() || TextUtils.isEmpty(text)) {
+            return text;
+        }
+        RustUnicodeStage.RangeResult nativeResult = RustUnicodeStage.findZalgoRanges(text.toString());
+        ArrayList<int[]> ranges;
+        if (nativeResult.nativeAvailable) {
+            ranges = toRanges(nativeResult.ranges);
+        } else {
+            ranges = findReplacementRanges(text);
+        }
+        if (ranges == null || ranges.isEmpty()) {
             return text;
         }
         if (!(text instanceof Spannable s)) {
-            return filter(text);
+            return filterEnabled(text.toString(), ranges);
         }
-        final Spannable filtered = new SpannableString(filterEnabled(s.toString()));
+        final Spannable filtered = new SpannableString(filterEnabled(s.toString(), ranges));
         final Object[] spans = s.getSpans(0, s.length(), Object.class);
         for (Object span : spans) {
             int start = Math.max(0, Math.min(s.getSpanStart(span), filtered.length()));
@@ -55,7 +71,14 @@ public final class RustZalgoFilter {
     }
 
     private static String filterEnabled(String text) {
-        ArrayList<int[]> ranges = findReplacementRanges(text);
+        RustUnicodeStage.RangeResult nativeResult = RustUnicodeStage.findZalgoRanges(text);
+        if (nativeResult.nativeAvailable) {
+            return nativeResult.ranges.length == 0 ? text : filterEnabled(text, toRanges(nativeResult.ranges));
+        }
+        return filterEnabled(text, findReplacementRanges(text));
+    }
+
+    private static String filterEnabled(String text, ArrayList<int[]> ranges) {
         if (ranges == null) {
             return text;
         }
@@ -69,6 +92,14 @@ public final class RustZalgoFilter {
             lastEnd = range[1];
         }
         return output.append(text, lastEnd, text.length()).toString();
+    }
+
+    private static ArrayList<int[]> toRanges(int[] encoded) {
+        ArrayList<int[]> ranges = new ArrayList<>(encoded.length / 2);
+        for (int i = 0; i < encoded.length; i += 2) {
+            ranges.add(new int[]{encoded[i], encoded[i + 1]});
+        }
+        return ranges;
     }
 
     private static ArrayList<int[]> findReplacementRanges(CharSequence text) {

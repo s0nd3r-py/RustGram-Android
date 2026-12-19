@@ -76,6 +76,18 @@ object FoldersHelper {
         return filterTabsView.measuredHeight + AndroidUtilities.dp(12f).toFloat()
     }
 
+    fun getBulletinBottomOffset(activity: DialogsActivity): Int {
+        val tabs = activity.filterTabsView ?: return 0
+        if (!moveFoldersToBottom() || tabs.visibility != View.VISIBLE) return 0
+        val rootHeight = activity.fragmentView?.height ?: 0
+        val gap = AndroidUtilities.dp(8f)
+        return if (rootHeight > 0 && tabs.height > 0) {
+            (rootHeight - tabs.y).toInt().coerceAtLeast(0) + gap
+        } else {
+            tabs.measuredHeight + ((tabs.layoutParams as? FrameLayout.LayoutParams)?.bottomMargin ?: 0) + gap
+        }
+    }
+
     fun blur3_InvalidateBlur(
         activity: DialogsActivity,
         capture: IBlur3Capture?,

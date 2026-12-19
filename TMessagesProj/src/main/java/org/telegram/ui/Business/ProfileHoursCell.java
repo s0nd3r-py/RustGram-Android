@@ -40,6 +40,8 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Calendar;
 
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
 public class ProfileHoursCell extends LinearLayout {
 
     private final Theme.ResourcesProvider resourcesProvider;
@@ -56,6 +58,7 @@ public class ProfileHoursCell extends LinearLayout {
     private LinearLayout todayTimeTextContainer2;
     private int todayLinesCount = 1;
     private int todayLinesHeight = 0;
+    private boolean modernHoursLayout;
 
     public ProfileHoursCell(Context context, Theme.ResourcesProvider resourcesProvider) {
         super(context);
@@ -69,7 +72,48 @@ public class ProfileHoursCell extends LinearLayout {
                 FrameLayout line = new FrameLayout(context) {
                     @Override
                     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                        if (InterfaceStyle.isModern()) {
+                            final int width = MeasureSpec.getSize(widthMeasureSpec);
+                            final int gap = dp(12);
+                            final int leftWidth = Math.max(1, (width - gap) / 2);
+                            final int rightWidth = Math.max(1, width - leftWidth - gap);
+                            final int freeHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                            textView.measure(MeasureSpec.makeMeasureSpec(leftWidth, MeasureSpec.EXACTLY), freeHeight);
+                            labelText[0].measure(MeasureSpec.makeMeasureSpec(leftWidth, MeasureSpec.EXACTLY), freeHeight);
+                            // Include all cross-fading labels, so expansion/timezone changes
+                            // cannot leave a taller string clipped inside the old row height.
+                            int timeHeight = dp(20);
+                            for (int a = 0; a < 2; a++) {
+                                timeText[0][a].measure(MeasureSpec.makeMeasureSpec(Math.max(1, rightWidth - dp(20)), MeasureSpec.EXACTLY), freeHeight);
+                                labelTimeText[a].measure(MeasureSpec.makeMeasureSpec(Math.max(1, rightWidth - dp(20)), MeasureSpec.EXACTLY), freeHeight);
+                                timeHeight = Math.max(timeHeight, Math.max(timeText[0][a].getMeasuredHeight(), labelTimeText[a].getMeasuredHeight()));
+                            }
+                            todayTimeTextContainer.getLayoutParams().height = timeHeight;
+                            final int rightHeight = timeHeight + (switchText.getVisibility() == VISIBLE ? dp(21) : 0);
+                            todayTimeContainer.measure(MeasureSpec.makeMeasureSpec(rightWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(rightHeight, MeasureSpec.EXACTLY));
+                            final int leftHeight = textView.getMeasuredHeight() + dp(4) + labelText[0].getMeasuredHeight();
+                            setMeasuredDimension(width, Math.max(dp(60), Math.max(leftHeight, rightHeight) + dp(20)));
+                            return;
+                        }
+                        todayTimeTextContainer.getLayoutParams().height = LayoutHelper.MATCH_PARENT;
                         super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(Math.max(MeasureSpec.getSize(heightMeasureSpec), dp(60)), MeasureSpec.getMode(heightMeasureSpec)));
+                    }
+
+                    @Override
+                    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                        if (!InterfaceStyle.isModern()) {
+                            super.onLayout(changed, left, top, right, bottom);
+                            return;
+                        }
+                        final int width = right - left;
+                        final int textX = LocaleController.isRTL ? width - textView.getMeasuredWidth() : 0;
+                        final int textY = dp(10);
+                        textView.layout(textX, textY, textX + textView.getMeasuredWidth(), textY + textView.getMeasuredHeight());
+                        final int labelY = textY + textView.getMeasuredHeight() + dp(4);
+                        labelText[0].layout(textX, labelY, textX + labelText[0].getMeasuredWidth(), labelY + labelText[0].getMeasuredHeight());
+                        final int timeX = LocaleController.isRTL ? 0 : width - todayTimeContainer.getMeasuredWidth();
+                        final int timeY = Math.max(dp(10), (bottom - top - todayTimeContainer.getMeasuredHeight()) / 2);
+                        todayTimeContainer.layout(timeX, timeY, timeX + todayTimeContainer.getMeasuredWidth(), timeY + todayTimeContainer.getMeasuredHeight());
                     }
                 };
                 line.setMinimumHeight(dp(60));
@@ -132,7 +176,44 @@ public class ProfileHoursCell extends LinearLayout {
 
                 addView(lines[i] = line, LayoutHelper.createFrameRelatively(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 18, 0, (18 + 10) - 20, 0));
             } else {
-                LinearLayout line = new LinearLayout(context);
+                LinearLayout line = new LinearLayout(context) {
+                    @Override
+                    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                        if (!InterfaceStyle.isModern()) {
+                            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                            return;
+                        }
+                        // Measure both columns independently, including hidden
+                        // timezone labels, then give each the taller row height.
+                        final int width = MeasureSpec.getSize(widthMeasureSpec);
+                        final int gap = dp(12);
+                        final int columnWidth = Math.max(1, (width - gap) / 2);
+                        final int freeHeight = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                        int height = 0;
+                        for (int j = 0; j < getChildCount(); j++) {
+                            View child = getChildAt(j);
+                            child.measure(MeasureSpec.makeMeasureSpec(columnWidth, MeasureSpec.EXACTLY), freeHeight);
+                            height = Math.max(height, child.getMeasuredHeight());
+                        }
+                        for (int j = 0; j < getChildCount(); j++) {
+                            getChildAt(j).measure(MeasureSpec.makeMeasureSpec(columnWidth, MeasureSpec.EXACTLY),
+                                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+                        }
+                        setMeasuredDimension(width, height);
+                    }
+
+                    @Override
+                    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                        if (!InterfaceStyle.isModern()) {
+                            super.onLayout(changed, l, t, r, b);
+                            return;
+                        }
+                        View left = getChildAt(0);
+                        View right = getChildAt(1);
+                        left.layout(0, 0, left.getMeasuredWidth(), left.getMeasuredHeight());
+                        right.layout(r - l - right.getMeasuredWidth(), 0, r - l, right.getMeasuredHeight());
+                    }
+                };
                 line.setOrientation(HORIZONTAL);
 
                 labelText[i] = new TextView(context);
@@ -194,7 +275,7 @@ public class ProfileHoursCell extends LinearLayout {
             this.expanded = expanded = false;
         }
         arrowView.setVisibility(is24x7 ? View.GONE : View.VISIBLE);
-        todayTimeTextContainer2.setTranslationX(is24x7 ? dp(11) : 0);
+        todayTimeTextContainer2.setTranslationX(is24x7 ? dp(LocaleController.isRTL ? -11 : 11) : 0);
 
         TimezonesController timezonesController = TimezonesController.getInstance(UserConfig.selectedAccount);
         TLRPC.TL_timezone timezone = timezonesController.findTimezone(value.timezone_id);
@@ -352,6 +433,22 @@ public class ProfileHoursCell extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        final boolean modern = InterfaceStyle.isModern();
+        if (modern || modernHoursLayout) {
+            for (int i = 1; i < lines.length; i++) {
+                // Legacy clips invisible weekdays with a fixed parent height. The
+                // measured modern row must omit them completely when collapsed.
+                lines[i].setVisibility(expanded ? VISIBLE : modern ? GONE : VISIBLE);
+            }
+        }
+        modernHoursLayout = modern;
+        if (modern) {
+            // The first row measures both columns. A fixed 60 dp parent would clip
+            // wrapped text even after the row itself reports the correct height.
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            return;
+        }
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
             expanded ? heightMeasureSpec : MeasureSpec.makeMeasureSpec(Math.max(dp(60), todayLinesCount > 2 || switchText.getVisibility() == View.VISIBLE ? todayLinesHeight + dp(12 + 3) + dp(switchText.getVisibility() == View.VISIBLE ? 21 : 0) : 0) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY)
@@ -361,8 +458,8 @@ public class ProfileHoursCell extends LinearLayout {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (switchText != null && switchText.getVisibility() == View.VISIBLE) {
-            final float x = event.getX() - lines[0].getX() - todayTimeContainer.getX() - todayTimeTextContainer.getX() - switchText.getX();
-            final float y = event.getY() - lines[0].getY() - todayTimeContainer.getY() - todayTimeTextContainer.getY() - switchText.getY();
+            final float x = event.getX() - lines[0].getX() - todayTimeContainer.getX() - todayTimeTextContainer2.getX() - switchText.getX();
+            final float y = event.getY() - lines[0].getY() - todayTimeContainer.getY() - todayTimeTextContainer2.getY() - switchText.getY();
             return switchText.getClickBounds().contains((int) x, (int) y);
         }
         return super.onTouchEvent(event);

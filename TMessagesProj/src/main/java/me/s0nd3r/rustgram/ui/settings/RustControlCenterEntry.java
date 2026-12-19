@@ -19,6 +19,7 @@ import android.widget.TextView;
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
@@ -135,9 +136,11 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         visibleFeatures = new ArrayList<>();
 
         if (!TextUtils.isEmpty(searchQuery)) {
-            String q = searchQuery.toLowerCase(Locale.ROOT);
+            String q = searchQuery.toLowerCase(Locale.ROOT).replace('ё', 'е');
             for (RustFeatureCatalog.FeatureEntry entry : all) {
-                String hay = (entry.getTitle() + " " + entry.getSubtitle() + " " + entry.getKeywords() + " " + entry.getCategory().getTitleRu() + " " + entry.getCategory().getTitleEn()).toLowerCase(Locale.ROOT);
+                String hay = (entry.getTitle() + " " + entry.getSubtitle() + " " + entry.getKeywords() + " "
+                        + entry.getCategory().getTitleRu() + " " + entry.getCategory().getTitleEn())
+                        .toLowerCase(Locale.ROOT).replace('ё', 'е');
                 if (hay.contains(q)) {
                     visibleFeatures.add(entry);
                 }
@@ -168,11 +171,17 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         // 1-Tap Presets
         items.add(UItem.asHeader(getString(R.string.RG_Presets_Header)));
         String active = RustControlCenterConfig.getActivePresetId();
-        items.add(UItem.asButton(ROW_PRESET_STOCK, R.drawable.msg_reset, getString(R.string.RG_Preset_Stock), RustControlCenterConfig.PRESET_STOCK.equals(active) ? "✓" : ""));
-        items.add(UItem.asButton(ROW_PRESET_GHOST, R.drawable.msg_secret, getString(R.string.RG_Preset_Ghost), RustControlCenterConfig.PRESET_GHOST.equals(active) ? "✓" : ""));
-        items.add(UItem.asButton(ROW_PRESET_MAX, R.drawable.msg_reactions2, getString(R.string.RG_Preset_Max), RustControlCenterConfig.PRESET_MAX.equals(active) ? "✓" : ""));
-        items.add(UItem.asButton(ROW_PRESET_ECO, R.drawable.msg_speed, getString(R.string.RG_Preset_Eco), RustControlCenterConfig.PRESET_ECO.equals(active) ? "✓" : ""));
-        items.add(UItem.asButton(ROW_PRESET_CUSTOM_LOAD, R.drawable.msg_customize, getString(R.string.RG_Preset_CustomLoad), RustControlCenterConfig.PRESET_CUSTOM.equals(active) ? "✓" : ""));
+        items.add(UItem.asRadio(ROW_PRESET_STOCK, getString(R.string.RG_Preset_Stock))
+                .setChecked(RustControlCenterConfig.PRESET_STOCK.equals(active)));
+        items.add(UItem.asRadio(ROW_PRESET_GHOST, getString(R.string.RG_Preset_Ghost))
+                .setChecked(RustControlCenterConfig.PRESET_GHOST.equals(active)));
+        items.add(UItem.asRadio(ROW_PRESET_MAX, getString(R.string.RG_Preset_Max))
+                .setChecked(RustControlCenterConfig.PRESET_MAX.equals(active)));
+        items.add(UItem.asRadio(ROW_PRESET_ECO, getString(R.string.RG_Preset_Eco))
+                .setChecked(RustControlCenterConfig.PRESET_ECO.equals(active)));
+        items.add(UItem.asRadio(ROW_PRESET_CUSTOM_LOAD, getString(R.string.RG_Preset_CustomLoad))
+                .setChecked(RustControlCenterConfig.PRESET_CUSTOM.equals(active)
+                        && !TextUtils.isEmpty(RustControlCenterConfig.getCustomPresetSnapshotJson())));
         items.add(UItem.asButton(ROW_PRESET_CUSTOM_SAVE, R.drawable.msg_saved, getString(R.string.RG_Preset_CustomSave)));
         items.add(UItem.asShadow(null));
 
@@ -218,6 +227,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
 
         // 130+ Modular Feature Catalog grouped by Category
         items.add(UItem.asHeader(getString(R.string.RG_Catalog_Header) + " (" + all.size() + ")"));
+        boolean isRussian = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage());
         RustFeatureCatalog.Category[] cats = RustFeatureCatalog.Category.values();
         for (int cIdx = 0; cIdx < cats.length; cIdx++) {
             RustFeatureCatalog.Category cat = cats[cIdx];
@@ -229,8 +239,8 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asButton(
                     ROW_CAT_BASE + cIdx,
                     isExpanded ? R.drawable.arrow_more : R.drawable.msg_folders,
-                    cat.localizedTitle(true),
-                    (isExpanded ? "▼ " : "") + countInCat
+                    cat.localizedTitle(isRussian),
+                    String.valueOf(countInCat)
             ));
             if (isExpanded) {
                 for (RustFeatureCatalog.FeatureEntry e : all) {

@@ -7,6 +7,7 @@ import android.util.Log;
 
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MediaController;
+import me.s0nd3r.rustgram.core.RustAudioStageBridge;
 import org.telegram.messenger.video.audio_input.AudioInput;
 
 import java.io.IOException;
@@ -146,20 +147,91 @@ public class AudioRecoder {
 
     private void mix(ShortBuffer inputBuffer) {
         final int size = inputBuffer.remaining();
+        final int tracks = audioInputs.size();
+        if (size == 0 || tracks == 0) {
+            return;
+        }
+
+        final int sampleCount;
+        try {
+            sampleCount = Math.multiplyExact(size, tracks);
+        } catch (ArithmeticException e) {
+            mixJava(inputBuffer);
+            return;
+        }
+
+        // Snapshot the exact values, per-sample availability and volume reads
+        // before choosing native or Java compute. Decoder state is advanced
+        // only once, and neither path writes the encoder buffer before the
+        // fallback choice is known.
+        final short[] samples;
+        final byte[] active;
+        final float[] volumes;
+        final short[] output;
+        try {
+            samples = new short[sampleCount];
+            active = new byte[sampleCount];
+            volumes = new float[sampleCount];
+            output = new short[size];
+        } catch (OutOfMemoryError e) {
+            mixJava(inputBuffer);
+            return;
+        }
 
         for (int i = 0; i < size; i++) {
             if (!isInputAvailable()) break;
+            final int row = i * tracks;
+            for (int j = 0; j < tracks; j++) {
+                if (!isInputAvailable()) break;
+                AudioInput input = audioInputs.get(j);
+                if (input.hasRemaining()) {
+                    final int index = row + j;
+                    samples[index] = input.getNext();
+                    volumes[index] = input.getVolume();
+                    active[index] = 1;
+                }
+            }
+        }
 
+        int mixedSize = RustAudioStageBridge.mixBlock(samples, active, volumes, tracks, size, output);
+        if (mixedSize < 0 || mixedSize > size) {
+            mixedSize = mixSnapshots(samples, active, volumes, tracks, size, output);
+        }
+        inputBuffer.put(output, 0, mixedSize);
+    }
+
+    private int mixSnapshots(short[] samples, byte[] active, float[] volumes,
+                             int tracks, int frames, short[] output) {
+        int written = 0;
+        for (int i = 0; i < frames; i++) {
+            int row = i * tracks;
+            if (active[row] == 0) break;
             boolean put = false;
             short result = 0;
+            for (int j = 0; j < tracks; j++) {
+                int index = row + j;
+                if (active[index] != 0) {
+                    short value = (short) (samples[index] * volumes[index]);
+                    result += value / tracks;
+                    put = true;
+                }
+            }
+            if (put) output[written++] = result;
+        }
+        return written;
+    }
 
+    private void mixJava(ShortBuffer inputBuffer) {
+        final int size = inputBuffer.remaining();
+        for (int i = 0; i < size; i++) {
+            if (!isInputAvailable()) break;
+            boolean put = false;
+            short result = 0;
             for (int j = 0; j < audioInputs.size(); j++) {
                 if (!isInputAvailable()) break;
-
                 AudioInput input = audioInputs.get(j);
                 if (input.hasRemaining()) {
                     short value = input.getNext();
-                    //controlling volume
                     value = (short) (value * input.getVolume());
                     result += value / audioInputs.size();
                     put = true;

@@ -134,7 +134,7 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
     private static final Executor loadFrameRunnableQueue = Executors.newFixedThreadPool(4, r -> new Thread(r, "Lottie-" + threadId.getAndIncrement()));
     private static final Executor loadFrameRunnableQueueLimitFps = Executors.newFixedThreadPool(2, r -> new Thread(r, "LottieLow-" + threadId2.getAndIncrement()));
 
-    public static DispatchQueue lottieCacheGenerateQueue;
+    public static volatile DispatchQueue lottieCacheGenerateQueue;
 
     private File file;
     private boolean precache;
@@ -167,6 +167,7 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
 
 
     boolean generatingCache;
+    private boolean retryFrameAfterCache;
 
     private final Runnable uiRunnableGenerateCache = this::uiRunnableGenerateCacheImpl;
 
@@ -198,6 +199,8 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
         if (cacheGenerateTask != null) {
             BitmapsCache.decrementTaskCounter();
             cacheGenerateTask = null;
+            // A paused icon has no animation tick to request its first frame.
+            retryFrameAfterCache = !isRunning && decodeSingleFrame && !singleFrameDecoded;
         }
         generatingCache = false;
         decodeFrameFinishedInternal();
@@ -212,8 +215,16 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
     BitmapsCache bitmapsCache;
     int generateCacheFramePointer;
 
+    // BitmapsCache keeps shared static generator state, so there must be exactly one generator thread
     public static void createCacheGenQueue() {
-        lottieCacheGenerateQueue = new DispatchQueue("cache generator queue");
+        if (lottieCacheGenerateQueue != null) {
+            return;
+        }
+        synchronized (RLottieDrawable.class) {
+            if (lottieCacheGenerateQueue == null) {
+                lottieCacheGenerateQueue = new DispatchQueue("cache generator queue");
+            }
+        }
     }
 
     protected final void checkRunningTasks() {
@@ -241,9 +252,12 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
         }
         waitingForNextTask = true;
         if (!hasParentView()) {
+            retryFrameAfterCache = false;
             stop();
         }
-        if (isRunning) {
+        // Cache completion can arrive before the initial no-frame callback.
+        if (isRunning || (retryFrameAfterCache && loadFrameTask == null)) {
+            retryFrameAfterCache = false;
             scheduleNextGetFrame();
         }
     }
@@ -374,44 +388,41 @@ public class RLottieDrawable extends BitmapDrawable implements Animatable, Bitma
     protected int loadFrameRunnableImpl(Bitmap bitmap, boolean needClearBitmap) {
         applyPendingColorsUpdates();
 
-        final RLottieNative ptrToUse = nativePtr;
-        int result = 0;
-        int framesPerUpdates = shouldLimitFps ? 2 : 1;
         if (precache && bitmapsCache != null) {
-            try {
-                result = bitmapsCache.getFrame(currentFrame / framesPerUpdates, bitmap);
-                if (!bitmapsCache.needGenCache() && allowDrawFramesWhileCacheGenerating && nativePtr != null) {
-                    nativePtr.recycle();
-                    nativePtr = null;
+            if (bitmapsCache.isCreated()) {
+                int framesPerUpdates = shouldLimitFps ? 2 : 1;
+                if (bitmapsCache.getFrame(currentFrame / framesPerUpdates, bitmap) == BitmapsCache.FRAME_RESULT_OK) {
+                    if (nativePtr != null) {
+                        nativePtr.recycle();
+                        nativePtr = null;
+                    }
+                    return LOAD_FRAME_RESULT_OK;
                 }
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-        } else {
-            result = ptrToUse.getFrame(currentFrame, bitmap, needClearBitmap);
-        }
-        if (bitmapsCache != null && bitmapsCache.needGenCache()) {
-            if (!genCacheSend) {
+                // A failed inBitmap decode may already have touched the target.
+                needClearBitmap = true;
+            } else if (!genCacheSend) {
                 genCacheSend = true;
                 AndroidUtilities.runOnUIThread(uiRunnableGenerateCache);
-            }
-            if (allowDrawFramesWhileCacheGenerating) {
-                if (nativePtr == null) {
-                    nativePtr = RLottieNative.createFromFile(
-                        args.file.toString(),
-                        args.json,
-                        null,
-                        args.colorReplacement,
-                        args.fitzModifier,
-                        layerColors
-                    );
+                if (!allowDrawFramesWhileCacheGenerating) {
+                    return LOAD_FRAME_RESULT_ERROR;
                 }
-                result = nativePtr != null ? nativePtr.getFrame(currentFrame, bitmap, needClearBitmap) : -1;
-            } else {
-                result = -1;
+            } else if (generatingCache && !allowDrawFramesWhileCacheGenerating) {
+                return LOAD_FRAME_RESULT_ERROR;
+            }
+            // Use the source after a failed read or a completed generation without a cache.
+            if (nativePtr == null) {
+                nativePtr = RLottieNative.createFromFile(
+                    args.file.toString(),
+                    args.json,
+                    null,
+                    args.colorReplacement,
+                    args.fitzModifier,
+                    layerColors
+                );
             }
         }
-        if (result < 0) {
+        final RLottieNative ptrToUse = nativePtr;
+        if (ptrToUse == null || ptrToUse.getFrame(currentFrame, bitmap, needClearBitmap) < 0) {
             return LOAD_FRAME_RESULT_ERROR;
         }
         return LOAD_FRAME_RESULT_OK;

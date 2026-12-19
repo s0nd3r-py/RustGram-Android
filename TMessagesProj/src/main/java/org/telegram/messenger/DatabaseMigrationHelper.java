@@ -1,12 +1,17 @@
 package org.telegram.messenger;
 
+import android.system.Os;
+import android.system.OsConstants;
+
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.SQLite.SQLiteDatabase;
+import org.telegram.SQLite.SQLiteException;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -1718,8 +1723,58 @@ public class DatabaseMigrationHelper {
             database.executeFast("PRAGMA user_version = 181").stepThis().dispose();
             version = 181;
         }
+        if (version == 181) {
+            executeMigrationStatement(database, "CREATE TABLE IF NOT EXISTS onchain_offer_intents(slug TEXT, amount INTEGER, duration INTEGER, random_id INTEGER, used_at INTEGER, PRIMARY KEY(slug, amount, duration));");
+            executeMigrationStatement(database, "PRAGMA user_version = 182");
+            version = 182;
+        }
+        if (version == 182) {
+            // Only what is quick on any database is created here. Everything that needs a pass over the messages or
+            // media tables is built later, in the background: see MessagesStorage.DEFERRED_INDEXES.
+            executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_pinned_date_idx_dialogs ON dialogs(folder_id, pinned, date);");
+            executeMigrationStatement(database, "PRAGMA user_version = 183");
+            version = 183;
+        }
+        if (version == 183) {
+            executeTimed(database, "CREATE INDEX IF NOT EXISTS stickersets2_short_name ON stickersets2(short_name);");
+            executeMigrationStatement(database, "PRAGMA user_version = 184");
+            version = 184;
+        }
+        if (version == 184) {
+            executeMigrationStatement(database, "CREATE TABLE IF NOT EXISTS news_feed_messages(feed_type INTEGER, pos INTEGER, uid INTEGER, mid INTEGER, date INTEGER, data BLOB, PRIMARY KEY(feed_type, pos));");
+            executeMigrationStatement(database, "CREATE TABLE IF NOT EXISTS news_feed_state(feed_type INTEGER PRIMARY KEY, offset_pos BLOB, read_pos BLOB, updated_at INTEGER);");
+            executeMigrationStatement(database, "PRAGMA user_version = 185");
+            version = 185;
+        }
+        if (version == 185) {
+            executeTimed(database, "CREATE TABLE IF NOT EXISTS dialog_filter_cache(filter_id INTEGER, did INTEGER, date INTEGER, PRIMARY KEY(filter_id, did));");
+            executeTimed(database, "CREATE INDEX IF NOT EXISTS dialog_filter_cache_idx ON dialog_filter_cache(filter_id, date DESC);");
+            executeTimed(database, "CREATE INDEX IF NOT EXISTS folder_users_date_idx_dialogs ON dialogs(folder_id, date DESC) WHERE did > 0;");
+            executeMigrationStatement(database, "PRAGMA user_version = 186");
+            version = 186;
+        }
 
         return version;
+    }
+
+    // The Rust SQLite bridge reports BUSY as a negative step result.
+    // Never advance a new migration version after an unexecuted statement.
+    private static void executeMigrationStatement(SQLiteDatabase database, String sql) throws SQLiteException {
+        SQLitePreparedStatement statement = database.executeFast(sql);
+        try {
+            if (statement.step() < 0) {
+                throw new SQLiteException("database migration statement busy");
+            }
+        } finally {
+            statement.dispose();
+        }
+    }
+
+    // Runs one migration statement and logs how long it took, to see on testers' devices where the time goes.
+    private static void executeTimed(SQLiteDatabase database, String sql) throws Exception {
+        final long start = System.currentTimeMillis();
+        executeMigrationStatement(database, sql);
+        FileLog.d("db migration: " + (System.currentTimeMillis() - start) + "ms " + sql);
     }
 
     private static boolean hasColumn(SQLiteDatabase database, String table, String column) throws Exception {
@@ -1746,46 +1801,54 @@ public class DatabaseMigrationHelper {
 
 
     public static boolean recoverDatabase(File oldDatabaseFile, File oldDatabaseWall, File oldDatabaseShm, int currentAccount) {
-        File filesDir = ApplicationLoader.getFilesDirFixed();
-        filesDir = new File(filesDir, "recover_database_" + currentAccount + "/");
-        filesDir.mkdirs();
-
-        File cacheFile = new File(filesDir, "cache4.db");
-        File walCacheFile = new File(filesDir, "cache4.db-wal");
-        File shmCacheFile = new File(filesDir, "cache4.db-shm");
-        try {
-            cacheFile.delete();
-            walCacheFile.delete();
-            shmCacheFile.delete();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
+        // The caller must close its connection before copying or replacing files.
+        File cacheFile = new File(oldDatabaseFile.getPath() + ".recover");
         SQLiteDatabase newDatabase = null;
-        long time = 0;
+        SQLiteCursor cursor = null;
+        SQLitePreparedStatement state5 = null;
+        SQLitePreparedStatement state6 = null;
+        long time = System.currentTimeMillis();
         ArrayList<Long> encryptedDialogs = new ArrayList<>();
         ArrayList<Long> dialogs = new ArrayList<>();
-        boolean recovered = true;
         FileLog.d("start recover database");
 
         try {
-            time = System.currentTimeMillis();
-
+            if (!restoreDatabaseBackup(oldDatabaseFile) || !oldDatabaseFile.isFile()) {
+                return false;
+            }
+            for (String suffix : RECOVERY_SUFFIXES) {
+                removeRecoveryFile(new File(cacheFile.getPath() + suffix));
+            }
             newDatabase = new SQLiteDatabase(cacheFile.getPath());
-            newDatabase.executeFast("PRAGMA secure_delete = ON").stepThis().dispose();
-            newDatabase.executeFast("PRAGMA temp_store = MEMORY").stepThis().dispose();
-            newDatabase.executeFast("PRAGMA journal_mode = WAL").stepThis().dispose();
-            newDatabase.executeFast("PRAGMA journal_size_limit = 10485760").stepThis().dispose();
+            executeRecoverySql(newDatabase, "PRAGMA secure_delete = ON");
+            executeRecoverySql(newDatabase, "PRAGMA temp_store = MEMORY");
+            executeRecoverySql(newDatabase, "PRAGMA journal_mode = WAL");
+            executeRecoverySql(newDatabase, "PRAGMA synchronous = FULL");
 
             MessagesStorage.createTables(newDatabase);
-            newDatabase.executeFast("ATTACH DATABASE \"" + oldDatabaseFile.getAbsolutePath() + "\" AS old;").stepThis().dispose();
+            SQLitePreparedStatement attach = newDatabase.executeFast("ATTACH DATABASE ? AS old");
+            try {
+                attach.bindString(1, oldDatabaseFile.getAbsolutePath());
+                if (attach.step() == -1) {
+                    throw new IOException("recovery source attach busy");
+                }
+            } finally {
+                attach.dispose();
+            }
 
             int version = newDatabase.executeInt("PRAGMA old.user_version");
             if (version != MessagesStorage.LAST_DB_VERSION) {
-                FileLog.e("can't restore database from version " + version);
-                return false;
+                throw new IOException("can't restore database from version " + version);
             }
+            // createTables seeds params(id=1). IGNORE would silently keep its
+            // zero cursors and null DH prime instead of the original account state.
+            // A missing original row is not permission to install those defaults.
+            if (newDatabase.executeInt("SELECT COUNT(*) FROM old.params WHERE id = 1") != 1) {
+                throw new IOException("recovery source has no sync/DH params");
+            }
+            executeRecoverySql(newDatabase, "REPLACE INTO params SELECT * FROM old.params");
             HashSet<String> excludeTables = new HashSet<>();
+            excludeTables.add("params");
             excludeTables.add("messages_v2");
             excludeTables.add("messages_holes");
             excludeTables.add("scheduled_messages_v2");
@@ -1809,10 +1872,18 @@ public class DatabaseMigrationHelper {
                 if (excludeTables.contains(tableName)) {
                     continue;
                 }
-                newDatabase.executeFast(String.format(Locale.US, "INSERT OR IGNORE INTO %s SELECT * FROM old.%s;", tableName, tableName)).stepThis().dispose();
+                executeRecoverySql(newDatabase, String.format(Locale.US, "INSERT OR IGNORE INTO %s SELECT * FROM old.%s;", tableName, tableName));
             }
 
-            SQLiteCursor cursor = newDatabase.queryFinalized("SELECT did FROM old.dialogs");
+            // Local work is independent of dialog existence and last-message anchors.
+            // Keep serialized payloads and the whole-table random/task/attachment joins.
+            executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO messages_v2 SELECT * FROM old.messages_v2 WHERE mid < 0 OR send_state IN (1, 2, 3)");
+            executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO scheduled_messages_v2 SELECT * FROM old.scheduled_messages_v2 WHERE mid < 0 OR send_state IN (1, 2, 3)");
+            executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO messages_topics SELECT * FROM old.messages_topics WHERE mid < 0 OR send_state IN (1, 2, 3)");
+            executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO topics SELECT * FROM old.topics AS t WHERE EXISTS (SELECT 1 FROM messages_topics AS m WHERE m.uid = t.did AND m.topic_id = t.topic_id)");
+            executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO media_topics SELECT * FROM old.media_topics AS t WHERE EXISTS (SELECT 1 FROM messages_topics AS m WHERE m.uid = t.uid AND m.mid = t.mid AND m.topic_id = t.topic_id)");
+
+            cursor = newDatabase.queryFinalized("SELECT did FROM old.dialogs");
 
             while (cursor.next()) {
                 long did = cursor.longValue(0);
@@ -1823,18 +1894,19 @@ public class DatabaseMigrationHelper {
                 }
             }
             cursor.dispose();
+            cursor = null;
 
             //restore only secret chats
             for (int i = 0; i < encryptedDialogs.size(); i++) {
                 long dialogId = encryptedDialogs.get(i);
-                newDatabase.executeFast(String.format(Locale.US, "INSERT OR IGNORE INTO messages_v2 SELECT * FROM old.messages_v2 WHERE uid = %d;", dialogId)).stepThis().dispose();
-                newDatabase.executeFast(String.format(Locale.US, "INSERT OR IGNORE INTO messages_holes SELECT * FROM old.messages_holes WHERE uid = %d;", dialogId)).stepThis().dispose();
-                newDatabase.executeFast(String.format(Locale.US, "INSERT OR IGNORE INTO media_holes_v2 SELECT * FROM old.media_holes_v2 WHERE uid = %d;", dialogId)).stepThis().dispose();
-                newDatabase.executeFast(String.format(Locale.US, "INSERT OR IGNORE INTO media_v4 SELECT * FROM old.media_v4 WHERE uid = %d;", dialogId)).stepThis().dispose();
+                executeRecoverySql(newDatabase, String.format(Locale.US, "INSERT OR IGNORE INTO messages_v2 SELECT * FROM old.messages_v2 WHERE uid = %d;", dialogId));
+                executeRecoverySql(newDatabase, String.format(Locale.US, "INSERT OR IGNORE INTO messages_holes SELECT * FROM old.messages_holes WHERE uid = %d;", dialogId));
+                executeRecoverySql(newDatabase, String.format(Locale.US, "INSERT OR IGNORE INTO media_holes_v2 SELECT * FROM old.media_holes_v2 WHERE uid = %d;", dialogId));
+                executeRecoverySql(newDatabase, String.format(Locale.US, "INSERT OR IGNORE INTO media_v4 SELECT * FROM old.media_v4 WHERE uid = %d;", dialogId));
             }
 
-            SQLitePreparedStatement state5 = newDatabase.executeFast("REPLACE INTO messages_holes VALUES(?, ?, ?)");
-            SQLitePreparedStatement state6 = newDatabase.executeFast("REPLACE INTO media_holes_v2 VALUES(?, ?, ?, ?)");
+            state5 = newDatabase.executeFast("REPLACE INTO messages_holes VALUES(?, ?, ?)");
+            state6 = newDatabase.executeFast("REPLACE INTO media_holes_v2 VALUES(?, ?, ?, ?)");
 
             for (int a = 0; a < dialogs.size(); a++) {
                 Long did = dialogs.get(a);
@@ -1844,7 +1916,7 @@ public class DatabaseMigrationHelper {
                 if (cursor.next()) {
                     long last_mid_i = cursor.longValue(0);
                     long last_mid = cursor.longValue(1);
-                    newDatabase.executeFast("INSERT OR IGNORE INTO messages_v2 SELECT * FROM old.messages_v2 WHERE uid = " + did + " AND mid IN (" + last_mid_i + "," + last_mid + ")").stepThis().dispose();
+                    executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO messages_v2 SELECT * FROM old.messages_v2 WHERE uid = " + did + " AND mid IN (" + last_mid_i + "," + last_mid + ")");
 
                     MessagesStorage.createFirstHoles(did, state5, state6, (int) last_mid, 0);
 
@@ -1854,35 +1926,238 @@ public class DatabaseMigrationHelper {
             }
 
             state5.dispose();
+            state5 = null;
             state6.dispose();
+            state6 = null;
 
-            newDatabase.executeFast("DETACH DATABASE old;").stepThis().dispose();
-            newDatabase.close();
+            executeRecoverySql(newDatabase, "INSERT OR IGNORE INTO media_v4 SELECT * FROM old.media_v4 AS t WHERE EXISTS (SELECT 1 FROM messages_v2 AS m WHERE m.uid = t.uid AND m.mid = t.mid)");
+            executeRecoverySql(newDatabase, "DETACH DATABASE old");
+            checkpointRecoveryDatabase(newDatabase);
+            closeRecoveryDatabase(newDatabase);
+            newDatabase = null;
+            installRecoveredDatabase(oldDatabaseFile);
+            FileLog.d("database recovered time " + (System.currentTimeMillis() - time));
+            // The storage owner retires the backup only after the installed DB reopens.
+            return true;
         } catch (Exception e) {
             FileLog.e(e);
-            recovered = false;
-        }
-        if (!recovered) {
             return false;
+        } finally {
+            if (cursor != null) {
+                cursor.dispose();
+            }
+            if (state5 != null) {
+                state5.dispose();
+            }
+            if (state6 != null) {
+                state6.dispose();
+            }
+            if (newDatabase != null) {
+                newDatabase.close();
+            }
         }
+    }
+
+    private static final String[] RECOVERY_SUFFIXES = {"", "-wal", "-shm"};
+
+    private static void executeRecoverySql(SQLiteDatabase database, String sql) throws Exception {
+        SQLitePreparedStatement statement = database.executeFast(sql);
         try {
-            oldDatabaseFile.delete();
-            oldDatabaseWall.delete();
-            oldDatabaseShm.delete();
+            if (statement.step() == -1) {
+                throw new IOException("recovery statement busy");
+            }
+        } finally {
+            statement.dispose();
+        }
+    }
 
-            AndroidUtilities.copyFile(cacheFile, oldDatabaseFile);
-            AndroidUtilities.copyFile(walCacheFile, oldDatabaseWall);
-            AndroidUtilities.copyFile(shmCacheFile, oldDatabaseShm);
+    private static void closeRecoveryDatabase(SQLiteDatabase database) throws IOException {
+        database.close();
+        if (database.getSQLiteHandle() != 0) {
+            throw new IOException("recovery database still open");
+        }
+    }
 
-            cacheFile.delete();
-            walCacheFile.delete();
-            shmCacheFile.delete();
-        } catch (IOException e) {
-            e.printStackTrace();
+    private static void checkpointRecoveryDatabase(SQLiteDatabase database) throws Exception {
+        SQLiteCursor cursor = database.queryFinalized("PRAGMA wal_checkpoint(TRUNCATE)");
+        try {
+            if (!cursor.next() || cursor.intValue(0) != 0 || cursor.intValue(1) != cursor.intValue(2)) {
+                throw new IOException("recovery checkpoint incomplete or busy");
+            }
+        } finally {
+            cursor.dispose();
+        }
+        cursor = database.queryFinalized("PRAGMA journal_mode = DELETE");
+        try {
+            if (!cursor.next() || !"delete".equalsIgnoreCase(cursor.stringValue(0))) {
+                throw new IOException("recovery database is not a single-file snapshot");
+            }
+        } finally {
+            cursor.dispose();
+        }
+    }
+
+    public static void validateRecoveredDatabase(SQLiteDatabase database) throws Exception {
+        if (database.executeInt("PRAGMA user_version") != MessagesStorage.LAST_DB_VERSION) {
+            throw new IOException("unexpected recovered database version");
+        }
+        SQLiteCursor cursor = database.queryFinalized("PRAGMA quick_check");
+        try {
+            if (!cursor.next() || !"ok".equals(cursor.stringValue(0)) || cursor.next()) {
+                throw new IOException("recovered database integrity check failed");
+            }
+        } finally {
+            cursor.dispose();
+        }
+        for (String table : MessagesStorage.DATABASE_TABLES) {
+            cursor = database.queryFinalized("SELECT * FROM " + table + " LIMIT 0");
+            try {
+                cursor.next();
+            } finally {
+                cursor.dispose();
+            }
+        }
+        if (database.executeInt("SELECT COUNT(*) FROM params WHERE id = 1") != 1) {
+            throw new IOException("recovered database has no sync state");
+        }
+    }
+
+    private static void syncRecoveryPath(File file, boolean directory) throws Exception {
+        FileDescriptor descriptor = Os.open(file.getAbsolutePath(), OsConstants.O_RDONLY, 0);
+        try {
+            // O_DIRECTORY is not part of the public Android SDK. Validate the
+            // opened descriptor so a replaced path cannot pass a pre-open check.
+            if (directory && !OsConstants.S_ISDIR(Os.fstat(descriptor).st_mode)) {
+                throw new IOException("recovery sync path is not a directory");
+            }
+            Os.fsync(descriptor);
+        } finally {
+            Os.close(descriptor);
+        }
+    }
+
+    private static void removeRecoveryFile(File file) throws Exception {
+        if (file.exists()) {
+            Os.remove(file.getAbsolutePath());
+        }
+    }
+
+    private static void removeRecoveryDirectory(File directory, String databaseName) throws Exception {
+        if (directory.exists()) {
+            for (String suffix : RECOVERY_SUFFIXES) {
+                removeRecoveryFile(new File(directory, databaseName + suffix));
+            }
+            removeRecoveryFile(directory);
+        }
+    }
+
+    private static void copyRecoveryFile(File from, File to) throws Exception {
+        long length = from.length();
+        if (!from.isFile() || !AndroidUtilities.copyFile(from, to) || !to.isFile() || to.length() != length || from.length() != length) {
+            throw new IOException("incomplete recovery copy: " + from.getName());
+        }
+        syncRecoveryPath(to, false);
+    }
+
+    private static void installRecoveredDatabase(File databaseFile) throws Exception {
+        File stage = new File(databaseFile.getPath() + ".recover");
+        if (!stage.isFile() || stage.length() == 0 || !databaseFile.isFile()) {
+            throw new IOException("missing recovery source or candidate");
+        }
+        SQLiteDatabase candidate = new SQLiteDatabase(stage.getPath());
+        try {
+            validateRecoveredDatabase(candidate);
+            checkpointRecoveryDatabase(candidate);
+        } finally {
+            closeRecoveryDatabase(candidate);
+        }
+        syncRecoveryPath(stage, false);
+
+        File backup = new File(databaseFile.getPath() + ".recovery-backup");
+        File pending = new File(databaseFile.getPath() + ".recovery-backup.tmp");
+        if (backup.exists()) {
+            throw new IOException("unresolved database recovery backup");
+        }
+        removeRecoveryDirectory(pending, databaseFile.getName());
+        if (!pending.mkdir()) {
+            throw new IOException("cannot prepare database recovery backup");
+        }
+        // Copy a closed generation without changing any original file. Publishing
+        // the synced directory marks the entire DB/WAL/SHM snapshot as available.
+        for (String suffix : RECOVERY_SUFFIXES) {
+            File source = new File(databaseFile.getPath() + suffix);
+            if (source.exists()) {
+                copyRecoveryFile(source, new File(pending, databaseFile.getName() + suffix));
+            }
+        }
+        syncRecoveryPath(pending, true);
+        Os.rename(pending.getAbsolutePath(), backup.getAbsolutePath());
+        syncRecoveryPath(databaseFile.getAbsoluteFile().getParentFile(), true);
+
+        removeRecoveryFile(new File(databaseFile.getPath() + "-wal"));
+        removeRecoveryFile(new File(databaseFile.getPath() + "-shm"));
+        Os.rename(stage.getAbsolutePath(), databaseFile.getAbsolutePath());
+        syncRecoveryPath(databaseFile.getAbsoluteFile().getParentFile(), true);
+    }
+
+    // Call before opening SQLite, including before deciding whether to create tables.
+    // The backup stays immutable until every restored file is durable, so a second
+    // interruption or a short copy simply retries from the same complete snapshot.
+    public static boolean restoreDatabaseBackup(File databaseFile) {
+        File backup = new File(databaseFile.getPath() + ".recovery-backup");
+        try {
+            if (!backup.exists()) {
+                return databaseFile.exists() || (!new File(databaseFile.getPath() + ".recover").exists()
+                        && !new File(databaseFile.getPath() + ".recovery-backup.tmp").exists()
+                        && !new File(databaseFile.getPath() + ".recovery-backup.done").exists());
+            }
+            File original = new File(backup, databaseFile.getName());
+            if (!original.isFile() || original.length() == 0) {
+                throw new IOException("incomplete database recovery backup");
+            }
+            for (String suffix : RECOVERY_SUFFIXES) {
+                File source = new File(backup, databaseFile.getName() + suffix);
+                File target = new File(databaseFile.getPath() + ".recovery-restore" + suffix);
+                removeRecoveryFile(target);
+                if (source.exists()) {
+                    copyRecoveryFile(source, target);
+                }
+            }
+            removeRecoveryFile(new File(databaseFile.getPath() + "-wal"));
+            removeRecoveryFile(new File(databaseFile.getPath() + "-shm"));
+            // SQLite is closed throughout restoration. Publish main last and do
+            // not allow startup to open a partially restored generation.
+            for (String suffix : new String[]{"-wal", "-shm", ""}) {
+                File source = new File(databaseFile.getPath() + ".recovery-restore" + suffix);
+                if (source.exists()) {
+                    Os.rename(source.getAbsolutePath(), databaseFile.getAbsolutePath() + suffix);
+                }
+            }
+            syncRecoveryPath(databaseFile.getAbsoluteFile().getParentFile(), true);
+            completeDatabaseRecovery(databaseFile);
+            return true;
+        } catch (Exception e) {
+            FileLog.e(e);
             return false;
         }
+    }
 
-        FileLog.d("database recovered time " + (System.currentTimeMillis() - time));
-        return true;
+    public static void completeDatabaseRecovery(File databaseFile) throws Exception {
+        File backup = new File(databaseFile.getPath() + ".recovery-backup");
+        if (!backup.exists()) {
+            return;
+        }
+        File retired = new File(databaseFile.getPath() + ".recovery-backup.done");
+        removeRecoveryDirectory(retired, databaseFile.getName());
+        Os.rename(backup.getAbsolutePath(), retired.getAbsolutePath());
+        syncRecoveryPath(databaseFile.getAbsoluteFile().getParentFile(), true);
+        // After the marker retirement is durable, cleanup cannot affect startup's
+        // choice of generation. An interrupted cleanup may leave expendable files.
+        try {
+            removeRecoveryDirectory(retired, databaseFile.getName());
+            syncRecoveryPath(databaseFile.getAbsoluteFile().getParentFile(), true);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 }

@@ -129,7 +129,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustEventDispatcher_nativeVa
 
 #[no_mangle]
 pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustEventDispatcher_nativeSortDialogsBuffer(
-    env: JNIEnv<'_>,
+    mut env: JNIEnv<'_>,
     _cls: JClass<'_>,
     buffer: JByteBuffer<'_>,
     count: jint,
@@ -138,10 +138,7 @@ pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustEventDispatcher_nativeSo
     if buffer.is_null() || count <= 0 {
         return JNI_TRUE;
     }
-    let Ok(ptr) = env.get_direct_buffer_address(&buffer) else {
-        return JNI_FALSE;
-    };
-    let Ok(cap) = env.get_direct_buffer_capacity(&buffer) else {
+    let Some((ptr, cap)) = crate::jni_buffers::writable_direct_buffer(&mut env, &buffer, 1) else {
         return JNI_FALSE;
     };
     let slice = unsafe { std::slice::from_raw_parts_mut(ptr, cap) };

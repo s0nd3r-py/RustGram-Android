@@ -14,10 +14,15 @@ import org.telegram.messenger.ApplicationLoader;
 
 public class SQLiteDatabase {
 
-	private final long sqliteHandle;
+	// Database, statements and cursors are used on the same serialized storage queue.
+	// Raw handles returned by the accessors do not extend their native lifetime.
+	private long sqliteHandle;
 
 	private boolean isOpen;
     private boolean inTransaction;
+    // A known failure forbids implicit commits by close() or a later BEGIN.
+    // An explicit commit remains available for deliberate recovery/retry.
+    private boolean transactionFailed;
 
 	public long getSQLiteHandle() {
 		return sqliteHandle;
@@ -35,6 +40,7 @@ public class SQLiteDatabase {
 	}
 
     public SQLitePreparedStatement executeFast(String sql) throws SQLiteException {
+        checkOpened();
         return new SQLitePreparedStatement(this, sql);
     }
 
@@ -73,14 +79,19 @@ public class SQLiteDatabase {
 	public void close() {
 		if (isOpen) {
 			try {
-                commitTransaction();
+                if (transactionFailed) {
+                    rollbackTransaction();
+                } else {
+                    commitTransaction();
+                }
 				closedb(sqliteHandle);
+				sqliteHandle = 0;
+				isOpen = false;
 			} catch (SQLiteException e) {
 				if (BuildVars.LOGS_ENABLED) {
 					FileLog.e(e.getMessage(), e);
 				}
 			}
-			isOpen = false;
 		}
 	}
 
@@ -90,33 +101,91 @@ public class SQLiteDatabase {
 		}
 	}
 
+	void checkOpenedUnchecked() {
+		try {
+			checkOpened();
+		} catch (SQLiteException e) {
+			throw new IllegalStateException(e.getMessage(), e);
+		}
+	}
+
 	public void finalize() throws Throwable {
         super.finalize();
 		close();
 	}
 
     public void beginTransaction() throws SQLiteException {
+        checkOpened();
         if (inTransaction) {
+			if (transactionFailed) {
+				throw new SQLiteException("Transaction failed; rollback or explicit commit required");
+			}
 			if (BuildVars.DEBUG_PRIVATE_VERSION) {
 				throw new SQLiteException("database already in transaction");
 			} else {
 				commitTransaction();
 			}
         }
-        inTransaction = true;
         beginTransaction(sqliteHandle);
+        inTransaction = true;
+        transactionFailed = false;
     }
 
+    // JNI can propagate SQLiteException at runtime without changing this existing
+    // source-compatible signature. Callers must treat only a normal return as commit.
     public void commitTransaction() {
+        checkOpenedUnchecked();
         if (!inTransaction) {
             return;
         }
-        inTransaction = false;
-        commitTransaction(sqliteHandle);
+        try {
+            commitTransaction(sqliteHandle);
+            inTransaction = false;
+            transactionFailed = false;
+        } finally {
+            if (inTransaction) {
+                onTransactionError();
+            }
+        }
+    }
+
+    // Like commitTransaction(), native failures propagate as SQLiteException.
+    // Failure retains ownership while SQLite still has an active transaction.
+    public void rollbackTransaction() {
+        checkOpenedUnchecked();
+        if (!inTransaction) {
+            return;
+        }
+        try {
+            rollbackTransaction(sqliteHandle);
+            inTransaction = false;
+            transactionFailed = false;
+        } finally {
+            if (inTransaction) {
+                onTransactionError();
+            }
+        }
+    }
+
+    public boolean isInTransaction() {
+        checkOpenedUnchecked();
+        return inTransaction;
+    }
+
+    void onTransactionError() {
+        if (inTransaction) {
+            // Some statement/I/O errors cause SQLite to roll back automatically.
+            // Preserve ownership after BUSY/AUTH, but do not invent a transaction
+            // after SQLite has already ended it.
+            inTransaction = isTransactionActive(sqliteHandle);
+            transactionFailed = inTransaction;
+        }
     }
 
 	native long opendb(String fileName, String tempDir) throws SQLiteException;
 	native void closedb(long sqliteHandle) throws SQLiteException;
     native void beginTransaction(long sqliteHandle);
     native void commitTransaction(long sqliteHandle);
+    native void rollbackTransaction(long sqliteHandle);
+    native boolean isTransactionActive(long sqliteHandle);
 }

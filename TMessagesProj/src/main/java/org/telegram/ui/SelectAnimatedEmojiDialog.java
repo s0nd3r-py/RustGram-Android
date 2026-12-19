@@ -408,7 +408,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         }
     }
 
-    private final int currentAccount = UserConfig.selectedAccount;
+    private final int currentAccount;
     private int type;
 
     public FrameLayout contentView;
@@ -492,7 +492,12 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     }
 
     public SelectAnimatedEmojiDialog(BaseFragment baseFragment, Context context, boolean includeEmpty, Integer emojiX, int type, boolean shouldDrawBackground, Theme.ResourcesProvider resourcesProvider, int topPaddingDp, int accentColor) {
+        this(baseFragment, context, includeEmpty, emojiX, type, shouldDrawBackground, resourcesProvider, topPaddingDp, accentColor, UserConfig.selectedAccount);
+    }
+
+    public SelectAnimatedEmojiDialog(BaseFragment baseFragment, Context context, boolean includeEmpty, Integer emojiX, int type, boolean shouldDrawBackground, Theme.ResourcesProvider resourcesProvider, int topPaddingDp, int accentColor, int account) {
         super(context);
+        this.currentAccount = account;
         this.resourcesProvider = resourcesProvider;
         this.type = type;
         this.includeEmpty = includeEmpty;
@@ -1400,9 +1405,9 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                 drawableToBounds = new Rect();
             }
             final float xmagic = (scale > 1f && scale < 1.5f ? 2 : 0);
-            final float ymagic = -(scale > 1.5f ? (bounds.height() * .81f + 1) : 0);
+            final float pivotY = scrimDrawableParent == null ? 0 : scrimDrawableParent.getPivotY();
             final float cx = emojiX + xmagic;
-            final float cy = bounds.centerY() * (scale - 1) + ymagic + (!isBottom() ? dp(topMarginDp) : getMeasuredHeight() - dp(topMarginDp) / 2f) + getScrimDrawableTranslationY();
+            final float cy = (bounds.centerY() - pivotY) * (scale - 1) +(!isBottom() ? dp(topMarginDp) : getMeasuredHeight() - dp(topMarginDp) / 2f) + getScrimDrawableTranslationY();
             final float sw = bounds.width() * scale / 2f;
             final float sh = bounds.height() * scale / 2f;
             drawableToBounds.set((int) (cx - sw), (int) (cy - sh), (int) (cx + sw), (int) (cy + sh));
@@ -1955,7 +1960,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                 } else {
                     final Utilities.Callback<Runnable> searchCategories = next -> {
                         if (queryFullyConsistsOfEmojis) {
-                            StickerCategoriesListView.search.fetch(UserConfig.selectedAccount, query, list -> {
+                            StickerCategoriesListView.search.fetch(currentAccount, query, list -> {
                                 if (list != null) {
                                     documentIds.addAll(list.document_id);
                                 }
@@ -2335,22 +2340,13 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                         imageView.premiumLockIconView.setVisibility(View.GONE);
                         imageView.premiumLockIconView.setImageReceiver(null);
                     }
-                    if (reaction == null && currentReaction.isEffect) {
-                        imageView.setDrawable(Emoji.getEmojiDrawable(currentReaction.emojicon));
-                    }
                 } else {
                     imageView.isDefaultReaction = false;
                     imageView.span = new AnimatedEmojiSpan(currentReaction.documentId, null);
                     imageView.document = null;
                     imageView.imageReceiver.clearImage();
                     imageView.preloadEffectImageReceiver.clearImage();
-                    AnimatedEmojiDrawable drawable = emojiSearchGridView.animatedEmojiDrawables.get(imageView.span.getDocumentId());
-
-                    if (drawable == null) {
-                        drawable = AnimatedEmojiDrawable.make(currentAccount, getCacheType(), imageView.span.getDocumentId());
-                        emojiSearchGridView.animatedEmojiDrawables.put(imageView.span.getDocumentId(), drawable);
-                    }
-                    imageView.setDrawable(drawable);
+                    imageView.setDrawable(reactionDrawable(emojiSearchGridView, currentReaction));
                 }
 
                 if (!UserConfig.getInstance(currentAccount).isPremium() && type == TYPE_EFFECTS && currentReaction.isEffect && currentReaction.premium) {
@@ -2732,18 +2728,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                     imageView.document = null;
                     imageView.imageReceiver.clearImage();
                     imageView.preloadEffectImageReceiver.clearImage();
-                    Drawable drawable = emojiGridView.animatedEmojiDrawables.get(imageView.span.getDocumentId());
-
-                    if (drawable == null) {
-                        int cacheType = getCacheType();
-                        if (cacheType == AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW && currentReaction.sticker) {
-                            cacheType = AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_LARGE_50;
-                        }
-
-                        drawable = AnimatedEmojiDrawable.make(currentAccount, cacheType, imageView.span.getDocumentId());
-                        emojiGridView.animatedEmojiDrawables.put(imageView.span.getDocumentId(), (AnimatedEmojiDrawable) drawable);
-                    }
-                    imageView.setDrawable(drawable);
+                    imageView.setDrawable(reactionDrawable(emojiGridView, currentReaction));
                 }
 
                 if (!UserConfig.getInstance(currentAccount).isPremium() && type == TYPE_EFFECTS && currentReaction.isEffect && currentReaction.premium) {
@@ -3667,7 +3652,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         MediaDataController.getInstance(account).checkStickers(MediaDataController.TYPE_EMOJIPACKS);
         if (type == TYPE_EFFECTS) {
             MessagesController.getInstance(currentAccount).getAvailableEffects();
-        } else if (type == TYPE_REACTIONS || type == TYPE_TAGS || type == TYPE_SET_DEFAULT_REACTION || type == TYPE_CHAT_REACTIONS || type == TYPE_STICKER_SET_EMOJI) {
+        } else if (type == TYPE_REACTIONS || type == TYPE_EXPANDABLE_REACTIONS || type == TYPE_TAGS || type == TYPE_SET_DEFAULT_REACTION || type == TYPE_CHAT_REACTIONS || type == TYPE_STICKER_SET_EMOJI) {
             MediaDataController.getInstance(account).checkReactions();
         } else if (type == TYPE_EMOJI_STATUS_CHANNEL || type == TYPE_EMOJI_STATUS_CHANNEL_TOP) {
             if (MessagesController.getInstance(account).getMainSettings().getBoolean("resetemojipacks", true)) {
@@ -4326,6 +4311,23 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
             int spanCount = items * 5;
             layoutManager.setSpanCount(spanCount);
         }
+    }
+
+    private AnimatedEmojiDrawable reactionDrawable(EmojiListView grid, ReactionsLayoutInBubble.VisibleReaction reaction) {
+        AnimatedEmojiDrawable drawable = grid.animatedEmojiDrawables.get(reaction.documentId);
+        if (drawable == null) {
+            int cacheType = getCacheType();
+            if (cacheType == AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW && reaction.sticker) {
+                cacheType = AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_LARGE_50;
+            }
+            TLRPC.Document sticker = reaction.isEffect
+                    ? MessagesController.getInstance(currentAccount).getEffectDocument(reaction.documentId) : null;
+            // Keep effect-specific thumbnails local to the picker and out of the shared emoji cache.
+            drawable = sticker == null ? AnimatedEmojiDrawable.make(currentAccount, cacheType, reaction.documentId)
+                    : new AnimatedEmojiDrawable(cacheType, currentAccount, sticker, reaction.emojicon);
+            grid.animatedEmojiDrawables.put(reaction.documentId, drawable);
+        }
+        return drawable;
     }
 
     private int getCacheType() {
@@ -5704,6 +5706,15 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     public void setRecentReactions(List<ReactionsLayoutInBubble.VisibleReaction> reactions) {
         recentReactionsToSet = reactions;
         updateRows(false, true);
+    }
+
+    public void refreshReactionMetadata(List<ReactionsLayoutInBubble.VisibleReaction> reactions) {
+        recentReactionsToSet = reactions;
+        // Row hashes identify emoji, so a metadata-only change needs a full bind.
+        updateRows(false, false, false);
+        if (emojiSearchGridView.getVisibility() == VISIBLE) {
+            searchAdapter.notifyDataSetChanged();
+        }
     }
 
     public void resetBackgroundBitmaps() {

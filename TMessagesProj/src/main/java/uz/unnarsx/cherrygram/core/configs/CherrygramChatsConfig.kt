@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.configs
@@ -15,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.SharedConfig
@@ -32,10 +38,19 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     private val sharedPreferences: SharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE)
 
     /** Appearance start */
-    var centerChatTitle by sharedPreferences.boolean("AP_CenterChatTitle_v2", true)
+    private var savedCenterChatTitle by sharedPreferences.boolean("AP_CenterChatTitle_v2", true)
+    var centerChatTitle: Boolean
+        get() = !InterfaceStyle.isModern() && savedCenterChatTitle
+        set(value) { savedCenterChatTitle = value }
     var centerChatTitle_AdaptiveWidth by sharedPreferences.boolean("AP_CenterChatTitle_AdaptiveWidth_v2", true)
-    var unreadBadgeOnBackButton by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton", centerChatTitle)
-    var unreadBadgeOnBackButton_iOS by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton_iOS", centerChatTitle)
+    private var savedUnreadBadge by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton", savedCenterChatTitle)
+    var unreadBadgeOnBackButton: Boolean
+        get() = !InterfaceStyle.isModern() && savedUnreadBadge
+        set(value) { savedUnreadBadge = value }
+    private var savedIosUnreadBadge by sharedPreferences.boolean("CP_UnreadBadgeOnBackButton_iOS", savedCenterChatTitle)
+    var unreadBadgeOnBackButton_iOS: Boolean
+        get() = !InterfaceStyle.isModern() && savedIosUnreadBadge
+        set(value) { savedIosUnreadBadge = value }
 
     /** Chat shortcuts start */
     var shortcut_JumpToBegin by sharedPreferences.boolean("CP_Shortcut_JumpToBegin", true)
@@ -56,9 +71,13 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     var customWallpapers by sharedPreferences.boolean("CP_CustomWallpapers", true)
     var drawSnowInChat by sharedPreferences.boolean("AP_DrawSnowInChat_v2", true)
     var discussInsteadOfMute by sharedPreferences.boolean("CP_DiscussInsteadOfMute", true)
-    var iOSMessageInputField by sharedPreferences.boolean("CP_iOSMessageInputField", true)
+    private var savedIosInputField by sharedPreferences.boolean("CP_iOSMessageInputField", true)
+    var iOSMessageInputField: Boolean
+        get() = !InterfaceStyle.isModern() && savedIosInputField
+        set(value) { savedIosInputField = value }
     var hideSendAsChannel by sharedPreferences.boolean("CP_HideSendAsChannel", false)
     var hideMuteUnmuteButton by sharedPreferences.boolean("CP_HideMuteUnmuteButton", false)
+    var oldChannelBottomBar by sharedPreferences.boolean("CP_OldChannelBottomBar", true)
     var slider_RecentEmojisAmplifier by sharedPreferences.int("CP_Slider_RecentEmojisAmplifier", 45)
     var slider_RecentStickersAmplifier by sharedPreferences.int("CP_Slider_RecentStickersAmplifier", 20)
     /** Appearance finish */
@@ -80,6 +99,7 @@ object CherrygramChatsConfig: CoroutineScope by CoroutineScope(
     var voiceMessagesAutoPlay by sharedPreferences.boolean("CP_VoiceMessagesAutoPlay", true)
     var playVideoOnVolume by sharedPreferences.boolean("CP_PlayVideo", false)
     var autoPauseVideo by sharedPreferences.boolean("CP_AutoPauseVideo", false)
+    var maxVideoQuality by sharedPreferences.boolean("CP_MaxVideoQuality", false)
     var videoSeekDuration by sharedPreferences.int("CP_VideoSeekDuration", 10)
     /** Media finish */
 
