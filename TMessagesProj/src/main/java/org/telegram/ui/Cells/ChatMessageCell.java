@@ -18157,7 +18157,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     float shiftY = getStarsPriceTopPadding() + suggestionOfferTopPadding + getTopicSeparatorTopPadding();
                     float topPad = dp(2.0f);
                     float bottomPad = dp(2.0f);
-                    if (currentBackgroundDrawable instanceof Theme.MessageDrawable) {
+                    if (currentBackgroundDrawable != null) {
                         android.graphics.Rect dPad = AndroidUtilities.rectTmp2;
                         if (currentBackgroundDrawable.getPadding(dPad)) {
                             topPad = Math.max(0f, dPad.top * 0.25f);

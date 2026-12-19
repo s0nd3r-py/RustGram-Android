@@ -8806,7 +8806,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         } else if (currentConnectionState == ConnectionsManager.ConnectionStateUpdating) {
             title = "Updating";
             titleId = R.string.Updating;
-        } else if (currentConnectionState == ConnectionsManager.ConnectionStateConnectingToProxy && !CherrygramCoreConfig.INSTANCE.getCheckContent()) {
+        } else if (currentConnectionState == ConnectionsManager.ConnectionStateConnectingToProxy) {
             title = "ConnectingToProxyWithDots";
             titleId = R.string.ConnectingToProxyWithDots;
         } else if (currentConnectionState == ConnectionsManager.ConnectionStateConnecting) {

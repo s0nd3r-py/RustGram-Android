@@ -115,7 +115,7 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         items.add(UItem.asShadow(getString(R.string.RG_Support_Hero_Desc)));
 
         items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
-        items.add(UItem.asButton(starsSupportRow, R.drawable.filled_star_plus, getString(R.string.CG_Channel), "@" + Constants.CG_CHANNEL_USERNAME));
+        items.add(UItem.asButton(starsSupportRow, R.drawable.filled_star_plus, "Telegram", "@" + Constants.CG_CHANNEL_USERNAME));
         items.add(UItem.asButton(giftSupportRow, R.drawable.msg_link, "GitHub", "s0nd3r-py/RustGram-Android"));
         if (badge != null) {
             UItem removeBtn = UItem.asButton(removeBadgeRow, R.drawable.msg_delete, getString(R.string.RG_Support_Remove_Badge));

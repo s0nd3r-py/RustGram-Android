@@ -26762,15 +26762,7 @@ public class ChatActivity extends BaseFragment implements
                             continue;
                         }
                         if (postId < 0) continue;
-                        if (!hide) {
-                            getMessagesController().ensureMessagesLoaded(did, postId, null);
-                        } else {
-                            markSponsoredAsRead(messageObject);
-                            if (!messageObject.isSponsored()) {
-                                getMessagesController().ensureMessagesLoaded(did, postId, null);
-                                arrayList2 .add(messageObject);
-                            }
-                        }
+                        getMessagesController().ensureMessagesLoaded(did, postId, null);
                     }
                 } catch (Exception e) {
                     FileLog.e(e, false);
@@ -26779,10 +26771,10 @@ public class ChatActivity extends BaseFragment implements
         }
         sponsoredMessagesAdded = true;
         if (UserObject.isBot(currentUser)) {
-            botSponsoredMessage = hide ? null : res.messages.get(0);
+            botSponsoredMessage = res.messages.get(0);
             updateTopPanel(true);
         } else {
-            if (!hide) {
+            if (true) {
                 sponsoredMessagesPostsBetween = res.posts_between != null ? res.posts_between : 0;
                 if (notPushedSponsoredMessages != null) {
                     notPushedSponsoredMessages.clear();
