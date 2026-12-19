@@ -1,21 +1,25 @@
-# Участие в разработке RustGram
+# Contributing to RustGram
 
-Спасибо за интерес к **RustGram**! Перед отправкой Pull Request убедитесь, что изменения не ломают сборку, тесты и совместимость с протоколом Telegram.
+Thank you for contributing to **RustGram**! Before opening a pull request, please verify that your changes preserve protocol compatibility, UI smoothness, and a passing build.
 
-## Ветвление и коммиты
-- Основная ветка: `main`.
-- Для новой функциональности создавайте отдельную ветку с понятным названием (`feat/...`, `fix/...`, `perf/...`).
-- Описывайте суть изменений в сообщении коммита кратко и предметно.
+## Branching & Commits
 
-## Стандарты кода
-- **UI и плавность:** весь интерфейс должен использовать нативные компоненты Telegram, `Theme.getColor(...)` и корректно адаптироваться под Светлую, Тёмную и OLED-темы без лишних аллокаций в `onDraw`.
-- **Rust (`rustgram-core`):** новые подсистемы покрывайте unit-тестами (`cargo test --lib`) и проверяйте сборку под `aarch64-linux-android` и `armv7-linux-androideabi`.
-- **Cloudflare Worker (`cloudflare-worker`):** строго минимизируйте операции записи в KV, дедуплицируйте запросы и проверяйте типы через `npm run typecheck`.
-- **Безопасность:** не добавляйте автоматическое/скрытое удаление сообщений и не изменяйте параметры `TL_initConnection` без проверки на совместимость.
+- Target branch: `main`
+- Use descriptive branch names such as `feat/...`, `fix/...`, `refactor/...`, or `perf/...`.
+- Write concise, descriptive commit messages.
 
-## Проверки перед PR
+## Engineering Guidelines
+
+- **Android UI:** Keep Telegram's native visual language intact, resolve colors via `Theme.getColor(...)` / `ThemeBind`, support Light, Dark, and OLED themes, and avoid allocations on draw/scroll paths.
+- **Rust (`rustgram-core`):** Keep queues bounded, check direct buffer bounds and read-only status across JNI boundaries, and cover new behavior with `cargo test --lib`.
+- **Cloudflare Worker (`cloudflare-worker`):** Minimize KV writes, deduplicate requests, and validate types with `npm run typecheck`.
+- **Safety:** Do not add hidden/automatic message deletion or alter `TL_initConnection` fields without verifying protocol compatibility.
+
+## Pre-PR Verification
+
 ```bash
-cd rustgram-core && cargo test --lib
-cd ../cloudflare-worker && npm run typecheck
+cargo test --manifest-path rustgram-core/Cargo.toml --locked --lib
+npm --prefix cloudflare-worker run typecheck
+npm --prefix cloudflare-worker test
+./gradlew :TMessagesProj_App:assembleAfatDebug --no-daemon
 ```
-GitHub Actions автоматически проверит сборку `warm-rust`, `warm-ndk` (`arm64-v8a`, `armeabi-v7a`) и финального APK (`build-android`).

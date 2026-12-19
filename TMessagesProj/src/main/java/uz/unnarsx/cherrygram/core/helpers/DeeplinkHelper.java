@@ -23,7 +23,6 @@ import org.telegram.ui.Stars.StarsIntroActivity;
 import java.util.Locale;
 import java.util.function.Consumer;
 
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
 import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry;
 import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator;
@@ -68,12 +67,6 @@ public class DeeplinkHelper {
             case DeepLinksRepo.CG_About -> {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createAbout(hostFragment);
             }
-            case DeepLinksRepo.CG_ADS -> {
-                fragment = CherrygramPreferencesNavigator.INSTANCE.createADS(hostFragment);
-            }
-            case DeepLinksRepo.CG_Alternative_Support -> {
-                fragment = CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(hostFragment);
-            }
             case DeepLinksRepo.CG_Appearance -> {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createAppearance(hostFragment);
             }
@@ -102,11 +95,7 @@ public class DeeplinkHelper {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createDonate(hostFragment, true);
             }
             case DeepLinksRepo.CG_Stars -> {
-                if (CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                    CherrygramPreferencesNavigator.INSTANCE.createStars(hostFragment, null, null, -1);
-                } else {
-                    new StarsIntroActivity.StarsOptionsSheet(hostFragment.getContext(), hostFragment.getResourceProvider()).show();
-                }
+                new StarsIntroActivity.StarsOptionsSheet(hostFragment.getContext(), hostFragment.getResourceProvider()).show();
                 return;
             }
             case DeepLinksRepo.CG_Experimental -> {
@@ -141,7 +130,6 @@ public class DeeplinkHelper {
             }
             case DeepLinksRepo.CG_Proxy -> {
                 hostFragment.presentFragment(new ProxyListActivity());
-                AndroidUtilities.scrollToFragmentRow(hostFragment.getParentLayout(), "safeSurfRow");
                 return;
             }
             case DeepLinksRepo.CG_Restart, "cg_reboot", "reboot" -> {
@@ -246,14 +234,6 @@ public class DeeplinkHelper {
                     CherrygramPreferencesNavigator.INSTANCE.createAbout(fragment);
                     return;
                 }
-                case DeepLinksRepoDeprecated.CG_ADS-> {
-                    CherrygramPreferencesNavigator.INSTANCE.createADS(fragment);
-                    return;
-                }
-                case DeepLinksRepoDeprecated.CG_Alternative_Support -> {
-                    CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(fragment);
-                    return;
-                }
                 case DeepLinksRepoDeprecated.CG_Appearance -> {
                     CherrygramPreferencesNavigator.INSTANCE.createAppearance(fragment);
                     return;
@@ -287,11 +267,7 @@ public class DeeplinkHelper {
                     return;
                 }
                 case DeepLinksRepoDeprecated.CG_Stars -> {
-                    if (CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                        CherrygramPreferencesNavigator.INSTANCE.createStars(fragment, null, null, -1);
-                    } else {
-                        new StarsIntroActivity.StarsOptionsSheet(fragment.getContext(), fragment.getResourceProvider()).show();
-                    }
+                    new StarsIntroActivity.StarsOptionsSheet(fragment.getContext(), fragment.getResourceProvider()).show();
                     return;
                 }
                 case DeepLinksRepoDeprecated.CG_Experimental -> {
@@ -333,7 +309,6 @@ public class DeeplinkHelper {
                 }
                 case DeepLinksRepoDeprecated.CG_Proxy -> {
                     fragment.presentFragment(new ProxyListActivity());
-                    AndroidUtilities.scrollToFragmentRow(fragment.getParentLayout(), "safeSurfRow");
                     return;
                 }
                 case DeepLinksRepoDeprecated.CG_Restart, "cg_reboot", "restart", "reboot" -> {

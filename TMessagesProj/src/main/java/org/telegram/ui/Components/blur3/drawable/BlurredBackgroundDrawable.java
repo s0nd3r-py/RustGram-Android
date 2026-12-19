@@ -740,7 +740,10 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     }
 
     private boolean isLiquidGlassEffectEnabled() {
-        return liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled && Build.VERSION.SDK_INT >= 33;
+        return liquidGlassEffectAllowed
+                && getGlassSettings().isLiquidGlassEnabled
+                && Build.VERSION.SDK_INT >= 33
+                && uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getUiStyle() == uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.UI_STYLE_AIOS;
     }
 
     private GlassSource pickSource() {

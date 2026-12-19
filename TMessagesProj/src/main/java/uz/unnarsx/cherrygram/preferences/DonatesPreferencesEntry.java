@@ -110,40 +110,33 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         long uid = me != null ? me.id : 0L;
         RemoteBadgeInfo badge = RustPresenceSync.getCachedBadge(uid);
 
-        items.add(UItem.asCustom(heroRow, buildStatusCard(getContext(), me, badge)));
+        String badgeLabel = badge == null ? getString(R.string.RG_Support_No_Badge) : getBadgeLabel(badge);
+        items.add(UItem.asButton(heroRow, R.drawable.rg_supporter_badge, getString(R.string.RG_Support_Current_Badge), badgeLabel));
         items.add(UItem.asShadow(getString(R.string.RG_Support_Hero_Desc)));
 
         items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
-        items.add(SettingsHelper.asTextDetail(
-                starsSupportRow,
-                R.drawable.filled_star_plus,
-                getString(R.string.RG_Support_Stars_Title),
-                getString(R.string.RG_Support_Stars_Desc)
-        ));
-        items.add(SettingsHelper.asTextDetail(
-                giftSupportRow,
-                R.drawable.msg_gift_premium,
-                getString(R.string.RG_Support_Gift_Title),
-                getString(R.string.RG_Support_Gift_Desc)
-        ));
-        items.add(SettingsHelper.asTextDetail(
-                nftSupportRow,
-                R.drawable.menu_gift,
-                getString(R.string.RG_Support_Nft_Title),
-                getString(R.string.RG_Support_Nft_Desc)
-        ));
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader(getString(R.string.RG_Support_Claim_Section)));
-        items.add(UItem.asButton(claimStarsRow, R.drawable.filled_star_plus, getString(R.string.RG_Support_Claim_Stars)));
-        items.add(UItem.asButton(claimGiftRow, R.drawable.msg_gift_premium, getString(R.string.RG_Support_Claim_Gift)));
-        items.add(UItem.asButton(claimNftRow, R.drawable.menu_gift, getString(R.string.RG_Support_Claim_Nft)));
+        items.add(UItem.asButton(starsSupportRow, R.drawable.filled_star_plus, getString(R.string.CG_Channel), "@" + Constants.CG_CHANNEL_USERNAME));
+        items.add(UItem.asButton(giftSupportRow, R.drawable.msg_link, "GitHub", "s0nd3r-py/RustGram-Android"));
         if (badge != null) {
             UItem removeBtn = UItem.asButton(removeBadgeRow, R.drawable.msg_delete, getString(R.string.RG_Support_Remove_Badge));
             removeBtn.red = true;
             items.add(removeBtn);
         }
         items.add(UItem.asShadow(getString(R.string.RG_Badge_Sheet_Desc)));
+    }
+
+    private String getBadgeLabel(RemoteBadgeInfo badge) {
+        String tier = badge.getTier() != null ? badge.getTier().toLowerCase(java.util.Locale.US) : "";
+        switch (tier) {
+            case "nft":
+                return getString(R.string.RG_Support_Nft_Title);
+            case "stars":
+                return getString(R.string.RG_Support_Stars_Title);
+            case "gift":
+                return getString(R.string.RG_Support_Gift_Title);
+            default:
+                return getString(R.string.RG_Badge_Sheet_Title);
+        }
     }
 
     @Override
@@ -153,18 +146,15 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
             if (me != null) {
                 SupporterBadgeSheet.show(this, me);
             }
-        } else if (item.id == starsSupportRow || item.id == giftSupportRow || item.id == nftSupportRow) {
+        } else if (item.id == starsSupportRow) {
             MessagesController.getInstance(currentAccount).openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
-        } else if (item.id == claimStarsRow) {
-            showClaimDialog("stars", "stars_reaction", getString(R.string.RG_Support_Claim_Stars));
-        } else if (item.id == claimGiftRow) {
-            showClaimDialog("gift", "gift", getString(R.string.RG_Support_Claim_Gift));
-        } else if (item.id == claimNftRow) {
-            showClaimDialog("nft", "nft", getString(R.string.RG_Support_Claim_Nft));
+        } else if (item.id == giftSupportRow) {
+            org.telegram.messenger.browser.Browser.openInTelegramBrowser(getContext(), Constants.CG_CHANNEL_URL, null);
         } else if (item.id == removeBadgeRow) {
             RustPresenceSync.revokeSupporterBadgeAsync(currentAccount, ok -> {
                 if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
                 if (ok) {
+                    lastRenderedBadge = null;
                     BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Support_Removed)).show();
                     if (listView != null && listView.adapter != null) {
                         listView.adapter.update(true);

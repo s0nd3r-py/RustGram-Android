@@ -2183,6 +2183,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             return dp(46 + 6 * 2);
         } else if (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
             return dp(48);
+        } else if (me.s0nd3r.rustgram.core.RustThemeController.isMaterialYou()) {
+            return dp(64);
         } else {
             return dp(56);
         }

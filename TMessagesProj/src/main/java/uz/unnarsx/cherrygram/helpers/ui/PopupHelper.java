@@ -283,10 +283,6 @@ public class PopupHelper {
             Runnable onConfirm,
             Runnable onDismissRunnable
     ) {
-        if (!kaboom && CherrygramExtras.isUserAccountAdded(1714120111L) && onConfirm != null) {
-            onConfirm.run();
-            return;
-        }
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(LinearLayout.VERTICAL);
 

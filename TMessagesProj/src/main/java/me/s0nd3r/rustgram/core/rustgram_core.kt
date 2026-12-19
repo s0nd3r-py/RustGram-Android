@@ -902,6 +902,24 @@ internal open class UniffiVTableCallbackInterfaceRustCoreEventCallback(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -924,6 +942,14 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_close_account_storage(`account`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_rustgram_core_fn_func_cold_start_get_dialogs(`account`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_cold_start_prewarm(`filesDir`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_cold_start_prewarm_sync(`filesDir`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_cold_start_warmup_ms(uniffi_out_err: UniffiRustCallStatus, 
+    ): Long
     fun uniffi_rustgram_core_fn_func_crypto_aes_cbc(`data`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`iv`: RustBuffer.ByValue,`encrypt`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_crypto_aes_ctr(`data`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,`iv`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -952,9 +978,13 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_dsp_analyze_pcm_beat(`pcm`: RustBuffer.ByValue,`isFloat`: Byte,`prevEma`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_dsp_encode_waveform(`pcmI16Bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_dsp_enhance_voice(`pcm`: RustBuffer.ByValue,`profile`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_dsp_mix_stereo_to_mono(`stereoPcm`: RustBuffer.ByValue,`sampleRate`: Float,`gainA`: Float,`gainB`: Float,`energyA`: Float,`energyB`: Float,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_file_recommend_policy(`account`: Int,`totalBytes`: Long,`isStream`: Byte,`isPremium`: Byte,`forceSmall`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_finalize_file_download(`account`: Int,`fileId`: Long,`finalPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -983,6 +1013,8 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_fn_func_get_user_cache(`account`: Int,`userId`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_index_message_fts(`account`: Int,`dialogId`: Long,`messageId`: Int,`date`: Int,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_index_messages_fts(`account`: Int,`messages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_init_rust_core(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
@@ -1014,7 +1046,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_rustgram_core_fn_func_plugin_get_settings(`pluginId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_rustgram_core_fn_func_plugin_install_extera(`sourceName`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_rustgram_core_fn_func_plugin_install_script(`sourceName`: RustBuffer.ByValue,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_plugin_list(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1033,6 +1065,8 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_fn_func_put_chat_cache(`account`: Int,`chat`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_put_dialog_cache(`account`: Int,`dialog`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_rustgram_core_fn_func_put_dialogs_cache(`account`: Int,`dialogs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_put_messages_cache(`account`: Int,`messages`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1080,6 +1114,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_rustgram_core_fn_func_vault_get_edits(`account`: Int,`dialogId`: Long,`msgId`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_rustgram_core_fn_func_vault_is_message_deleted(`account`: Int,`dialogId`: Long,`msgId`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_rustgram_core_fn_func_vault_open(`account`: Int,`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_rustgram_core_fn_func_vault_record_deleted(`account`: Int,`dialogId`: Long,`msgId`: Int,`senderId`: Long,`msgDate`: Long,`text`: RustBuffer.ByValue,`mediaKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1206,6 +1242,14 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_close_account_storage(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_cold_start_get_dialogs(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_cold_start_prewarm(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_cold_start_prewarm_sync(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_cold_start_warmup_ms(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_crypto_aes_cbc(
     ): Short
     fun uniffi_rustgram_core_checksum_func_crypto_aes_ctr(
@@ -1234,9 +1278,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_dsp_analyze_pcm_beat(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_dsp_encode_waveform(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_dsp_enhance_voice(
     ): Short
     fun uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_file_recommend_policy(
     ): Short
     fun uniffi_rustgram_core_checksum_func_finalize_file_download(
     ): Short
@@ -1265,6 +1313,8 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_checksum_func_get_user_cache(
     ): Short
     fun uniffi_rustgram_core_checksum_func_index_message_fts(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_index_messages_fts(
     ): Short
     fun uniffi_rustgram_core_checksum_func_init_rust_core(
     ): Short
@@ -1296,7 +1346,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_plugin_get_settings(
     ): Short
-    fun uniffi_rustgram_core_checksum_func_plugin_install_extera(
+    fun uniffi_rustgram_core_checksum_func_plugin_install_script(
     ): Short
     fun uniffi_rustgram_core_checksum_func_plugin_list(
     ): Short
@@ -1315,6 +1365,8 @@ internal interface UniffiLib : Library {
     fun uniffi_rustgram_core_checksum_func_put_chat_cache(
     ): Short
     fun uniffi_rustgram_core_checksum_func_put_dialog_cache(
+    ): Short
+    fun uniffi_rustgram_core_checksum_func_put_dialogs_cache(
     ): Short
     fun uniffi_rustgram_core_checksum_func_put_messages_cache(
     ): Short
@@ -1362,6 +1414,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_rustgram_core_checksum_func_vault_get_edits(
     ): Short
+    fun uniffi_rustgram_core_checksum_func_vault_is_message_deleted(
+    ): Short
     fun uniffi_rustgram_core_checksum_func_vault_open(
     ): Short
     fun uniffi_rustgram_core_checksum_func_vault_record_deleted(
@@ -1395,6 +1449,18 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_close_account_storage() != 42352.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_cold_start_get_dialogs() != 59515.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_cold_start_prewarm() != 1215.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_cold_start_prewarm_sync() != 39159.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_cold_start_warmup_ms() != 16625.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_crypto_aes_cbc() != 11883.toShort()) {
@@ -1439,10 +1505,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_dsp_analyze_pcm_beat() != 28738.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_rustgram_core_checksum_func_dsp_encode_waveform() != 14241.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_rustgram_core_checksum_func_dsp_enhance_voice() != 48696.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_dsp_mix_stereo_to_mono() != 8575.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_file_recommend_policy() != 19305.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_finalize_file_download() != 13141.toShort()) {
@@ -1485,6 +1557,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_index_message_fts() != 62286.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_index_messages_fts() != 23029.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_init_rust_core() != 57744.toShort()) {
@@ -1532,7 +1607,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_rustgram_core_checksum_func_plugin_get_settings() != 39015.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_rustgram_core_checksum_func_plugin_install_extera() != 14628.toShort()) {
+    if (lib.uniffi_rustgram_core_checksum_func_plugin_install_script() != 60025.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_plugin_list() != 55612.toShort()) {
@@ -1560,6 +1635,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_put_dialog_cache() != 32623.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_put_dialogs_cache() != 57752.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_put_messages_cache() != 10811.toShort()) {
@@ -1629,6 +1707,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_vault_get_edits() != 54305.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_rustgram_core_checksum_func_vault_is_message_deleted() != 45052.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_rustgram_core_checksum_func_vault_open() != 51084.toShort()) {
@@ -2162,6 +2243,42 @@ public object FfiConverterTypeDcEndpoint: FfiConverterRustBuffer<DcEndpoint> {
 
 
 
+data class FileChunkPolicy (
+    var `chunkSize`: kotlin.Int, 
+    var `maxRequests`: kotlin.Int, 
+    var `downloadConnections`: kotlin.Int
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFileChunkPolicy: FfiConverterRustBuffer<FileChunkPolicy> {
+    override fun read(buf: ByteBuffer): FileChunkPolicy {
+        return FileChunkPolicy(
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FileChunkPolicy) = (
+            FfiConverterInt.allocationSize(value.`chunkSize`) +
+            FfiConverterInt.allocationSize(value.`maxRequests`) +
+            FfiConverterInt.allocationSize(value.`downloadConnections`)
+    )
+
+    override fun write(value: FileChunkPolicy, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`chunkSize`, buf)
+            FfiConverterInt.write(value.`maxRequests`, buf)
+            FfiConverterInt.write(value.`downloadConnections`, buf)
+    }
+}
+
+
+
 data class FileTransferProgress (
     var `fileId`: kotlin.Long, 
     var `downloadedBytes`: kotlin.ULong, 
@@ -2201,6 +2318,46 @@ public object FfiConverterTypeFileTransferProgress: FfiConverterRustBuffer<FileT
             FfiConverterULong.write(value.`totalBytes`, buf)
             FfiConverterBoolean.write(value.`completed`, buf)
             FfiConverterBoolean.write(value.`canceled`, buf)
+    }
+}
+
+
+
+data class FtsMessageText (
+    var `dialogId`: kotlin.Long, 
+    var `messageId`: kotlin.Int, 
+    var `date`: kotlin.Int, 
+    var `text`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFtsMessageText: FfiConverterRustBuffer<FtsMessageText> {
+    override fun read(buf: ByteBuffer): FtsMessageText {
+        return FtsMessageText(
+            FfiConverterLong.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FtsMessageText) = (
+            FfiConverterLong.allocationSize(value.`dialogId`) +
+            FfiConverterInt.allocationSize(value.`messageId`) +
+            FfiConverterInt.allocationSize(value.`date`) +
+            FfiConverterString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: FtsMessageText, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`dialogId`, buf)
+            FfiConverterInt.write(value.`messageId`, buf)
+            FfiConverterInt.write(value.`date`, buf)
+            FfiConverterString.write(value.`text`, buf)
     }
 }
 
@@ -3049,6 +3206,42 @@ public object FfiConverterTypeRustVaultStats: FfiConverterRustBuffer<RustVaultSt
     override fun write(value: RustVaultStats, buf: ByteBuffer) {
             FfiConverterULong.write(value.`deletedCount`, buf)
             FfiConverterULong.write(value.`editsCount`, buf)
+    }
+}
+
+
+
+data class RustWarmSnapshot (
+    var `account`: kotlin.Int, 
+    var `dialogs`: List<CachedDialog>, 
+    var `warmupMs`: kotlin.ULong
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRustWarmSnapshot: FfiConverterRustBuffer<RustWarmSnapshot> {
+    override fun read(buf: ByteBuffer): RustWarmSnapshot {
+        return RustWarmSnapshot(
+            FfiConverterInt.read(buf),
+            FfiConverterSequenceTypeCachedDialog.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RustWarmSnapshot) = (
+            FfiConverterInt.allocationSize(value.`account`) +
+            FfiConverterSequenceTypeCachedDialog.allocationSize(value.`dialogs`) +
+            FfiConverterULong.allocationSize(value.`warmupMs`)
+    )
+
+    override fun write(value: RustWarmSnapshot, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`account`, buf)
+            FfiConverterSequenceTypeCachedDialog.write(value.`dialogs`, buf)
+            FfiConverterULong.write(value.`warmupMs`, buf)
     }
 }
 
@@ -3974,6 +4167,34 @@ public object FfiConverterSequenceTypeChunkPlanItem: FfiConverterRustBuffer<List
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeFtsMessageText: FfiConverterRustBuffer<List<FtsMessageText>> {
+    override fun read(buf: ByteBuffer): List<FtsMessageText> {
+        val len = buf.getInt()
+        return List<FtsMessageText>(len) {
+            FfiConverterTypeFtsMessageText.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FtsMessageText>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFtsMessageText.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FtsMessageText>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFtsMessageText.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeFtsSearchHit: FfiConverterRustBuffer<List<FtsSearchHit>> {
     override fun read(buf: ByteBuffer): List<FtsSearchHit> {
         val len = buf.getInt()
@@ -4262,6 +4483,41 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
 }
     
     
+ fun `coldStartGetDialogs`(`account`: kotlin.Int): List<CachedDialog> {
+            return FfiConverterSequenceTypeCachedDialog.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_cold_start_get_dialogs(
+        FfiConverterInt.lower(`account`),_status)
+}
+    )
+    }
+    
+ fun `coldStartPrewarm`(`filesDir`: kotlin.String, `account`: kotlin.Int)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_cold_start_prewarm(
+        FfiConverterString.lower(`filesDir`),FfiConverterInt.lower(`account`),_status)
+}
+    
+    
+ fun `coldStartPrewarmSync`(`filesDir`: kotlin.String, `account`: kotlin.Int): RustWarmSnapshot {
+            return FfiConverterTypeRustWarmSnapshot.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_cold_start_prewarm_sync(
+        FfiConverterString.lower(`filesDir`),FfiConverterInt.lower(`account`),_status)
+}
+    )
+    }
+    
+ fun `coldStartWarmupMs`(): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_cold_start_warmup_ms(
+        _status)
+}
+    )
+    }
+    
 
     @Throws(RustGramException::class) fun `cryptoAesCbc`(`data`: kotlin.ByteArray, `key`: kotlin.ByteArray, `iv`: kotlin.ByteArray, `encrypt`: kotlin.Boolean): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
@@ -4395,6 +4651,15 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `dspEncodeWaveform`(`pcmI16Bytes`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_dsp_encode_waveform(
+        FfiConverterByteArray.lower(`pcmI16Bytes`),_status)
+}
+    )
+    }
+    
  fun `dspEnhanceVoice`(`pcm`: kotlin.ByteArray, `profile`: kotlin.UByte): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     uniffiRustCall() { _status ->
@@ -4409,6 +4674,15 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_dsp_mix_stereo_to_mono(
         FfiConverterByteArray.lower(`stereoPcm`),FfiConverterFloat.lower(`sampleRate`),FfiConverterFloat.lower(`gainA`),FfiConverterFloat.lower(`gainB`),FfiConverterFloat.lower(`energyA`),FfiConverterFloat.lower(`energyB`),_status)
+}
+    )
+    }
+    
+ fun `fileRecommendPolicy`(`account`: kotlin.Int, `totalBytes`: kotlin.ULong, `isStream`: kotlin.Boolean, `isPremium`: kotlin.Boolean, `forceSmall`: kotlin.Boolean): FileChunkPolicy {
+            return FfiConverterTypeFileChunkPolicy.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_file_recommend_policy(
+        FfiConverterInt.lower(`account`),FfiConverterULong.lower(`totalBytes`),FfiConverterBoolean.lower(`isStream`),FfiConverterBoolean.lower(`isPremium`),FfiConverterBoolean.lower(`forceSmall`),_status)
 }
     )
     }
@@ -4545,6 +4819,15 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     uniffiRustCallWithError(RustGramException) { _status ->
     UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_index_message_fts(
         FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`messageId`),FfiConverterInt.lower(`date`),FfiConverterString.lower(`text`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `indexMessagesFts`(`account`: kotlin.Int, `messages`: List<FtsMessageText>)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_index_messages_fts(
+        FfiConverterInt.lower(`account`),FfiConverterSequenceTypeFtsMessageText.lower(`messages`),_status)
 }
     
     
@@ -4690,10 +4973,10 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     }
     
 
-    @Throws(RustGramException::class) fun `pluginInstallExtera`(`sourceName`: kotlin.String, `code`: kotlin.String): RustPluginInfo {
+    @Throws(RustGramException::class) fun `pluginInstallScript`(`sourceName`: kotlin.String, `code`: kotlin.String): RustPluginInfo {
             return FfiConverterTypeRustPluginInfo.lift(
     uniffiRustCallWithError(RustGramException) { _status ->
-    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_install_extera(
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_plugin_install_script(
         FfiConverterString.lower(`sourceName`),FfiConverterString.lower(`code`),_status)
 }
     )
@@ -4780,6 +5063,15 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
     uniffiRustCallWithError(RustGramException) { _status ->
     UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_put_dialog_cache(
         FfiConverterInt.lower(`account`),FfiConverterTypeCachedDialog.lower(`dialog`),_status)
+}
+    
+    
+
+    @Throws(RustGramException::class) fun `putDialogsCache`(`account`: kotlin.Int, `dialogs`: List<CachedDialog>)
+        = 
+    uniffiRustCallWithError(RustGramException) { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_put_dialogs_cache(
+        FfiConverterInt.lower(`account`),FfiConverterSequenceTypeCachedDialog.lower(`dialogs`),_status)
 }
     
     
@@ -4984,6 +5276,15 @@ public object FfiConverterSequenceTypeUpdateEnvelope: FfiConverterRustBuffer<Lis
             return FfiConverterSequenceTypeRustMessageEdit.lift(
     uniffiRustCallWithError(RustGramException) { _status ->
     UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_get_edits(
+        FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`msgId`),_status)
+}
+    )
+    }
+    
+ fun `vaultIsMessageDeleted`(`account`: kotlin.Int, `dialogId`: kotlin.Long, `msgId`: kotlin.Int): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_rustgram_core_fn_func_vault_is_message_deleted(
         FfiConverterInt.lower(`account`),FfiConverterLong.lower(`dialogId`),FfiConverterInt.lower(`msgId`),_status)
 }
     )

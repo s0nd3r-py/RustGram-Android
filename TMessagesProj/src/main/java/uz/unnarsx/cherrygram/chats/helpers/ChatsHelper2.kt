@@ -267,20 +267,6 @@ object ChatsHelper2 {
     fun showJsonMenu(sa: JsonBottomSheet, field: FrameLayout, messageObject: MessageObject) {
         ItemOptions.makeOptions(sa.container, sa.resourcesProvider, field)
             .add(
-                R.drawable.msg_info,
-                if (sa.isJacksonSupportedAndEnabled) "Switch to GSON" else "Switch to Jackson"
-            ) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    CherrygramMessagesConfig.jacksonJSON_Provider = !CherrygramMessagesConfig.jacksonJSON_Provider
-                    sa.dismiss()
-                    JsonBottomSheet.showAlert(sa.context, sa.resourcesProvider, sa.fragment, messageObject, null)
-                } else {
-                    BulletinFactory.of(sa.container, sa.resourcesProvider)
-                        .createSimpleBulletin(R.raw.error, "Jackson library is supported on Android 8 and newer.")
-                        .show()
-                }
-            }
-            .add(
                 R.drawable.msg_calendar2,
                 "Date: " + CGResourcesHelper.createDateAndTimeForJSON(messageObject.messageOwner.date.toLong()),
             ) {

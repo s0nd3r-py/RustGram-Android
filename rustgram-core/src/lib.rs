@@ -1,37 +1,76 @@
-mod bitmap_blur;
-mod cold_start;
-pub mod controller;
-mod dsp;
-mod error;
-mod file_loader;
-mod image_fx;
-mod jni_buffers;
-mod jni_image;
-mod jni_intro;
-mod jni_ocr;
-pub mod jni_sqlite;
-pub mod jni_storage;
-mod jni_utilities;
-mod media;
-mod mtproto;
-mod ndk_media;
-mod net_engine;
-mod pet_engine;
-mod pet_sprites;
-mod jni_pet;
-mod presence_sync;
-mod profile_presence;
-mod plugin_vm;
-mod runtime;
-mod storage;
-mod text_engine;
+#[path = "tgnet/mod.rs"]
 pub mod tgnet;
-mod theme_engine;
+
+#[path = "protocol/cold_start.rs"]
+mod cold_start;
+#[path = "protocol/file_loader.rs"]
+mod file_loader;
+#[path = "protocol/mtproto.rs"]
+mod mtproto;
+#[path = "protocol/net_engine.rs"]
+mod net_engine;
+#[path = "protocol/tl.rs"]
 mod tl;
+#[path = "protocol/tl_codec.rs"]
 pub mod tl_codec;
-mod ui_math;
+#[path = "protocol/updates.rs"]
 mod updates;
+
+#[path = "engine/controller.rs"]
+pub mod controller;
+#[path = "engine/error.rs"]
+mod error;
+#[path = "engine/runtime.rs"]
+mod runtime;
+#[path = "engine/storage.rs"]
+mod storage;
+#[path = "engine/vault.rs"]
 mod vault;
+
+#[path = "media/bitmap_blur.rs"]
+mod bitmap_blur;
+#[path = "media/dsp.rs"]
+mod dsp;
+#[path = "media/image_fx.rs"]
+mod image_fx;
+#[path = "media/media.rs"]
+mod media;
+#[path = "media/ndk_media.rs"]
+mod ndk_media;
+
+#[path = "features/pet_engine.rs"]
+mod pet_engine;
+#[path = "features/pet_sprites.rs"]
+mod pet_sprites;
+#[path = "features/plugin_vm.rs"]
+mod plugin_vm;
+#[path = "features/presence_sync.rs"]
+mod presence_sync;
+#[path = "features/profile_presence.rs"]
+mod profile_presence;
+#[path = "features/text_engine.rs"]
+mod text_engine;
+#[path = "features/theme_engine.rs"]
+mod theme_engine;
+#[path = "features/ui_math.rs"]
+mod ui_math;
+
+#[path = "jni/jni_buffers.rs"]
+mod jni_buffers;
+#[path = "jni/jni_image.rs"]
+mod jni_image;
+#[path = "jni/jni_intro.rs"]
+mod jni_intro;
+#[path = "jni/jni_ocr.rs"]
+mod jni_ocr;
+#[path = "jni/jni_pet.rs"]
+mod jni_pet;
+#[path = "jni/jni_sqlite.rs"]
+pub mod jni_sqlite;
+#[path = "jni/jni_storage.rs"]
+pub mod jni_storage;
+#[path = "jni/jni_utilities.rs"]
+mod jni_utilities;
 
 use crate::cold_start::{
     get_prewarmed_dialogs, last_cold_start_warmup_ms, prewarm_account_sync,

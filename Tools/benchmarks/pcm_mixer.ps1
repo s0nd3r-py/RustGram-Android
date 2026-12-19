@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$dsp = [IO.File]::ReadAllText((Join-Path $repoRoot 'rustgram-core/src/dsp.rs')).Replace('uniffi::Record', '')
+$dsp = [IO.File]::ReadAllText((Join-Path $repoRoot 'rustgram-core/src/media/dsp.rs')).Replace('uniffi::Record', '')
 $workPath = Join-Path ([IO.Path]::GetTempPath()) ('rustgram-pcm-bench-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $workPath | Out-Null
 $harness = @"

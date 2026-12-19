@@ -42,6 +42,12 @@ object RustThemeController {
     const val SCHEME_AUTO_RUST = "rust_auto"
 
     @JvmStatic
+    fun isMiuix(): Boolean = CherrygramAppearanceConfig.uiStyle == UI_STYLE_MUIUX
+
+    @JvmStatic
+    fun isMaterialYou(): Boolean = CherrygramAppearanceConfig.uiStyle == UI_STYLE_DEFAULT
+
+    @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
             UI_STYLE_MUIUX -> getString(R.string.RG_UiStyle_MUIUX)
@@ -108,10 +114,10 @@ object RustThemeController {
                 CherrygramChatsConfig.unreadBadgeOnBackButton = false
                 CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = false
                 CherrygramChatsConfig.iOSMessageInputField = false
-                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_PIXEL
-                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, false)
+                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_SPRING
+                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true)
                 LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, false)
-                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 18, false)
+                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 16, false)
             }
             UI_STYLE_AIOS -> {
                 CherrygramAppearanceConfig.centerTitle = true
@@ -128,14 +134,18 @@ object RustThemeController {
                 applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 19, false)
             }
             else -> {
-                CherrygramAppearanceConfig.centerTitle = true
-                CherrygramAppearanceConfig.oneUI_SwitchStyle = true
+                CherrygramAppearanceConfig.centerTitle = false
+                CherrygramAppearanceConfig.oneUI_SwitchStyle = false
                 CherrygramAppearanceConfig.disableDividers = true
                 CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DISABLE
                 CherrygramChatsConfig.centerChatTitle = false
+                CherrygramChatsConfig.unreadBadgeOnBackButton = false
+                CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = false
                 CherrygramChatsConfig.iOSMessageInputField = false
+                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_PIXEL
+                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true)
                 LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, false)
-                applyBubbleRadius(17, false)
+                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 18, false)
             }
         }
         val activeTheme = Theme.getActiveTheme()
@@ -368,6 +378,14 @@ object RustThemeController {
         val uiStyle = CherrygramAppearanceConfig.uiStyle
         val customAccent = CherrygramAppearanceConfig.customAccentArgb
         val currentDark = Theme.isCurrentThemeDark()
+        if (uiStyle == UI_STYLE_MUIUX && (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST)) {
+            applyMiuixColorSchemeToSparseArray(colors, currentDark, customAccent)
+            return
+        }
+        if (uiStyle == UI_STYLE_DEFAULT && (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST)) {
+            applyMaterialExpressiveColorSchemeToSparseArray(colors, currentDark, customAccent)
+            return
+        }
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             if (currentDark) "oled_black" else "catppuccin_latte"
         } else {
@@ -693,6 +711,282 @@ object RustThemeController {
         colors.put(Theme.key_player_progressCachedBackground, Theme.multAlpha(accent, 0.35f))
         colors.put(Theme.key_player_button, textPrimary)
         colors.put(Theme.key_profile_actionBackground, card)
+    }
+
+    private fun applyMiuixColorSchemeToSparseArray(colors: SparseIntArray, dark: Boolean, customAccent: Int) {
+        // Exact upstream tokens from https://github.com/compose-miuix-ui/miuix Colors.kt
+        val primary = if (customAccent != 0) customAccent else if (dark) 0xFF277AF7.toInt() else 0xFF3482FF.toInt()
+        val onPrimary = 0xFFFFFFFF.toInt()
+        val secondary = if (dark) 0xFF505050.toInt() else 0xFFE6E6E6.toInt()
+        val secondaryContainer = if (dark) 0xFF434343.toInt() else 0xFFF0F0F0.toInt()
+        val tertiaryContainer = if (dark) 0xFF2B3B54.toInt() else 0xFFEAF2FF.toInt()
+        val surface = if (dark) 0xFF000000.toInt() else 0xFFF7F7F7.toInt()
+        val surfaceContainer = if (dark) 0xFF242424.toInt() else 0xFFFFFFFF.toInt()
+        val onSurface = if (dark) 0xFFF2F2F2.toInt() else 0xFF000000.toInt()
+        val onSurfaceVariantSummary = if (dark) 0x80FFFFFF.toInt() else 0x99000000.toInt()
+        val onSurfaceVariantActions = if (dark) 0x66FFFFFF.toInt() else 0x66000000.toInt()
+        val dividerLine = if (dark) 0xFF393939.toInt() else 0xFFE0E0E0.toInt()
+        val selector = if (dark) 0x1AFFFFFF else 0x0D000000
+        val error = if (dark) 0xFFF12522.toInt() else 0xFFE94634.toInt()
+
+        colors.put(Theme.key_windowBackgroundGray, surface)
+        colors.put(Theme.key_windowBackgroundGrayShadow, dividerLine)
+        colors.put(Theme.key_graySection, surface)
+        colors.put(Theme.key_graySectionText, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhite, surfaceContainer)
+        colors.put(Theme.key_windowBackgroundWhiteBlackText, onSurface)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText2, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText3, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText4, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText5, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText6, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText7, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText8, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText2, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText3, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText4, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText5, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText6, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText7, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteLinkText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteValueText, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteRedText, error)
+        colors.put(Theme.key_windowBackgroundWhiteRedText2, error)
+        colors.put(Theme.key_windowBackgroundWhiteRedText3, error)
+        colors.put(Theme.key_windowBackgroundWhiteRedText4, error)
+        colors.put(Theme.key_windowBackgroundWhiteRedText5, error)
+        colors.put(Theme.key_listSelector, selector)
+        colors.put(Theme.key_divider, dividerLine)
+
+        colors.put(Theme.key_actionBarDefault, surface)
+        colors.put(Theme.key_actionBarDefaultArchived, surface)
+        colors.put(Theme.key_actionBarDefaultTitle, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubtitle, onSurfaceVariantSummary)
+        colors.put(Theme.key_actionBarDefaultIcon, onSurface)
+        colors.put(Theme.key_actionBarDefaultSelector, selector)
+        colors.put(Theme.key_actionBarDefaultSearch, onSurface)
+        colors.put(Theme.key_actionBarDefaultSearchPlaceholder, onSurfaceVariantSummary)
+        colors.put(Theme.key_actionBarDefaultSubmenuBackground, surfaceContainer)
+        colors.put(Theme.key_actionBarDefaultSubmenuItem, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubmenuItemIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_actionBarTabActiveText, primary)
+        colors.put(Theme.key_actionBarTabUnactiveText, onSurfaceVariantSummary)
+        colors.put(Theme.key_actionBarTabLine, primary)
+
+        colors.put(Theme.key_switchTrack, secondary)
+        colors.put(Theme.key_switchTrackChecked, primary)
+        colors.put(Theme.key_switch2Track, secondary)
+        colors.put(Theme.key_switch2TrackChecked, primary)
+        colors.put(Theme.key_switchTrackBlue, secondary)
+        colors.put(Theme.key_switchTrackBlueChecked, primary)
+        colors.put(Theme.key_switchTrackBlueThumb, onPrimary)
+        colors.put(Theme.key_switchTrackBlueThumbChecked, onPrimary)
+        colors.put(Theme.key_checkbox, primary)
+        colors.put(Theme.key_checkboxCheck, onPrimary)
+        colors.put(Theme.key_checkboxSquareBackground, primary)
+        colors.put(Theme.key_checkboxSquareUnchecked, onSurfaceVariantActions)
+        colors.put(Theme.key_checkboxSquareCheck, onPrimary)
+        colors.put(Theme.key_radioBackground, onSurfaceVariantActions)
+        colors.put(Theme.key_radioBackgroundChecked, primary)
+
+        colors.put(Theme.key_chats_name, onSurface)
+        colors.put(Theme.key_chats_message, onSurfaceVariantSummary)
+        colors.put(Theme.key_chats_message_threeLines, onSurfaceVariantSummary)
+        colors.put(Theme.key_chats_date, onSurfaceVariantSummary)
+        colors.put(Theme.key_chats_unreadCounter, primary)
+        colors.put(Theme.key_chats_unreadCounterText, onPrimary)
+        colors.put(Theme.key_chats_unreadCounterMuted, secondary)
+        colors.put(Theme.key_chats_actionBackground, primary)
+        colors.put(Theme.key_chats_actionIcon, onPrimary)
+        colors.put(Theme.key_chats_sentCheck, primary)
+        colors.put(Theme.key_chats_sentReadCheck, primary)
+        colors.put(Theme.key_chats_menuBackground, surfaceContainer)
+        colors.put(Theme.key_chats_menuItemText, onSurface)
+        colors.put(Theme.key_chats_menuItemIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_chats_onlineCircle, primary)
+        colors.put(Theme.key_chats_draft, error)
+
+        colors.put(Theme.key_chat_topPanelBackground, surface)
+        colors.put(Theme.key_chat_topPanelTitle, primary)
+        colors.put(Theme.key_chat_topPanelMessage, onSurface)
+        colors.put(Theme.key_chat_topPanelLine, primary)
+        colors.put(Theme.key_chat_topPanelClose, onSurfaceVariantActions)
+        colors.put(Theme.key_glass_targetMainTabs, surfaceContainer)
+        colors.put(Theme.key_glass_targetMainTopPanel, surface)
+        colors.put(Theme.key_chat_wallpaper, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to1, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to2, if (dark) 0xFF0A0A0D.toInt() else 0xFFF0F2F5.toInt())
+        colors.put(Theme.key_chat_wallpaper_gradient_to3, surface)
+        colors.put(Theme.key_chat_messagePanelBackground, surfaceContainer)
+        colors.put(Theme.key_chat_messagePanelShadow, dividerLine)
+        colors.put(Theme.key_chat_messagePanelText, onSurface)
+        colors.put(Theme.key_chat_messagePanelHint, onSurfaceVariantSummary)
+        colors.put(Theme.key_chat_messagePanelIcons, onSurfaceVariantActions)
+        colors.put(Theme.key_chat_messagePanelSend, primary)
+        colors.put(Theme.key_chat_inBubble, surfaceContainer)
+        colors.put(Theme.key_chat_inBubbleShadow, dividerLine)
+        colors.put(Theme.key_chat_outBubble, tertiaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient1, tertiaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient2, tertiaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient3, 0)
+        colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
+        colors.put(Theme.key_chat_outBubbleShadow, dividerLine)
+        colors.put(Theme.key_chat_messageTextIn, onSurface)
+        colors.put(Theme.key_chat_messageTextOut, onSurface)
+        colors.put(Theme.key_chat_messageLinkIn, primary)
+        colors.put(Theme.key_chat_messageLinkOut, primary)
+        colors.put(Theme.key_chat_inTimeText, onSurfaceVariantSummary)
+        colors.put(Theme.key_chat_outTimeText, onSurfaceVariantSummary)
+        colors.put(Theme.key_chat_inReplyLine, primary)
+        colors.put(Theme.key_chat_outReplyLine, primary)
+        colors.put(Theme.key_chat_inReplyNameText, primary)
+        colors.put(Theme.key_chat_outReplyNameText, primary)
+        colors.put(Theme.key_chat_outSentCheck, primary)
+        colors.put(Theme.key_chat_outSentCheckSelected, primary)
+        colors.put(Theme.key_chat_serviceBackground, secondaryContainer)
+        colors.put(Theme.key_chat_serviceText, onSurface)
+
+        colors.put(Theme.key_dialogBackground, surfaceContainer)
+        colors.put(Theme.key_dialogBackgroundGray, surface)
+        colors.put(Theme.key_dialogTextBlack, onSurface)
+        colors.put(Theme.key_dialogTextGray, onSurfaceVariantSummary)
+        colors.put(Theme.key_dialogTextGray2, onSurfaceVariantSummary)
+        colors.put(Theme.key_dialogTextGray3, onSurfaceVariantSummary)
+        colors.put(Theme.key_dialogTextLink, primary)
+        colors.put(Theme.key_dialogTextBlue, primary)
+        colors.put(Theme.key_dialogTextBlue2, primary)
+        colors.put(Theme.key_dialogButton, primary)
+        colors.put(Theme.key_dialogButtonSelector, selector)
+        colors.put(Theme.key_dialogIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_sheet_scrollUp, dividerLine)
+        colors.put(Theme.key_profile_title, onSurface)
+        colors.put(Theme.key_profile_status, onSurfaceVariantSummary)
+        colors.put(Theme.key_profile_actionIcon, onSurface)
+        colors.put(Theme.key_profile_actionBackground, secondaryContainer)
+        colors.put(Theme.key_profile_tabText, onSurfaceVariantSummary)
+        colors.put(Theme.key_profile_tabSelectedText, primary)
+        colors.put(Theme.key_profile_tabSelectedLine, primary)
+        colors.put(Theme.key_dialogFloatingButton, primary)
+        colors.put(Theme.key_dialogFloatingIcon, onPrimary)
+    }
+
+    private fun applyMaterialExpressiveColorSchemeToSparseArray(colors: SparseIntArray, dark: Boolean, customAccent: Int) {
+        // Material 3 Expressive tonal surfaces with crisp high-contrast chat top panels & zero liquid glass
+        val primary = if (customAccent != 0) customAccent else if (dark) 0xFFA8C7FA.toInt() else 0xFF0B57D0.toInt()
+        val onPrimary = if (dark) 0xFF062E6F.toInt() else 0xFFFFFFFF.toInt()
+        val primaryContainer = if (dark) 0xFF0842A0.toInt() else 0xFFD3E3FD.toInt()
+        val onPrimaryContainer = if (dark) 0xFFD3E3FD.toInt() else 0xFF041E49.toInt()
+        val surface = if (dark) 0xFF131314.toInt() else 0xFFF3F6FC.toInt()
+        val surfaceContainer = if (dark) 0xFF1E1F20.toInt() else 0xFFFFFFFF.toInt()
+        val surfaceContainerHigh = if (dark) 0xFF282A2C.toInt() else 0xFFE9EEF6.toInt()
+        val onSurface = if (dark) 0xFFE3E3E3.toInt() else 0xFF1F1F1F.toInt()
+        val onSurfaceVariant = if (dark) 0xFFC4C7C5.toInt() else 0xFF444746.toInt()
+        val outlineVariant = if (dark) 0xFF444746.toInt() else 0xFFE0E2E0.toInt()
+        val selector = (primary and 0x00FFFFFF) or 0x1F000000
+        val error = if (dark) 0xFFF2B8B5.toInt() else 0xFFB3261E.toInt()
+
+        colors.put(Theme.key_windowBackgroundGray, surface)
+        colors.put(Theme.key_windowBackgroundGrayShadow, outlineVariant)
+        colors.put(Theme.key_graySection, surface)
+        colors.put(Theme.key_graySectionText, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhite, surfaceContainer)
+        colors.put(Theme.key_windowBackgroundWhiteBlackText, onSurface)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText2, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText3, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText4, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayIcon, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText2, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText4, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, primary)
+        colors.put(Theme.key_windowBackgroundWhiteLinkText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteValueText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteRedText, error)
+        colors.put(Theme.key_windowBackgroundWhiteRedText2, error)
+        colors.put(Theme.key_listSelector, selector)
+        colors.put(Theme.key_divider, outlineVariant)
+
+        // Solid high-contrast top bars & chat top panels (never invisible/washed out)
+        colors.put(Theme.key_actionBarDefault, surfaceContainerHigh)
+        colors.put(Theme.key_actionBarDefaultArchived, surfaceContainerHigh)
+        colors.put(Theme.key_actionBarDefaultTitle, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubtitle, onSurfaceVariant)
+        colors.put(Theme.key_actionBarDefaultIcon, onSurface)
+        colors.put(Theme.key_actionBarDefaultSelector, selector)
+        colors.put(Theme.key_actionBarDefaultSubmenuBackground, surfaceContainerHigh)
+        colors.put(Theme.key_actionBarDefaultSubmenuItem, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubmenuItemIcon, primary)
+        colors.put(Theme.key_actionBarTabActiveText, primary)
+        colors.put(Theme.key_actionBarTabUnactiveText, onSurfaceVariant)
+        colors.put(Theme.key_actionBarTabLine, primary)
+
+        colors.put(Theme.key_chat_topPanelBackground, surfaceContainerHigh)
+        colors.put(Theme.key_chat_topPanelTitle, primary)
+        colors.put(Theme.key_chat_topPanelMessage, onSurface)
+        colors.put(Theme.key_chat_topPanelLine, primary)
+        colors.put(Theme.key_chat_topPanelClose, onSurfaceVariant)
+        colors.put(Theme.key_glass_targetMainTabs, surfaceContainerHigh)
+        colors.put(Theme.key_glass_targetMainTopPanel, surfaceContainerHigh)
+
+        colors.put(Theme.key_switchTrack, outlineVariant)
+        colors.put(Theme.key_switchTrackChecked, primary)
+        colors.put(Theme.key_switch2Track, outlineVariant)
+        colors.put(Theme.key_switch2TrackChecked, primary)
+        colors.put(Theme.key_switchTrackBlue, outlineVariant)
+        colors.put(Theme.key_switchTrackBlueChecked, primary)
+        colors.put(Theme.key_switchTrackBlueThumb, onPrimary)
+        colors.put(Theme.key_switchTrackBlueThumbChecked, onPrimary)
+        colors.put(Theme.key_checkbox, primary)
+        colors.put(Theme.key_checkboxCheck, onPrimary)
+        colors.put(Theme.key_chats_name, onSurface)
+        colors.put(Theme.key_chats_message, onSurfaceVariant)
+        colors.put(Theme.key_chats_date, onSurfaceVariant)
+        colors.put(Theme.key_chats_unreadCounter, primary)
+        colors.put(Theme.key_chats_unreadCounterText, onPrimary)
+        colors.put(Theme.key_chats_actionBackground, primaryContainer)
+        colors.put(Theme.key_chats_actionIcon, onPrimaryContainer)
+        colors.put(Theme.key_chats_sentCheck, primary)
+        colors.put(Theme.key_chats_sentReadCheck, primary)
+        colors.put(Theme.key_chats_onlineCircle, primary)
+
+        colors.put(Theme.key_chat_wallpaper, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to1, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to2, surfaceContainerHigh)
+        colors.put(Theme.key_chat_wallpaper_gradient_to3, surface)
+        colors.put(Theme.key_chat_messagePanelBackground, surfaceContainer)
+        colors.put(Theme.key_chat_messagePanelShadow, outlineVariant)
+        colors.put(Theme.key_chat_messagePanelText, onSurface)
+        colors.put(Theme.key_chat_messagePanelHint, onSurfaceVariant)
+        colors.put(Theme.key_chat_messagePanelIcons, onSurfaceVariant)
+        colors.put(Theme.key_chat_messagePanelSend, primary)
+        colors.put(Theme.key_chat_inBubble, surfaceContainer)
+        colors.put(Theme.key_chat_inBubbleShadow, outlineVariant)
+        colors.put(Theme.key_chat_outBubble, primaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient1, primaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient2, primaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient3, 0)
+        colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
+        colors.put(Theme.key_chat_messageTextIn, onSurface)
+        colors.put(Theme.key_chat_messageTextOut, onPrimaryContainer)
+        colors.put(Theme.key_chat_inReplyLine, primary)
+        colors.put(Theme.key_chat_outReplyLine, primary)
+        colors.put(Theme.key_chat_serviceBackground, surfaceContainerHigh)
+        colors.put(Theme.key_chat_serviceText, onSurface)
+
+        colors.put(Theme.key_dialogBackground, surfaceContainerHigh)
+        colors.put(Theme.key_dialogBackgroundGray, surface)
+        colors.put(Theme.key_dialogTextBlack, onSurface)
+        colors.put(Theme.key_dialogTextGray, onSurfaceVariant)
+        colors.put(Theme.key_dialogTextLink, primary)
+        colors.put(Theme.key_dialogButton, primary)
+        colors.put(Theme.key_dialogButtonSelector, selector)
+        colors.put(Theme.key_dialogFloatingButton, primaryContainer)
+        colors.put(Theme.key_dialogFloatingIcon, onPrimaryContainer)
     }
 
     private fun isLightColor(color: Int): Boolean {

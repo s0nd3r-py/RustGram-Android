@@ -19,7 +19,6 @@ import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
-import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -36,7 +35,6 @@ import java.util.ArrayList;
 
 import kotlin.Pair;
 import uz.unnarsx.cherrygram.chats.CGChatMenuInjector;
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.Crashlytics;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
@@ -55,9 +53,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int aboutRow = 7;
 
     private final int supportRow = 8;
-    private final int proxyRow = 9;
-
-    private final int alternativeSupportRow = 10;
     private final int rustEngineRow = 11;
     private final int pluginsRow = 12;
     private final int bannerActivityRow = 13;
@@ -190,12 +185,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 UItem.asButton(aboutRow, R.drawable.settings_info_filled_solar, getString(R.string.CGP_Header_About))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About)
         );
-        if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
-            items.add(UItem.asShadow(null));
-            items.add(
-                    UItem.asButton(proxyRow, R.drawable.settings_language, getString(R.string.Proxy))
-            );
-        }
         items.add(UItem.asShadow(null));
     }
 
@@ -229,10 +218,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createBotStudio(this);
         } else if (item.id == supportRow) {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
-        } else if (item.id == proxyRow) {
-            Browser.openUrl(getContext(), CherrygramFirebaseConfig.INSTANCE.getProxyURL());
-        } else if (item.id == alternativeSupportRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(this);
         }
     }
 

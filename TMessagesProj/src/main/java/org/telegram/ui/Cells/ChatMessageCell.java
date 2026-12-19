@@ -387,16 +387,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     avatarImage.setForUserOrChat(currentChat, avatarDrawable);
                 }
             } else if (messageObject.isSponsored()) {
-                /*if (messageObject.isAdsGram) {
-                    String iconUrl = messageObject.bannerData.getAsset("icon");
-                    if (iconUrl != null) {
-                        avatarImage.setImage(ImageLocation.getForPath(iconUrl), "100_100", null, null, null, 0);
-                    }
-                } else {
-                    if (messageObject.sponsoredPhoto != null) {
-                        avatarImage.setImage(ImageLocation.getForPhoto(FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredPhoto.sizes, dp(50), false, null, true), messageObject.sponsoredPhoto), "50_50", avatarDrawable, null, null, 0);
-                    }
-                }*/
                 if (messageObject.sponsoredPhoto != null) {
                     avatarImage.setImage(ImageLocation.getForPhoto(FileLoader.getClosestPhotoSizeWithSize(messageObject.sponsoredPhoto.sizes, dp(50), false, null, true), messageObject.sponsoredPhoto), "50_50", avatarDrawable, null, null, 0);
                 }
@@ -18165,11 +18155,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 if (pb != null && pb.width() > dp(32) && pb.height() > dp(12)) {
                     float shiftX = isWidthAdaptive() ? -getBoundsLeft() : 0f;
                     float shiftY = getStarsPriceTopPadding() + suggestionOfferTopPadding + getTopicSeparatorTopPadding();
-                    petBubbleLeft = shiftX + pb.left + dp(4);
-                    petBubbleRight = shiftX + pb.right - dp(4);
-                    // MessageDrawable reserves dp(2) internal top padding + ~0.5dp shadow inset
-                    petBubbleTop = shiftY + pb.top + dp(2.5f);
-                    petBubbleBottom = shiftY + pb.bottom - dp(2);
+                    float topPad = dp(2.0f);
+                    float bottomPad = dp(2.0f);
+                    if (currentBackgroundDrawable instanceof Theme.MessageDrawable) {
+                        android.graphics.Rect dPad = AndroidUtilities.rectTmp2;
+                        if (currentBackgroundDrawable.getPadding(dPad)) {
+                            topPad = Math.max(0f, dPad.top * 0.25f);
+                        }
+                    }
+                    float cornerInset = Math.min(dp(10), Math.max(dp(4), org.telegram.messenger.SharedConfig.bubbleRadius * 0.45f));
+                    petBubbleLeft = shiftX + pb.left + cornerInset;
+                    petBubbleRight = shiftX + pb.right - cornerInset;
+                    petBubbleTop = shiftY + pb.top + topPad;
+                    petBubbleBottom = shiftY + pb.bottom - bottomPad;
                     petBubbleValid = true;
                 }
             }

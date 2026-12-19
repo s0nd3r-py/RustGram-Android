@@ -659,9 +659,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private boolean actionBarVisible;
     private ValueAnimator actionBarVisibleAnimator;
     private float top() {
-        if (listView.getChildCount() > 0) {
+        if (listView != null && listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
-            if (listView.getChildAdapterPosition(firstChild) > 0)
+            if (firstChild == null || listView.getChildAdapterPosition(firstChild) != 0)
                 return 0;
             return Math.max(0, firstChild.getY() + firstChild.getHeight());
         }
@@ -680,8 +680,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             visible = true;
         } else if (listView != null && listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
+            final int pos = firstChild != null ? listView.getChildAdapterPosition(firstChild) : RecyclerView.NO_POSITION;
             visible = firstChild != null && (
-                    listView.getChildAdapterPosition(firstChild) > 0 ||
+                    pos > 0 || pos == RecyclerView.NO_POSITION ||
                             firstChild.getY() + firstChild.getHeight() < simpleActionBar.getHeight()
             );
         } else {

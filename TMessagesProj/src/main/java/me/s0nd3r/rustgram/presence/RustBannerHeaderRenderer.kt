@@ -343,7 +343,7 @@ class RustBannerHeaderRenderer {
         ) {
             bottomFadeShader = if (hasCustomBmp) {
                 LinearGradient(
-                    0f, bottomStart, 0f, bannerH.toFloat(),
+                    0f, bottomStart, 0f, bannerH.toFloat() + 1f,
                     intArrayOf(
                         ColorUtils.setAlphaComponent(bgTarget, 0),
                         ColorUtils.setAlphaComponent(bgTarget, 12),
@@ -358,14 +358,17 @@ class RustBannerHeaderRenderer {
                 )
             } else {
                 LinearGradient(
-                    0f, bannerH * 0.60f, 0f, bannerH.toFloat(),
+                    0f, bannerH * 0.42f, 0f, bannerH.toFloat() + 1f,
                     intArrayOf(
                         ColorUtils.setAlphaComponent(bgTarget, 0),
-                        ColorUtils.setAlphaComponent(bgTarget, 82),
-                        ColorUtils.setAlphaComponent(bgTarget, 178),
+                        ColorUtils.setAlphaComponent(bgTarget, 18),
+                        ColorUtils.setAlphaComponent(bgTarget, 58),
+                        ColorUtils.setAlphaComponent(bgTarget, 122),
+                        ColorUtils.setAlphaComponent(bgTarget, 192),
+                        ColorUtils.setAlphaComponent(bgTarget, 236),
                         bgTarget
                     ),
-                    floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                    floatArrayOf(0f, 0.20f, 0.38f, 0.56f, 0.74f, 0.89f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
@@ -476,7 +479,7 @@ class RustBannerHeaderRenderer {
 
             scrimPaint.alpha = (0xFF * layerAlpha).toInt()
             scrimPaint.shader = bottomFadeShader
-            canvas.drawRect(0f, bannerH * 0.60f, width.toFloat(), bannerH.toFloat(), scrimPaint)
+            canvas.drawRect(0f, bannerH * 0.42f, width.toFloat(), bannerH.toFloat() + 1f, scrimPaint)
             scrimPaint.shader = null
             scrimPaint.alpha = 0xFF
         }

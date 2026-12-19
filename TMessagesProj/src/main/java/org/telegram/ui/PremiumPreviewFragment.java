@@ -4,8 +4,6 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getCurrencyExpDivider;
 import static org.telegram.messenger.LocaleController.getString;
 
-import static uz.unnarsx.cherrygram.preferences.StarsIntroActivityCG.allowSafeStars;
-
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -153,9 +151,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.misc.Constants;
-import uz.unnarsx.cherrygram.preferences.StarsIntroActivityCG;
 
 public class PremiumPreviewFragment extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
     public final static String TRANSACTION_PATTERN = "^(.*?)(?:\\.\\.\\d*|)$";
@@ -1144,7 +1140,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     }
 
     public static void buyPremium(BaseFragment fragment, SubscriptionTier tier, String source, boolean forcePremium, BillingFlowParams.SubscriptionUpdateParams updateParams) {
-        if (BuildVars.IS_BILLING_UNAVAILABLE && !allowSafeStars()) {
+        if (BuildVars.IS_BILLING_UNAVAILABLE) {
             if (fragment == null) {
                 new PremiumNotAvailableBottomSheet(fragment).show();
             } else {
@@ -1173,13 +1169,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
             }
         }
         SubscriptionTier selectedTier = tier;
-
-        if (selectedTier != null && selectedTier.isSafeStars) {
-            if (fragment != null && fragment.getContext() != null) {
-                StarsIntroActivityCG.openSafeStars(fragment.getContext(), true, ChatsHelper2.INSTANCE.getActiveUsername(fragment.getUserConfig().clientUserId));
-            }
-            return;
-        }
 
         PremiumPreviewFragment.sentPremiumButtonClick();
 
@@ -1317,10 +1306,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
     }
 
     public static String getPremiumButtonText(int currentAccount, SubscriptionTier tier) {
-        if (tier != null && tier.isSafeStars) {
-            return getString(R.string.CG_SafeStars_BuyPremiumButton);
-        }
-        if (BuildVars.IS_BILLING_UNAVAILABLE && !allowSafeStars()) {
+        if (BuildVars.IS_BILLING_UNAVAILABLE) {
             return getString(R.string.SubscribeToPremiumNotAvailable);
         }
 
@@ -1704,11 +1690,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                             spannableString.setSpan(new TextStyleSpan(run), run.start, run.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         }
                     }
-                    if (getUserConfig().isPremium() || !CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                        privacyCell.setText(spannableString);
-                    } else {
-                        privacyCell.setText(getPremiumTextCG());
-                    }
+                    privacyCell.setText(spannableString);
                 }
             } else if (position == moreHeaderRow) {
                 ((HeaderCell) holder.itemView).setText(getString(R.string.PremiumPreviewMoreBusinessFeatures));
@@ -2078,20 +2060,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 }
             }
 
-            if (CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                TLRPC.TL_premiumSubscriptionOption safeStarsOption = new TLRPC.TL_premiumSubscriptionOption();
-                safeStarsOption.months = 1390;
-                safeStarsOption.currency = "USD";
-                safeStarsOption.amount = 0;
-                safeStarsOption.bot_url = getMessagesController().premiumBotUsername;
-                safeStarsOption.store_product = null;
-
-                SubscriptionTier safeStarsTier = new SubscriptionTier(safeStarsOption);
-                safeStarsTier.isSafeStars = true;
-
-                subscriptionTiers.add(safeStarsTier);
-            }
-
             if (selectedTierIndex == -1) {
                 for (int i = 0; i < subscriptionTiers.size(); i++) {
                     SubscriptionTier tier = subscriptionTiers.get(i);
@@ -2119,7 +2087,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
                 subtitleView.setText(AndroidUtilities.replaceTags(getString(getUserConfig().isPremium() || forcePremium ? R.string.TelegramBusinessSubscribedSubtitleTemp : R.string.TelegramBusinessSubtitleTemp)));
             }
             subtitleView.getLayoutParams().width = Math.min(AndroidUtilities.displaySize.x - dp(42), HintView2.cutInFancyHalf(subtitleView.getText(), subtitleView.getPaint()));
-            boolean tierNotVisible = forcePremium || BuildVars.IS_BILLING_UNAVAILABLE && !allowSafeStars() || IS_PREMIUM_TIERS_UNAVAILABLE || subscriptionTiers.size() <= 1;
+            boolean tierNotVisible = forcePremium || BuildVars.IS_BILLING_UNAVAILABLE || IS_PREMIUM_TIERS_UNAVAILABLE || subscriptionTiers.size() <= 1;
             if (!setTierListViewVisibility || !tierNotVisible) {
                 tierListView.setVisibility(tierNotVisible ? GONE : VISIBLE);
                 setTierListViewVisibility = true;
@@ -2176,7 +2144,7 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         if (LocaleController.isRTL) {
             animated = false;
         }
-        if (BuildVars.IS_BILLING_UNAVAILABLE && !allowSafeStars() && selectedTierIndex < subscriptionTiers.size()) {
+        if (BuildVars.IS_BILLING_UNAVAILABLE && selectedTierIndex < subscriptionTiers.size()) {
             premiumButtonView.setButton(getPremiumButtonText(currentAccount, subscriptionTiers.get(selectedTierIndex)), null, animated);
             buttonContainerInternal.setOnClickListener(v -> buyPremium(this));
             return;
@@ -2429,8 +2397,6 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
         private ProductDetails.SubscriptionOfferDetails offerDetails;
 
         public int yOffset;
-
-        public boolean isSafeStars = false;
 
         public SubscriptionTier(TLRPC.TL_premiumSubscriptionOption subscriptionOption) {
             this.subscriptionOption = subscriptionOption;
@@ -2706,46 +2672,5 @@ public class PremiumPreviewFragment extends BaseFragment implements Notification
             FileLog.e(e);
         }
     }
-
-    /** RustGram start */
-    private SpannableStringBuilder getPremiumTextCG() {
-        SpannableStringBuilder text = AndroidUtilities.replaceTags(getString(R.string.CG_Stars_TOS), AndroidUtilities.FLAG_TAG_BOLD);
-
-        Object[] spans = text.getSpans(0, text.length(), TypefaceSpan.class);
-        if (spans != null && spans.length >= 2) {
-            int start1 = text.getSpanStart(spans[0]);
-            int end1 = text.getSpanEnd(spans[0]);
-            text.setSpan(new ClickableSpan() {
-                @Override
-                public void onClick(@NonNull View widget) {
-                    Browser.openUrl(getContext(), getString(R.string.TermsOfServiceUrl));
-                }
-
-                @Override
-                public void updateDrawState(@NonNull TextPaint ds) {
-                    super.updateDrawState(ds);
-                    ds.setUnderlineText(false);
-                }
-            }, start1, end1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-            int start2 = text.getSpanStart(spans[1]);
-            int end2 = text.getSpanEnd(spans[1]);
-            text.setSpan(new ClickableSpan() {
-                @Override
-                public void onClick(@NonNull View widget) {
-                    Browser.openUrl(getContext(), Constants.CG_DONATIONS_AND_TERMS_URL);
-                }
-
-                @Override
-                public void updateDrawState(@NonNull TextPaint ds) {
-                    super.updateDrawState(ds);
-                    ds.setUnderlineText(false);
-                }
-            }, start2, end2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-
-        return text;
-    }
-    /** RustGram finish */
 
 }

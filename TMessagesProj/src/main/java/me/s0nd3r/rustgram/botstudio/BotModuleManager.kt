@@ -8,7 +8,6 @@ import android.os.Build
 import dalvik.system.DexClassLoader
 import me.s0nd3r.rustgram.botstudio.contract.BotRuntimeProvider
 import okhttp3.Call
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,7 +20,6 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipFile
@@ -54,12 +52,7 @@ object BotModuleManager {
         )
     }
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val httpClient by lazy { me.s0nd3r.rustgram.core.RustHttpClient.withTimeouts(20, 120) }
 
     private val listeners = CopyOnWriteArraySet<DownloadListener>()
     private val activeCall = AtomicReference<Call?>(null)

@@ -108,7 +108,6 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
             icons.add(LauncherIcon.CHERRY);
             icons.add(LauncherIcon.PREMIUM);
             icons.add(LauncherIcon.TURBO);
-            icons.add(LauncherIcon.NOX);
         }
 
         activeIcon = LauncherIconController.getCurrentIcon();

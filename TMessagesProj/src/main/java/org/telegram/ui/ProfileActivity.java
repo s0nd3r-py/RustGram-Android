@@ -439,6 +439,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private ProfileGooeyView avatarGooey;
     private ProfileStoriesView storyView;
     public ProfileGiftsView giftsView;
+    private final float[] giftsOffset = new float[2];
+
+    private void getGiftsViewOffset(float[] out) {
+        float x = 0f, y = 0f;
+        View view = giftsView;
+        while (view != null && view != fragmentView) {
+            x += view.getX();
+            y += view.getY();
+            final android.view.ViewParent parent = view.getParent();
+            view = parent instanceof View ? (View) parent : null;
+        }
+        out[0] = x;
+        out[1] = y;
+    }
 
     private View scrimView = null;
     private Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG) {
@@ -3224,6 +3238,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (sharedMediaLayout != null && sharedMediaLayout.checkPinchToZoom(ev)) {
                     return true;
                 }
+                if (giftsView != null) {
+                    final boolean wasSpinning = giftsView.isSpinning();
+                    getGiftsViewOffset(giftsOffset);
+                    if (giftsView.onSpinTouchEvent(ev, ev.getX() - giftsOffset[0], ev.getY() - giftsOffset[1])) {
+                        if (!wasSpinning) {
+                            final MotionEvent cancel = MotionEvent.obtain(ev);
+                            cancel.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancel);
+                            cancel.recycle();
+                        }
+                        return true;
+                    }
+                }
                 if (avatarContainer2 != null && avatarContainer2.dispatchGiftTouch(ev)) {
                     return true;
                 }
@@ -5937,7 +5964,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         }
+        giftsView.setBubbles(true);
         avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        final View giftsFrontLayer = giftsView.getFrontLayer();
+        if (giftsFrontLayer != null) {
+            int frontIndex = avatarGooey != null ? (avatarContainer2.indexOfChild(avatarGooey) + 1) : -1;
+            avatarContainer2.addView(giftsFrontLayer, frontIndex, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
+        updateStoriesViewBounds(false);
         updateProfileData(true);
         fetchRustProfileBannerAndPresence(true);
 
@@ -10662,6 +10696,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (giftsView != null && giftsView.isSpinning()) {
+            return false;
+        }
         if (avatarsViewPager != null && avatarsViewPager.getVisibility() == View.VISIBLE && avatarsViewPager.getRealCount() > 1) {
             avatarsViewPager.getHitRect(rect);
             if (event != null && rect.contains((int) event.getX(), (int) event.getY() - actionBar.getMeasuredHeight())) {
@@ -10683,6 +10720,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public boolean canBeginSlide() {
+        if (giftsView != null && giftsView.isSpinning()) {
+            return false;
+        }
         if (!sharedMediaLayout.isSwipeBackEnabled()) {
             return false;
         }

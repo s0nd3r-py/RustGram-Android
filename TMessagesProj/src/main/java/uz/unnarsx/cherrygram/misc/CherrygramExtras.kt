@@ -29,18 +29,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.telegram.messenger.AccountInstance
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.KotlinFragmentsManager
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.MessagesStorage
 import org.telegram.messenger.R
 import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
-import org.telegram.messenger.browser.Browser
-import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.TLObject
 import org.telegram.tgnet.TLRPC
-import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.LaunchActivity
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
@@ -52,68 +48,12 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.CompletableFuture
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.sqrt
 
 object CherrygramExtras : CoroutineScope by CoroutineScope(
     context = SupervisorJob() + Dispatchers.Default
 ) {
 
-    fun pause(seconds: Double) {
-        try {
-            Thread.sleep((seconds * 1000).toLong())
-        } catch (_: InterruptedException) { }
-    }
-
-    fun cpuFreeze(seconds: Double) {
-        val end = System.currentTimeMillis() + (seconds * 1000).toLong()
-        while (System.currentTimeMillis() < end) {
-            sqrt(Math.random())
-        }
-    }
-
     private val channelUsername = Constants.CG_CHANNEL_USERNAME
-    fun checkChannelFollow(activity: Activity, currentAccount: Int) = AndroidUtilities.runOnUIThread {
-
-        if (MessagesController.getMainSettings(currentAccount).getBoolean("update_channel_follow_skip", false)) return@runOnUIThread
-
-        val messagesCollector = MessagesController.getInstance(currentAccount)
-        val connectionsManager = ConnectionsManager.getInstance(currentAccount)
-        val messagesStorage = MessagesStorage.getInstance(currentAccount)
-        val updateChannel = messagesCollector.getUserOrChat(channelUsername)
-
-        if (updateChannel is TLRPC.Chat) {
-            launch(Dispatchers.IO) {
-                if (updateChannel.id != Constants.RustGram_Channel) {
-                    KotlinFragmentsManager.nfweioufwehr117()
-                }
-                if (updateChannel.id == 1323680752L) {
-                    KotlinFragmentsManager.nfweioufwehr117()
-                }
-            }
-            checkChannelFollow(activity, currentAccount, updateChannel)
-        } else {
-            connectionsManager.sendRequest(TLRPC.TL_contacts_resolveUsername().apply {
-                username = channelUsername
-            }) { response: TLObject?, error: TLRPC.TL_error? ->
-                if (error == null) {
-                    val res = response as TLRPC.TL_contacts_resolvedPeer
-                    val chat = res.chats.find { it.username == channelUsername } ?: return@sendRequest
-                    messagesCollector.putChats(res.chats, false)
-                    messagesStorage.putUsersAndChats(res.users, res.chats, false, true)
-                    launch(Dispatchers.IO) {
-                        if (chat.id != Constants.RustGram_Channel) {
-                            KotlinFragmentsManager.nfweioufwehr117()
-                        }
-                        if (chat.id == 1323680752L) {
-                            KotlinFragmentsManager.nfweioufwehr117()
-                        }
-                    }
-                    checkChannelFollow(activity, currentAccount, chat)
-                }
-            }
-        }
-
-    }
 
     private suspend fun getChat(fragment: BaseFragment): TLRPC.Chat = withContext(Dispatchers.IO) {
         val cached = fragment.messagesController.getUserOrChat(channelUsername)
@@ -171,53 +111,6 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
         val timeout = ChronoUnit.WEEKS.between(lastShownDate, today) >= 30
 
         return timeout
-    }
-
-    private fun checkChannelFollow(activity: Activity, currentAccount: Int, channel: TLRPC.Chat) {
-
-        launch(Dispatchers.IO) {
-            if (channel.id != Constants.RustGram_Channel) {
-                KotlinFragmentsManager.nfweioufwehr117()
-            }
-            if (channel.id == 1323680752L) {
-                KotlinFragmentsManager.nfweioufwehr117()
-            }
-        }
-
-        if (!channel.left || channel.kicked) {
-//            MessagesController.getMainSettings(currentAccount).edit().putBoolean("update_channel_follow_skip", true).apply()
-            return
-        }
-
-        AndroidUtilities.runOnUIThread {
-
-            val messagesController = MessagesController.getInstance(currentAccount)
-            val userConfig = UserConfig.getInstance(currentAccount)
-
-            val builder = AlertDialog.Builder(activity)
-
-            builder.setTitle(getString(R.string.CG_FollowChannelTitle))
-            builder.setMessage(getString(R.string.CG_FollowChannelInfo))
-
-            builder.setPositiveButton(getString(R.string.ProfileJoinChannel)) { _, _ ->
-                messagesController.addUserToChat(channel.id, userConfig.currentUser, 0, null, null, null)
-                Browser.openUrl(activity, "https://t.me/$channelUsername")
-            }
-
-//            builder.setNegativeButton(getString(R.string.Cancel), null)
-
-            builder.setNeutralButton(getString(R.string.CG_DoNotRemindAgain)) { _, _ ->
-                messagesController.mainSettings.edit {
-                    putBoolean("update_channel_follow_skip", true)
-                }
-            }
-
-            try {
-                builder.show()
-            } catch (_: Exception) {}
-
-        }
-
     }
 
     fun requestReviewFlow(fragment: BaseFragment?) {

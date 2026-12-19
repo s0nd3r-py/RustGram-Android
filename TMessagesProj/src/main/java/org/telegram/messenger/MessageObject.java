@@ -138,7 +138,6 @@ import uz.unnarsx.cherrygram.chats.filters.MessagesFilterHelper;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.donates.adsgram.AdsGramResponse;
 
 import me.vkryl.core.BitwiseUtils;
 
@@ -12769,6 +12768,9 @@ public class MessageObject {
     }
 
     public boolean selectReaction(ReactionsLayoutInBubble.VisibleReaction visibleReaction, boolean big, boolean fromDoubleTap) {
+        if (rustDeleted) {
+            return false;
+        }
         if (messageOwner.reactions == null) {
             messageOwner.reactions = new TLRPC.TL_messageReactions();
             messageOwner.reactions.reactions_as_tags = MessageObject.getDialogId(messageOwner) == UserConfig.getInstance(currentAccount).getClientUserId();
@@ -12818,9 +12820,13 @@ public class MessageObject {
                     messageOwner.reactions.results.remove(newReaction);
                 }
             }
-            if (messageOwner.reactions.can_see_list) {
+            if (messageOwner.reactions.can_see_list || (messageOwner.dialog_id > 0 && maxReactionsCount > 1)) {
+                final long selfPeerId = MessageObject.getPeerId(MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getDialogId()));
+                final long clientUserId = UserConfig.getInstance(currentAccount).getClientUserId();
                 for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
-                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == UserConfig.getInstance(currentAccount).getClientUserId() && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
+                    final TLRPC.MessagePeerReaction peerReaction = messageOwner.reactions.recent_reactions.get(i);
+                    final long peerId = MessageObject.getPeerId(peerReaction.peer_id);
+                    if ((peerId == clientUserId || peerId == selfPeerId) && ReactionsUtils.compare(peerReaction.reaction, visibleReaction)) {
                         messageOwner.reactions.recent_reactions.remove(i);
                         i--;
                     }
@@ -12881,12 +12887,24 @@ public class MessageObject {
         newReaction.chosen_order = maxChoosenOrder + 1;
 
         if (messageOwner.reactions.can_see_list || (messageOwner.dialog_id > 0 && maxReactionsCount > 1)) {
-            TLRPC.TL_messagePeerReaction action = new TLRPC.TL_messagePeerReaction();
+            final TLRPC.Peer sendAsPeer;
             if (messageOwner.isThreadMessage && messageOwner.fwd_from != null) {
-                action.peer_id = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getFromChatId());
+                sendAsPeer = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getFromChatId());
             } else {
-                action.peer_id = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getDialogId());
+                sendAsPeer = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getDialogId());
             }
+            final long sendAsPeerId = MessageObject.getPeerId(sendAsPeer);
+            final long clientUserId = UserConfig.getInstance(currentAccount).getClientUserId();
+            for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
+                final TLRPC.MessagePeerReaction existing = messageOwner.reactions.recent_reactions.get(i);
+                final long existingPeerId = MessageObject.getPeerId(existing.peer_id);
+                if ((existingPeerId == clientUserId || existingPeerId == sendAsPeerId) && ReactionsUtils.compare(existing.reaction, visibleReaction)) {
+                    messageOwner.reactions.recent_reactions.remove(i);
+                    i--;
+                }
+            }
+            TLRPC.TL_messagePeerReaction action = new TLRPC.TL_messagePeerReaction();
+            action.peer_id = sendAsPeer;
             messageOwner.reactions.recent_reactions.add(0, action);
 
 
@@ -14018,10 +14036,6 @@ public class MessageObject {
         this.forceDrawDirectShare = set;
     }
 
-    public boolean isAdsGram;
-    public boolean adsGramShowTracked;
-    public AdsGramResponse.BannerData bannerData;
-
     public boolean shouldBlockMessage() {
         if (messageBlocked == null) {
             messageBlocked = MessagesFilterHelper.INSTANCE.shouldBlockMessage(this);
@@ -14071,7 +14085,7 @@ public class MessageObject {
                 && ChatObject.isChannelCG(chat)
                 && !chat.signature_profiles
                 && this.messageOwner.grouped_id == 0 // Albums
-                && !this.isSponsored() && !this.isAdsGram; // ADS
+                && !this.isSponsored(); // ADS
     }
 
     public int getWideMessageBounds() {

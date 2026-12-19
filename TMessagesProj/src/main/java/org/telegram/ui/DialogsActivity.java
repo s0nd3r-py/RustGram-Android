@@ -3010,10 +3010,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (getUserConfig() != null) {
             FirebaseCrashlyticsHelper.INSTANCE.updateUser(getUserConfig().getCurrentUser());
-
-            if (CherrygramCoreConfig.INSTANCE.getCheckContent() && getContext() != null) {
-                FirebaseCrashlyticsHelper.INSTANCE.logToCrashlytics(getContext(), getUserConfig().clientUserId);
-            }
         }
 
         if (communityId != 0) {
@@ -7353,10 +7349,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (getParentActivity() == null) {
                 return;
             }
-            if (getUserConfig() != null && getUserConfig().clientUserId != Constants.Yuki) {
-                if (MessagesController.getGlobalNotificationsSettings().getBoolean("askedAboutFSILockscreen", false)) {
-                    return;
-                }
+            if (MessagesController.getGlobalNotificationsSettings().getBoolean("askedAboutFSILockscreen", false)) {
+                return;
             }
             showDialog(new AlertDialog.Builder(getParentActivity())
                 .setTopAnimation(R.raw.permission_request_apk, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, getThemedColor(Theme.key_dialogTopBackground))

@@ -85,10 +85,22 @@ public class SnowflakesEffect {
                     if (particleBitmap == null) {
                         particleBitmap = createParticlesBitmap(false, particleStyle);
                     }
-                    bitmapPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(pColor, android.graphics.PorterDuff.Mode.SRC_IN));
+                    final int fIdx = particle.colorIdx % palette.length;
+                    if (paletteFilters[fIdx] == null || cachedFilterColors[fIdx] != pColor) {
+                        cachedFilterColors[fIdx] = pColor;
+                        paletteFilters[fIdx] = new android.graphics.PorterDuffColorFilter(pColor, android.graphics.PorterDuff.Mode.SRC_IN);
+                    }
+                    bitmapPaint.setColorFilter(paletteFilters[fIdx]);
                     bitmapPaint.setAlpha((int) (255 * effAlpha));
                     final float drawScale = scale * getStyleSizeScale(particleStyle, viewType);
                     canvas.save();
+                    if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SAKURA
+                            || particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_LEAVES) {
+                        final float rot = (float) Math.sin(particle.currentTime * 0.0022f + particle.swayPhase) * 32f;
+                        canvas.rotate(rot, x, y);
+                    } else if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
+                        canvas.rotate(-12f, x, y);
+                    }
                     canvas.scale(drawScale, drawScale, x, y);
                     canvas.drawBitmap(particleBitmap, x - particleBitmap.getWidth() * 0.5f, y - particleBitmap.getHeight() * 0.5f, bitmapPaint);
                     canvas.restore();
@@ -104,6 +116,8 @@ public class SnowflakesEffect {
 
     private int color;
     private final int[] palette = new int[] { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+    private final android.graphics.PorterDuffColorFilter[] paletteFilters = new android.graphics.PorterDuffColorFilter[3];
+    private final int[] cachedFilterColors = new int[3];
 
     public SnowflakesEffect(int viewType) {
         this.viewType = viewType;
@@ -296,9 +310,9 @@ public class SnowflakesEffect {
             return viewType == 0 ? 0.40f : 0.48f;
         }
         if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
-            return viewType == 0 ? 0.44f : 0.52f;
+            return viewType == 0 ? 0.62f : 0.72f;
         }
-        return viewType == 0 ? 0.42f : 0.50f;
+        return viewType == 0 ? 0.62f : 0.78f;
     }
 
     public void onDraw(View parent, Canvas canvas) {
@@ -307,7 +321,7 @@ public class SnowflakesEffect {
         }
         updateColors(); // cheap (cached), follows theme switches: owners never call it
 
-        if (batchParticlesBuffer != null) {
+        if (batchParticlesBuffer != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
             final int count = Math.min(maxCount, particles.size());
             final int texSize = dp(TEXTURE_SIZE_DP);
             final float sizeScale = getStyleSizeScale(particleStyle, viewType);

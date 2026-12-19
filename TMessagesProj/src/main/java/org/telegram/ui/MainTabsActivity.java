@@ -484,8 +484,22 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         iBlur3FactoryGlass.setLiquidGlassEffectAllowed(false);
 
         tabsViewBackground = iBlur3FactoryGlass.create(tabsView, BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
-        tabsViewBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
-        tabsViewBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
+        final boolean isMiuixStyle = me.s0nd3r.rustgram.core.RustThemeController.isMiuix();
+        final boolean isMaterialYouStyle = me.s0nd3r.rustgram.core.RustThemeController.isMaterialYou();
+        if (isMiuixStyle) {
+            // Exact compose-miuix-ui/miuix NavigationBar: full-width flat bottom bar, 0dp radius
+            tabsViewBackground.setRadius(0f);
+            tabsViewBackground.setPadding(0);
+            tabsView.setPadding(dp(4), dp(4), dp(4), dp(4));
+            tabsView.setMaxWidth(0);
+        } else if (isMaterialYouStyle) {
+            // Material 3 Expressive rounded navigation bar container
+            tabsViewBackground.setRadius(dp(28f));
+            tabsViewBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
+        } else {
+            tabsViewBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
+            tabsViewBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
+        }
         tabsView.setBackground(tabsViewBackground);
 
         BlurredBackgroundDrawableViewFactory iBlur3FactoryFade = new BlurredBackgroundDrawableViewFactory(iBlur3SourceColor);
@@ -527,9 +541,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             tabsContainer.addView(searchButton, LayoutHelper.createLinear(searchSize, searchSize, -dp(2), 0, 0, 0));
 
             contentView.addView(tabsContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM));
-            tabsContainer.setPadding(dp(8), 0, dp(8), 0);
+            tabsContainer.setPadding(isMiuixStyle ? 0 : dp(8), 0, isMiuixStyle ? 0 : dp(8), 0);
         } else {
-            contentView.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 12, 0, 12, 0));
+            final int sideMargin = isMiuixStyle ? 0 : 12;
+            contentView.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, sideMargin, 0, sideMargin, 0));
         }
 
         updateLayoutWrapper = new UpdateLayoutWrapper(context);

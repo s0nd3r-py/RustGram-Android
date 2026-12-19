@@ -212,7 +212,7 @@ public class SupporterBadgeSheet {
     private static boolean isCollectibleRef(String ref) {
         if (TextUtils.isEmpty(ref)) return false;
         String lower = ref.toLowerCase(Locale.US).trim();
-        return lower.contains("t.me/nft/") || lower.startsWith("https://") || lower.startsWith("t.me/");
+        return lower.startsWith("https://t.me/nft/") || lower.startsWith("t.me/nft/");
     }
 
     private static String normalizeRefUrl(String ref) {

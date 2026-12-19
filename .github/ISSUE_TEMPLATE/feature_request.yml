@@ -1,24 +1,24 @@
-name: Предложение функции (Feature Request)
-description: Предложить улучшение для клиента, Rust-ядра, Clawd или Control Center
+name: Feature Request
+description: Propose an improvement for the Android client, rustgram-core, Bot Studio, or Control Center
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: summary
     attributes:
-      label: Суть предложения
-      description: Опишите, какую функцию или доработку вы хотите видеть в RustGram.
+      label: Summary
+      description: Describe the feature or enhancement you would like in RustGram.
     validations:
       required: true
   - type: textarea
     id: motivation
     attributes:
-      label: Зачем это нужно
-      description: Какую задачу или проблему это решает для пользователей?
+      label: Motivation
+      description: What problem or workflow does this improve?
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
-      label: Детали интерфейса / поведения
-      description: Где должна располагаться настройка и как вести себя в Светлой / Тёмной / OLED темах?
+      label: UI & Behavior Details
+      description: Where should it live in the UI and how should it behave across Light, Dark, and OLED themes?

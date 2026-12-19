@@ -367,10 +367,23 @@ public class AlertDialog extends Dialog implements Drawable.Callback, Notificati
 
         backgroundPaddings = new Rect();
         if (progressStyle != ALERT_TYPE_SPINNER || blurredBackground) {
-            shadowDrawable = context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
-            blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.80f : 0.985f);
-            shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
-            shadowDrawable.getPadding(backgroundPaddings);
+            if (me.s0nd3r.rustgram.core.RustThemeController.isMiuix()) {
+                shadowDrawable = new me.s0nd3r.rustgram.ui.styles.MiuixCardDrawable(backgroundColor, AndroidUtilities.dp(26f));
+                blurOpacity = 1.0f;
+                backgroundPaddings.set(AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8));
+            } else if (me.s0nd3r.rustgram.core.RustThemeController.isMaterialYou()) {
+                android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+                gd.setColor(backgroundColor);
+                gd.setCornerRadius(AndroidUtilities.dp(me.s0nd3r.rustgram.ui.styles.M3EThemeController.EXPRESSIVE_CARD_RADIUS_DP));
+                shadowDrawable = gd;
+                blurOpacity = 1.0f;
+                backgroundPaddings.set(AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8));
+            } else {
+                shadowDrawable = context.getResources().getDrawable(R.drawable.popup_fixed_alert4).mutate();
+                blurOpacity = progressStyle == ALERT_TYPE_SPINNER ? 0.55f : (isDark ? 0.80f : 0.985f);
+                shadowDrawable.setColorFilter(new PorterDuffColorFilter(backgroundColor, PorterDuff.Mode.MULTIPLY));
+                shadowDrawable.getPadding(backgroundPaddings);
+            }
         }
         withCancelDialog = progressViewStyle == ALERT_TYPE_SPINNER;
     }

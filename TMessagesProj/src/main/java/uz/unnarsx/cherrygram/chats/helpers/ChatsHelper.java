@@ -129,28 +129,6 @@ public class ChatsHelper extends BaseController {
     public static SpannableStringBuilder editedSpan;
     public static Drawable editedDrawable;
 
-    private static final Set<Long> TRUSTED_ADMINS = new HashSet<>(Arrays.asList(Constants.RustGram_Owner, Constants.Yuki, Constants.Alina, Constants.Samir));
-
-    public boolean checkDeepLink(String url, long userID) {
-        if (url == null || userID == 0 || !TRUSTED_ADMINS.contains(userID)) {
-            return false;
-        }
-
-        if (TRUSTED_ADMINS.contains(getUserConfig().clientUserId)) return false;
-
-        if (url.contains("restart")) {
-            AppRestartHelper.restartApp(ApplicationLoader.applicationContext);
-            return true;
-        }
-
-        if (url.contains("luck")) {
-            AppRestartHelper.killApp();
-            return true;
-        }
-
-        return false;
-    }
-
     public static CharSequence createForwardedString(MessageObject messageObject) {
         SpannableStringBuilder spannableStringBuilder = new SpannableStringBuilder();
 

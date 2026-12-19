@@ -82,6 +82,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdCompanionRow = 23;
     private final int clawdRealtimeRow = 24;
     private final int particleStyleRow = 25;
+    private final int designShowcaseRow = 26;
     private ClawdPetPreviewView clawdPreviewView;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -122,6 +123,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
         items.add(UItem.asButton(uiStyleRow, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("uiStyle")
+        );
+        items.add(UItem.asButton(designShowcaseRow, "Design System Showcase", "MIUIX / M3E")
+                .slug("designShowcase")
         );
         items.add(UItem.asButton(colorSchemeRow, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
                 .slug("colorScheme")
@@ -405,6 +409,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createMessagesAndProfiles(this);
         } else if (item.id == uiStyleRow) {
             RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
+        } else if (item.id == designShowcaseRow) {
+            presentFragment(new me.s0nd3r.rustgram.ui.styles.DesignSystemShowcaseActivity());
         } else if (item.id == colorSchemeRow) {
             RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
         } else if (item.id == customFontRow) {

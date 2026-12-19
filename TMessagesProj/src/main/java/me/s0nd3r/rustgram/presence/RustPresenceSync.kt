@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.BuildVars
 import org.telegram.messenger.FileLoader
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -104,7 +105,7 @@ object RustPresenceSync {
                 requestMethod = method
                 connectTimeout = 7000
                 readTimeout = 28000
-                setRequestProperty("User-Agent", "RustGram-Android/13.2.2")
+                setRequestProperty("User-Agent", "RustGram-Android/" + BuildVars.BUILD_VERSION_STRING)
                 if (!bearer.isNullOrEmpty()) {
                     setRequestProperty("Authorization", "Bearer $bearer")
                 }
@@ -783,21 +784,38 @@ object RustPresenceSync {
         }
     }
 
+    private const val PROFILE_MEM_TTL_MS = 15_000L
     private val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
     private val lastProfileForceFetchMs = HashMap<Long, Long>()
     private val profileMemCache = LruCache<Long, RemoteProfileData>(256)
+    private val profileMemCacheTimeMs = HashMap<Long, Long>()
 
     @JvmStatic
     fun getCachedProfileFast(userId: Long): RemoteProfileData? {
-        profileMemCache.get(userId)?.let { return it }
+        val nowMs = System.currentTimeMillis()
+        val cached = profileMemCache.get(userId)
+        val cachedAt = synchronized(lock) { profileMemCacheTimeMs[userId] ?: 0L }
+        if (cached != null && nowMs - cachedAt < PROFILE_MEM_TTL_MS) {
+            return cached
+        }
+        if (cached != null) {
+            return null
+        }
         val raw = RustNativeBridge.nativeProfileGetCachedOnly(userId) ?: return null
-        return parseProfileJson(userId, raw)?.also { profileMemCache.put(userId, it) }
+        return parseProfileJson(userId, raw)?.also {
+            profileMemCache.put(userId, it)
+            synchronized(lock) { profileMemCacheTimeMs[userId] = nowMs }
+        }
     }
 
     @JvmStatic
     fun invalidateProfileCache(userId: Long) {
         if (userId > 0L) {
             profileMemCache.remove(userId)
+            synchronized(lock) {
+                profileMemCacheTimeMs.remove(userId)
+                lastProfileForceFetchMs.remove(userId)
+            }
         }
     }
 
@@ -971,7 +989,16 @@ object RustPresenceSync {
                 false
             }
             if (!synced) {
-                synced = httpFallback("POST", "/v1/presence/update", json, token) != null
+                synced = httpFallback("POST", "/v1/presence/update", json, token, retryOn401Account = account) != null
+            }
+            if (synced) {
+                invalidateProfileCache(myUid)
+                AndroidUtilities.runOnUIThread {
+                    NotificationCenter.getInstance(account).postNotificationName(
+                        NotificationCenter.updateInterfaces,
+                        org.telegram.messenger.MessagesController.UPDATE_MASK_EMOJI_STATUS
+                    )
+                }
             }
             Log.i(TAG, "syncPresenceAsync kind=$kind hasArt=${artB64.isNotEmpty()} ok=$synced")
         }

@@ -1,49 +1,49 @@
-name: Отчёт об ошибке (Bug Report)
-description: Сообщить о падении, визуальном баге или проблеме синхронизации в RustGram
+name: Bug Report
+description: Report a crash, visual issue, or synchronization bug in RustGram
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Спасибо за отчёт! Пожалуйста, заполните поля ниже — это поможет быстрее воспроизвести и исправить проблему.
+        Thanks for reporting an issue! Please fill in the fields below to help reproduce and resolve it.
   - type: input
     id: version
     attributes:
-      label: Версия сборки / Релиз
-      description: Например, build-56 (arm64-v8a / universal)
-      placeholder: build-56 (arm64-v8a)
+      label: Build / Release Version
+      description: e.g., 0.1.0 / CI build number (arm64-v8a)
+      placeholder: 0.1.0 (arm64-v8a)
     validations:
       required: true
   - type: input
     id: device
     attributes:
-      label: Устройство и прошивка Android
-      description: Модель телефона, версия Android и оболочка (HyperOS, MIUI, OneUI, Pixel и т.д.)
-      placeholder: Xiaomi 14 / Android 16 / HyperOS 3
+      label: Device & Android Version
+      description: Phone model, Android version, and OEM skin (HyperOS, OneUI, Pixel, etc.)
+      placeholder: Pixel 8 / Android 15
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Шаги воспроизведения
-      description: Что именно нужно сделать, чтобы ошибка повторилась?
+      label: Steps to Reproduce
+      description: What steps trigger this behavior?
       placeholder: |
-        1. Открыть...
-        2. Нажать...
-        3. Происходит вылет / баг...
+        1. Open...
+        2. Tap...
+        3. Observe crash / glitch...
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Ожидаемое и фактическое поведение
-      description: Как должно работать и что происходит на самом деле?
+      label: Expected vs Actual Behavior
+      description: What should happen, and what happened instead?
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: Логи / Скриншоты (если есть)
-      description: Вставьте фрагмент `adb logcat` или прикрепите скриншот.
+      label: Logs / Screenshots
+      description: Attach relevant `adb logcat` excerpts or screenshots if available.
       render: shell

@@ -6,8 +6,8 @@ This verifies JNI contracts on a JVM; APK/ART device verification is separate.
 #>
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$dsp = [IO.File]::ReadAllText((Join-Path $repoRoot 'rustgram-core/src/dsp.rs')).Replace('uniffi::Record', '')
-$ndk = [IO.File]::ReadAllText((Join-Path $repoRoot 'rustgram-core/src/ndk_media.rs'))
+$dsp = [IO.File]::ReadAllText((Join-Path $repoRoot 'rustgram-core/src/media/dsp.rs')).Replace('uniffi::Record', '')
+$ndk = [IO.File]::ReadAllText((Join-Path $repoRoot 'rustgram-core/src/media/ndk_media.rs'))
 $symbol = 'pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeMixStereoPcm16Direct('
 $start = $ndk.IndexOf($symbol)
 $end = $ndk.IndexOf('#[no_mangle]', $start)
@@ -36,7 +36,8 @@ $native
 [IO.File]::WriteAllText((Join-Path $workPath 'android/graphics/Bitmap.java'), 'package android.graphics; public class Bitmap {}')
 & cargo build --offline --manifest-path (Join-Path $workPath 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw "JNI test cdylib compilation failed: $workPath" }
-$libraryName = if ($IsWindows) { 'rustgram_pcm_jni_test.dll' } elseif ($IsMacOS) { 'librustgram_pcm_jni_test.dylib' } else { 'librustgram_pcm_jni_test.so' }
+$isWin = $IsWindows -or ($env:OS -eq 'Windows_NT')
+$libraryName = if ($isWin) { 'rustgram_pcm_jni_test.dll' } elseif ($IsMacOS) { 'librustgram_pcm_jni_test.dylib' } else { 'librustgram_pcm_jni_test.so' }
 $targetRoot = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $workPath 'target' }
 $libraryPath = Join-Path $targetRoot "debug/$libraryName"
 $classes = Join-Path $workPath 'classes'

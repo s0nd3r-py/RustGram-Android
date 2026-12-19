@@ -116,7 +116,7 @@ object CherrygramAppearanceConfig {
     var customAccentArgb by sharedPreferences.int("RG_CustomAccentArgb_v1", 0)
     var customFont by sharedPreferences.int("RG_CustomFont_v2", 6)
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
-    var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
+    var avatarShape by sharedPreferences.int("RG_AvatarShape_v3", 0)
     var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
     var motionBlurIntensity by sharedPreferences.int("RG_MotionBlurIntensity", 45)
 

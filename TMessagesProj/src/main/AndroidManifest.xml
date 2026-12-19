@@ -453,7 +453,7 @@
             android:enabled="false"
             android:name="uz.unnarsx.cherrygram.NoxIcon"
             android:targetActivity="org.telegram.ui.LaunchActivity"
-            android:icon="@mipmap/icon_2_launcher"
+            android:icon="@mipmap/icon_launcher_cherry_nox"
             android:exported="true">
 
             <intent-filter>

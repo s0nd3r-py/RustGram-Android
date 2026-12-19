@@ -5,7 +5,6 @@ import me.s0nd3r.rustgram.botstudio.contract.BotExecutionControl
 import me.s0nd3r.rustgram.botstudio.contract.BotExitResult
 import me.s0nd3r.rustgram.botstudio.contract.BotLogSink
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
@@ -16,7 +15,6 @@ import org.mozilla.javascript.Scriptable
 import org.mozilla.javascript.ScriptableObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -27,10 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object JsBotRuntime {
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
-        .build()
+    private val httpClient by lazy { me.s0nd3r.rustgram.core.RustHttpClient.withTimeouts(15, 35) }
 
     fun runScript(
         botId: String,
