@@ -115,7 +115,7 @@ if [[ $qa_lane != 0 ]]; then
     adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
     grep -qx "INSTRUMENTATION_RESULT: probe=qa-lane-$qa_lane-passed" device-results/instrumentation.txt
     grep -qx 'INSTRUMENTATION_CODE: -1' device-results/instrumentation.txt
-    test -s "device-results/$qa_style-lane-complete-settings.png"
+    test -s "device-results/qa-lane-$qa_lane-style-$qa_style-pass-6-$qa_style-lane-complete-settings.png"
     printf 'probe=qa-lane-%s-passed\nstyle=%s\nresult_code=-1\n' "$qa_lane" "$qa_style" > device-results/validated.txt
     exit 0
 fi
