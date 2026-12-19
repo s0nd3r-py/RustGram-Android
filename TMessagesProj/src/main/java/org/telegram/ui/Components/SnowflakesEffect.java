@@ -85,7 +85,7 @@ public class SnowflakesEffect {
                     if (particleBitmap == null) {
                         particleBitmap = createParticlesBitmap(false, particleStyle);
                     }
-                    final int fIdx = particle.colorIdx % palette.length;
+                    final int fIdx = colorIdx % palette.length;
                     if (paletteFilters[fIdx] == null || cachedFilterColors[fIdx] != pColor) {
                         cachedFilterColors[fIdx] = pColor;
                         paletteFilters[fIdx] = new android.graphics.PorterDuffColorFilter(pColor, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -96,7 +96,7 @@ public class SnowflakesEffect {
                     canvas.save();
                     if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SAKURA
                             || particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_LEAVES) {
-                        final float rot = (float) Math.sin(particle.currentTime * 0.0022f + particle.swayPhase) * 32f;
+                        final float rot = (float) Math.sin(currentTime * 0.0022f + swayPhase) * 32f;
                         canvas.rotate(rot, x, y);
                     } else if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
                         canvas.rotate(-12f, x, y);

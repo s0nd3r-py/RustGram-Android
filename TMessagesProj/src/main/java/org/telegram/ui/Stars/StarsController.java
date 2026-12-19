@@ -2426,7 +2426,7 @@ public class StarsController {
     private void getStarGiftsRemote(int hash, Utilities.Callback<TL_stars.StarGifts> whenDone) {
         if (whenDone == null) return;
         TL_stars.getStarGifts req = new TL_stars.getStarGifts();
-        req.hash = CherrygramFirebaseConfig.INSTANCE.getShowDeletedGifts() ? 0 : hash;
+        req.hash = hash;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
            if (res instanceof TL_stars.StarGifts) {
                whenDone.run((TL_stars.StarGifts) res);

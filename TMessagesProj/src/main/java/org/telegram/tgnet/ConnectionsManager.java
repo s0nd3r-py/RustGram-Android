@@ -1020,14 +1020,10 @@ public class ConnectionsManager extends BaseController {
         }
 
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (CherrygramCoreConfig.INSTANCE.getCheckContent()) {
-                native_setProxySettings(a, checkIP(), checkPort(), username, password, secret);
+            if (enabled && settings != null && settings.isValid()) {
+                native_setProxySettings(a, address, port, username, password, secret);
             } else {
-                if (enabled && settings != null && settings.isValid()) {
-                    native_setProxySettings(a, address, port, username, password, secret);
-                } else {
-                    native_setProxySettings(a, "", 1080, "", "", "");
-                }
+                native_setProxySettings(a, "", 1080, "", "", "");
             }
             AccountInstance accountInstance = AccountInstance.getInstance(a);
             if (accountInstance.getUserConfig().isClientActivated()) {
