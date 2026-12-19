@@ -10,6 +10,7 @@ import androidx.camera.core.Preview
 import uz.unnarsx.cherrygram.camera.CameraXController
 import uz.unnarsx.cherrygram.camera.CherryZoomSliderView
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class RoundVideoCameraXController(
     context: Context,
@@ -32,6 +33,16 @@ internal class RoundVideoCameraXController(
     private var recorder: RoundVideoCodecRecorder? = null
     private var activeFacing = RoundVideoSession.CameraFacing.FRONT
     private var released = false
+    private val recordingArmed = AtomicBoolean(false)
+
+    private fun previewDisplayRotationDegrees(): Int {
+        return when (previewView.display?.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+    }
 
     override fun startSegment(
         writer: RoundVideoMp4Writer,
@@ -42,6 +53,7 @@ internal class RoundVideoCameraXController(
             return
         }
         activeFacing = facing
+        recordingArmed.set(false)
         try {
             val outSize = outputResolution.size
             val fps = requestedFrameRate.value
@@ -72,12 +84,47 @@ internal class RoundVideoCameraXController(
                 0L,
                 rec
             ) { callback.onError(it) }
+            gl.setDisplayRotation(previewDisplayRotationDegrees())
             glProcessor = gl
             val glSurface = gl.start()
+            gl.setFirstFrameListener {
+                if (released || !recordingArmed.compareAndSet(false, true)) {
+                    return@setFirstFrameListener
+                }
+                mainHandler.post {
+                    if (released || recorder !== rec || glProcessor !== gl) {
+                        return@post
+                    }
+                    try {
+                        rec.startRecording(
+                            {
+                                val originNs = rec.timeOriginNs
+                                if (!released && glProcessor === gl && originNs > 0L) {
+                                    gl.startRecording(originNs)
+                                }
+                            },
+                            {
+                                if (!released && recorder === rec) {
+                                    mainHandler.post { callback.onRecordingStarted() }
+                                }
+                            }
+                        )
+                    } catch (e: RuntimeException) {
+                        callback.onError(e)
+                    }
+                }
+            }
             val provider = Preview.SurfaceProvider { request ->
                 val res = request.resolution
+                val crop = minOf(res.width, res.height)
+                try {
+                    gl.updateInputConfiguration(res, crop, false)
+                    gl.setDisplayRotation(previewDisplayRotationDegrees())
+                } catch (e: RuntimeException) {
+                    diagnostics.log("CameraX GL config update failed: ${e.message}")
+                }
                 request.provideSurface(glSurface, { r -> r.run() }) {}
-                diagnostics.log("CameraX surface provided: $res")
+                diagnostics.log("CameraX surface provided: $res crop=$crop")
             }
             val lc = CameraXController.CameraLifecycle()
             lifecycle = lc
@@ -87,6 +134,7 @@ internal class RoundVideoCameraXController(
                 context,
                 facing == RoundVideoSession.CameraFacing.FRONT
             ) {
+                if (released) return@initCamera
                 val info = RoundVideoCameraController.CameraInfo(
                     facing,
                     requestedCameraResolution,
@@ -95,10 +143,11 @@ internal class RoundVideoCameraXController(
                     cameraXController?.getMaxZoomRatio() ?: 4.0f,
                     cameraXController?.isFlashAvailable() == true
                 )
-                mainHandler.post { callback.onConfigured(info, false) }
+                mainHandler.post {
+                    if (!released) callback.onConfigured(info, false)
+                }
             }
             lc.start()
-            rec.startRecording({}) { mainHandler.post { callback.onRecordingStarted() } }
         } catch (e: IOException) {
             callback.onError(e)
         } catch (e: RuntimeException) {
@@ -131,10 +180,16 @@ internal class RoundVideoCameraXController(
     }
 
     override fun stopSegment(): Boolean {
-        recorder?.stop()
+        recordingArmed.set(false)
+        val currentRecorder = recorder
         recorder = null
-        glProcessor?.stop()
+        val currentGl = glProcessor
         glProcessor = null
+        try {
+            currentRecorder?.stop()
+        } finally {
+            currentGl?.stop()
+        }
         mainHandler.post { callback.onRecordingStopped() }
         return true
     }

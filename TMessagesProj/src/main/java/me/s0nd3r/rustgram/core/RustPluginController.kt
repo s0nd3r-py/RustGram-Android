@@ -1,5 +1,6 @@
 package me.s0nd3r.rustgram.core
 
+import me.s0nd3r.rustgram.features.TgWsProxyEngine
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.FileLog
 import java.io.File
@@ -8,6 +9,26 @@ import java.util.concurrent.atomic.AtomicBoolean
 object RustPluginController {
 
     private val initialized = AtomicBoolean(false)
+
+    private const val TG_WS_PROXY_PLUGIN_SRC = """__id__ = "tg_ws_proxy_plugin"
+__name__ = "tg-ws"
+__description__ = "Local SOCKS5 proxy masking Telegram traffic as WebSocket (built-in native engine)."
+__author__ = "d1str1butive (port), Flowseal (core)"
+__version__ = "1.1.0"
+__min_version__ = "11.12.0"
+
+class WsProxyPlugin(BasePlugin):
+    def create_settings(self):
+        return [
+            Header(text="Settings WS Proxy"),
+            Switch(key="auto_start", text="Auto start", default=True),
+            Input(key="port", text="Local SOCKS5 port", default="1080"),
+            Input(key="dc2_ip", text="DC2 WebSocket IP", default="149.154.167.220"),
+            Input(key="dc4_ip", text="DC4 WebSocket IP", default="149.154.167.220"),
+            Input(key="pool_size", text="WebSocket pool size", default="4"),
+            Switch(key="tcp_fallback", text="Direct TCP fallback", default=True),
+        ]
+"""
 
     private const val SAMPLE_PLUGIN_CLEAN_TEXT = """__id__ = "rustgram_quick_macros"
 __name__ = "Quick Text Macros"
@@ -45,13 +66,21 @@ class QuickMacrosPlugin(BasePlugin):
         val firstRun = !dbFile.exists()
         return try {
             pluginEngineInit(dbFile.absolutePath)
+            val list = pluginList()
             if (firstRun) {
                 pluginInstallScript("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
             } else {
-                val existing = pluginList().firstOrNull { it.id == "rustgram_quick_macros" }
+                val existing = list.firstOrNull { it.id == "rustgram_quick_macros" }
                 if (existing != null && existing.description.contains("Extera", ignoreCase = true)) {
                     pluginInstallScript("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
                 }
+            }
+            val wsExisting = list.firstOrNull { it.id == TgWsProxyEngine.PLUGIN_ID }
+            if (wsExisting == null) {
+                pluginInstallScript("tg_ws_proxy_plugin.plugin", TG_WS_PROXY_PLUGIN_SRC)
+                pluginSetEnabled(TgWsProxyEngine.PLUGIN_ID, false)
+            } else if (wsExisting.enabled && TgWsProxyEngine.getConfig().autoStart) {
+                TgWsProxyEngine.start()
             }
             initialized.set(true)
             true
@@ -102,6 +131,9 @@ class QuickMacrosPlugin(BasePlugin):
         if (!ensureInitialized()) return false
         return try {
             pluginSetEnabled(pluginId, enabled)
+            if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
+                TgWsProxyEngine.setEnabled(enabled)
+            }
             true
         } catch (t: Throwable) {
             FileLog.e(t)
@@ -113,6 +145,9 @@ class QuickMacrosPlugin(BasePlugin):
     fun deletePlugin(pluginId: String): Boolean {
         if (!ensureInitialized()) return false
         return try {
+            if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
+                TgWsProxyEngine.stop(disableProxy = true)
+            }
             pluginRemove(pluginId)
             true
         } catch (t: Throwable) {
@@ -123,6 +158,17 @@ class QuickMacrosPlugin(BasePlugin):
 
     @JvmStatic
     fun getSettings(pluginId: String): List<RustPluginSettingItem> {
+        if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
+            return listOf(
+                RustPluginSettingItem("header", "", "Settings WS Proxy", "", "", "", ""),
+                RustPluginSettingItem("switch", "auto_start", "Auto start", "Start proxy automatically with RustGram", "True", TgWsProxyEngine.getSettingValue("auto_start"), ""),
+                RustPluginSettingItem("input", "port", "Local SOCKS5 port", "1024-65535 (default 1080)", "1080", TgWsProxyEngine.getSettingValue("port"), ""),
+                RustPluginSettingItem("input", "dc2_ip", "DC2 WebSocket IP", "Target IP for kws2.web.telegram.org", TgWsProxyEngine.DEFAULT_DC2_IP, TgWsProxyEngine.getSettingValue("dc2_ip"), ""),
+                RustPluginSettingItem("input", "dc4_ip", "DC4 WebSocket IP", "Target IP for kws4.web.telegram.org", TgWsProxyEngine.DEFAULT_DC4_IP, TgWsProxyEngine.getSettingValue("dc4_ip"), ""),
+                RustPluginSettingItem("input", "pool_size", "WebSocket pool size", "Pre-warmed idle WS sockets per DC (0-12)", "4", TgWsProxyEngine.getSettingValue("pool_size"), ""),
+                RustPluginSettingItem("switch", "tcp_fallback", "Direct TCP fallback", "Fall back to TCP if WebSocket fails", "True", TgWsProxyEngine.getSettingValue("tcp_fallback"), ""),
+            )
+        }
         if (!ensureInitialized()) return emptyList()
         return try {
             pluginGetSettings(pluginId)
@@ -134,6 +180,13 @@ class QuickMacrosPlugin(BasePlugin):
 
     @JvmStatic
     fun saveSetting(pluginId: String, key: String, value: String): Boolean {
+        if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
+            TgWsProxyEngine.saveSetting(key, value)
+            if (ensureInitialized()) {
+                runCatching { pluginSetSetting(pluginId, key, value) }
+            }
+            return true
+        }
         if (!ensureInitialized()) return false
         return try {
             pluginSetSetting(pluginId, key, value)

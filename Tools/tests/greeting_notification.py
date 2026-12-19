@@ -12,13 +12,30 @@ sources = {
     "android/content/pm/PackageManager.java": "package android.content.pm; public final class PackageManager { public static final int PERMISSION_GRANTED = 0; }",
     "android/content/Intent.java": "package android.content; public class Intent { public static final int FLAG_ACTIVITY_CLEAR_TOP = 1, FLAG_ACTIVITY_SINGLE_TOP = 2; public static final String ACTION_BOOT_COMPLETED = \"android.intent.action.BOOT_COMPLETED\"; private String action; public Intent(Context context, Class<?> activity) {} public Intent addFlags(int flags) { return this; } public Intent setAction(String value) { action = value; return this; } public String getAction() { return action; } }",
     "android/content/BroadcastReceiver.java": "package android.content; public abstract class BroadcastReceiver { public abstract void onReceive(Context context, Intent intent); }",
+    "android/content/SharedPreferences.java": """
+package android.content;
+import java.util.HashMap;
+import java.util.Map;
+public class SharedPreferences {
+    public final Map<String, Boolean> values = new HashMap<>();
+    public boolean getBoolean(String key, boolean defValue) { return values.getOrDefault(key, defValue); }
+    public Editor edit() { return new Editor(); }
+    public class Editor {
+        public Editor putBoolean(String key, boolean value) { values.put(key, value); return this; }
+        public void apply() {}
+    }
+}
+""",
     "android/content/Context.java": """
 package android.content;
 public class Context {
+    public static final int MODE_PRIVATE = 0;
     public int permission = 0;
     public android.app.NotificationManager manager = new android.app.NotificationManager();
+    public SharedPreferences prefs = new SharedPreferences();
     public int checkSelfPermission(String name) { return permission; }
     public <T> T getSystemService(Class<T> type) { return type.cast(manager); }
+    public SharedPreferences getSharedPreferences(String name, int mode) { return prefs; }
 }
 """,
     "android/app/Notification.java": "package android.app; public class Notification { public String text; public boolean ongoing, silent; public int icon; public PendingIntent deleteIntent; }",
@@ -48,6 +65,7 @@ public class NotificationManager {
     public NotificationChannel getNotificationChannel(String id) { return channels.get(id); }
     public void createNotificationChannel(NotificationChannel channel) { channels.put(channel.getId(), channel); }
     public void notify(String tag, int id, Notification notification) { notifications.put(tag + id, notification); notifyCalls++; }
+    public void cancel(String tag, int id) { notifications.remove(tag + id); }
 }
 """,
     "android/app/PendingIntent.java": "package android.app; public class PendingIntent { public static final int FLAG_IMMUTABLE = 1, FLAG_UPDATE_CURRENT = 2; public static PendingIntent getActivity(android.content.Context context, int id, android.content.Intent intent, int flags) { return new PendingIntent(); } public static PendingIntent getBroadcast(android.content.Context context, int id, android.content.Intent intent, int flags) { return new PendingIntent(); } }",
@@ -129,7 +147,17 @@ public final class GreetingNotificationTest {
         context = new Context();
         GreetingNotification.show(context);
         check(context.manager.channels.isEmpty() && context.manager.notifications.size() == 1, "pre-O Android does not require channels");
-        System.out.println("Greeting notification passed: message, ongoing state, permission, channel controls and legacy Android");
+        GreetingNotification.setEnabled(context, false);
+        check(!GreetingNotification.isEnabled(context) && context.manager.notifications.isEmpty(), "disabling cancels the greeting");
+        int disabledCalls = context.manager.notifyCalls;
+        GreetingNotification.show(context);
+        new org.telegram.messenger.AppStartReceiver().onReceive(context,
+                new android.content.Intent(context, org.telegram.messenger.AppStartReceiver.class)
+                        .setAction(GreetingNotification.ACTION_DISMISSED));
+        check(context.manager.notifyCalls == disabledCalls && context.manager.notifications.isEmpty(), "disabled greeting never reposts");
+        GreetingNotification.setEnabled(context, true);
+        check(GreetingNotification.isEnabled(context) && context.manager.notifications.size() == 1, "re-enabling restores the greeting");
+        System.out.println("Greeting notification passed: message, ongoing state, permission, channel controls, toggle and legacy Android");
     }
 }
 """,

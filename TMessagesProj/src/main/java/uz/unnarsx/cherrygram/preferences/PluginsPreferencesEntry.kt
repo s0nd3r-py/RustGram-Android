@@ -60,7 +60,16 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         }
         for (i in plugins.indices) {
             val p = plugins[i]
-            val sub = "${p.author} · v${p.version} · ${p.hookCount} hooks"
+            val wsStatus = if (p.id == me.s0nd3r.rustgram.features.TgWsProxyEngine.PLUGIN_ID) {
+                if (me.s0nd3r.rustgram.features.TgWsProxyEngine.isRunning()) {
+                    " · Active 127.0.0.1:${me.s0nd3r.rustgram.features.TgWsProxyEngine.getActivePort()}"
+                } else {
+                    " · Stopped"
+                }
+            } else {
+                ""
+            }
+            val sub = "${p.author} · v${p.version} · ${p.hookCount} hooks$wsStatus"
             items.add(
                 SettingsHelper.asSwitchCG(100 + i, p.name, "${p.description}\n$sub")
                     .setChecked(p.enabled)

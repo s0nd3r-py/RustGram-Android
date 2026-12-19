@@ -97,6 +97,13 @@ public class SnowflakesEffect {
                     bitmapPaint.setAlpha((int) (255 * effAlpha));
                     final float drawScale = scale * getStyleSizeScale(particleStyle, viewType);
                     canvas.save();
+                    if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SAKURA
+                            || particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_LEAVES) {
+                        final float rot = (float) Math.sin(currentTime * 0.0022f + swayPhase) * 32f;
+                        canvas.rotate(rot, x, y);
+                    } else if (particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
+                        canvas.rotate(-12f, x, y);
+                    }
                     canvas.scale(drawScale, drawScale, x, y);
                     canvas.drawBitmap(particleBitmap, x - particleBitmap.getWidth() * 0.5f, y - particleBitmap.getHeight() * 0.5f, bitmapPaint);
                     canvas.restore();
@@ -156,7 +163,7 @@ public class SnowflakesEffect {
                 particleBitmap.recycle();
                 particleBitmap = null;
             }
-            if (batchParticlesBuffer != null) {
+            if (batchParticlesBuffer != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
                 batchParticlesPaint = BatchParticlesDrawHelper.createBatchParticlesPaint(createParticlesBitmap(true, particleStyle));
             }
             this.color = 0;
@@ -315,7 +322,7 @@ public class SnowflakesEffect {
         if (style == CherrygramAppearanceConfig.PARTICLE_STYLE_RAIN) {
             return viewType == 0 ? 0.72f : 0.85f;
         }
-        return viewType == 0 ? 0.42f : 0.50f;
+        return viewType == 0 ? 0.62f : 0.78f;
     }
 
     private float getOpacityCap() {
@@ -337,7 +344,7 @@ public class SnowflakesEffect {
         final long dt = lastAnimationTime == 0 ? 0 : Math.max(0, Math.min(32, newTime - lastAnimationTime));
         lastAnimationTime = newTime;
 
-        if (batchParticlesBuffer != null) {
+        if (batchParticlesBuffer != null && particleStyle == CherrygramAppearanceConfig.PARTICLE_STYLE_SNOW) {
             final int count = Math.min(maxCount, particles.size());
             final int texSize = dp(TEXTURE_SIZE_DP);
             final float sizeScale = getStyleSizeScale(particleStyle, viewType);

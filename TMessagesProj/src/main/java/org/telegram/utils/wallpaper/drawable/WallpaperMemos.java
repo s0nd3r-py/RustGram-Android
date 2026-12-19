@@ -49,38 +49,95 @@ final class WallpaperMemos {
 
     /** Gradient through the soft light of a color, as the AGSL and ComposeShader paths sample it. */
     static final class SoftLight {
+        private static volatile boolean nativeUnavailable;
         private final Source source = new Source();
         private int lastColor;
         private Bitmap result;
+        private int[] pixels;
 
         Bitmap get(Bitmap gradient, int color) {
             if (result == null || source.changed(gradient) || color != lastColor) {
-                if (result == null || result.getWidth() != gradient.getWidth() || result.getHeight() != gradient.getHeight()) {
-                    result = Bitmap.createBitmap(gradient.getWidth(), gradient.getHeight(), Bitmap.Config.ARGB_8888);
+                final int w = gradient.getWidth(), h = gradient.getHeight();
+                if (result == null || result.getWidth() != w || result.getHeight() != h) {
+                    result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                 }
-                Utilities.applySoftLight(gradient, result, color);
+                boolean done = false;
+                if (!nativeUnavailable) {
+                    try {
+                        Utilities.applySoftLight(gradient, result, color);
+                        done = true;
+                    } catch (UnsatisfiedLinkError ignored) {
+                        nativeUnavailable = true;
+                    }
+                }
+                if (!done) {
+                    final int count = w * h;
+                    if (pixels == null || pixels.length < count) {
+                        pixels = new int[count];
+                    }
+                    gradient.getPixels(pixels, 0, w, 0, 0, w, h);
+                    for (int i = 0; i < count; i++) {
+                        pixels[i] = softLightPixel(pixels[i], color);
+                    }
+                    result.setPixels(pixels, 0, w, 0, 0, w, h);
+                }
                 source.set(gradient);
                 lastColor = color;
             }
             return result;
         }
+
+        static int softLightPixel(int base, int blend) {
+            final float ba = Color.alpha(blend) / 255f;
+            if (ba <= 0f) {
+                return base | 0xff000000;
+            }
+            final int r = softLightChannel(Color.red(base), Color.red(blend), ba);
+            final int g = softLightChannel(Color.green(base), Color.green(blend), ba);
+            final int b = softLightChannel(Color.blue(base), Color.blue(blend), ba);
+            return Color.rgb(r, g, b);
+        }
+
+        private static int softLightChannel(int d, int s, float a) {
+            final float df = d / 255f;
+            final float sf = s / 255f;
+            final float blended;
+            if (sf <= 0.5f) {
+                blended = df - (1f - 2f * sf) * df * (1f - df);
+            } else {
+                final float g = df <= 0.25f ? ((16f * df - 12f) * df + 4f) * df : (float) Math.sqrt(df);
+                blended = df + (2f * sf - 1f) * (g - df);
+            }
+            final float out = df + (blended - df) * a;
+            return Math.max(0, Math.min(255, Math.round(out * 255f)));
+        }
     }
 
     /** Soft light of one color: the same native function over a one pixel bitmap. */
     static final class SoftLightSolid {
+        private static volatile boolean nativeUnavailable;
         private Bitmap in, out;
         private int lastBase, lastColor, result;
         private boolean valid;
 
         int get(int base, int color) {
             if (!valid || base != lastBase || color != lastColor) {
-                if (in == null) {
-                    in = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
-                    out = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                if (!nativeUnavailable) {
+                    try {
+                        if (in == null) {
+                            in = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                            out = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                        }
+                        in.setPixel(0, 0, base);
+                        Utilities.applySoftLight(in, out, color);
+                        result = out.getPixel(0, 0) | 0xff000000;
+                    } catch (UnsatisfiedLinkError ignored) {
+                        nativeUnavailable = true;
+                        result = SoftLight.softLightPixel(base, color);
+                    }
+                } else {
+                    result = SoftLight.softLightPixel(base, color);
                 }
-                in.setPixel(0, 0, base);
-                Utilities.applySoftLight(in, out, color);
-                result = out.getPixel(0, 0) | 0xff000000;
                 lastBase = base;
                 lastColor = color;
                 valid = true;
@@ -91,9 +148,11 @@ final class WallpaperMemos {
 
     /** Gradient multiplied by the pattern strength: the first pass of a dark wallpaper on old devices. */
     static final class Darkened {
+        private static volatile boolean nativeUnavailable;
         private final Source source = new Source();
         private int lastK = -1;
         private Bitmap result;
+        private int[] pixels;
 
         Bitmap get(Bitmap gradient, float k) {
             final int ki = Math.round(k * 65535);
@@ -103,7 +162,26 @@ final class WallpaperMemos {
                     result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                     result.setHasAlpha(false);
                 }
-                Utilities.applyMultiply(gradient, result, k);
+                boolean done = false;
+                if (!nativeUnavailable) {
+                    try {
+                        Utilities.applyMultiply(gradient, result, k);
+                        done = true;
+                    } catch (UnsatisfiedLinkError ignored) {
+                        nativeUnavailable = true;
+                    }
+                }
+                if (!done) {
+                    final int count = w * h;
+                    if (pixels == null || pixels.length < count) {
+                        pixels = new int[count];
+                    }
+                    gradient.getPixels(pixels, 0, w, 0, 0, w, h);
+                    for (int i = 0; i < count; i++) {
+                        pixels[i] = darken(pixels[i], k);
+                    }
+                    result.setPixels(pixels, 0, w, 0, 0, w, h);
+                }
                 source.set(gradient);
                 lastK = ki;
             }

@@ -73,6 +73,9 @@ public class ToolbarContentClipTest {
         int getExtraHeight() { return extraHeight; }
         void draw(Canvas canvas) { canvas.mark(inkTop, inkBottom); }
     }
+    static class RecyclerView {
+        static final int NO_POSITION = -1;
+    }
     static class ListView extends View {
         View first = new View();
         int position = 1;

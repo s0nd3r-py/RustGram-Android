@@ -89,16 +89,18 @@ public class BaseFragmentSimpleGlass {
             frostedSourceRenderNode.setUnderSource(glassBackgroundSourceColor);
             frostedSourceRenderNode.setGlassCaptureSourceCanvas(glassCaptureSourceCanvas, GlassCaptureSourceCanvas.SourceIndex.FROSTED_GLASS);
 
+            final boolean allowLiquidGlass = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                    && org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS);
             factory = new BlurredBackgroundDrawableViewFactory(glassBackgroundSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
             factory.setGlassEngine(glassEngine);
-            factory.setLiquidGlassEffectAllowed(true);
+            factory.setLiquidGlassEffectAllowed(allowLiquidGlass);
 
             menuGlassSource = new GlassSourceCrossfade(glassBackgroundSourceRenderNode, frostedSourceRenderNode);
             frostedFactory = new BlurredBackgroundDrawableViewFactory(frostedSourceRenderNode, frostedSourceRenderNode, glassBackgroundSourceColor);
             frostedFactory.setGlassEngine(glassEngine);
             menuFactory = new BlurredBackgroundDrawableViewFactory(menuGlassSource, frostedSourceRenderNode, glassBackgroundSourceColor);
             menuFactory.setGlassEngine(glassEngine);
-            menuFactory.setLiquidGlassEffectAllowed(true);
+            menuFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
 
             glassSourceForFadeDrawable = glassCaptureSourceCanvas.getSource(GlassCaptureSourceCanvas.SourceIndex.BLURRED);
         } else {

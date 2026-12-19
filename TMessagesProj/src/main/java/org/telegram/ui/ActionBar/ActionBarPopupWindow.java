@@ -1226,7 +1226,8 @@ public class ActionBarPopupWindow extends PopupWindow {
 
     public static class GapView extends FrameLayout {
 
-        Drawable shadowDrawable;
+        private final android.graphics.Paint linePaint = new android.graphics.Paint();
+        private int dividerColor;
 
         public GapView(Context context, Theme.ResourcesProvider resourcesProvider) {
             this(context, resourcesProvider, Theme.key_actionBarDefaultSubmenuSeparator);
@@ -1234,8 +1235,8 @@ public class ActionBarPopupWindow extends PopupWindow {
 
         public GapView(Context context, int color, int shadowColor) {
             super(context != null ? context : ApplicationLoader.applicationContext);
-            this.shadowDrawable = Theme.getThemedDrawable(getContext(), R.drawable.greydivider, shadowColor);
-            setBackgroundColor(color);
+            setWillNotDraw(false);
+            setColor(color);
         }
 
         public GapView(Context context, Theme.ResourcesProvider resourcesProvider, int colorKey) {
@@ -1245,21 +1246,27 @@ public class ActionBarPopupWindow extends PopupWindow {
         /** RustGram start */
         public GapView(Context context, int color) {
             super(context != null ? context : ApplicationLoader.applicationContext);
-            setBackgroundColor(color);
+            setWillNotDraw(false);
+            setColor(color);
         }
         /** RustGram finish */
 
         public void setColor(int color) {
-            setBackgroundColor(color);
+            final int luminance = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000;
+            dividerColor = luminance < 140 ? Color.argb(28, 255, 255, 255) : Color.argb(22, 0, 0, 0);
+            linePaint.setColor(dividerColor);
+            setBackgroundColor(Color.TRANSPARENT);
+            invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            if (shadowDrawable != null) {
-                shadowDrawable.setBounds(0, 0, getWidth(), getHeight());
-                shadowDrawable.draw(canvas);
-            }
+            final int w = getWidth();
+            final int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            final float lineH = Math.max(1f, dp(0.75f));
+            final float top = (h - lineH) * 0.5f;
+            canvas.drawRect(0, top, w, top + lineH, linePaint);
         }
     }
 

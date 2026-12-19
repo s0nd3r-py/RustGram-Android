@@ -14197,7 +14197,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
-        io.addSpaceGap();
+        io.addGap();
         CGChatMenuInjector.INSTANCE.injectWalt(io, this);
         CGChatMenuInjector.INSTANCE.injectScanQR(io, this);
         CGChatMenuInjector.INSTANCE.injectCreateQR(io, this);

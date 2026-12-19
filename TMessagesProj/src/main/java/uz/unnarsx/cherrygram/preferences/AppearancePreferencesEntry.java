@@ -127,6 +127,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
                 .slug("appearance")
         );
+        items.add(UItem.asButton(99, "Design System Showcase", "Miuix / M3E")
+                .slug("designShowcase")
+        );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
@@ -410,6 +413,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createMessagesAndProfiles(this);
         } else if (item.id == appearanceRow) {
             presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC));
+        } else if (item.id == 99) {
+            presentFragment(new me.s0nd3r.rustgram.ui.styles.DesignSystemShowcaseActivity());
         } else if (item.id == emojiPackRow) {
             RustEmojiManager.selectOrInstallPack(this, view, () -> updateRows(true));
         } else if (item.id == avatarShapeRow) {
