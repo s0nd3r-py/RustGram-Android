@@ -135,7 +135,7 @@ class DesignSystemShowcaseActivity : BaseFragment() {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             setPadding(0, dp(6f), 0, 0)
         })
-        rootContainer.addView(heroCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14))
+        rootContainer.addView(heroCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 14f))
 
         // 3. Switch & Controls card
         val switchCard = makeCard(context, cardColor, previewMiuix, dp(16f))
@@ -154,7 +154,7 @@ class DesignSystemShowcaseActivity : BaseFragment() {
         }
         swRow.addView(demoSwitch, LayoutHelper.createLinear(56, 36))
         switchCard.addView(swRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        rootContainer.addView(switchCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14))
+        rootContainer.addView(switchCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 14f))
 
         // 4. Slider + Wavy Progress card
         val progressCard = makeCard(context, cardColor, previewMiuix, dp(16f))
@@ -170,7 +170,7 @@ class DesignSystemShowcaseActivity : BaseFragment() {
             trackColor = accentContainer
             progress = 0.64f
         }
-        progressCard.addView(wavyProgress, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 24, 0, 0, 0, 10))
+        progressCard.addView(wavyProgress, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 24, 0f, 0f, 0f, 10f))
         val seekBar = SeekBar(context).apply {
             max = 100
             progress = 64
@@ -183,7 +183,7 @@ class DesignSystemShowcaseActivity : BaseFragment() {
             })
         }
         progressCard.addView(seekBar, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        rootContainer.addView(progressCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14))
+        rootContainer.addView(progressCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 14f))
 
         // 5. Morphing action buttons + AlertDialog launcher
         val btnRow = LinearLayout(context).apply {
@@ -257,7 +257,7 @@ class DesignSystemShowcaseActivity : BaseFragment() {
                 setTextColor(if (selected) selectedText else normalText)
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
                 typeface = if (selected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            }, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+            }, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
         }
     }
 }

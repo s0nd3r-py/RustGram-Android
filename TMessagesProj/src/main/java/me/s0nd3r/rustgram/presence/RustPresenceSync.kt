@@ -989,7 +989,7 @@ object RustPresenceSync {
                 false
             }
             if (!synced) {
-                synced = httpFallback("POST", "/v1/presence/update", json, token, retryOn401Account = account) != null
+                synced = httpFallback("POST", "/v1/presence/update", json, token) != null
             }
             if (synced) {
                 invalidateProfileCache(myUid)
