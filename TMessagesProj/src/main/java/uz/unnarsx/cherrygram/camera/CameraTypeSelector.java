@@ -9,8 +9,6 @@
 
 package uz.unnarsx.cherrygram.camera;
 
-import static org.telegram.messenger.LocaleController.getString;
-
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -52,15 +50,11 @@ public class CameraTypeSelector extends LinearLayout {
     String[] strings = new String[]{
             "Telegram",
             "CameraX",
-            "Camera 2 (Telegram)",
-            getString(R.string.CP_CameraTypeSystem),
     };
 
     int[] icons = new int[]{
             R.drawable.camera_icon_telegram,
             R.drawable.camera_icon_cherrygram,
-            R.drawable.camera_icon_camerax,
-            R.drawable.camera_icon_system
     };
     int currentIcon = CherrygramCameraConfig.INSTANCE.getCameraType();
 
