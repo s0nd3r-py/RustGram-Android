@@ -53,6 +53,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
     private val defaultNotificationIconRow = 8
     private val residentNotificationRow = 9
+    private val greetingNotificationRow = 29
 
     private val hideStoriesRow = 10
     private val archiveStoriesRow = 11
@@ -128,6 +129,15 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                     .slug("residentNotification")
             )
         }
+        items.add(
+            SettingsHelper.asSwitchCG(
+                greetingNotificationRow,
+                "Уведомление-приветствие RustGram",
+                "Постоянное тихое уведомление «🙂» в шторке"
+            )
+                .setChecked(me.s0nd3r.rustgram.features.GreetingNotification.isEnabled(ApplicationLoader.applicationContext))
+                .slug("greetingNotification")
+        )
         items.add(UItem.asShadow(null))
 
         items.add(
@@ -388,6 +398,12 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 ApplicationLoader.applicationContext.stopService(Intent(ApplicationLoader.applicationContext, NotificationsService::class.java))
                 ApplicationLoader.startPushService()
                 showRestartBulletin()
+            }
+            greetingNotificationRow -> {
+                val ctx = ApplicationLoader.applicationContext
+                val next = !me.s0nd3r.rustgram.features.GreetingNotification.isEnabled(ctx)
+                me.s0nd3r.rustgram.features.GreetingNotification.setEnabled(ctx, next)
+                SettingsHelper.updateCheckState(view, next)
             }
             hideStoriesRow -> {
                 val next = !CherrygramCoreConfig.hideStories

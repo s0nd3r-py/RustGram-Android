@@ -1008,7 +1008,7 @@ public class ItemOptions {
         if (gapBackgroundColor != null) {
             gap.setColor(gapBackgroundColor);
         }
-        addView(gap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+        addView(gap, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1));
         return this;
     }
 

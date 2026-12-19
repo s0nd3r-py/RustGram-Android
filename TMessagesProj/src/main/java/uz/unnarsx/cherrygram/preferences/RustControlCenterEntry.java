@@ -94,17 +94,15 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
 
     @Override
     public View createView(Context context) {
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        final ActionBar.ActionBarMenuOnItemClick clickListener = new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
                     finishFragment();
                 }
             }
-        });
-
-        ActionBarMenu menu = actionBar.createMenu();
-        searchItem = menu.addItem(0, R.drawable.outline_header_search).setIsSearchField(true).setActionBarMenuItemSearchListener(
+        };
+        final ActionBarMenuItem.ActionBarMenuItemSearchListener searchListener =
                 new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
                     @Override
                     public void onSearchExpand() {
@@ -122,9 +120,22 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
                         searchQuery = editText.getText() != null ? editText.getText().toString().trim() : "";
                         updateRows(false);
                     }
-                }
-        );
-        searchItem.setSearchFieldHint(getString(R.string.RG_ControlCenter_SearchHint));
+                };
+        if (simpleActionBar != null) {
+            simpleActionBar.setActionBarMenuOnItemClick(clickListener);
+            final org.telegram.ui.ActionBar.SimpleActionBarMenu menu = simpleActionBar.createMenu();
+            searchItem = menu.addItem(0, R.drawable.outline_header_search, getResourceProvider())
+                    .setIsSearchField(true)
+                    .setActionBarMenuItemSearchListener(searchListener);
+            searchItem.setSearchFieldHint(getString(R.string.RG_ControlCenter_SearchHint));
+        } else if (actionBar != null) {
+            actionBar.setActionBarMenuOnItemClick(clickListener);
+            final ActionBarMenu menu = actionBar.createMenu();
+            searchItem = menu.addItem(0, R.drawable.outline_header_search)
+                    .setIsSearchField(true)
+                    .setActionBarMenuItemSearchListener(searchListener);
+            searchItem.setSearchFieldHint(getString(R.string.RG_ControlCenter_SearchHint));
+        }
 
         return super.createView(context);
     }

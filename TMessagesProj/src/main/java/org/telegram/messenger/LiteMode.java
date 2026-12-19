@@ -274,6 +274,8 @@ public class LiteMode {
             defaultValue = PRESET_MEDIUM;
             batteryDefaultValue = BATTERY_MEDIUM;
         }
+        // Keep frosted blur enabled by default, but require explicit opt-in for liquid glass refraction.
+        defaultValue &= ~FLAG_LIQUID_GLASS;
 
         final SharedPreferences preferences = MessagesController.getGlobalMainSettings();
         if (!preferences.contains("lite_mode6")) {

@@ -712,7 +712,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private float top() {
         if (listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
-            if (listView.getChildAdapterPosition(firstChild) > 0)
+            final int pos = listView.getChildAdapterPosition(firstChild);
+            if (pos == RecyclerView.NO_POSITION || pos > 0)
                 return 0;
             return Math.max(0, firstChild.getY() + firstChild.getHeight());
         }
@@ -733,8 +734,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             final View firstChild = listView.getChildAt(0);
             // Include the negative glass overscan when comparing against the pinned bar.
             float listOffset = InterfaceStyle.isMaterial() ? listView.getY() : 0;
+            final int pos = firstChild != null ? listView.getChildAdapterPosition(firstChild) : RecyclerView.NO_POSITION;
             visible = firstChild != null && (
-                    listView.getChildAdapterPosition(firstChild) > 0 ||
+                    pos == RecyclerView.NO_POSITION || pos > 0 ||
                             firstChild.getY() + firstChild.getHeight() + listOffset < simpleActionBar.getHeight()
             );
         } else {

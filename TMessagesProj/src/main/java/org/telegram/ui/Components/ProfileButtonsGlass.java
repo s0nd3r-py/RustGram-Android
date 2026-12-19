@@ -119,13 +119,15 @@ public final class ProfileButtonsGlass {
         actionsSource = new Source(null);
         headerSource = new Source(new SettingsSource(simpleGlass.factory));
 
+        final boolean allowLiquidGlass = !me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                && org.telegram.messenger.LiteMode.isEnabled(org.telegram.messenger.LiteMode.FLAG_LIQUID_GLASS);
         actionsFactory = createFactory(engine, actionsSource);
         headerFactory = createFactory(engine, headerSource);
-        headerFactory.setLiquidGlassEffectAllowed(true);
+        headerFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
 
         menuSource = new GlassSourceCrossfade(headerSource, new SettingsSource(simpleGlass.frostedFactory));
         menuFactory = createFactory(engine, menuSource);
-        menuFactory.setLiquidGlassEffectAllowed(true);
+        menuFactory.setLiquidGlassEffectAllowed(allowLiquidGlass);
 
         tabsFactory = createFactory(engine, new TabsSource(new SettingsSource(simpleGlass.factory)));
     }
