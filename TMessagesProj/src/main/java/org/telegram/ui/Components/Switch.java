@@ -447,6 +447,39 @@ public class Switch extends View implements Theme.Colorable {
             return;
         }
 
+        if (me.s0nd3r.rustgram.core.RustThemeController.isMiuix()) {
+            // Exact compose-miuix-ui/miuix Switch.kt capsule proportions, spring scale feel & Colors.kt
+            final float trackW = AndroidUtilities.dpf2(50f);
+            final float trackH = AndroidUtilities.dpf2(28f);
+            final float thumbInset = AndroidUtilities.dpf2(4f);
+            final float baseThumbR = (trackH - thumbInset * 2f) * 0.5f;
+            final float motionScale = 1f + 0.12f * (float) Math.sin(progress * Math.PI);
+            final float pressScale = isPressed() ? 1.14f : 1f;
+            final float thumbRadius = baseThumbR * Math.max(motionScale, pressScale);
+            final float left = (getMeasuredWidth() - trackW) * 0.5f;
+            final float top = (getMeasuredHeight() - trackH) * 0.5f;
+            final boolean isDark = Theme.isCurrentThemeDark() || Theme.isCurrentThemeNight();
+            final me.s0nd3r.rustgram.ui.styles.MiuixColors mc = me.s0nd3r.rustgram.ui.styles.MiuixThemeController.resolve(
+                    isDark ? me.s0nd3r.rustgram.ui.styles.ColorSchemeMode.Dark : me.s0nd3r.rustgram.ui.styles.ColorSchemeMode.Light,
+                    uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getCustomAccentArgb(),
+                    getContext()
+            );
+            final int checkedTrack = processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider));
+            final int trackColor = androidx.core.graphics.ColorUtils.blendARGB(mc.getSecondary(), checkedTrack, progress);
+            rectF.set(left, top, left + trackW, top + trackH);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(trackColor);
+            canvas.drawRoundRect(rectF, trackH * 0.5f, trackH * 0.5f, paint);
+
+            final float travel = trackW - thumbInset * 2f - baseThumbR * 2f;
+            final float cx = left + thumbInset + baseThumbR + travel * progress;
+            final float cy = getMeasuredHeight() * 0.5f;
+            paint3.setStyle(Paint.Style.FILL);
+            paint3.setColor(mc.getOnPrimary());
+            canvas.drawCircle(cx, cy, thumbRadius, paint3);
+            return;
+        }
+
         int x;
         float y;
         int tx;

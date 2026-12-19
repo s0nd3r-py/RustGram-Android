@@ -83,6 +83,7 @@
 
     <string name="CG_CreateMention">Упомянуть</string>
     <string name="CG_CreateCode">Создать код</string>
+    <string name="CG_CreateCodeLanguage">Язык</string>
 
     <string name="CG_FwdMenu_Authorship">Имя отправителя</string>
     <string name="CG_FwdMenu_Captions">Подписи</string>
@@ -108,9 +109,12 @@
     <string name="CG_SearchFilter_Photos">Фото</string>
     <string name="CG_SearchFilter_Videos">Видео</string>
     <string name="CG_SearchFilter_VoiceMessages">Голосовые сообщения</string>
+    <string name="CG_SearchFilter_VideoMessages">Видеосообщения</string>
     <string name="CG_SearchFilter_Files">Файлы/Документы</string>
+    <string name="CG_SearchFilter_Music">Музыка</string>
     <string name="CG_SearchFilter_GIFs">GIF</string>
     <string name="CG_SearchFilter_Geolocation">Геолокация</string>
+    <string name="CG_SearchFilter_Contacts">Контакты</string>
     <string name="CG_SearchFilter_MyMentions">Мои упоминания</string>
     <!--Search filter-->
     <!--Chats screen-->
@@ -137,8 +141,6 @@
     <string name="CG_CopyReportDetails">Скопировать детали отчёта</string>
     <string name="CG_ReportDetailsCopied">Детали отчёта скопированы в буфер обмена.</string>
     <string name="CG_TranslationLanguage">Язык перевода</string>
-    <string name="CG_ReplyDirectly">Ответить лично</string>
-    <string name="CG_ReplyWithTimecode">Ответить с таймкодом</string>
     <string name="CG_CopyPhoto">Скопировать фото</string>
     <string name="CG_CopyPhotoAsSticker">Скопировать фото как стикер</string>
     <string name="CG_SendPhotoAsSticker">Отправить как стикер</string>
@@ -189,7 +191,7 @@
     <string name="CGP_ToOfftopicChat">Чат для флуда</string>
     <string name="CGP_About_Project">Проект</string>
     <string name="CGP_About_Website">Сайт</string>
-    <string name="CGP_About_Credits">Основано на Telegram для Android. Спасибо авторам форков, чей код используется в RustGram.</string>
+    <string name="CGP_About_Credits">На основе Telegram для Android.</string>
     <string name="CGP_About_Community">Сообщество</string>
     <string name="CGP_Source">Исходный код</string>
 
@@ -229,8 +231,6 @@
     <string name="AP_IconReplacements">Пакет иконок</string>
     <string name="AP_Old_Notification_Icon">Старая иконка уведомлений</string>
     <string name="AP_Tablet_Mode">Режим планшета</string>
-    <string name="AP_ChangeIcon_Cherry_Snowfall">Снегопад</string>
-
     <string name="AP_ChangeIcon_Dark">Тёмная</string>
     <string name="AP_ChangeIcon_White">Белая</string>
     <string name="AP_ChangeIcon_Laguna">Лагуна</string>
@@ -272,7 +272,6 @@
     <string name="CG_NewProfileDesign_Desc">Цвет профиля заполняет весь экран, а карточки, текст и иконки подстраиваются под него.</string>
     <string name="CP_RoundProfileActions">Круглые кнопки профиля</string>
     <string name="CP_RoundProfileActions_Desc">Кнопки под именем в виде кругов с подписью снизу, как в iOS.</string>
-    <string name="CP_SharedMediaTabs_Header">Расположение вкладок медиа</string>
     <string name="CP_HideStories">Скрыть Истории (локально)</string>
     <string name="CP_HideStories_Desc">Истории исчезнут из списка чатов и из профилей.</string>
     <string name="CP_ArchiveStories">Архивация историй</string>
@@ -317,7 +316,7 @@
 
     <!--Chats Preferences-->
     <string name="CP_AutoQuoteReplies">Цитировать ответы</string>
-    <string name="CP_AutoQuoteReplies_Desc">Отправлять цитату с текстом всего сообщения вместо обычного ответа.</string>
+    <string name="CP_AutoQuoteReplies_Desc">Отправлять цитату с текстом всего сообщения вместо обычного ответа. Не работает в топиках.</string>
     <string name="CP_WideMessagesLayout">Широкий пузырь сообщения</string>
     <string name="CP_WideMessagesLayout_Desc">Расширяет сообщения в каналах. Пока эта функция включена, кнопка Direct Share будет скрыта возле широких сообщений.</string>
     <string name="CP_TimeOnStick">Скрыть время отправки на стикерах</string>
@@ -356,8 +355,6 @@
     <string name="CP_BottomBar">Нижняя панель</string>
     <string name="CP_iOSMessageInputField">Панель в стиле iOS</string>
     <string name="CP_iOSMessageInputField_Desc">Переносит иконку вложений влево, а также разделяет кнопки по пузырям.</string>
-    <string name="CP_OldChannelBottomBar">Старая нижняя панель в каналах</string>
-    <string name="CP_OldChannelBottomBar_Desc">Кнопка «Вступить» / «Выкл. звук» вместо меню Новостей. «Добавить в Новости» и «Убрать из Новостей» будут в меню ⋮ в чате</string>
     <string name="CP_HideMuteUnmuteButton">Скрыть нижнюю панель в каналах</string>
     <string name="CP_HideKbdOnScroll">Интенсивность скролла для скрытия клавиатуры при прокрутке</string>
     <string name="CP_HideSendAsChannel">Скрыть \"Отправить как канал\"</string>
@@ -382,13 +379,6 @@
     <string name="CP_GeminiAI_ExtractText">Извлечь текст (OCR)</string>
     <string name="CP_GeminiAI_Summarize">Сводка (кратко)</string>
     <string name="CP_GeminiAI_VoiceTranscriptionProvider">Поставщик транскрипции</string>
-    <string name="CP_GeminiAI_Proxy_Mode">Режим прокси</string>
-    <string name="CP_GeminiAI_Proxy_Telegram">Прокси Telegram</string>
-    <string name="CP_GeminiAI_Proxy_Custom">Свой прокси</string>
-    <string name="CP_GeminiAI_Proxy_Type">Тип прокси</string>
-    <string name="CP_GeminiAI_Proxy_Desc">Применяется ко всем запросам Gemini. Прокси Telegram используется, только если он включён и это SOCKS5. MTProto-прокси для этих запросов не подходят.</string>
-    <string name="CP_GeminiAI_Base_URL">Базовый URL</string>
-    <string name="CP_GeminiAI_Base_URL_Desc">Адрес зеркала или reverse-proxy вместо generativelanguage.googleapis.com. Оставьте пустым, чтобы использовать официальный.</string>
 
     <string name="CP_Header_Record">Медиа</string>
     <string name="CP_Messages_Size">Размер пузыря сообщений</string>
@@ -444,8 +434,6 @@
     <string name="CP_PlayVideo_Desc">При нажатии на кнопку громкости будет включено видео на экране в диалоге</string>
     <string name="CP_AutoPauseVideo">Останавливать видео</string>
     <string name="CP_AutoPauseVideo_Desc">При блокировке экрана или сворачивании приложения</string>
-    <string name="CP_MaxVideoQuality">Максимальное качество видео</string>
-    <string name="CP_MaxVideoQuality_Desc">Всегда воспроизводить видео в самом высоком доступном качестве вместо «Авто»</string>
     <string name="CP_DisableVibration">Отключить вибрацию</string>
     <string name="CP_OpenLinksInIV">Открывать ссылки в Instant View</string>
     <string name="CP_VideoSeekDuration">Дабл-тап для перемотки видео (секунды)</string>
@@ -459,6 +447,7 @@
     <!--Camera Preferences-->
     <string name="CP_Category_Camera">Камера</string>
     <string name="CP_CameraType">Тип камеры</string>
+    <string name="CP_NewEncoder">Новый движок камеры</string>
     <string name="CP_CameraUW">Начинать с ширика</string>
     <string name="CP_CameraUW_Desc">Запись видеосообщений начнется со сверхширокоугольного объектива (если это поддерживает API вашего устройства)</string>
     <string name="CP_CameraDualCamera">Двойная камера</string>
@@ -472,18 +461,7 @@
     <string name="CP_FaceDetection">Обнаружение лиц</string>
     <string name="CP_BokehEffect">Эффект боке</string>
     <string name="CP_CameraQuality">Качество камеры</string>
-    <string name="CP_CameraInfo">Возможности камеры</string>
-    <string name="CP_CameraInfo_Desc">То, что телефон сам сообщает о своих камерах. Это не гарантия, что любая комбинация сможет записываться.</string>
-    <string name="CP_CameraInfo_Back">Задняя камера</string>
-    <string name="CP_CameraInfo_Front">Фронтальная камера</string>
-    <string name="CP_CameraInfo_External">Внешняя камера</string>
-    <string name="CP_CameraInfo_Flash">Вспышка</string>
-    <string name="CP_CameraInfo_Zoom">Зум</string>
-    <string name="CP_CameraInfo_FocalLength">Фокусное расстояние</string>
-    <string name="CP_CameraInfo_Lenses">Физических объективов</string>
-    <string name="CP_CameraInfo_Sizes">Разрешения и макс. FPS</string>
-    <string name="CP_CameraInfo_DeclaredFps">Заявленный FPS</string>
-    <string name="CP_CameraInfo_FpsNote">Макс. FPS — это скорость самого потока. * означает, что она выше заявленного FPS. Некоторые телефоны снимают в 60 FPS, даже не заявляя об этом, так что стоит попробовать.</string>
+    <string name="CP_CameraTypeSystem">Системная</string>
 
     <string name="CP_CameraAspectRatio">Формат кадра</string>
     <string name="CP_CenterCameraControlButtons">Центрировать кнопки управления</string>
@@ -563,13 +541,10 @@
     <string name="RG_AutoUpdateComponents">Автообновление компонентов приложения</string>
     <string name="RG_AutoUpdateComponents_Desc">Автоматически проверять и обновлять компоненты, списки и модули приложения в фоне.</string>
     <string name="RG_UiStyle">Стиль UI</string>
-    <string name="RG_UiStyle_MIUIX">MIUIX (HyperOS)</string>
-    <string name="RG_UiStyle_Material3">Material You</string>
-    <string name="RG_MaterialMint">Мята</string>
+    <string name="RG_UiStyle_MUIUX">MIUIX (HyperOS)</string>
     <string name="RG_UiStyle_AIOS">iOS (Liquid Glass)</string>
     <string name="RG_ColorScheme">Палитра темы</string>
-    <string name="RG_ColorScheme_Desc">Каждый стиль запоминает свою палитру. У всех 14 палитр есть светлый и тёмный варианты.</string>
-    <string name="RG_MaterialDynamic">Системные цвета</string>
+    <string name="RG_ColorScheme_Desc">Оранжевый акцент Rust, OLED Black, Tokyo Night, Catppuccin, Dracula и светлые темы.</string>
     <string name="RG_Themes_Dark">Тёмные темы</string>
     <string name="RG_Themes_Light">Светлые темы</string>
     <string name="RG_BubbleRadius">Скругление углов пузырей</string>
@@ -628,7 +603,7 @@
     <string name="DP_CameraCutout">Показывать логотип RustGram</string>
     <string name="DP_CameraCutoutDesc">Логотип RustGram можно показывать под камерой — он будет виден на скриншотах.
     \nЕсли логотип **отображается корректно и остается в пределах области камеры**, пожалуйста, оставьте эту функцию включённой.
-    \nЭто поможет продвигать приложение и поддержать проект — мне будет очень приятно! ❤️</string>
+    \Это поможет продвигать приложение и поддержать проект — мне будет очень приятно! ❤️</string>
 
     <string name="DP_Donate_Method_Int">Международные платежные системы</string>
     <string name="DP_Donate_Method_Rus">Для резидентов РФ</string>
@@ -707,7 +682,7 @@
     <string name="RG_Plugins_Configure">Настройки</string>
     <string name="RG_Plugins_InstallError">Не удалось разобрать или установить плагин</string>
 
-    <string name="RG_Engine_Title">Ядро Rust, сеть и сейф</string>
+    <string name="RG_Engine_Title">Ядро Rust, Сеть и Сейф</string>
     <string name="RG_Engine_CategoryDesc">Соединение, экран, звук и локальное хранилище</string>
     <string name="RG_Engine_Telemetry">Состояние</string>
     <string name="RG_Engine_DisplayRate">Экран</string>
@@ -992,44 +967,4 @@
     <string name="RG_Engine_ModuleDownloadProgress">%1$d%% · %2$.1f/%3$.1f МБ</string>
     <string name="RG_Bot_RuntimeStartMissing">Установите модуль Python 3.11 в Bot Studio.</string>
     <string name="RG_Bot_RuntimeStartFailed">Не удалось запустить Python. Переустановите модуль Python 3.11 в Bot Studio.</string>
-    <!-- Local appearance and chat effects; included in Telegram's localization assets. -->
-    <string name="RG_ChatEffects">Эффекты чата и Premium</string>
-    <string name="RG_LocalPremium">Локальный Premium</string>
-    <string name="RG_LocalPremiumInfo">Скрывает встроенную рекламу в каналах, чатах с ботами, поиске, ленте и видео. Добавляет звезду Premium, эмодзи-статус и больше 10 закреплённых чатов в основном списке.</string>
-    <string name="RG_LocalOnly">Только на этом устройстве</string>
-    <string name="RG_LocalStatus">Локальный эмодзи-статус</string>
-    <string name="RG_ClearLocalStatus">Сбросить эмодзи-статус</string>
-    <string name="RG_PremiumLimits">Новые закрепления сохраняются только на этом устройстве. Если выключить локальный Premium, они скроются до следующего включения. Серверные функции зависят от подписки Telegram.</string>
-    <string name="RG_TypingAnimation">Анимация набора текста</string>
-    <string name="RG_TypingPreview">Попробовать анимацию</string>
-    <string name="RG_TypingInfo">Новые символы мягко проявляются, текст и курсор остаются на месте. Автозамена и составляемый клавиатурой текст появляются сразу. Учитывает системное отключение анимаций.</string>
-    <string name="RG_TypeSoftFade">Мягкое появление</string>
-    <string name="RG_TypeGentle">Плавное проявление</string>
-    <string name="RG_TypeSubtle">Лёгкое проявление</string>
-    <string name="RG_TypeHere">Введите текст…</string>
-    <string name="RG_SendAnimation">Эффекты при отправке</string>
-    <string name="RG_SendPreview">Предпросмотр без отправки</string>
-    <string name="RG_SendAnimationInfo">Полный текст остаётся видимым; небольшой символ меняется три раза с интервалом две секунды, затем исчезает. Правки показываются отдельными шагами, без плавной анимации пузыря. Для обычного текста до 512 символов в личных чатах; не чаще раза в 15 секунд. Форматирование, ссылки, отложенные, платные и исчезающие сообщения пропускаются. Telegram может задерживать изменения; восстановление текста может ждать подключения или повторного открытия RustGram.</string>
-    <string name="RG_EffectSample">Привет из RustGram ✨</string>
-    <string name="RG_EffectOff">Выключено</string>
-    <string name="RG_TypeRise">Подъём</string>
-    <string name="RG_TypeFade">Плавное появление</string>
-    <string name="RG_TypePop">Увеличение</string>
-    <string name="RG_TypeSlide">Скольжение</string>
-    <string name="RG_TypeBounce">Прыжок</string>
-    <string name="RG_TypeSpark">Искра</string>
-    <string name="RG_TypeWave">Волна</string>
-    <string name="RG_TypeStretch">Растяжение</string>
-    <string name="RG_TypeGlitch">Глитч</string>
-    <string name="RG_TypeReveal">Проявление</string>
-    <string name="RG_SendTypewriter">Дыхание точки</string>
-    <string name="RG_SendReveal">Тихая точка</string>
-    <string name="RG_SendReverse">Круги</string>
-    <string name="RG_SendTerminal">Пульс</string>
-    <string name="RG_SendHeartbeat">Сердцебиение</string>
-    <string name="RG_SendSparkle">Мерцание</string>
-    <string name="RG_SendOrbit">Орбита</string>
-    <string name="RG_SendFocus">Ореол</string>
-    <string name="RG_SendSpotlight">Шеврон</string>
-    <string name="RG_SendSoftPulse">Мягкий пульс</string>
 </resources>

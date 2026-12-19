@@ -1,14 +1,12 @@
 package me.s0nd3r.rustgram.core
 
+import android.content.res.Configuration
 import android.os.Build
 import android.util.SparseIntArray
 import android.view.View
-import me.s0nd3r.rustgram.design.InterfaceStyle
-import me.s0nd3r.rustgram.design.MaterialExpressiveTokens
-import me.s0nd3r.rustgram.design.StylePalettes
-import org.telegram.messenger.LocaleController
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.LiteMode
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -18,8 +16,9 @@ import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.INavigationLayout
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.LaunchActivity
-import org.telegram.utils.glass.GlassEngine
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
+import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
 
@@ -38,27 +37,22 @@ data class PickerPresetItem(
 object RustThemeController {
 
     const val UI_STYLE_DEFAULT = CherrygramAppearanceConfig.UI_STYLE_DEFAULT
-    const val UI_STYLE_MIUIX = CherrygramAppearanceConfig.UI_STYLE_MIUIX
+    const val UI_STYLE_MUIUX = CherrygramAppearanceConfig.UI_STYLE_MUIUX
     const val UI_STYLE_AIOS = CherrygramAppearanceConfig.UI_STYLE_AIOS
-    const val UI_STYLE_MATERIAL3 = CherrygramAppearanceConfig.UI_STYLE_MATERIAL3
     const val SCHEME_AUTO_RUST = "rust_auto"
-    // Also resolves Build 224's Material-only Mint preference.
-    const val SCHEME_MATERIAL_MINT = "material_mint"
 
     @JvmStatic
-    fun selectedPickerId(): String = CherrygramAppearanceConfig.effectiveColorSchemeId
+    fun isMiuix(): Boolean = CherrygramAppearanceConfig.uiStyle == UI_STYLE_MUIUX
 
-    private fun family(id: String) = StylePalettes.find(InterfaceStyle.current(), id)
-
-    private fun displayName(preset: StylePalettes.Preset) =
-        if (LocaleController.getInstance().currentLocale.language == "ru") preset.ruName else preset.name
+    @JvmStatic
+    fun isMaterialYou(): Boolean = CherrygramAppearanceConfig.uiStyle == UI_STYLE_DEFAULT
 
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
-            UI_STYLE_MIUIX -> getString(R.string.RG_UiStyle_MIUIX)
-            UI_STYLE_MATERIAL3 -> getString(R.string.RG_UiStyle_Material3)
-            else -> getString(R.string.RG_UiStyle_AIOS)
+            UI_STYLE_MUIUX -> getString(R.string.RG_UiStyle_MUIUX)
+            UI_STYLE_AIOS -> getString(R.string.RG_UiStyle_AIOS)
+            else -> getString(R.string.Default)
         }
     }
 
@@ -73,25 +67,26 @@ object RustThemeController {
 
     @JvmStatic
     fun getPickerPresetItems(): List<PickerPresetItem> {
-        val dark = Theme.isCurrentThemeDark()
-        return StylePalettes.forStyle(InterfaceStyle.current()).map {
-            val r = it.colors(dark)
-            PickerPresetItem(it.id, displayName(it), dark, r.background, r.surface, r.background,
-                r.incoming, r.outgoing, r.primary)
+        return getAvailablePresets().map {
+            PickerPresetItem(
+                id = it.id,
+                name = it.name,
+                dark = it.dark,
+                canvasArgb = it.canvasArgb.toInt(),
+                surfaceArgb = it.surfaceArgb.toInt(),
+                actionBarArgb = it.actionBarArgb.toInt(),
+                bubbleInArgb = it.bubbleInArgb.toInt(),
+                bubbleOutArgb = it.bubbleOutArgb.toInt(),
+                accentArgb = it.accentArgb.toInt()
+            )
         }
     }
 
     @JvmStatic
     fun getActiveSchemeName(): String {
-        val id = selectedPickerId()
-        family(id)?.let { return displayName(it) }
+        val id = CherrygramAppearanceConfig.colorSchemeId
         if (id == SCHEME_AUTO_RUST) {
-            if (InterfaceStyle.isModern()) {
-                val label = if (InterfaceStyle.isMaterial() && Build.VERSION.SDK_INT >= 31 &&
-                    CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) R.string.RG_MaterialDynamic else R.string.QualityAuto
-                return getUiStyleTitle(InterfaceStyle.current()) + " · " + getString(label)
-            }
-            return getString(R.string.QualityAuto)
+            return if (Theme.isCurrentThemeDark()) "OLED Black (Auto)" else "Catppuccin Latte (Auto)"
         }
         if (id.isEmpty()) {
             return getString(R.string.Default)
@@ -102,37 +97,65 @@ object RustThemeController {
 
     @JvmStatic
     fun applyUiStyle(styleId: Int, fragment: BaseFragment?) {
-        val previousFont = CherrygramAppearanceConfig.customFont
-        CherrygramAppearanceConfig.uiStyle = InterfaceStyle.normalize(styleId)
-        InterfaceStyle.changed()
-        if (previousFont != CherrygramAppearanceConfig.customFont) {
-            // Style defaults can change the effective font without saving a font choice.
-            // Match applyCustomFont's native cache/resource refresh; its own caches
-            // already include the font ID, whereas AndroidUtilities caches by asset path.
-            AndroidUtilities.clearTypefaceCache()
-            ApplicationLoader.applicationContext?.let { Theme.reloadAllResources(it) }
-        }
-        GlassEngine.getCurrentGlassSettings()
-        val activeTheme = Theme.getActiveTheme()
-        val fixedPolarity = resolveStartupDarkOverride()
-        if (fixedPolarity != -1) {
-            val dark = fixedPolarity == 1
-            val target = activeTheme?.takeIf { it.isDark() == dark } ?: Theme.resolveTargetThemeForDark(dark)
-            // ActionBarLayout normally saves the theme during a crossfade. A restored
-            // legacy palette only needs a matching base for this style.
-            if (target != null) {
-                Theme.applyTheme(target, false, dark)
-                animateSmoothCrossfade(fragment, target, dark, alreadyApplied = true)
-                return
+        CherrygramAppearanceConfig.uiStyle = styleId
+        val sheet = RustEventDispatcher.compileStyleSheet(
+            styleId,
+            Theme.isCurrentThemeDark(),
+            CherrygramAppearanceConfig.colorSchemeId,
+            CherrygramAppearanceConfig.customAccentArgb
+        )
+        when (styleId) {
+            UI_STYLE_MUIUX -> {
+                CherrygramAppearanceConfig.centerTitle = false
+                CherrygramAppearanceConfig.oneUI_SwitchStyle = true
+                CherrygramAppearanceConfig.disableDividers = true
+                CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DISABLE
+                CherrygramChatsConfig.centerChatTitle = false
+                CherrygramChatsConfig.unreadBadgeOnBackButton = false
+                CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = false
+                CherrygramChatsConfig.iOSMessageInputField = false
+                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_SPRING
+                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true)
+                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, false)
+                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 16, false)
+            }
+            UI_STYLE_AIOS -> {
+                CherrygramAppearanceConfig.centerTitle = true
+                CherrygramAppearanceConfig.oneUI_SwitchStyle = false
+                CherrygramAppearanceConfig.disableDividers = false
+                CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DEFAULT
+                CherrygramChatsConfig.centerChatTitle = true
+                CherrygramChatsConfig.unreadBadgeOnBackButton = true
+                CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = true
+                CherrygramChatsConfig.iOSMessageInputField = true
+                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_SPRING
+                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true)
+                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, true)
+                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 19, false)
+            }
+            else -> {
+                CherrygramAppearanceConfig.centerTitle = false
+                CherrygramAppearanceConfig.oneUI_SwitchStyle = false
+                CherrygramAppearanceConfig.disableDividers = true
+                CherrygramAppearanceConfig.glareEffectsType = CherrygramAppearanceConfig.GLARE_EFFECTS_DISABLE
+                CherrygramChatsConfig.centerChatTitle = false
+                CherrygramChatsConfig.unreadBadgeOnBackButton = false
+                CherrygramChatsConfig.unreadBadgeOnBackButton_iOS = false
+                CherrygramChatsConfig.iOSMessageInputField = false
+                CherrygramCoreConfig.navigationAnimation = CherrygramCoreConfig.ANIMATION_PIXEL
+                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR, true)
+                LiteMode.toggleFlag(LiteMode.FLAG_LIQUID_GLASS, false)
+                applyBubbleRadius(sheet?.bubbleRadiusDp?.toInt() ?: 18, false)
             }
         }
+        val activeTheme = Theme.getActiveTheme()
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
 
     @JvmStatic
     fun resolveStartupDarkOverride(): Int {
-        val rawPresetId = selectedPickerId()
-        if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST || family(rawPresetId) != null) {
+        val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
+        if (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST) {
             return -1
         }
         val preset = RustEventDispatcher.themePreset(rawPresetId) ?: return -1
@@ -141,26 +164,33 @@ object RustThemeController {
 
     @JvmStatic
     fun hasCustomRustScheme(): Boolean {
-        return selectedPickerId().isNotEmpty()
+        return CherrygramAppearanceConfig.colorSchemeId.isNotEmpty()
     }
 
     @JvmStatic
     fun hasFixedRustScheme(): Boolean {
-        val id = selectedPickerId()
+        val id = CherrygramAppearanceConfig.colorSchemeId
         return id.isNotEmpty() && id != SCHEME_AUTO_RUST
     }
 
     @JvmStatic
     fun clearCustomSchemeForStockTheme() {
-        CherrygramAppearanceConfig.paletteEnabled = false
+        CherrygramAppearanceConfig.colorSchemeId = ""
+        CherrygramAppearanceConfig.customAccentArgb = 0
     }
 
     @JvmStatic
     fun prepareForDayNightToggle() {
-        val id = selectedPickerId()
-        if (id.isNotEmpty() && id != SCHEME_AUTO_RUST && family(id) == null) {
-            CherrygramAppearanceConfig.savePalette(SCHEME_AUTO_RUST, CherrygramAppearanceConfig.effectiveCustomAccentArgb)
+        val id = CherrygramAppearanceConfig.colorSchemeId
+        if (id.isNotEmpty() && id != SCHEME_AUTO_RUST) {
+            CherrygramAppearanceConfig.colorSchemeId = SCHEME_AUTO_RUST
         }
+    }
+
+    private fun isSystemDark(): Boolean {
+        val cfg = ApplicationLoader.applicationContext?.resources?.configuration
+        val mode = (cfg?.uiMode ?: 0) and Configuration.UI_MODE_NIGHT_MASK
+        return mode == Configuration.UI_MODE_NIGHT_YES
     }
 
     @JvmStatic
@@ -171,24 +201,27 @@ object RustThemeController {
     @JvmStatic
     @JvmOverloads
     fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView: View?, useReveal: Boolean = true) {
-        val paired = family(presetId) != null
-        val keepDayNight = paired || presetId == SCHEME_AUTO_RUST
-        if (!paired && presetId.isNotEmpty() && presetId != SCHEME_AUTO_RUST &&
-            RustEventDispatcher.themePreset(presetId) == null) return
-        val restoredAccent = if (!CherrygramAppearanceConfig.paletteEnabled &&
-            presetId == CherrygramAppearanceConfig.colorSchemeId) CherrygramAppearanceConfig.customAccentArgb else 0
-        CherrygramAppearanceConfig.savePalette(presetId, restoredAccent)
+        CherrygramAppearanceConfig.colorSchemeId = presetId
         val targetDark: Boolean
         val targetTheme: Theme.ThemeInfo?
-        if (keepDayNight) {
-            // Palette and day/night policy are independent. Preserve the current theme's
-            // wallpaper, schedule and manual day/night choice when switching families.
-            targetDark = Theme.isCurrentThemeNight()
-            targetTheme = Theme.getActiveTheme()
-        } else if (presetId.isEmpty()) {
+        if (presetId.isEmpty()) {
+            CherrygramAppearanceConfig.customAccentArgb = 0
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
             Theme.saveAutoNightThemeConfig()
             targetDark = Theme.isCurrentThemeDark()
+            targetTheme = if (targetDark) {
+                Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
+            } else {
+                Theme.getTheme("Blue") ?: Theme.resolveTargetThemeForDark(false)
+            }
+        } else if (presetId == SCHEME_AUTO_RUST) {
+            Theme.selectedAutoNightType = if (Build.VERSION.SDK_INT >= 29) {
+                Theme.AUTO_NIGHT_TYPE_SYSTEM
+            } else {
+                Theme.AUTO_NIGHT_TYPE_NONE
+            }
+            Theme.saveAutoNightThemeConfig()
+            targetDark = if (Theme.selectedAutoNightType == Theme.AUTO_NIGHT_TYPE_SYSTEM) isSystemDark() else false
             targetTheme = if (targetDark) {
                 Theme.getTheme("Dark Blue") ?: Theme.resolveTargetThemeForDark(true)
             } else {
@@ -208,7 +241,7 @@ object RustThemeController {
                 Theme.setCurrentDayTheme(targetTheme)
             }
         }
-        if (!keepDayNight && targetTheme != null) {
+        if (targetTheme != null) {
             ApplicationLoader.applicationContext
                 ?.getSharedPreferences("themeconfig", android.content.Context.MODE_PRIVATE)
                 ?.edit()
@@ -230,7 +263,10 @@ object RustThemeController {
 
     @JvmStatic
     fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
-        CherrygramAppearanceConfig.savePalette(selectedPickerId().ifEmpty { SCHEME_AUTO_RUST }, accentArgb)
+        CherrygramAppearanceConfig.customAccentArgb = accentArgb
+        if (CherrygramAppearanceConfig.colorSchemeId.isEmpty()) {
+            CherrygramAppearanceConfig.colorSchemeId = SCHEME_AUTO_RUST
+        }
         val activeTheme = Theme.getActiveTheme() ?: Theme.resolveTargetThemeForDark(Theme.isCurrentThemeDark()) ?: return
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
@@ -257,8 +293,7 @@ object RustThemeController {
         }
     }
 
-    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean,
-                                       alreadyApplied: Boolean = false) {
+    private fun animateSmoothCrossfade(fragment: BaseFragment?, targetTheme: Theme.ThemeInfo?, nightTheme: Boolean) {
         val theme = targetTheme ?: Theme.getActiveTheme()
         val launch = LaunchActivity.instance
         val layout = fragment?.parentLayout ?: launch?.actionBarLayout
@@ -266,15 +301,10 @@ object RustThemeController {
             Theme.refreshThemeColors(true, false)
             return
         }
-        val transitionDuration = when {
-            !InterfaceStyle.isMaterial() -> 260L
-            Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled() -> 0L
-            else -> MaterialExpressiveTokens.STANDARD_MS.toLong()
-        }
         val settings = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
             applyTheme = true
-            applyTrulyTheme = !alreadyApplied
-            duration = transitionDuration
+            applyTrulyTheme = true
+            duration = 260L
             afterAnimationRunnable = Runnable {
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeAccentListUpdated)
                 launch?.checkSystemBarColors(false, true, true)
@@ -288,8 +318,8 @@ object RustThemeController {
                 if (right !== layout) {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
-                        applyTrulyTheme = !alreadyApplied
-                        duration = transitionDuration
+                        applyTrulyTheme = true
+                        duration = 260L
                     }
                     right.animateThemedValues(s, null)
                 }
@@ -298,8 +328,8 @@ object RustThemeController {
                 if (layers !== layout) {
                     val s = INavigationLayout.ThemeAnimationSettings(theme, -1, nightTheme, false).apply {
                         applyTheme = true
-                        applyTrulyTheme = !alreadyApplied
-                        duration = transitionDuration
+                        applyTrulyTheme = true
+                        duration = 260L
                     }
                     layers.animateThemedValues(s, null)
                 }
@@ -310,20 +340,20 @@ object RustThemeController {
     @JvmStatic
     fun showUiStyleDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
         val context = fragment.context ?: return
-        val selected = if (InterfaceStyle.isModern()) InterfaceStyle.current() else UI_STYLE_AIOS
-        fun select(selectedStyle: Int) {
-            if (selectedStyle == selected) return
+        val keys = ArrayList<String>().apply {
+            add(getString(R.string.Default))
+            add(getString(R.string.RG_UiStyle_MUIUX))
+            add(getString(R.string.RG_UiStyle_AIOS))
+        }
+        val values = arrayListOf(UI_STYLE_DEFAULT, UI_STYLE_MUIUX, UI_STYLE_AIOS)
+        val idx = values.indexOf(CherrygramAppearanceConfig.uiStyle).coerceAtLeast(0)
+        PopupHelper.show(keys, getString(R.string.RG_UiStyle), idx, context) { i ->
+            val selectedStyle = values[i]
             applyUiStyle(selectedStyle, fragment)
             if (view != null) {
                 SettingsHelper.updateButtonValue(view, getUiStyleTitle(selectedStyle))
             }
             onUpdated?.run()
-        }
-        if (InterfaceStyle.isModern() && InterfaceStyle.showPicker(fragment, selected, ::select)) return
-        val values = InterfaceStyle.pickerIds
-        val keys = values.mapTo(ArrayList(), ::getUiStyleTitle)
-        PopupHelper.show(keys, getString(R.string.RG_UiStyle), values.indexOf(selected), context) { i ->
-            select(values[i])
         }
     }
 
@@ -344,23 +374,18 @@ object RustThemeController {
 
     @JvmStatic
     fun applyActiveColorSchemeToSparseArray(colors: SparseIntArray) {
-        val dark = Theme.isCurrentThemeDark()
-        val id = selectedPickerId()
-        val paired = family(id)
-        if (paired != null) {
-            InterfaceStyle.applyColors(colors, dark, paired.colors(dark), CherrygramAppearanceConfig.effectiveCustomAccentArgb)
-        } else if (InterfaceStyle.isModern() && id == SCHEME_AUTO_RUST &&
-            CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) {
-            InterfaceStyle.applyColors(colors, dark)
-        } else {
-            applyRustPalette(colors, dark)
-            if (InterfaceStyle.isModern()) InterfaceStyle.useCustomColors(colors, dark)
+        val rawPresetId = CherrygramAppearanceConfig.colorSchemeId
+        val uiStyle = CherrygramAppearanceConfig.uiStyle
+        val customAccent = CherrygramAppearanceConfig.customAccentArgb
+        val currentDark = Theme.isCurrentThemeDark()
+        if (uiStyle == UI_STYLE_MUIUX && (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST)) {
+            applyMiuixColorSchemeToSparseArray(colors, currentDark, customAccent)
+            return
         }
-    }
-
-    private fun applyRustPalette(colors: SparseIntArray, currentDark: Boolean) {
-        val rawPresetId = selectedPickerId()
-        val customAccent = CherrygramAppearanceConfig.effectiveCustomAccentArgb
+        if (uiStyle == UI_STYLE_DEFAULT && (rawPresetId.isEmpty() || rawPresetId == SCHEME_AUTO_RUST)) {
+            applyMaterialExpressiveColorSchemeToSparseArray(colors, currentDark, customAccent)
+            return
+        }
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             if (currentDark) "oled_black" else "catppuccin_latte"
         } else {
@@ -377,10 +402,8 @@ object RustThemeController {
         } else {
             currentDark
         }
-        // Explicit schemes and accents retain the same palette across interface styles.
-        val explicitPalette = customAccent != 0 || (rawPresetId.isNotEmpty() && rawPresetId != SCHEME_AUTO_RUST)
         val sheet = RustEventDispatcher.compileStyleSheet(
-            if (explicitPalette) UI_STYLE_AIOS else InterfaceStyle.current(),
+            uiStyle,
             effectiveDark,
             presetId,
             customAccent
@@ -688,6 +711,279 @@ object RustThemeController {
         colors.put(Theme.key_player_progressCachedBackground, Theme.multAlpha(accent, 0.35f))
         colors.put(Theme.key_player_button, textPrimary)
         colors.put(Theme.key_profile_actionBackground, card)
+    }
+
+    private fun applyMiuixColorSchemeToSparseArray(colors: SparseIntArray, dark: Boolean, customAccent: Int) {
+        // Exact upstream tokens from https://github.com/compose-miuix-ui/miuix Colors.kt
+        val primary = if (customAccent != 0) customAccent else if (dark) 0xFF277AF7.toInt() else 0xFF3482FF.toInt()
+        val onPrimary = 0xFFFFFFFF.toInt()
+        val secondary = if (dark) 0xFF505050.toInt() else 0xFFE6E6E6.toInt()
+        val secondaryContainer = if (dark) 0xFF434343.toInt() else 0xFFF0F0F0.toInt()
+        val tertiaryContainer = if (dark) 0xFF2B3B54.toInt() else 0xFFEAF2FF.toInt()
+        val surface = if (dark) 0xFF000000.toInt() else 0xFFF7F7F7.toInt()
+        val surfaceContainer = if (dark) 0xFF242424.toInt() else 0xFFFFFFFF.toInt()
+        val onSurface = if (dark) 0xFFF2F2F2.toInt() else 0xFF000000.toInt()
+        val onSurfaceVariantSummary = if (dark) 0x80FFFFFF.toInt() else 0x99000000.toInt()
+        val onSurfaceVariantActions = if (dark) 0x66FFFFFF.toInt() else 0x66000000.toInt()
+        val dividerLine = if (dark) 0xFF393939.toInt() else 0xFFE0E0E0.toInt()
+        val selector = if (dark) 0x1AFFFFFF else 0x0D000000
+        val error = if (dark) 0xFFF12522.toInt() else 0xFFE94634.toInt()
+
+        colors.put(Theme.key_windowBackgroundGray, surface)
+        colors.put(Theme.key_windowBackgroundGrayShadow, dividerLine)
+        colors.put(Theme.key_graySection, surface)
+        colors.put(Theme.key_graySectionText, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhite, surfaceContainer)
+        colors.put(Theme.key_windowBackgroundWhiteBlackText, onSurface)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText2, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText3, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText4, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText5, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText6, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText7, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText8, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteGrayIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText2, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText3, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText4, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText5, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText6, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText7, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, onSurfaceVariantSummary)
+        colors.put(Theme.key_windowBackgroundWhiteLinkText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteValueText, onSurfaceVariantSummary)
+        colors.put(Theme.key_text_RedRegular, error)
+        colors.put(Theme.key_text_RedBold, error)
+        colors.put(Theme.key_listSelector, selector)
+        colors.put(Theme.key_divider, dividerLine)
+
+        colors.put(Theme.key_actionBarDefault, surface)
+        colors.put(Theme.key_actionBarDefaultArchived, surface)
+        colors.put(Theme.key_actionBarDefaultTitle, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubtitle, onSurfaceVariantSummary)
+        colors.put(Theme.key_actionBarDefaultIcon, onSurface)
+        colors.put(Theme.key_actionBarDefaultSelector, selector)
+        colors.put(Theme.key_actionBarDefaultSearch, onSurface)
+        colors.put(Theme.key_actionBarDefaultSearchPlaceholder, onSurfaceVariantSummary)
+        colors.put(Theme.key_actionBarDefaultSubmenuBackground, surfaceContainer)
+        colors.put(Theme.key_actionBarDefaultSubmenuItem, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubmenuItemIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_actionBarTabActiveText, primary)
+        colors.put(Theme.key_actionBarTabUnactiveText, onSurfaceVariantSummary)
+        colors.put(Theme.key_actionBarTabLine, primary)
+
+        colors.put(Theme.key_switchTrack, secondary)
+        colors.put(Theme.key_switchTrackChecked, primary)
+        colors.put(Theme.key_switch2Track, secondary)
+        colors.put(Theme.key_switch2TrackChecked, primary)
+        colors.put(Theme.key_switchTrackBlue, secondary)
+        colors.put(Theme.key_switchTrackBlueChecked, primary)
+        colors.put(Theme.key_switchTrackBlueThumb, onPrimary)
+        colors.put(Theme.key_switchTrackBlueThumbChecked, onPrimary)
+        colors.put(Theme.key_checkbox, primary)
+        colors.put(Theme.key_checkboxCheck, onPrimary)
+        colors.put(Theme.key_checkboxSquareBackground, primary)
+        colors.put(Theme.key_checkboxSquareUnchecked, onSurfaceVariantActions)
+        colors.put(Theme.key_checkboxSquareCheck, onPrimary)
+        colors.put(Theme.key_radioBackground, onSurfaceVariantActions)
+        colors.put(Theme.key_radioBackgroundChecked, primary)
+
+        colors.put(Theme.key_chats_name, onSurface)
+        colors.put(Theme.key_chats_message, onSurfaceVariantSummary)
+        colors.put(Theme.key_chats_message_threeLines, onSurfaceVariantSummary)
+        colors.put(Theme.key_chats_date, onSurfaceVariantSummary)
+        colors.put(Theme.key_chats_unreadCounter, primary)
+        colors.put(Theme.key_chats_unreadCounterText, onPrimary)
+        colors.put(Theme.key_chats_unreadCounterMuted, secondary)
+        colors.put(Theme.key_chats_actionBackground, primary)
+        colors.put(Theme.key_chats_actionIcon, onPrimary)
+        colors.put(Theme.key_chats_sentCheck, primary)
+        colors.put(Theme.key_chats_sentReadCheck, primary)
+        colors.put(Theme.key_chats_menuBackground, surfaceContainer)
+        colors.put(Theme.key_chats_menuItemText, onSurface)
+        colors.put(Theme.key_chats_menuItemIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_chats_onlineCircle, primary)
+        colors.put(Theme.key_chats_draft, error)
+
+        colors.put(Theme.key_chat_topPanelBackground, surface)
+        colors.put(Theme.key_chat_topPanelTitle, primary)
+        colors.put(Theme.key_chat_topPanelMessage, onSurface)
+        colors.put(Theme.key_chat_topPanelLine, primary)
+        colors.put(Theme.key_chat_topPanelClose, onSurfaceVariantActions)
+        colors.put(Theme.key_glass_targetMainTabs, surfaceContainer)
+        colors.put(Theme.key_glass_targetMainTopPanel, surface)
+        colors.put(Theme.key_chat_wallpaper, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to1, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to2, if (dark) 0xFF0A0A0D.toInt() else 0xFFF0F2F5.toInt())
+        colors.put(Theme.key_chat_wallpaper_gradient_to3, surface)
+        colors.put(Theme.key_chat_messagePanelBackground, surfaceContainer)
+        colors.put(Theme.key_chat_messagePanelShadow, dividerLine)
+        colors.put(Theme.key_chat_messagePanelText, onSurface)
+        colors.put(Theme.key_chat_messagePanelHint, onSurfaceVariantSummary)
+        colors.put(Theme.key_chat_messagePanelIcons, onSurfaceVariantActions)
+        colors.put(Theme.key_chat_messagePanelSend, primary)
+        colors.put(Theme.key_chat_inBubble, surfaceContainer)
+        colors.put(Theme.key_chat_inBubbleShadow, dividerLine)
+        colors.put(Theme.key_chat_outBubble, tertiaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient1, tertiaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient2, tertiaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient3, 0)
+        colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
+        colors.put(Theme.key_chat_outBubbleShadow, dividerLine)
+        colors.put(Theme.key_chat_messageTextIn, onSurface)
+        colors.put(Theme.key_chat_messageTextOut, onSurface)
+        colors.put(Theme.key_chat_messageLinkIn, primary)
+        colors.put(Theme.key_chat_messageLinkOut, primary)
+        colors.put(Theme.key_chat_inTimeText, onSurfaceVariantSummary)
+        colors.put(Theme.key_chat_outTimeText, onSurfaceVariantSummary)
+        colors.put(Theme.key_chat_inReplyLine, primary)
+        colors.put(Theme.key_chat_outReplyLine, primary)
+        colors.put(Theme.key_chat_inReplyNameText, primary)
+        colors.put(Theme.key_chat_outReplyNameText, primary)
+        colors.put(Theme.key_chat_outSentCheck, primary)
+        colors.put(Theme.key_chat_outSentCheckSelected, primary)
+        colors.put(Theme.key_chat_serviceBackground, secondaryContainer)
+        colors.put(Theme.key_chat_serviceText, onSurface)
+
+        colors.put(Theme.key_dialogBackground, surfaceContainer)
+        colors.put(Theme.key_dialogBackgroundGray, surface)
+        colors.put(Theme.key_dialogTextBlack, onSurface)
+        colors.put(Theme.key_dialogTextGray, onSurfaceVariantSummary)
+        colors.put(Theme.key_dialogTextGray2, onSurfaceVariantSummary)
+        colors.put(Theme.key_dialogTextGray3, onSurfaceVariantSummary)
+        colors.put(Theme.key_dialogTextLink, primary)
+        colors.put(Theme.key_dialogTextBlue, primary)
+        colors.put(Theme.key_dialogTextBlue2, primary)
+        colors.put(Theme.key_dialogButton, primary)
+        colors.put(Theme.key_dialogButtonSelector, selector)
+        colors.put(Theme.key_dialogIcon, onSurfaceVariantActions)
+        colors.put(Theme.key_sheet_scrollUp, dividerLine)
+        colors.put(Theme.key_profile_title, onSurface)
+        colors.put(Theme.key_profile_status, onSurfaceVariantSummary)
+        colors.put(Theme.key_profile_actionIcon, onSurface)
+        colors.put(Theme.key_profile_actionBackground, secondaryContainer)
+        colors.put(Theme.key_profile_tabText, onSurfaceVariantSummary)
+        colors.put(Theme.key_profile_tabSelectedText, primary)
+        colors.put(Theme.key_profile_tabSelectedLine, primary)
+        colors.put(Theme.key_dialogFloatingButton, primary)
+        colors.put(Theme.key_dialogFloatingIcon, onPrimary)
+    }
+
+    private fun applyMaterialExpressiveColorSchemeToSparseArray(colors: SparseIntArray, dark: Boolean, customAccent: Int) {
+        // Material 3 Expressive tonal surfaces with crisp high-contrast chat top panels & zero liquid glass
+        val primary = if (customAccent != 0) customAccent else if (dark) 0xFFA8C7FA.toInt() else 0xFF0B57D0.toInt()
+        val onPrimary = if (dark) 0xFF062E6F.toInt() else 0xFFFFFFFF.toInt()
+        val primaryContainer = if (dark) 0xFF0842A0.toInt() else 0xFFD3E3FD.toInt()
+        val onPrimaryContainer = if (dark) 0xFFD3E3FD.toInt() else 0xFF041E49.toInt()
+        val surface = if (dark) 0xFF131314.toInt() else 0xFFF3F6FC.toInt()
+        val surfaceContainer = if (dark) 0xFF1E1F20.toInt() else 0xFFFFFFFF.toInt()
+        val surfaceContainerHigh = if (dark) 0xFF282A2C.toInt() else 0xFFE9EEF6.toInt()
+        val onSurface = if (dark) 0xFFE3E3E3.toInt() else 0xFF1F1F1F.toInt()
+        val onSurfaceVariant = if (dark) 0xFFC4C7C5.toInt() else 0xFF444746.toInt()
+        val outlineVariant = if (dark) 0xFF444746.toInt() else 0xFFE0E2E0.toInt()
+        val selector = (primary and 0x00FFFFFF) or 0x1F000000
+        val error = if (dark) 0xFFF2B8B5.toInt() else 0xFFB3261E.toInt()
+
+        colors.put(Theme.key_windowBackgroundGray, surface)
+        colors.put(Theme.key_windowBackgroundGrayShadow, outlineVariant)
+        colors.put(Theme.key_graySection, surface)
+        colors.put(Theme.key_graySectionText, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhite, surfaceContainer)
+        colors.put(Theme.key_windowBackgroundWhiteBlackText, onSurface)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText2, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText3, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayText4, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteGrayIcon, onSurfaceVariant)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText2, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueText4, primary)
+        colors.put(Theme.key_windowBackgroundWhiteBlueHeader, primary)
+        colors.put(Theme.key_windowBackgroundWhiteLinkText, primary)
+        colors.put(Theme.key_windowBackgroundWhiteValueText, primary)
+        colors.put(Theme.key_text_RedRegular, error)
+        colors.put(Theme.key_text_RedBold, error)
+        colors.put(Theme.key_listSelector, selector)
+        colors.put(Theme.key_divider, outlineVariant)
+
+        // Solid high-contrast top bars & chat top panels (never invisible/washed out)
+        colors.put(Theme.key_actionBarDefault, surfaceContainerHigh)
+        colors.put(Theme.key_actionBarDefaultArchived, surfaceContainerHigh)
+        colors.put(Theme.key_actionBarDefaultTitle, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubtitle, onSurfaceVariant)
+        colors.put(Theme.key_actionBarDefaultIcon, onSurface)
+        colors.put(Theme.key_actionBarDefaultSelector, selector)
+        colors.put(Theme.key_actionBarDefaultSubmenuBackground, surfaceContainerHigh)
+        colors.put(Theme.key_actionBarDefaultSubmenuItem, onSurface)
+        colors.put(Theme.key_actionBarDefaultSubmenuItemIcon, primary)
+        colors.put(Theme.key_actionBarTabActiveText, primary)
+        colors.put(Theme.key_actionBarTabUnactiveText, onSurfaceVariant)
+        colors.put(Theme.key_actionBarTabLine, primary)
+
+        colors.put(Theme.key_chat_topPanelBackground, surfaceContainerHigh)
+        colors.put(Theme.key_chat_topPanelTitle, primary)
+        colors.put(Theme.key_chat_topPanelMessage, onSurface)
+        colors.put(Theme.key_chat_topPanelLine, primary)
+        colors.put(Theme.key_chat_topPanelClose, onSurfaceVariant)
+        colors.put(Theme.key_glass_targetMainTabs, surfaceContainerHigh)
+        colors.put(Theme.key_glass_targetMainTopPanel, surfaceContainerHigh)
+
+        colors.put(Theme.key_switchTrack, outlineVariant)
+        colors.put(Theme.key_switchTrackChecked, primary)
+        colors.put(Theme.key_switch2Track, outlineVariant)
+        colors.put(Theme.key_switch2TrackChecked, primary)
+        colors.put(Theme.key_switchTrackBlue, outlineVariant)
+        colors.put(Theme.key_switchTrackBlueChecked, primary)
+        colors.put(Theme.key_switchTrackBlueThumb, onPrimary)
+        colors.put(Theme.key_switchTrackBlueThumbChecked, onPrimary)
+        colors.put(Theme.key_checkbox, primary)
+        colors.put(Theme.key_checkboxCheck, onPrimary)
+        colors.put(Theme.key_chats_name, onSurface)
+        colors.put(Theme.key_chats_message, onSurfaceVariant)
+        colors.put(Theme.key_chats_date, onSurfaceVariant)
+        colors.put(Theme.key_chats_unreadCounter, primary)
+        colors.put(Theme.key_chats_unreadCounterText, onPrimary)
+        colors.put(Theme.key_chats_actionBackground, primaryContainer)
+        colors.put(Theme.key_chats_actionIcon, onPrimaryContainer)
+        colors.put(Theme.key_chats_sentCheck, primary)
+        colors.put(Theme.key_chats_sentReadCheck, primary)
+        colors.put(Theme.key_chats_onlineCircle, primary)
+
+        colors.put(Theme.key_chat_wallpaper, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to1, surface)
+        colors.put(Theme.key_chat_wallpaper_gradient_to2, surfaceContainerHigh)
+        colors.put(Theme.key_chat_wallpaper_gradient_to3, surface)
+        colors.put(Theme.key_chat_messagePanelBackground, surfaceContainer)
+        colors.put(Theme.key_chat_messagePanelShadow, outlineVariant)
+        colors.put(Theme.key_chat_messagePanelText, onSurface)
+        colors.put(Theme.key_chat_messagePanelHint, onSurfaceVariant)
+        colors.put(Theme.key_chat_messagePanelIcons, onSurfaceVariant)
+        colors.put(Theme.key_chat_messagePanelSend, primary)
+        colors.put(Theme.key_chat_inBubble, surfaceContainer)
+        colors.put(Theme.key_chat_inBubbleShadow, outlineVariant)
+        colors.put(Theme.key_chat_outBubble, primaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient1, primaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient2, primaryContainer)
+        colors.put(Theme.key_chat_outBubbleGradient3, 0)
+        colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
+        colors.put(Theme.key_chat_messageTextIn, onSurface)
+        colors.put(Theme.key_chat_messageTextOut, onPrimaryContainer)
+        colors.put(Theme.key_chat_inReplyLine, primary)
+        colors.put(Theme.key_chat_outReplyLine, primary)
+        colors.put(Theme.key_chat_serviceBackground, surfaceContainerHigh)
+        colors.put(Theme.key_chat_serviceText, onSurface)
+
+        colors.put(Theme.key_dialogBackground, surfaceContainerHigh)
+        colors.put(Theme.key_dialogBackgroundGray, surface)
+        colors.put(Theme.key_dialogTextBlack, onSurface)
+        colors.put(Theme.key_dialogTextGray, onSurfaceVariant)
+        colors.put(Theme.key_dialogTextLink, primary)
+        colors.put(Theme.key_dialogButton, primary)
+        colors.put(Theme.key_dialogButtonSelector, selector)
+        colors.put(Theme.key_dialogFloatingButton, primaryContainer)
+        colors.put(Theme.key_dialogFloatingIcon, onPrimaryContainer)
     }
 
     private fun isLightColor(color: Int): Boolean {

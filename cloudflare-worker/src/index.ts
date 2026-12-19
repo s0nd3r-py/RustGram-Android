@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { hashPresenceContent, PresenceWriteMemo, writePresenceAndMemo } from "./presence_memo";
 
 export interface Env {
   PET_ROOM: DurableObjectNamespace<PetRoomDO>;
@@ -39,17 +40,12 @@ interface PresencePayload {
   updated_at: number;
 }
 
-interface CachedPresenceRecord {
-  hash: string;
-  payload: PresencePayload | null;
-  expiresAtSec: number;
-}
-
 const DO_SHARDS = 16n;
 const PRESENCE_TTL_SEC = 120;
+const MAX_PRESENCE_MEMO_ENTRIES = 1024;
 const MAX_BANNER_BYTES = 3 * 1024 * 1024;
 const BANNER_CHUNK_BYTES = 512 * 1024;
-const presenceWriteMemo = new Map<string, CachedPresenceRecord>();
+const presenceWriteMemo = new PresenceWriteMemo(MAX_PRESENCE_MEMO_ENTRIES);
 const encoder = new TextEncoder();
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -127,15 +123,6 @@ async function verifySessionToken(request: Request, secret: string): Promise<str
   const key = await importHmacKey(secret);
   const valid = await crypto.subtle.verify("HMAC", key, sigBytes, encoder.encode(`v1.${userId}.${expStr}`));
   return valid ? userId : null;
-}
-
-function stableHash(input: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16);
 }
 
 function hashBytes(bytes: Uint8Array): string {
@@ -803,17 +790,23 @@ export default {
 
       // Custom/manual user statuses removed: only voice, game, music, or none.
       if (kind !== "voice" && kind !== "game" && kind !== "music") {
-        const cached = presenceWriteMemo.get(uid);
-        if (!cached || cached.payload !== null || cached.expiresAtSec <= nowSec) {
+        const cached = presenceWriteMemo.get(uid, nowSec);
+        if (!cached || !cached.cleared) {
           const stub = shardStubForUser(env, uid);
-          await stub.fetch(
-            new Request(`https://user-state.internal/presence/${uid}`, {
+          const expiresAtSec = nowSec + PRESENCE_TTL_SEC;
+          const stored = await writePresenceAndMemo(
+            presenceWriteMemo,
+            uid,
+            { hash: "none", cleared: true, expiresAtSec },
+            () => stub.fetch(
+              new Request(`https://user-state.internal/presence/${uid}`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ payload: null, expires_at: 0 }),
-            })
+              })
+            ),
           );
-          presenceWriteMemo.set(uid, { hash: "none", payload: null, expiresAtSec: nowSec + PRESENCE_TTL_SEC });
+          if (!stored.ok) return jsonResponse({ ok: false, error: "Presence storage unavailable" }, 502);
         }
         return jsonResponse({ ok: true, cleared: true });
       }
@@ -831,24 +824,35 @@ export default {
         updated_at: nowSec,
       };
 
-      const contentHash = stableHash(
-        `${payload.kind}|${payload.title}|${payload.subtitle}|${payload.extra_id ?? ""}|${payload.username ?? ""}|${artB64 ? artB64.length : 0}`
-      );
-      const cached = presenceWriteMemo.get(uid);
+      const contentHash = hashPresenceContent([
+        payload.kind,
+        payload.title,
+        payload.subtitle,
+        payload.extra_id,
+        payload.username,
+        payload.icon_key,
+        payload.art_b64,
+      ]);
+      const cached = presenceWriteMemo.get(uid, nowSec);
       const expiresAtSec = nowSec + PRESENCE_TTL_SEC;
-      if (cached && cached.hash === contentHash && cached.expiresAtSec - nowSec > 50) {
+      if (cached && !cached.cleared && cached.hash === contentHash && cached.expiresAtSec - nowSec > 50) {
         return jsonResponse({ ok: true, coalesced: true, ttl_remaining: cached.expiresAtSec - nowSec });
       }
 
       const stub = shardStubForUser(env, uid);
-      await stub.fetch(
-        new Request(`https://user-state.internal/presence/${uid}`, {
+      const stored = await writePresenceAndMemo(
+        presenceWriteMemo,
+        uid,
+        { hash: contentHash, cleared: false, expiresAtSec },
+        () => stub.fetch(
+          new Request(`https://user-state.internal/presence/${uid}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ payload, expires_at: expiresAtSec }),
-        })
+          })
+        ),
       );
-      presenceWriteMemo.set(uid, { hash: contentHash, payload, expiresAtSec });
+      if (!stored.ok) return jsonResponse({ ok: false, error: "Presence storage unavailable" }, 502);
       return jsonResponse({ ok: true, coalesced: false, ttl: PRESENCE_TTL_SEC });
     }
 

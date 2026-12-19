@@ -33,7 +33,6 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import okhttp3.OkHttpClient;
@@ -53,12 +52,7 @@ public class UpdateHelper extends BaseRemoteHelper {
         void onDownloadStateChanged(boolean downloading, int progress, File downloadedFile, String error);
     }
 
-    private final OkHttpClient httpClient = new OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build();
+    private final OkHttpClient httpClient = me.s0nd3r.rustgram.core.RustHttpClient.withTimeouts(20, 120);
 
     private final CopyOnWriteArraySet<DownloadListener> listeners = new CopyOnWriteArraySet<>();
     private final AtomicBoolean downloading = new AtomicBoolean(false);

@@ -37,6 +37,7 @@ public class LauncherIconController {
             {"CG_Icon_White_Cherry_Bra", "CG_Icon_White_Cherry"},
             {"CG_Icon_Violet_Sunset_Bra", "CG_Icon_Violet_Sunset"},
             {"CG_Icon_Palms_Bra", "CG_Icon_Palms"},
+            {"NoxIcon", android.os.Build.VERSION.SDK_INT < 27 ? "CG_Icon_Cherry" : "CG_Icon_Night"},
     };
 
     private static LauncherIcon findIconByKey(String key) {
@@ -217,8 +218,7 @@ public class LauncherIconController {
         NOX_CHERRY("CG_Icon_Night", R.mipmap.icon_2_background_sa, R.drawable.icon_foreground_cherry, R.string.AppIconNox, R.style.Theme_CG_Splash_Nox_Cherry_Light, R.style.Theme_CG_Splash_Nox_Cherry_Night),
 
         PREMIUM("PremiumIcon", R.drawable.icon_3_background_sa, R.mipmap.icon_3_foreground, R.string.AppIconPremium, R.style.Theme_CG_Splash_Premium_Light, R.style.Theme_CG_Splash_Premium_Night, false),
-        TURBO("TurboIcon", R.drawable.icon_5_background_sa, R.mipmap.icon_5_foreground, R.string.AppIconTurbo, R.style.Theme_CG_Splash_Turbo_Light, R.style.Theme_CG_Splash_Turbo_Night, false),
-        NOX("NoxIcon", R.mipmap.icon_2_background_sa, R.drawable.icon_foreground, R.string.AppIconNox, R.style.Theme_CG_Splash_Nox_Light, R.style.Theme_CG_Splash_Nox_Night, false);
+        TURBO("TurboIcon", R.drawable.icon_5_background_sa, R.mipmap.icon_5_foreground, R.string.AppIconTurbo, R.style.Theme_CG_Splash_Turbo_Light, R.style.Theme_CG_Splash_Turbo_Night, false);
 
         public final String key;
         public final int background;

@@ -211,9 +211,9 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
             titleView.text = next.title.ifEmpty { next.subtitle }
             updateSubtitle(next)
             val opensChat = next.kind == "voice" && next.username.isNotEmpty()
-            kindView.setImageResource(if (opensChat) R.drawable.msg_arrowright else R.drawable.msg_info)
+            kindView.setImageResource(R.drawable.msg_arrowright)
             kindView.scaleX = if (opensChat && LocaleController.isRTL) -1f else 1f
-            kindView.visibility = VISIBLE
+            kindView.visibility = if (opensChat) VISIBLE else GONE
             if (mediaChanged || !mediaLoaded) loadMedia(next)
         }
         scheduleTicker()
@@ -305,8 +305,8 @@ class ProfileLiveActivityCell @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (needDivider) {
-            val left = if (LocaleController.isRTL) 0f else dp(68f).toFloat()
-            val right = measuredWidth.toFloat() - if (LocaleController.isRTL) dp(68f) else 0
+            val left = if (LocaleController.isRTL) 0f else dp(20f).toFloat()
+            val right = measuredWidth.toFloat() - if (LocaleController.isRTL) dp(20f) else 0
             canvas.drawLine(left, (measuredHeight - 1).toFloat(), right, (measuredHeight - 1).toFloat(), dividerPaint)
         }
     }

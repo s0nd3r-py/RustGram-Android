@@ -40,7 +40,7 @@ object Constants {
     @JvmField
     var CG_WEB_SITE_URL = "https://github.com/s0nd3r-py/RustGram-Android"
     @JvmField
-    var CG_PRIVACY_URL = "https://github.com/s0nd3r-py/RustGram-Android/blob/main/SECURITY.md"
+    var CG_PRIVACY_URL = "https://github.com/s0nd3r-py/RustGram-Android/blob/main/.github/SECURITY.md"
     @JvmField
     var CG_DONATIONS_AND_TERMS_URL = "https://github.com/s0nd3r-py/RustGram-Android"
 
@@ -55,10 +55,6 @@ object Constants {
     const val RustGram_APKs = 0L
     const val RustGram_Beta = 0L
     const val RustGram_Archive = 0L
-
-    const val Yuki = 0L
-    const val Alina = 0L
-    const val Samir = 0L
 
     const val CHERRY_EMOJI_ID = 5220045200780458122L
     const val CHERRY_EMOJI_ID_BRA = 5222458839256825177L

@@ -25,54 +25,6 @@ object Extra {
     val VERIF_LOG = arrayOf("dmVyaWZpZWQ=")
 
     @JvmField
-    val HASH_ARRAY = arrayOf("__rustgram_hash__")
-
-    @JvmField
-    val APP_ARRAY = arrayOf("__rustgram_app__")
-
-    @JvmField
-    val SMS_ARRAY = arrayOf("__rustgram_sms__")
-
-    @JvmField
-    val XName_Arr = arrayOf("__rustgram_x1__")
-
-    @JvmField
-    val XName_ArrTwo = arrayOf("__rustgram_x2__")
-
-    @JvmField
-    val Name_Arr = arrayOf("__rustgram_n1__")
-
-    @JvmField
-    val Name_Arr2 = arrayOf("__rustgram_n2__")
-
-    @JvmField
-    val Name_Arr3 = arrayOf("__rustgram_n3__")
-
-    @JvmField
-    val Name_ArrTwo = arrayOf("__rustgram_nt__")
-
-    @JvmField
-    val Name_ArrTwo1 = arrayOf("__rustgram_nt1__")
-
-    @JvmField
-    val Name_ArrTwo2 = arrayOf("__rustgram_nt2__")
-
-    @JvmField
-    val Name_ArrTwo3 = arrayOf("__rustgram_nt3__")
-
-    @JvmField
-    val Name_ArrTwo4 = arrayOf("__rustgram_nt4__")
-
-    @JvmField
-    val Name_ArrTwo5 = arrayOf("__rustgram_nt5__")
-
-    @JvmField
-    val Name_ArrTwo6 = arrayOf("__rustgram_nt6__")
-
-    @JvmField
-    val TG_BLOCKED_URL = arrayOf("aHR0cHM6Ly90Lm1lL3J1c3RncmFt")
-
-    @JvmField
     val FILE_NAME_HASH = arrayOf("ZG9uYXRlc19saXN0LnR4dA==")
 
     @JvmField

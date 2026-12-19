@@ -248,7 +248,7 @@ object CherrygramAppearanceConfig {
             if (InterfaceStyle.isModern()) RustFontController.FONT_DEFAULT else RustFontController.FONT_UNBOUNDED)
         set(value) = sharedPreferences.edit().putInt("RG_CustomFont_v2", value).apply()
     var emojiPack by sharedPreferences.string("RG_EmojiPack", "default")
-    var avatarShape by sharedPreferences.int("RG_AvatarShape_v2", 2)
+    var avatarShape by sharedPreferences.int("RG_AvatarShape_v3", 0)
     var motionBlurType by sharedPreferences.int("RG_MotionBlurType", 0)
     var motionBlurIntensity by sharedPreferences.int("RG_MotionBlurIntensity", 45)
 

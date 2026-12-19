@@ -1956,7 +1956,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
         if (additionalSubTitleOverlayContainer != null) {
             final CharSequence textToSet;
-            if (titleId == R.string.ConnectingToProxyWithDots && !CherrygramCoreConfig.INSTANCE.getCheckContent()) {
+            if (titleId == R.string.ConnectingToProxyWithDots) {
                 textToSet = AndroidUtilities.replaceArrows(getString(R.string.TitleSetupProxy), true, dp(8f / 3f), dp(2));
             } else {
                 textToSet = null;
@@ -2225,6 +2225,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             return dp(46 + 6 * 2);
         } else if (AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y) {
             return dp(48);
+        } else if (me.s0nd3r.rustgram.core.RustThemeController.isMaterialYou()) {
+            return dp(64);
         } else {
             return dp(56);
         }

@@ -88,7 +88,6 @@ object CherrygramMessagesConfig {
     var openInExternalApp by sharedPreferences.boolean("CP_OpenInExternalApp", true)
 
     var showJSON by sharedPreferences.boolean("CP_ShowJSON", false)
-    var jacksonJSON_Provider by sharedPreferences.boolean("CP_JacksonJSON_Provider", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
 
     var msgMenuItemsCompactView by sharedPreferences.boolean("CP_MsgMenuItemsCompactView", false)
     /** Message menu items finish */

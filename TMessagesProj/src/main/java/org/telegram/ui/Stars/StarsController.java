@@ -88,7 +88,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.core.helpers.DeletedGiftsManager;
 
 public class StarsController {
@@ -1351,9 +1350,6 @@ public class StarsController {
                     return;
                 }
                 final boolean[] purchased = new boolean[] { false };
-                if (whenDone != null && CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                    whenDone.run(true);
-                }
                 StarsIntroActivity.StarsNeededSheet sheet = new StarsIntroActivity.StarsNeededSheet(context, resourcesProvider, stars, isBiz ? StarsIntroActivity.StarsNeededSheet.TYPE_BIZ : StarsIntroActivity.StarsNeededSheet.TYPE_BOT, bot, () -> {
                     purchased[0] = true;
                     payAfterConfirmed(messageObject, inputInvoice, form, success -> {
@@ -2431,7 +2427,7 @@ public class StarsController {
     private void getStarGiftsRemote(int hash, Utilities.Callback<TL_stars.StarGifts> whenDone) {
         if (whenDone == null) return;
         TL_stars.getStarGifts req = new TL_stars.getStarGifts();
-        req.hash = CherrygramFirebaseConfig.INSTANCE.getShowDeletedGifts() ? 0 : hash;
+        req.hash = hash;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
            if (res instanceof TL_stars.StarGifts) {
                whenDone.run((TL_stars.StarGifts) res);

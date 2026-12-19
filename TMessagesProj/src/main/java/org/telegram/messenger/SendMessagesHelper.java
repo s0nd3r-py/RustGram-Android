@@ -145,8 +145,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     private final HashMap<String, ArrayList<DelayedMessage>> delayedMessages = new HashMap<>();
     private final SparseArray<MessageObject> unsentMessages = new SparseArray<>();
     private final SparseArray<TLRPC.Message> sendingMessages = new SparseArray<>();
-    // A retry holding a request must retain its token, even after a newer save supersedes it.
-    private final java.util.Map<TLObject, me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit> rustEffectEdits = Collections.synchronizedMap(new java.util.WeakHashMap<>());
     private final SparseArray<TLRPC.Message> editingMessages = new SparseArray<>();
     private final SparseArray<TLRPC.Message> uploadMessages = new SparseArray<>();
     private final LongSparseArray<Integer> sendingMessagesIdDialogs = new LongSparseArray<>();
@@ -1001,7 +999,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
-        me.s0nd3r.rustgram.features.RustSendTextEffect.cleanup(currentAccount);
         delayedMessages.clear();
         unsentMessages.clear();
         sendingMessages.clear();
@@ -3078,8 +3075,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messageObject == null) {
             return;
         }
-        final me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit rustEffectEdit =
-                me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(currentAccount, messageObject.getDialogId(), messageObject.getId());
         if (params == null) {
             params = new HashMap<>();
         }
@@ -3569,7 +3564,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         delayedMessage.sendRequest = request;
                     }
                     reqSend = request;
-                    if (rustEffectEdit != null) rustEffectEdits.put(request, rustEffectEdit);
                 }
 
                 if (type == 1 || type == 11) {
@@ -3607,7 +3601,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         } catch (Exception e) {
             FileLog.e(e);
             revertEditingMessageObject(messageObject);
-            if (rustEffectEdit != null) rustEffectEdit.complete(false, null);
         }
     }
 
@@ -3615,8 +3608,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (fragment == null || fragment.getParentActivity() == null) {
             return 0;
         }
-        final me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit rustEffectEdit =
-                me.s0nd3r.rustgram.features.RustSendTextEffect.userEditing(currentAccount, messageObject.getDialogId(), messageObject.getId());
 
         final TLRPC.TL_messages_editMessage req;
         if (messageObject.isEphemeral()) {
@@ -3658,9 +3649,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             } else {
                 AndroidUtilities.runOnUIThread(() -> AlertsCreator.processError(currentAccount, error, fragment, req));
             }
-            if (rustEffectEdit != null) AndroidUtilities.runOnUIThread(() -> rustEffectEdit.complete(
-                    error == null || "MESSAGE_NOT_MODIFIED".equals(error.text), error == null ? null : error.text));
-        }, rustEffectEdit != null ? ConnectionsManager.RequestFlagFailOnServerErrors : 0);
+        });
     }
 
     public int editRichMessage(MessageObject messageObject, TL_iv.RichMessage rich, ArrayList<TLRPC.InputUser> users, final BaseFragment fragment, boolean onlyCheckbox) {
@@ -4026,7 +4015,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         BaseFragment parentFragment,
         Runnable callback
     ) {
-        if (messageObject == null || parentFragment == null || messageObject.deleted || messageObject.rustDeleted) {
+        if (messageObject == null || parentFragment == null || messageObject.rustDeleted) {
             return;
         }
         TLRPC.TL_messages_sendReaction req = new TLRPC.TL_messages_sendReaction();
@@ -4445,7 +4434,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             try {
                 data = new NativeByteBuffer(peer.getObjectSize() + game.getObjectSize() + 4 + 8);
                 data.writeInt32(3);
-                data.writeInt64(request.random_id);
+                data.writeInt64(random_id);
                 peer.serializeToStream(data);
                 game.serializeToStream(data);
             } catch (Exception e) {
@@ -4475,11 +4464,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (pluginOutcome.getCancelled()) {
                     return;
                 }
-                // Text-only hooks do not return updated entity offsets. Keep rich
-                // text and its custom-emoji document identities together until
-                // the hook protocol can describe those edits.
-                if (pluginOutcome.getModified()
-                        && (sendMessageParams.entities == null || sendMessageParams.entities.isEmpty())) {
+                if (pluginOutcome.getModified()) {
                     message = pluginOutcome.getText();
                     sendMessageParams.message = message;
                 }
@@ -4551,9 +4536,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
 
         if (CherrygramChatsConfig.INSTANCE.getAutoQuoteReplies() && replyToMsg != null) {
             boolean isComments = replyToMsg.messageOwner.fwd_from != null && replyToMsg.messageOwner.fwd_from.channel_post != 0;
-            boolean isTopicRoot = ChatsHelper.getInstance(currentAccount).isTopicRootMessage(replyToMsg);
+            boolean isTopic = ChatsHelper.getInstance(currentAccount).isTopic(replyToMsg);
 
-            if (!isComments && !isTopicRoot && replyQuote == null) {
+            if (!isComments && !isTopic && replyQuote == null) {
                 replyQuote = ChatActivity.ReplyQuote.from(replyToMsg);
             }
         }
@@ -5143,9 +5128,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 }
                 newMsg.reply_to.flags |= 16;
                 newMsg.reply_to.reply_to_msg_id = replyToMsg.getId();
-                // bot forums need top_msg_id even for messages sent straight into the topic, or the server drops them into "All"
-                final boolean botForumTopic = replyToTopMsg != null && replyToTopMsg == replyToMsg && replyToTopMsg.isTopicMainMessage && BotForumHelper.isBotForum(currentAccount, peer);
-                if (replyToTopMsg != null && (replyToTopMsg != replyToMsg || ephemeralReceiverBotId != 0 || botForumTopic) && replyToTopMsg.getId() != 1) {
+                if (replyToTopMsg != null && (replyToTopMsg != replyToMsg || ephemeralReceiverBotId != 0) && replyToTopMsg.getId() != 1) {
                     newMsg.reply_to.reply_to_top_id = replyToTopMsg.getId();
                     newMsg.reply_to.flags |= 2;
                     if (replyToTopMsg.isTopicMainMessage) {
@@ -5379,7 +5362,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             newMsgObj = new MessageObject(currentAccount, newMsg, reply, true, true);
             newMsgObj.sendAnimationData = sendAnimationData;
             newMsgObj.wasJustSent = true;
-            newMsgObj.rustTextEffectStyle = sendMessageParams.rustTextEffectStyle;
             newMsgObj.sentHighQuality = sendMessageParams.sendingHighQuality;
             newMsgObj.scheduled = scheduleDate != 0;
             if (!newMsgObj.isForwarded() && (newMsgObj.type == MessageObject.TYPE_VIDEO || videoEditedInfo != null || newMsgObj.type == MessageObject.TYPE_VOICE) && !TextUtils.isEmpty(newMsg.attachPath)) {
@@ -8033,7 +8015,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             newMsgObj.send_state = MessageObject.MESSAGE_SEND_STATE_SENT;
                             newMsgObj.errorAllowedPriceStars = 0;
                             newMsgObj.errorNewPriceStars = 0;
-                            getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, grouped_id, existFlags, currentSchedule, !scheduled && !currentSchedule);
+                            getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, grouped_id, existFlags, currentSchedule);
                             getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer2, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, grouped_id, existFlags, currentSchedule);
                             getMessagesStorage().getStorageQueue().postRunnable(() -> {
                                 int mode = finalCurrentSchedule ? ChatActivity.MODE_SCHEDULED : 0;
@@ -8061,7 +8043,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                         getMessagesController().deleteMessages(oldIds, null, null, dialogId, false, scheduled ? ChatActivity.MODE_SCHEDULED : 0, false, 0, null, 0, finalCurrentSchedule && !scheduled, scheduledMessageId);
                                     }
                                     getMediaDataController().increasePeerRaiting(newMsgObj.dialog_id);
-                                    getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, grouped_id, existFlags, finalCurrentSchedule, !scheduled && !finalCurrentSchedule);
+                                    getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, grouped_id, existFlags, finalCurrentSchedule);
                                     getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer2, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, grouped_id, existFlags, finalCurrentSchedule);
                                     processSentMessage(oldId);
                                     removeFromSendingMessages(oldId, scheduled);
@@ -8127,9 +8109,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     protected void performSendMessageRequest(final TLObject req, final MessageObject msgObj, final String originalPath, DelayedMessage parentMessage, boolean check, DelayedMessage delayedMessage, Object parentObject, HashMap<String, String> params, boolean scheduled) {
-        // Keep the same ownership token when file references or other gates retry this request.
-        final me.s0nd3r.rustgram.features.RustSendTextEffect.UserEdit rustEffectEdit = rustEffectEdits.get(req);
-        if (rustEffectEdit != null && !rustEffectEdit.isPending()) return;
         if (req instanceof TLRPC.TL_messages_addPollAnswer) {
             TLRPC.TL_messages_addPollAnswer r = (TLRPC.TL_messages_addPollAnswer) req;
             if (r.answer.input_media instanceof TLRPC.TL_inputMediaUploadedDocument || r.answer.input_media instanceof TLRPC.TL_inputMediaUploadedPhoto) {
@@ -8274,6 +8253,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 lastFragment.getContext(),
                                 lastFragment.getResourceProvider(),
                                 AmountUtils.Amount.fromNano(media.ton_amount, AmountUtils.Currency.TON),
+                                false,
                                 () -> performSendMessageRequest(req, msgObj, originalPath, parentMessage, check, delayedMessage, parentObject, params, scheduled)
                             ).show();
                             final ArrayList<MessageObject> arrayList = new ArrayList<>();
@@ -8319,10 +8299,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 });
             } else if (req instanceof TLRPC.TL_messages_editMessage) {
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (rustEffectEdit != null) {
-                        if (!rustEffectEdit.isPending()) return;
-                        rustEffectEdit.complete(error == null || "MESSAGE_NOT_MODIFIED".equals(error.text), error == null ? null : error.text);
-                    }
                     if (error == null) {
                         final String attachPath = newMsgObj.attachPath;
 
@@ -8612,10 +8588,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                         getMediaDataController().increasePeerRaiting(newMsgObj.dialog_id);
                                         getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, 0L, existFlags, scheduled);
                                         getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByServer2, oldId, newMsgObj.id, newMsgObj, newMsgObj.dialog_id, 0L, existFlags, scheduled);
-                                        if (!scheduled && msgObj.rustTextEffectStyle != 0) {
-                                            me.s0nd3r.rustgram.features.RustSendTextEffect.start(currentAccount, newMsgObj, msgObj.rustTextEffectStyle);
-                                            msgObj.rustTextEffectStyle = 0;
-                                        }
                                         processSentMessage(oldId);
                                         removeFromSendingMessages(oldId, scheduled);
                                     });
@@ -8647,8 +8619,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 newMsgObj.send_state = MessageObject.MESSAGE_SEND_STATE_SENT;
                 getNotificationCenter().postNotificationName(NotificationCenter.messageReceivedByAck, msg_id);
             });
-        }, ConnectionsManager.RequestFlagCanCompress | ConnectionsManager.RequestFlagInvokeAfter | (req instanceof TLRPC.TL_messages_sendMessage ? ConnectionsManager.RequestFlagNeedQuickAck : 0)
-                | (rustEffectEdit != null ? ConnectionsManager.RequestFlagFailOnServerErrors : 0));
+        }, ConnectionsManager.RequestFlagCanCompress | ConnectionsManager.RequestFlagInvokeAfter | (req instanceof TLRPC.TL_messages_sendMessage ? ConnectionsManager.RequestFlagNeedQuickAck : 0));
         if (parentMessage != null) {
             parentMessage.sendDelayedRequests();
         }
@@ -9126,7 +9097,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (MessageObject.isNewGifDocument(sentMedia.document)) {
                     boolean save;
                     if (MessageObject.isDocumentHasAttachedStickers(sentMedia.document)) {
-                        save = getMessagesController().config.saveGifsWithStickers.get();
+                        save = getMessagesController().saveGifsWithStickers;
                     } else {
                         save = true;
                     }
@@ -10374,9 +10345,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         }
                     }
                 } else if (result.content != null) {
-                    if (!ImageLoader.isHttpUrl(result.content.url)) {
-                        return;
-                    }
                     String ext = ImageLoader.getHttpUrlExtension(result.content.url, null);
                     if (TextUtils.isEmpty(ext)) {
                         ext = FileLoader.getExtensionByMimeType(result.content.mime_type);
@@ -12435,7 +12403,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public static class SendMessageParams {
-        public int rustTextEffectStyle;
         public String message;
         public String caption;
         public TLRPC.MessageMedia location;

@@ -1,15 +1,19 @@
-# Политика безопасности RustGram
+# Security Policy
 
-## Поддерживаемые версии
-Обновления безопасности и исправления критических ошибок выпускаются для актуальной ветки `main` и последних релизов в разделе **[Releases](https://github.com/s0nd3r-py/RustGram-Android/releases)**.
+## Supported Versions
 
-## Архитектурные гарантии клиента
-- **Защита от случайного или фонового удаления сообщений:** `MessagesController.deleteMessages` содержит встроенный предохранитель, блокирующий программные вызовы удаления без явного подтверждения пользователя в интерфейсе.
-- **Изоляция пакета:** клиент использует собственный `applicationId` (`me.s0nd3r.rustgram`), уникальные `ContentProvider` authorities и подписан релизными схемами APK v2/v3.
-- **Edge-бэкенд:** `cloudflare-worker` не хранит содержимое личных переписок и медиафайлы пользователей; изображения баннеров размещаются на CDN Telegram, а для синхронизации статуса и питомцев передаются только минимальные метаданные и эфемерные события WebSocket.
+Security fixes and critical stability updates are released on `main` and in the latest **[Releases](https://github.com/s0nd3r-py/RustGram-Android/releases)**.
 
-## Сообщение об уязвимости
-Если вы обнаружили уязвимость в клиенте Android, Rust-ядре (`rustgram-core`) или воркере (`cloudflare-worker`):
-1. **Не публикуйте** детали критической уязвимости и эксплойты в открытых Issues до выпуска исправления.
-2. Создайте приватное сообщение об уязвимости через вкладку **Security → Advisories** в репозитории [`s0nd3r-py/RustGram-Android`](https://github.com/s0nd3r-py/RustGram-Android/security/advisories).
-3. Приложите минимальный сценарий воспроизведения, версию сборки (`build-*`) и затронутый компонент.
+## Architectural Safeguards
+
+- **Accidental Deletion Protection:** `MessagesController.deleteMessages` includes safeguards preventing unconfirmed background or programmatic message deletion.
+- **Application Isolation:** RustGram uses its own `applicationId` (`me.s0nd3r.rustgram`), isolated `ContentProvider` authorities, and v2/v3 APK signing.
+- **Edge Backend:** `cloudflare-worker` does not store private chat messages or media files; it relays only ephemeral presence/pet WebSocket events and minimal profile banner metadata.
+
+## Reporting a Vulnerability
+
+If you discover a security vulnerability in the Android client, `rustgram-core`, or `cloudflare-worker`:
+
+1. **Do not** publicly disclose exploit details or unpatched vulnerabilities in public issues.
+2. Submit a private vulnerability report via **Security → Advisories** on [`s0nd3r-py/RustGram-Android`](https://github.com/s0nd3r-py/RustGram-Android/security/advisories).
+3. Include reproduction steps, affected component/module, and the build version or commit SHA.

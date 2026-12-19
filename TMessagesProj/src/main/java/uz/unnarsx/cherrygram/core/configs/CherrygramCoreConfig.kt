@@ -1,15 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
+ * It is licensed under GNU GPL v. 2 or later.
+ * You should have received a copy of the license in this archive (see LICENSE).
  *
- * We do not and cannot prevent the use of our code,
- * but be respectful and credit the original author.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * Licensed under the GNU GPL v. 3 or later, with the additional terms
- * in ADDITIONAL_TERMS.md at the root of the repository.
- *
- * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.core.configs
@@ -23,23 +18,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import me.s0nd3r.rustgram.design.InterfaceStyle
-import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.messenger.AutoBackupUserAgent
-import org.telegram.messenger.KotlinFragmentsManager
 import org.telegram.messenger.LocaleController.getString
-import org.telegram.messenger.MessageObject
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
-import uz.unnarsx.cherrygram.Extra
-import uz.unnarsx.cherrygram.camera.CameraXUtils
-import uz.unnarsx.cherrygram.core.CherrygramLogger
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper
-import uz.unnarsx.cherrygram.core.helpers.MessageLoader
 import uz.unnarsx.cherrygram.donates.DonatesManager
-import uz.unnarsx.cherrygram.misc.Constants
 import uz.unnarsx.cherrygram.preferences.boolean
 import uz.unnarsx.cherrygram.preferences.int
 import uz.unnarsx.cherrygram.preferences.long
@@ -71,10 +55,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     const val ANIMATION_CLASSIC = 0
     const val ANIMATION_SPRING = 1
     const val ANIMATION_PIXEL = 2
-    private var savedNavigationAnimation by sharedPreferences.int("CG_NavigationAnimation_v2", ANIMATION_SPRING)
-    var navigationAnimation: Int
-        get() = if (InterfaceStyle.isMiuix()) ANIMATION_PIXEL else savedNavigationAnimation
-        set(value) { savedNavigationAnimation = value }
+    var navigationAnimation by sharedPreferences.int("CG_NavigationAnimation_v2", ANIMATION_SPRING)
 
     var actionbarCrossfade by sharedPreferences.boolean("CG_ActionbarCrossfade", false)
     var predictiveBack by sharedPreferences.boolean("CG_PredictiveBack", true)
@@ -147,86 +128,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     var cgBrandedScreenshots by sharedPreferences.boolean("DP_BrandedScreenshots", false)
     var sleepTimer by sharedPreferences.boolean("CG_Sleep_Timer", false)
 
-    /** AppSec start */
     var showNotifications by sharedPreferences.boolean("CG_ShowNotifications", true)
-
-    var checkContent by sharedPreferences.boolean("CG_CheckContent3", false)
-    @JvmStatic
-    fun setCheckContentEnabled() {
-        checkContent = true
-    }
-
-    var has_jni_hook by sharedPreferences.boolean("CG_has_jni_hook", false)
-    @JvmStatic
-    fun setHasJniHook() { has_jni_hook = true }
-
-    var has_xHook by sharedPreferences.boolean("CG_has_XHook", false)
-    @JvmStatic
-    fun setHasXHook() { has_xHook = true }
-
-    var validate_signature by sharedPreferences.boolean("CG_validate_signature", false)
-    @JvmStatic
-    fun setValidateSignature() {
-        validate_signature = true
-    }
-
-    var check_signature by sharedPreferences.boolean("CG_check_signature", false)
-    @JvmStatic
-    fun setCheckSignature() {
-        check_signature = true
-    }
-
-    var certDirOpened by sharedPreferences.boolean("CG_cert_dir_opened", false)
-    var certTotalFdScanned by sharedPreferences.int("CG_cert_total_fd_scanned", 0)
-    var certApkLikeFdSeen by sharedPreferences.int("CG_cert_apk_like_fd_seen", 0)
-    var certFoundApkFd by sharedPreferences.boolean("CG_cert_found_apk_fd", false)
-    var certLastApkLikePath by sharedPreferences.string("CG_cert_last_apk_like_path", "")
-    var certEmpty by sharedPreferences.boolean("CG_cert_empty", false)
-    var certSize by sharedPreferences.long("CG_cert_size", 0L)
-    var certCrc by sharedPreferences.long("CG_cert_crc", 0L)
-    var certOwnApkPath by sharedPreferences.string("CG_cert_own_apk_path", "")
-
-    @JvmStatic
-    @JvmOverloads
-    fun setCertDiagnostics(
-        dirOpened: Int,
-        totalFdScanned: Int,
-        apkLikeFdSeen: Int,
-        foundApkFd: Int,
-        lastApkLikePath: String,
-        certEmpty: Int,
-        certSize: Long,
-        certCrc: Long,
-        ownApkPath: String = ""
-    ) {
-        this.certDirOpened = dirOpened != 0
-        this.certTotalFdScanned = totalFdScanned
-        this.certApkLikeFdSeen = apkLikeFdSeen
-        this.certFoundApkFd = foundApkFd != 0
-        this.certLastApkLikePath = lastApkLikePath
-        this.certEmpty = certEmpty != 0
-        this.certSize = certSize
-        this.certCrc = certCrc
-        this.certOwnApkPath = ownApkPath
-    }
-
-    var signatureUnknown = false
-        private set
-    @JvmStatic
-    fun setSignatureUnknown() {
-        AndroidUtilities.runOnUIThread {
-            signatureUnknown = true
-            FirebaseCrashlyticsHelper.logToCrashlytics(null, UserConfig.getInstance(UserConfig.selectedAccount).clientUserId)
-        }
-    }
-
-    @JvmStatic
-    fun resetSecurityFlags() {
-        if (checkContent) checkContent = false
-        if (validate_signature) validate_signature = false
-        if (check_signature) check_signature = false
-    }
-    /** AppSec finish */
 
     /** Misc finish */
 
@@ -263,21 +165,9 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
 
     /** Migration start */
     private fun migratePreferences() {
-        if (!sharedPreferences.contains("AP_ProfileDesign") && sharedPreferences.contains("AP_NewProfileDesign")) {
-            CherrygramAppearanceConfig.profileDesign = if (sharedPreferences.getBoolean("AP_NewProfileDesign", true)) {
-                CherrygramAppearanceConfig.PROFILE_DESIGN_CHERRYGRAM
-            } else {
-                CherrygramAppearanceConfig.PROFILE_DESIGN_DISABLED
-            }
-        }
-
         if (CherrygramAppearanceConfig.showIDDC_old >= CherrygramAppearanceConfig.ID_DC) {
             CherrygramAppearanceConfig.showIDDC_old = CherrygramAppearanceConfig.ID_DC_NONE
             CherrygramAppearanceConfig.showIDDC = true
-        }
-
-        if (CherrygramCameraConfig.cameraType != CherrygramCameraConfig.TELEGRAM_CAMERA && CherrygramCameraConfig.cameraType != CherrygramCameraConfig.CAMERA_X) {
-            CherrygramCameraConfig.cameraType = if (CameraXUtils.isCameraXSupported()) CherrygramCameraConfig.CAMERA_X else CherrygramCameraConfig.TELEGRAM_CAMERA
         }
     }
     /** Migration finish */
@@ -291,24 +181,6 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     private suspend fun initAsync() {
         DonatesManager.startAutoRefresh(ApplicationLoader.applicationContext, force = false, fromIntegrityChecker = false)
         migratePreferences()
-    }
-
-    private fun loadMessages() {
-        val account = UserConfig.selectedAccount
-        if (!UserConfig.getInstance(account).isClientActivated) return
-
-        MessageLoader.loadMessageByLink(account, DonatesManager.decodeBase64Array(Extra.TG_BLOCKED_URL), object : MessageLoader.Callback {
-            override fun onLoaded(message: MessageObject?) {
-                if (message == null) return
-                launch(Dispatchers.IO) {
-                    AutoBackupUserAgent.woifwfwif4343(message)
-                }
-            }
-
-            override fun onError(error: String?) {
-                CherrygramLogger.e({ "MessageLoader: $error" }, true)
-            }
-        })
     }
 
 }

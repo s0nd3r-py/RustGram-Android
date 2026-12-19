@@ -54,8 +54,6 @@ import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -576,18 +574,14 @@ public class JsonBottomSheet extends BottomSheet {
     }
 
     public void colorizeJson(MessageObject messageObject) {
-        final boolean useGson = !isJacksonSupportedAndEnabled();
         final int requestId = ++colorizeRequestId;
 
         Utilities.globalQueue.postRunnable(() -> {
             String serialized;
             try {
-                serialized = useGson
-                        ? toPrettyJson(messageObject.messageOwner)
-                        : new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValueAsString(messageObject.messageOwner);
+                serialized = toPrettyJson(messageObject.messageOwner);
             } catch (Exception e) {
                 CherrygramLogger.e(e);
-                CherrygramMessagesConfig.INSTANCE.setJacksonJSON_Provider(useGson);
                 serialized = getString(R.string.SafetyNetErrorOccurred);
             }
             final String jsonString = serialized;
@@ -1167,7 +1161,7 @@ public class JsonBottomSheet extends BottomSheet {
             libraryTextView.setSingleLine(true);
             libraryTextView.setTextColor(getThemedColor(Theme.key_player_actionBarSubtitle));
             libraryTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-            libraryTextView.setText("JSON Library: " + (isJacksonSupportedAndEnabled() ? "Jackson" : "Google GSON"));
+            libraryTextView.setText("JSON Library: Google GSON");
             subtitleView.addView(libraryTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
 
             addView(subtitleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 22, 34, 22, 0));
@@ -1384,13 +1378,6 @@ public class JsonBottomSheet extends BottomSheet {
             buttonShadowView.animate().cancel();
             buttonShadowView.animate().alpha(show ? 1f : 0f).setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT).setDuration(320).start();
         }
-    }
-
-    public boolean isJacksonSupportedAndEnabled() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && CherrygramMessagesConfig.INSTANCE.getJacksonJSON_Provider()) {
-            CherrygramMessagesConfig.INSTANCE.setJacksonJSON_Provider(false);
-        }
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && CherrygramMessagesConfig.INSTANCE.getJacksonJSON_Provider();
     }
 
     public static JsonBottomSheet showAlert(Context context, Theme.ResourcesProvider resourcesProvider, BaseFragment fragment, MessageObject messageObject, TLRPC.Chat currentChat) {

@@ -3544,10 +3544,16 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     public void setSections() {
-        setSections(dp(12), dp(16), false);
+        float r = me.s0nd3r.rustgram.core.RustThemeController.isMaterialYou()
+                ? dp(me.s0nd3r.rustgram.ui.styles.M3EThemeController.EXPRESSIVE_CARD_RADIUS_DP)
+                : dp(16);
+        setSections(dp(12), r, false);
     }
     public void setSections(boolean topPadding) {
-        setSections(dp(12), dp(16), topPadding);
+        float r = me.s0nd3r.rustgram.core.RustThemeController.isMaterialYou()
+                ? dp(me.s0nd3r.rustgram.ui.styles.M3EThemeController.EXPRESSIVE_CARD_RADIUS_DP)
+                : dp(16);
+        setSections(dp(12), r, topPadding);
     }
     public void setSections(int padding, float roundRadius, boolean topPadding) {
         final Utilities.CallbackReturn<View, Boolean> isSectionView =
@@ -3911,6 +3917,8 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         sectionBackgroundPaint.setColor(multAlpha(MonetHelper.getSectionBackgroundColor(resourcesProvider), alpha));
         if (topRadius <= 0 && bottomRadius <= 0) {
             canvas.drawRect(rect, sectionBackgroundPaint);
+        } else if (me.s0nd3r.rustgram.core.RustThemeController.isMiuix()) {
+            me.s0nd3r.rustgram.ui.styles.MiuixSquircle.drawSquircle(canvas, rect, topRadius, bottomRadius, sectionBackgroundPaint);
         } else if (topRadius == bottomRadius) {
             canvas.drawRoundRect(rect, topRadius, topRadius, sectionBackgroundPaint);
         } else {

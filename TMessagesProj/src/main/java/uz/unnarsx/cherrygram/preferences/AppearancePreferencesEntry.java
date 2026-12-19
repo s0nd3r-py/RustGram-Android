@@ -1,15 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
+ * It is licensed under GNU GPL v. 2 or later.
+ * You should have received a copy of the license in this archive (see LICENSE).
  *
- * We do not and cannot prevent the use of our code,
- * but be respectful and credit the original author.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * Licensed under the GNU GPL v. 3 or later, with the additional terms
- * in ADDITIONAL_TERMS.md at the root of the repository.
- *
- * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
@@ -35,7 +30,6 @@ import org.telegram.ui.Components.UniversalAdapter;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.LauncherIconController;
 import org.telegram.ui.SettingsActivity;
-import org.telegram.ui.ThemeActivity;
 
 import java.util.ArrayList;
 import java.util.Set;
@@ -43,6 +37,7 @@ import java.util.Set;
 import kotlin.Pair;
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper;
 import me.s0nd3r.rustgram.core.RustEmojiManager;
+import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustMotionBlurController;
 import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
@@ -75,7 +70,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int glareEffectsSectionRow = 11;
     private final int glareEffectsStyleRow = 12;
     private final int appIconRow = 13;
-    private final int appearanceRow = 14;
+    private final int uiStyleRow = 14;
+    private final int colorSchemeRow = 15;
+    private final int customFontRow = 16;
     private final int emojiPackRow = 17;
     private final int avatarShapeRow = 18;
     private final int motionBlurTypeRow = 19;
@@ -85,8 +82,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdCompanionRow = 23;
     private final int clawdRealtimeRow = 24;
     private final int particleStyleRow = 25;
+    private final int designShowcaseRow = 26;
     private ClawdPetPreviewView clawdPreviewView;
-    private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
 
     private static final Set<String> GLARE_EFFECTS_SECTION_SLUG = Set.of(
@@ -124,8 +121,17 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
-        items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
-                .slug("appearance")
+        items.add(UItem.asButton(uiStyleRow, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
+                .slug("uiStyle")
+        );
+        items.add(UItem.asButton(designShowcaseRow, "Design System Showcase", "MIUIX / M3E")
+                .slug("designShowcase")
+        );
+        items.add(UItem.asButton(colorSchemeRow, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
+                .slug("colorScheme")
+        );
+        items.add(UItem.asButton(customFontRow, getString(R.string.RG_CustomFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+                .slug("customFont")
         );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
@@ -162,7 +168,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         if (clawdPreviewView == null && getContext() != null) {
             clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
-            clawdPreviewView.setHostActive(previewHostResumed);
         }
         if (clawdPreviewView != null) {
             clawdPreviewView.updateState();
@@ -322,7 +327,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramAppearanceConfig.INSTANCE.setCenterTitle(!CherrygramAppearanceConfig.INSTANCE.getCenterTitle());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getCenterTitle());
 
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.cgUpdateCenterTitle);
+            getParentLayout().rebuildAllFragmentViews(false, false);
         } else  if (item.id == hideSearchBar) {
             CherrygramAppearanceConfig.INSTANCE.setHideSearchFiled(!CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled());
@@ -372,12 +377,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             configStringKeys.add(getString(R.string.AP_IconReplacement_Solar));
             configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_SOLAR);
 
-            configStringKeys.add("Material Rounded");
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED);
-
-            configStringKeys.add("Material Filled");
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_FILLED);
-
             PopupHelper.show(configStringKeys, getString(R.string.AP_IconReplacements), configValues.indexOf(CherrygramAppearanceConfig.INSTANCE.getIconReplacement()), getContext(), i -> {
                 CherrygramAppearanceConfig.INSTANCE.setIconReplacement(configValues.get(i));
                 SettingsHelper.updateButtonValue(view, getIconPackValueText());
@@ -408,8 +407,14 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createTabs(this);
         } else if (item.id == messagesAndProfilesRow) {
             CherrygramPreferencesNavigator.INSTANCE.createMessagesAndProfiles(this);
-        } else if (item.id == appearanceRow) {
-            presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC));
+        } else if (item.id == uiStyleRow) {
+            RustThemeController.showUiStyleDialog(this, view, () -> updateRows(true));
+        } else if (item.id == designShowcaseRow) {
+            presentFragment(new me.s0nd3r.rustgram.ui.styles.DesignSystemShowcaseActivity());
+        } else if (item.id == colorSchemeRow) {
+            RustThemeController.showColorSchemeDialog(this, view, () -> updateRows(true));
+        } else if (item.id == customFontRow) {
+            showCustomFontDialog(view);
         } else if (item.id == emojiPackRow) {
             RustEmojiManager.selectOrInstallPack(this, view, () -> updateRows(true));
         } else if (item.id == avatarShapeRow) {
@@ -434,16 +439,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
-        previewHostResumed = true;
-        if (clawdPreviewView != null) clawdPreviewView.setHostActive(true);
         updateRows(true);
-    }
-
-    @Override
-    public void onPause() {
-        previewHostResumed = false;
-        if (clawdPreviewView != null) clawdPreviewView.setHostActive(false);
-        super.onPause();
     }
 
     private void syncClawdPetState() {
@@ -511,6 +507,38 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             syncClawdPetState();
             updateRows(true);
         });
+    }
+
+    private void showCustomFontDialog(View view) {
+        if (getContext() == null) return;
+        int cur = CherrygramAppearanceConfig.INSTANCE.getCustomFont();
+        org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getContext(), getResourceProvider());
+        builder.setTitle(getString(R.string.RG_CustomFont));
+        android.widget.LinearLayout list = new android.widget.LinearLayout(getContext());
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        builder.setView(list);
+        for (int i = 0; i <= 7; i++) {
+            final int fontId = i;
+            org.telegram.ui.Cells.RadioColorCell cell = new org.telegram.ui.Cells.RadioColorCell(getContext(), getResourceProvider());
+            cell.setPadding(AndroidUtilities.dp(4), 0, AndroidUtilities.dp(4), 0);
+            cell.setCheckColor(
+                    Theme.getColor(Theme.key_dialogRadioBackground, getResourceProvider()),
+                    Theme.getColor(Theme.key_dialogRadioBackgroundChecked, getResourceProvider())
+            );
+            cell.setTextTypeface(RustFontController.getPreviewTypeface(fontId));
+            cell.setTextAndValue(RustFontController.getFontTitle(fontId), cur == fontId);
+            cell.setOnClickListener(v -> {
+                builder.getDismissRunnable().run();
+                RustFontController.applyCustomFont(fontId);
+                SettingsHelper.updateButtonValue(view, RustFontController.getFontTitle(fontId));
+                Theme.applyCommonTheme();
+                getParentLayout().rebuildAllFragmentViews(false, false);
+                updateRows(true);
+            });
+            list.addView(cell);
+        }
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
     }
 
     private void showAvatarShapeDialog(View view) {
@@ -583,8 +611,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private String getIconPackValueText()  {
         return switch (CherrygramAppearanceConfig.INSTANCE.getIconReplacement()) {
             case CherrygramAppearanceConfig.ICON_REPLACE_SOLAR -> getString(R.string.AP_IconReplacement_Solar);
-            case CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED -> "Material Rounded";
-            case CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_FILLED -> "Material Filled";
             default -> getString(R.string.Default);
         };
     }

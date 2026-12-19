@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $workPath = Join-Path ([IO.Path]::GetTempPath()) ('rustgram-bitmap-blur-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $workPath | Out-Null
-Copy-Item (Join-Path $repoRoot 'rustgram-core/src/bitmap_blur.rs') (Join-Path $workPath 'bitmap_blur.rs')
+Copy-Item (Join-Path $repoRoot 'rustgram-core/src/media/bitmap_blur.rs') (Join-Path $workPath 'bitmap_blur.rs')
 Copy-Item (Join-Path $PSScriptRoot 'bitmap_blur_baseline.rs') (Join-Path $workPath 'baseline.rs')
 $harness = @'
 #![allow(dead_code)]

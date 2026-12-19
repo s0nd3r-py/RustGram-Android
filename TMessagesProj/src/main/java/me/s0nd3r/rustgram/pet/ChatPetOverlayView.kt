@@ -11,10 +11,8 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import me.s0nd3r.rustgram.core.RustNativeBridge
-import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.ui.ActionBar.Theme
-import org.telegram.ui.Cells.ChatActionCell
 import org.telegram.ui.Cells.ChatMessageCell
 import org.telegram.ui.Components.RecyclerListView
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
@@ -47,7 +45,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     private var nativeHandle: Long = 0L
-    private var hostActive: Boolean = false
     private var choreographerRunning: Boolean = false
     private var lastFrameNs: Long = 0L
     private var lastStepNs: Long = 0L
@@ -65,9 +62,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     private var customAccentProvider: (() -> Int)? = null
 
     private var lastRectCount: Int = 0
-    private val timestampBounds = FloatArray(MAX_BUBBLES * 4)
-    private var timestampCount = 0
-    private var overTimestamp = false
     private var hitLeft: Float = -1000f
     private var hitTop: Float = -1000f
     private var hitRight: Float = -1000f
@@ -153,10 +147,18 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            if (!choreographerRunning) return
-            if (!canRunTicker()) {
+            if (!choreographerRunning || !isAttachedToWindow) {
+                return
+            }
+            // A foreground transition can happen between callbacks. Avoid simulation work while
+            // this view or one of its parents is hidden; visibility changes restart the ticker.
+            if (windowVisibility != VISIBLE || !isShown) {
                 stopTicker()
-                if (!shouldRender() && lastRectCount != 0) {
+                return
+            }
+            if (!shouldRender()) {
+                stopTicker()
+                if (lastRectCount != 0) {
                     lastRectCount = 0
                     invalidate()
                 }
@@ -170,6 +172,15 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                     lastStepNs = 0L
                 }
                 lastMeasuredBottomInset = curBottom
+                val minInterval = when {
+                    scrollSettling -> FLING_STEP_INTERVAL_NS
+                    isSettledIdle -> IDLE_STEP_INTERVAL_NS
+                    else -> 0L
+                }
+                if (minInterval > 0L && lastStepNs != 0L && (frameTimeNanos - lastStepNs) < minInterval) {
+                    Choreographer.getInstance().postFrameCallback(this)
+                    return
+                }
             }
 
             val refNs = if (lastStepNs != 0L) lastStepNs else lastFrameNs
@@ -185,13 +196,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             if (needsDraw) {
                 invalidate()
             }
-            val intervalNs = when {
-                isAnyDragging || abs(pendingScrollDy) >= 0.01f -> 0L
-                scrollSettling -> FLING_STEP_INTERVAL_NS
-                isSettledIdle -> IDLE_STEP_INTERVAL_NS
-                else -> 0L
-            }
-            Choreographer.getInstance().postFrameCallbackDelayed(this, intervalNs / 1_000_000L)
+            Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
@@ -265,7 +270,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             // RecyclerView dy > 0 moves list contents UP on screen (-dy)
             pendingScrollDy -= dy.toFloat()
             isSettledIdle = false
-            startTicker()
         }
     }
 
@@ -438,17 +442,18 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
         isSettledIdle = false
         lastStepNs = 0L
-        startTicker()
         invalidate()
     }
 
     fun refreshVisibility() {
         val active = shouldRender()
         visibility = if (active || previewMode) VISIBLE else GONE
-        isSettledIdle = false
-        lastStepNs = 0L
-        updateTickerVisibility()
-        if (!active) {
+        if (active && isAttachedToWindow) {
+            isSettledIdle = false
+            lastStepNs = 0L
+            startTicker()
+        } else if (!active) {
+            stopTicker()
             lastRectCount = 0
             invalidate()
         }
@@ -494,8 +499,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
-    private fun collectBubbles(pixelSize: Float): Int {
-        timestampCount = 0
+    private fun collectBubbles(): Int {
         if (previewMode) {
             val cells = previewMessageCells
             val host = previewContainer
@@ -530,32 +534,11 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         val offsetY = (listWindowLoc[1] - selfWindowLoc[1]).toFloat()
 
         val childCount = listView.childCount
-        val protectTimes = InterfaceStyle.isMaterial()
-        // Allow for the magnifier below the feet and rounding at the bubble edge.
-        val footClearance = 3.5f * pixelSize
         var count = 0
         for (i in 0 until childCount) {
             if (count >= MAX_BUBBLES) break
             val child = listView.getChildAt(i)
-            if (child.visibility != VISIBLE) continue
-            if (child is ChatActionCell) {
-                val date = child.messageObject ?: continue
-                if (!date.isDateObject || child.height <= 0) continue
-                // Include the date in native headroom checks, even before its first draw.
-                val left = child.boundsLeft
-                val right = child.boundsRight
-                val x = offsetX + child.x
-                val y = offsetY + child.y
-                val base = count * 4
-                bubblesFloatBuf.put(base, x + if (right > left) left else 0)
-                bubblesFloatBuf.put(base + 1, y - footClearance)
-                bubblesFloatBuf.put(base + 2, x + if (right > left) right else child.width)
-                bubblesFloatBuf.put(base + 3, y + child.height)
-                bubbleIdsIntBuf.put(count, Int.MIN_VALUE or date.stableId)
-                count++
-                continue
-            }
-            if (child !is ChatMessageCell) continue
+            if (child !is ChatMessageCell || child.visibility != VISIBLE) continue
             val msgObj = child.messageObject
             if (msgObj != null && (msgObj.shouldDrawWithoutBackground() || msgObj.isDateObject)) {
                 continue
@@ -567,16 +550,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             val bBottom: Float
             val childX = offsetX + child.x
             val childY = offsetY + child.y
-            if (protectTimes && timestampCount < MAX_BUBBLES && msgObj != null && child.timeLayout != null && child.timeWidth > 0) {
-                val index = timestampCount * 4
-                val left = childX + child.getTimeX()
-                val top = childY + child.getTimeY()
-                timestampBounds[index] = left
-                timestampBounds[index + 1] = top
-                timestampBounds[index + 2] = left + child.timeWidth
-                timestampBounds[index + 3] = top + child.timeLayout.height
-                timestampCount++
-            }
 
             if (child.isPetBubbleValid) {
                 bLeft = childX + child.petBubbleLeft
@@ -597,7 +570,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             }
             val base = count * 4
             bubblesFloatBuf.put(base, bLeft)
-            bubblesFloatBuf.put(base + 1, bTop - footClearance)
+            bubblesFloatBuf.put(base + 1, bTop)
             bubblesFloatBuf.put(base + 2, bRight)
             bubblesFloatBuf.put(base + 3, bBottom)
             bubbleIdsIntBuf.put(count, msgObj?.getId() ?: (count + 1))
@@ -606,24 +579,15 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         return count
     }
 
-    private fun coversTimestamp(left: Float, top: Float, right: Float, bottom: Float, margin: Float): Boolean {
-        for (i in 0 until timestampCount) {
-            val p = i * 4
-            if (right + margin > timestampBounds[p] && left - margin < timestampBounds[p + 2] &&
-                bottom + margin > timestampBounds[p + 1] && top < timestampBounds[p + 3]) return true
-        }
-        return false
-    }
-
     private fun stepSimulation(dtSec: Float): Boolean {
         if (nativeHandle == 0L || width <= 0 || height <= 0) return false
-        val pixelSize = resolvePixelSize()
-        val bubbleCount = collectBubbles(pixelSize)
+        val bubbleCount = collectBubbles()
         val scrollDy = pendingScrollDy
         pendingScrollDy = 0f
 
         val topInset = topInsetProvider?.invoke() ?: 0f
         val bottomInset = bottomInsetProvider?.invoke() ?: AndroidUtilities.dp(8f).toFloat()
+        val pixelSize = resolvePixelSize()
         val paletteMode = CherrygramAppearanceConfig.clawdPetColor
         val accent = resolveAccentArgb()
 
@@ -678,13 +642,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             val lastIdx = (newCount - 1) * 4
             hash = hash * 31 + rectsFloatBuf.get(lastIdx + 1).toBits() + colorsIntBuf.get(newCount - 1)
         }
-        // Leave the native trajectory and touch targets intact. Include the moving magnifier.
-        val margin = 5f * pixelSize
-        val overlaps = timestampCount > 0 && !isAnyDragging &&
-            (coversTimestamp(hitLeft, hitTop, hitRight, hitBottom, margin) ||
-                companionVisible && coversTimestamp(compHitLeft, compHitTop, compHitRight, compHitBottom, margin))
-        val changed = overlaps != overTimestamp || newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
-        overTimestamp = overlaps
+        val changed = newCount != lastRectCount || hash != lastSubmittedHash || isAnyDragging || abs(scrollDy) > 0.01f
         lastRectCount = newCount
         lastSubmittedHash = hash
         return changed
@@ -711,11 +669,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
         drawShadowFromMeta(canvas, 4)
 
-        val idlePct = when {
-            overTimestamp -> 15
-            isSettledIdle -> CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100)
-            else -> 100
-        }
+        val idlePct = if (isSettledIdle) CherrygramAppearanceConfig.petIdleOpacityPct.coerceIn(25, 100) else 100
         for (i in 0 until lastRectCount) {
             val base = i * 4
             var col = colorsIntBuf.get(i)
@@ -814,7 +768,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!canRunTicker() || lastRectCount <= 0) {
+        if (!shouldRender() || lastRectCount <= 0) {
             return false
         }
         val slopHit = AndroidUtilities.dp(12f).toFloat()
@@ -970,54 +924,26 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Owners must forward resume/pause, including their current state when creating this view late.
-     * Attachment and visibility never override this state; new views stay inactive until resumed.
-     */
-    fun setHostActive(active: Boolean) {
-        if (hostActive == active) return
-        hostActive = active
-        lastFrameNs = 0L
-        lastStepNs = 0L
-        isSettledIdle = false
-        updateTickerVisibility()
-    }
-
-    private fun isSurfaceVisible(): Boolean =
-        isAttachedToWindow && isShown && windowVisibility == VISIBLE
-
-    private fun canRunTicker(): Boolean =
-        hostActive && isSurfaceVisible() && shouldRender() &&
-            (!previewMode || CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF)
-
-    private fun updateTickerVisibility() {
-        if (canRunTicker()) {
-            startTicker()
-        } else {
-            stopTicker()
-            // Keep the disabled settings preview visible at its configured alpha, without animating.
-            if (hostActive && previewMode && isSurfaceVisible() && shouldRender() && width > 0 && height > 0) {
-                ensureHandle()
-                stepSimulation(0.016f)
-                invalidate()
-            }
-        }
-    }
-
     private fun startTicker() {
-        if (!canRunTicker()) {
-            stopTicker()
-            return
-        }
+        if (!isTickerEligible()) return
         ensureHandle()
         if (!choreographerRunning) {
             choreographerRunning = true
             lastFrameNs = 0L
             lastStepNs = 0L
+            Choreographer.getInstance().postFrameCallback(frameCallback)
         }
-        // An interaction must not wait behind an already scheduled idle callback.
-        Choreographer.getInstance().removeFrameCallback(frameCallback)
-        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
+
+    private fun isTickerEligible(): Boolean =
+        isAttachedToWindow && windowVisibility == VISIBLE && isShown && shouldRender()
+
+    private fun updateTickerVisibility() {
+        if (isTickerEligible()) {
+            startTicker()
+        } else {
+            stopTicker()
+        }
     }
 
     private fun stopTicker() {
@@ -1032,7 +958,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         if (w > 0 && h > 0 && shouldRender()) {
             isSettledIdle = false
             lastStepNs = 0L
-            updateTickerVisibility()
+            startTicker()
             invalidate()
         }
     }
@@ -1042,13 +968,13 @@ open class ChatPetOverlayView @JvmOverloads constructor(
         updateTickerVisibility()
     }
 
-    override fun onVisibilityChanged(changedView: View, visibility: Int) {
-        super.onVisibilityChanged(changedView, visibility)
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
         updateTickerVisibility()
     }
 
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
         updateTickerVisibility()
     }
 

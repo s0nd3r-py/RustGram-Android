@@ -26,7 +26,6 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
-import android.graphics.Typeface;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.PorterDuff;
@@ -39,7 +38,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.Spanned;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -90,12 +89,12 @@ import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Wallet.GramWallet;
 import org.telegram.ui.Wallet.WalletActivity;
+import org.telegram.utils.settings.SharedSettings;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -116,11 +115,12 @@ import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
 import org.telegram.ui.Components.HintsController;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.ImageUpdater;
+import org.telegram.ui.Components.InstantCameraView;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
-import org.telegram.ui.Gifts.GiftRecipientSheet;
+import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
 import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerListView;
@@ -155,12 +155,8 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import java.util.HashSet;
 
-import me.s0nd3r.rustgram.design.InterfaceStyle;
-import me.s0nd3r.rustgram.design.ProfileSurface;
-import me.s0nd3r.rustgram.design.SettingsRow;
-import me.s0nd3r.rustgram.design.SettingsTypography;
-import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
 import uz.unnarsx.cherrygram.donates.BadgeHelper;
 import uz.unnarsx.cherrygram.donates.DonatesManager;
@@ -228,7 +224,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup = null;
         }
 
-        observersGroup = getNotificationCenter()
+        observersGroup = NotificationCenter.getGlobalInstance()
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.starBalanceUpdated)
@@ -263,31 +259,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
             @Override
-            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-                if (child == listView && !InterfaceStyle.isModern()
-                        && simpleActionBar != null && simpleActionBar.getHeight() > 0) {
-                    final float toolbarBottom = simpleActionBar.getY() + simpleActionBar.getHeight()
-                            - simpleActionBar.getExtraHeight();
-                    // Keep the expanded banner/header behind the glass. Once collapsed, mask
-                    // sharp rows only; the direct list capture and avatar siblings stay intact.
-                    if (top() + listView.getY() <= toolbarBottom) {
-                        final int saveCount = canvas.save();
-                        try {
-                            canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
-                            return super.drawChild(canvas, child, drawingTime);
-                        } finally {
-                            canvas.restoreToCount(saveCount);
-                        }
-                    }
-                }
-                return super.drawChild(canvas, child, drawingTime);
-            }
-
-            @Override
             protected void dispatchDraw(Canvas canvas) {
                 final boolean contentChanged = listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating());
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
                 updateAvatarHide();
+                if (rustBannerRenderer != null) {
+                    final float headerHeight = listView != null ? top() : 0;
+                    final int bannerH = listView != null ? Math.round(listView.getY() + headerHeight) : 0;
+                    final boolean bannerDrawn = rustBannerRenderer.getBannerVisible() && bannerH > 0
+                            && (searchItem == null || !searchItem.isSearchFieldVisible2());
+                    rustBannerRenderer.setDrawingVisible(bannerDrawn && headerHeight > 0);
+                    if (bannerDrawn) {
+                        rustBannerRenderer.draw(canvas, getMeasuredWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1.0f);
+                    }
+                }
                 super.dispatchDraw(canvas);
                 if (contentChanged || (rustBannerRenderer != null && rustBannerRenderer.getNeedsAnimationFrame())) {
                     glassEngine.invalidate();
@@ -370,29 +355,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         search.loadFaqWebPage();
 
-        listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
-            @Override
-            public void onDraw(Canvas canvas) {
-                // The section decoration paints an opaque background, including behind the header.
-                super.onDraw(canvas);
-                if (rustBannerRenderer == null) return;
-                final float headerHeight = SettingsActivity.this.top();
-                final int bannerH = Math.round(getY() + headerHeight);
-                final boolean visible = headerHeight > 0 && bannerH > 0 && rustBannerRenderer.getBannerVisible()
-                        && !searchItem.isSearchFieldVisible2();
-                rustBannerRenderer.setDrawingVisible(visible);
-                if (visible) {
-                    // The list extends above the viewport to provide overscan for the glass effect.
-                    canvas.save();
-                    canvas.translate(0, -getY());
-                    rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
-                    canvas.restore();
-                }
-            }
-        };
+        listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick);
         listView.setCaptureSectionsDecoratorAllowed(true);
         listView.adapter.setApplyBackground(false);
-        listView.adapter.styleSettingsHeaders = true;
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         BaseFragmentSimpleGlass.setListViewParams(listView, 0, 0, dp(12), additionNavigationBarHeight);
@@ -438,7 +403,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        final Drawable glassFade = getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView);
+        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         contentView.addView(simpleActionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
@@ -536,12 +501,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         titleView = new TextView(context);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
+        titleView.setTypeface(AndroidUtilities.bold());
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine();
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         subtitleView.setGravity(Gravity.CENTER);
         subtitleView.setSingleLine();
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -581,25 +548,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         updateActionBarVisible(true, false);
         listView.adapter.update(false);
         setInfo();
-        final Typeface originalSubtitleFont = subtitleView.getTypeface();
-        InterfaceStyle.observe(contentView, () -> {
-            boolean material = InterfaceStyle.isMaterial();
-            // Preserve the avatar/banner at rest. The existing title animation also raises
-            // this surface when the profile collapses or the search field opens.
-            if (!material) {
-                actionBarFadeView.setBackground(glassFade);
-            }
-            titleView.setTypeface(material ? SettingsTypography.title() : AndroidUtilities.bold());
-            subtitleView.setTypeface(material ? SettingsTypography.body() : originalSubtitleFont);
-            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, material ? MaterialExpressiveTokens.BODY_MEDIUM : 13);
-            if (material) {
-                // onPrimary for the camera's featuredStickers_addButton fill.
-                cameraImageView.setColorFilter(getThemedColor(Theme.key_featuredStickers_buttonText), PorterDuff.Mode.SRC_IN);
-            } else {
-                cameraImageView.clearColorFilter();
-            }
-            updateColors();
-        });
+        updateColors();
         checkUi_menuItems();
 
         simpleActionBar.setBackground(null);
@@ -609,7 +558,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (rustBannerRenderer == null) {
             rustBannerRenderer = new me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer();
         }
-        rustBannerRenderer.bindSelf(currentAccount, listView, true, this::updateColors);
+        rustBannerRenderer.bindSelf(currentAccount, contentView, true, this::updateColors);
 
         telegramSettingsHelper.bindViews(avatarTouchView, avatarView, cameraButton, imageUpdater, listView);
         telegramSettingsHelper.checkAvatarActions();
@@ -639,8 +588,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         } else if (id == NotificationCenter.updateInterfaces || id == NotificationCenter.mainUserInfoChanged) {
             setInfo();
-            if (rustBannerRenderer != null && listView != null) {
-                rustBannerRenderer.bindSelf(currentAccount, listView, id == NotificationCenter.mainUserInfoChanged, this::updateColors);
+            if (rustBannerRenderer != null && contentView != null) {
+                rustBannerRenderer.bindSelf(currentAccount, contentView, id == NotificationCenter.mainUserInfoChanged, this::updateColors);
                 updateColors();
             }
         } else if (id == NotificationCenter.newSuggestionsAvailable) {
@@ -682,21 +631,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
 
     private int lastNavigationBarColor;
-    private float materialBarFactor;
-    private int materialBarSurface;
-    private int materialScrolledSurface;
 
     public void updateColors() {
-        // The lower part of the banner fades to the current settings surface behind both labels.
-        titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-        subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
-        searchItem.updateColor();
-        if (InterfaceStyle.isMaterial() && actionBarFadeView != null) {
-            materialBarSurface = getThemedColor(Theme.key_windowBackgroundGray);
-            materialScrolledSurface = ProfileSurface.materialContainer();
-            actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
-                    materialBarSurface, materialScrolledSurface, materialBarFactor));
+        final boolean hasBannerOverlay = rustBannerRenderer != null && rustBannerRenderer.getBannerVisible() && rustBannerRenderer.getHasCustomMedia();
+        if (hasBannerOverlay) {
+            titleView.setTextColor(Color.WHITE);
+            titleView.setShadowLayer(dp(4), 0, dp(1), 0x88000000);
+            subtitleView.setTextColor(0xE0FFFFFF);
+            subtitleView.setShadowLayer(dp(3), 0, dp(1), 0x77000000);
+        } else {
+            titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            titleView.setShadowLayer(0f, 0f, 0f, 0);
+            subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
+            subtitleView.setShadowLayer(0f, 0f, 0f, 0);
         }
+        searchItem.updateColor();
 
         final int navigationBarColor = getThemedColor(Theme.key_windowBackgroundWhite);
         if (navigationBar.getBackground() == null || navigationBarColor != lastNavigationBarColor) {
@@ -710,9 +659,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private boolean actionBarVisible;
     private ValueAnimator actionBarVisibleAnimator;
     private float top() {
-        if (listView.getChildCount() > 0) {
+        if (listView != null && listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
-            if (listView.getChildAdapterPosition(firstChild) > 0)
+            if (firstChild == null || listView.getChildAdapterPosition(firstChild) != 0)
                 return 0;
             return Math.max(0, firstChild.getY() + firstChild.getHeight());
         }
@@ -731,11 +680,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             visible = true;
         } else if (listView != null && listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
-            // Include the negative glass overscan when comparing against the pinned bar.
-            float listOffset = InterfaceStyle.isMaterial() ? listView.getY() : 0;
+            final int pos = firstChild != null ? listView.getChildAdapterPosition(firstChild) : RecyclerView.NO_POSITION;
             visible = firstChild != null && (
-                    listView.getChildAdapterPosition(firstChild) > 0 ||
-                            firstChild.getY() + firstChild.getHeight() + listOffset < simpleActionBar.getHeight()
+                    pos > 0 || pos == RecyclerView.NO_POSITION ||
+                            firstChild.getY() + firstChild.getHeight() < simpleActionBar.getHeight()
             );
         } else {
             visible = false;
@@ -767,9 +715,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (listView.adapter != null) {
             listView.adapter.update(false);
         }
-        if (rustBannerRenderer != null && listView != null) {
+        if (rustBannerRenderer != null && contentView != null) {
             rustBannerRenderer.setActive(true);
-            rustBannerRenderer.bindSelf(currentAccount, listView, false, this::updateColors);
+            rustBannerRenderer.bindSelf(currentAccount, contentView, false, this::updateColors);
             updateColors();
         }
         telegramSettingsHelper.updateOtherItem();
@@ -784,15 +732,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void setActionBarVisibilityFactor(float factor) {
-        materialBarFactor = factor;
-        if (simpleActionBar != null) {
-            simpleActionBar.setTitlesAlpha(factor);
-        }
+        simpleActionBar.setTitlesAlpha(factor);
         if (actionBarFadeView != null) {
-            if (InterfaceStyle.isMaterial()) {
-                actionBarFadeView.setBackgroundColor(ColorUtils.blendARGB(
-                        materialBarSurface, materialScrolledSurface, factor));
-            }
             actionBarFadeView.setAlpha(factor);
         }
     }
@@ -928,7 +869,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 getString(R.string.GraceSuggestionMessage),
                 null, null,
                 getString(R.string.GraceSuggestionButton), v -> {
-                    Browser.openUrl(getContext(), getMessagesController().config.premiumManageSubscriptionUrl.get());
+                    Browser.openUrl(getContext(), getMessagesController().premiumManageSubscriptionUrl);
                     getMessagesController().removeSuggestion(0, "PREMIUM_GRACE");
                 }
             ));
@@ -1009,10 +950,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             long balance = c.getBalance().amount;
             items.add(SettingCell.Factory.of(12, 0xFFEFA612, 0xFFE77512, R.drawable.settings_stars, getString(R.string.TelegramStars), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
         }
-        final StarsController tonEarnings = StarsController.getTonInstance(currentAccount);
-        final TL_stars.StarsAmount tonBalance = tonEarnings.getBalance();
-        if (tonEarnings.balanceAvailable() && tonBalance.positive()) {
-            items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, StarsIntroActivity.formatStarsAmount(tonBalance, 0.85f, ' ')));
+        StarsController.getInstance(currentAccount, true).getBalance();
+        if (ApplicationLoader.isBetaBuild() || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isHuaweiStoreBuild() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive()))) {
+            final StarsController c = StarsController.getTonInstance(currentAccount);
+            final long balance = c.getBalance().amount;
+            items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
         }
 
         if (!getMessagesController().premiumFeaturesBlocked()) {
@@ -1029,6 +971,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(18, IconBackgroundColors.BLUE_LIGHT.top, IconBackgroundColors.BLUE_LIGHT.bottom, R.drawable.settings_faq, getString(R.string.TelegramFAQ)));
         items.add(SettingCell.Factory.of(23, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_features, getString(R.string.TelegramFeatures)));
         items.add(SettingCell.Factory.of(19, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_policy, getString(R.string.PrivacyPolicy)));
+
+        if (SharedSettings.experimentalSettingsAllowed.get() || CherrygramCoreConfig.isDevBuild()) {
+            items.add(UItem.asShadow(null));
+            items.add(UItem.asHeader(getString(R.string.SettingsExperimental)));
+            items.add(SettingCell.Factory.of(24, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.RoundVideoSettings)));
+            items.add(SettingCell.Factory.of(26, 0xFF55CA47, 0xFF27B434, 0, getString(R.string.AudioRecorderSettings)));
+            items.add(SettingCell.Factory.of(27, 0xFF3D8BEB, 0xFF2A6FD9, 0, getString(R.string.HeaderSettings)));
+        }
 
         if (BuildVars.LOGS_ENABLED || BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asShadow(null));
@@ -1152,7 +1102,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
                 break;
             case 16:
-                GiftRecipientSheet.open(BirthdayController.getInstance(UserConfig.selectedAccount).getState());
+                UserSelectorBottomSheet.open(0, BirthdayController.getInstance(UserConfig.selectedAccount).getState());
                 break;
 
             case 17:
@@ -1180,6 +1130,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 } else {
                     Browser.openUrl(getContext(), LocaleController.getString(R.string.TelegramFeaturesUrl));
                 }
+                break;
+            }
+            case 24: {
+                presentFragment(new RoundVideoSettingsActivity());
+                break;
+            }
+            case 26: {
+                presentFragment(new AudioRecorderSettingsActivity());
+                break;
+            }
+            case 27: {
+                presentFragment(new HeaderSettingsActivity());
                 break;
             }
         }
@@ -1398,13 +1360,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 botDrawable.set((Drawable) null, false);
             }
-            long rustStatusId = user != null && user.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium()
-                    ? me.s0nd3r.rustgram.features.RustChatEffectsConfig.localStatus(account) : 0;
-            final Long emojiStatusId = rustStatusId != 0 ? Long.valueOf(rustStatusId) : UserObject.getEmojiStatusDocumentId(user);
+            final Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
             emojiStatusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
             if (emojiStatusId != null) {
                 emojiStatusDrawable.set(emojiStatusId, false);
-            } else if (user != null && (user.premium || user.self && me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium())) {
+            } else if (user != null && user.premium) {
                 emojiStatusDrawable.set(getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);
             } else {
                 emojiStatusDrawable.set((Drawable) null, false);
@@ -1552,8 +1512,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final TextView valueView;
         private final boolean mini;
         private boolean hasBackground = true;
-        private SettingsRow styledRow;
-        private boolean ordinaryRow;
 
         public SettingCell(Context context, Theme.ResourcesProvider resourcesProvider) {
             this(context, resourcesProvider, false);
@@ -1645,6 +1603,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             colors.add(Theme.key_windowBackgroundWhiteBlueText);
         }
 
+        private boolean twoLines;
+
         public void set(
             int iconColorTop, int iconColorBottom, int icon,
             CharSequence title,
@@ -1685,7 +1645,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 iconView.clearColorFilter();
             }
-            subtitleView.setVisibility(!TextUtils.isEmpty(subtitle) ? View.VISIBLE : View.GONE);
+            subtitleView.setVisibility((twoLines = !TextUtils.isEmpty(subtitle)) ? View.VISIBLE : View.GONE);
             subtitleView.setText(subtitle);
             setValue(value);
             updateColors();
@@ -1694,39 +1654,47 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         public void setValue(CharSequence value) {
             valueView.setVisibility(!TextUtils.isEmpty(value) ? View.VISIBLE : View.GONE);
             valueView.setText(value);
-            if (ordinaryRow || styledRow != null) updateRowStyle();
-        }
-
-        private void updateRowStyle() {
-            // Spans (including the timed New badge) and separate actions need their original views.
-            boolean styled = ordinaryRow && InterfaceStyle.isModern()
-                    && !(titleView.getText() instanceof Spanned) && !(subtitleView.getText() instanceof Spanned);
-            if (styled && styledRow == null) {
-                int index = indexOfChild(textLayout);
-                LinearLayout.LayoutParams margins = (LinearLayout.LayoutParams) textLayout.getLayoutParams();
-                removeViewAt(index);
-                styledRow = new SettingsRow(getContext(), textLayout, margins);
-                addView(styledRow, index, LayoutHelper.createLinear(
-                        0, LayoutHelper.WRAP_CONTENT, 1, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
-            }
-            if (styledRow != null) {
-                // Baseline alignment probes weighted children with UNSPECIFIED width before
-                // distributing space. Compose list items require a finite width on every pass.
-                setBaselineAligned(!styled);
-                styledRow.bind(styled, titleView.getText(), subtitleView.getText(),
-                        iconLayout.getVisibility() == VISIBLE && valueView.getVisibility() == GONE);
-            }
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            // Let the weighted text column wrap at its real width, after icons and badges.
-            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            int lines = subtitleView.getVisibility() == View.VISIBLE ? subtitleView.getLineCount() : 0;
-            int minHeight = cgSettings ? (lines >= 2 ? 74 : lines == 1 ? 62 : 52)
-                    : (mini ? 44 : lines > 0 ? 60 : 50);
-            setMeasuredDimension(getMeasuredWidth(), resolveSize(Math.max(dp(minHeight), getMeasuredHeight()), heightMeasureSpec));
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(
+                        cgSettings ? 0 : dp(mini ? 44 : twoLines ? 60 : 50),
+                        cgSettings ? MeasureSpec.UNSPECIFIED : MeasureSpec.EXACTLY
+                )
+            );
+
+            if (cgSettings) {
+                int lines = 0;
+                if (subtitleView.getVisibility() == View.VISIBLE) {
+                    Layout layout = subtitleView.getLayout();
+                    if (layout != null) {
+                        lines = layout.getLineCount();
+                    } else {
+                        subtitleView.measure(
+                                MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.AT_MOST),
+                                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                        );
+                        lines = subtitleView.getLineCount();
+                    }
+                }
+
+                int minHeight;
+                if (lines >= 2) {
+                    minHeight = dp(74);
+                } else if (lines == 1) {
+                    minHeight = dp(62);
+                } else {
+                    minHeight = dp(52);
+                }
+
+                setMeasuredDimension(
+                        getMeasuredWidth(),
+                        Math.max(minHeight, getMeasuredHeight())
+                );
+            }
         }
 
         public static class Background extends Drawable {
@@ -1784,9 +1752,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public SettingCell createView(Context context, RecyclerListView listView, int currentAccount, int classGuid, Theme.ResourcesProvider resourcesProvider) {
-                SettingCell cell = new SettingCell(context, resourcesProvider);
-                InterfaceStyle.observe(cell, cell::updateRowStyle);
-                return cell;
+                return new SettingCell(context, resourcesProvider);
             }
 
             @Override
@@ -1795,9 +1761,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 int iconColorBottom = (int) (item.longValue >>> 32);
                 final int flags = item.intValue;
 
-                SettingCell cell = (SettingCell) view;
-                cell.ordinaryRow = item.object == null && item.enabled;
-                cell.set(
+                ((SettingCell) view).set(
                     iconColorTop, iconColorBottom, item.iconResId,
                     item.text,
                     item.subtext,
@@ -1806,6 +1770,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     (flags & FLAG_NO_MONET) == 0
                 );
 
+                SettingCell cell = (SettingCell) view;
                 Object obj = item.object;
 
                 boolean isArchive = obj instanceof String && ((String) obj).contains("archive");
@@ -1970,7 +1935,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         public void setValueCG(CharSequence value) {
             subtitleView.setVisibility(!TextUtils.isEmpty(value) ? View.VISIBLE : View.GONE);
             subtitleView.setText(value);
-            if (ordinaryRow) updateRowStyle();
         }
 
         private void applyCgSettings(boolean cg) {

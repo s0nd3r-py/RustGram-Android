@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
+import org.telegram.messenger.BuildVars
 import org.telegram.messenger.FileLoader
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
@@ -96,7 +97,7 @@ object RustPresenceSync {
         bodyBytes: ByteArray? = null,
         bearer: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
-        retryOn401OwnerUid: Long = 0L
+        retryOn401Account: Int = -1
     ): ByteArray? {
         return try {
             val base = getWorkerUrl().trim().trimEnd('/')
@@ -104,7 +105,7 @@ object RustPresenceSync {
                 requestMethod = method
                 connectTimeout = 7000
                 readTimeout = 28000
-                setRequestProperty("User-Agent", "RustGram-Android/13.2.2")
+                setRequestProperty("User-Agent", "RustGram-Android/" + BuildVars.BUILD_VERSION_STRING)
                 if (!bearer.isNullOrEmpty()) {
                     setRequestProperty("Authorization", "Bearer $bearer")
                 }
@@ -118,15 +119,15 @@ object RustPresenceSync {
                 }
             }
             val code = conn.responseCode
-            if (code == 401 && retryOn401OwnerUid > 0L && !bearer.isNullOrEmpty()) {
+            if (code == 401 && retryOn401Account >= 0 && !bearer.isNullOrEmpty()) {
                 try {
                     conn.errorStream?.close()
                 } catch (_: Throwable) {
                 }
-                invalidateSessionTokenForOwner(retryOn401OwnerUid)
-                val fresh = ensureSessionTokenForOwnerBlocking(retryOn401OwnerUid)
+                invalidateSessionToken()
+                val fresh = ensureSessionTokenBlocking(retryOn401Account)
                 if (!fresh.isNullOrEmpty() && fresh != bearer) {
-                    return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders)
+                    return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders, -1)
                 }
             }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -145,14 +146,8 @@ object RustPresenceSync {
 
     @JvmStatic
     fun invalidateSessionToken() {
-        val ownerUid = UserConfig.getInstance(UserConfig.selectedAccount).clientUserId
-        if (ownerUid > 0L) invalidateSessionTokenForOwner(ownerUid)
-    }
-
-    private fun invalidateSessionTokenForOwner(ownerUid: Long) {
-        val prefs = CherrygramAppearanceConfig.forOwnerUid(ownerUid)
-        prefs.cachedWorkerSessionToken = ""
-        prefs.cachedWorkerTokenUid = ""
+        CherrygramAppearanceConfig.cachedWorkerSessionToken = ""
+        CherrygramAppearanceConfig.cachedWorkerTokenUid = ""
     }
 
     private val lock = Any()
@@ -175,15 +170,11 @@ object RustPresenceSync {
 
     @JvmStatic
     fun ensureSessionTokenBlocking(account: Int): String? {
-        return ensureSessionTokenForOwnerBlocking(UserConfig.getInstance(account).clientUserId)
-    }
-
-    private fun ensureSessionTokenForOwnerBlocking(myUid: Long): String? {
+        val myUid = UserConfig.getInstance(account).clientUserId
         if (myUid <= 0L) return null
-        val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
         val uidStr = myUid.toString()
-        val cached = if (prefs.cachedWorkerTokenUid == uidStr) {
-            prefs.cachedWorkerSessionToken
+        val cached = if (CherrygramAppearanceConfig.cachedWorkerTokenUid == uidStr) {
+            CherrygramAppearanceConfig.cachedWorkerSessionToken
         } else {
             ""
         }
@@ -204,8 +195,8 @@ object RustPresenceSync {
             }
         }
         if (!token.isNullOrEmpty() && token != cached) {
-            prefs.cachedWorkerTokenUid = uidStr
-            prefs.cachedWorkerSessionToken = token
+            CherrygramAppearanceConfig.cachedWorkerTokenUid = uidStr
+            CherrygramAppearanceConfig.cachedWorkerSessionToken = token
         }
         Log.i(TAG, "ensureSessionToken uid=$myUid ok=${!token.isNullOrEmpty()}")
         return token?.takeIf { it.isNotEmpty() }
@@ -282,7 +273,7 @@ object RustPresenceSync {
         overlay.setRealtimeTransport(true, { pkt -> sendRoomPacket(key, pkt) }, { bin -> sendRoomBinary(key, bin) })
 
         Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(myUid) ?: return@postRunnable
+            val token = ensureSessionTokenBlocking(account) ?: return@postRunnable
             val wsUrl = RustNativeBridge.nativePresenceBuildWsUrl(getWorkerUrl(), myUid, peerUid, token)
             synchronized(lock) {
                 if (activeRoomKey != key) return@postRunnable
@@ -736,7 +727,7 @@ object RustPresenceSync {
             return
         }
         Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(uid)
+            val token = ensureSessionTokenBlocking(account)
             if (token.isNullOrEmpty()) {
                 AndroidUtilities.runOnUIThread { callback(false, null) }
                 return@postRunnable
@@ -774,7 +765,7 @@ object RustPresenceSync {
             return
         }
         Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(uid)
+            val token = ensureSessionTokenBlocking(account)
             if (token.isNullOrEmpty()) {
                 AndroidUtilities.runOnUIThread { callback(false) }
                 return@postRunnable
@@ -793,23 +784,38 @@ object RustPresenceSync {
         }
     }
 
+    private const val PROFILE_MEM_TTL_MS = 15_000L
     private val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
     private val lastProfileForceFetchMs = HashMap<Long, Long>()
     private val profileMemCache = LruCache<Long, RemoteProfileData>(256)
-    private val partialProfileCache = ConcurrentHashMap.newKeySet<Long>()
+    private val profileMemCacheTimeMs = HashMap<Long, Long>()
 
     @JvmStatic
     fun getCachedProfileFast(userId: Long): RemoteProfileData? {
-        profileMemCache.get(userId)?.let { return it }
+        val nowMs = System.currentTimeMillis()
+        val cached = profileMemCache.get(userId)
+        val cachedAt = synchronized(lock) { profileMemCacheTimeMs[userId] ?: 0L }
+        if (cached != null && nowMs - cachedAt < PROFILE_MEM_TTL_MS) {
+            return cached
+        }
+        if (cached != null) {
+            return null
+        }
         val raw = RustNativeBridge.nativeProfileGetCachedOnly(userId) ?: return null
-        return parseProfileJson(userId, raw)?.also { profileMemCache.put(userId, it) }
+        return parseProfileJson(userId, raw)?.also {
+            profileMemCache.put(userId, it)
+            synchronized(lock) { profileMemCacheTimeMs[userId] = nowMs }
+        }
     }
 
     @JvmStatic
     fun invalidateProfileCache(userId: Long) {
         if (userId > 0L) {
             profileMemCache.remove(userId)
-            partialProfileCache.remove(userId)
+            synchronized(lock) {
+                profileMemCacheTimeMs.remove(userId)
+                lastProfileForceFetchMs.remove(userId)
+            }
         }
     }
 
@@ -828,7 +834,7 @@ object RustPresenceSync {
                 nowMs - lastMs >= 12_000L
             }
         }
-        if (!effectiveForce && !partialProfileCache.contains(userId)) {
+        if (!effectiveForce) {
             getCachedProfileFast(userId)?.let {
                 callback(it)
                 return
@@ -864,7 +870,6 @@ object RustPresenceSync {
             val parsed = parseProfileJson(userId, raw)
             if (parsed != null) {
                 profileMemCache.put(userId, parsed)
-                partialProfileCache.remove(userId)
             }
             val callbacks = synchronized(lock) {
                 inFlightProfileCallbacks.remove(userId) ?: emptyList()
@@ -963,7 +968,7 @@ object RustPresenceSync {
         val myUid = UserConfig.getInstance(account).clientUserId
         if (myUid <= 0L) return
         Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(myUid) ?: return@postRunnable
+            val token = ensureSessionTokenBlocking(account) ?: return@postRunnable
             val json = JSONObject().apply {
                 put("kind", kind)
                 if (kind != "none") {
@@ -987,41 +992,21 @@ object RustPresenceSync {
                 synced = httpFallback("POST", "/v1/presence/update", json, token) != null
             }
             if (synced) {
-                val presence = if (kind == "none") null else RemotePresenceInfo(
-                    kind, title, subtitle, extraId, username, iconKey, startedAtSec, artB64
-                )
-                onPresencePublished(account, myUid, presence)
+                invalidateProfileCache(myUid)
+                AndroidUtilities.runOnUIThread {
+                    NotificationCenter.getInstance(account).postNotificationName(
+                        NotificationCenter.updateInterfaces,
+                        org.telegram.messenger.MessagesController.UPDATE_MASK_EMOJI_STATUS
+                    )
+                }
             }
             Log.i(TAG, "syncPresenceAsync kind=$kind hasArt=${artB64.isNotEmpty()} ok=$synced")
         }
     }
 
-    private fun onPresencePublished(account: Int, ownerUid: Long, presence: RemotePresenceInfo?) {
-        AndroidUtilities.runOnUIThread {
-            // An account slot may have been logged out/reused while publishing.
-            if (UserConfig.getInstance(account).clientUserId != ownerUid) return@runOnUIThread
-            // HTTP publication also works when the native library is unavailable.
-            val previous = runCatching { getCachedProfileFast(ownerUid) }.getOrNull()
-            val updated = previous?.copy(presence = presence)
-                ?: RemoteProfileData(ownerUid, null, presence, getCachedBadge(ownerUid))
-            // A presence-only entry must not prevent the first full profile fetch.
-            if (previous == null) partialProfileCache.add(ownerUid)
-            profileMemCache.put(ownerUid, updated)
-            if (previous == null || previous.presence != presence) {
-                // The UID lets open profiles consume this cache update without a fetch.
-                NotificationCenter.getInstance(account).postNotificationName(
-                    NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_STATUS, ownerUid
-                )
-            }
-        }
-    }
-
     @JvmStatic
     fun syncAutoBannerFromAvatar(account: Int, avatarBitmap: Bitmap?) {
-        val myUid = UserConfig.getInstance(account).clientUserId
-        if (myUid <= 0L) return
-        val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
-        if (avatarBitmap == null || prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) {
+        if (avatarBitmap == null || CherrygramAppearanceConfig.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) {
             return
         }
         val gradRaw = try {
@@ -1033,21 +1018,16 @@ object RustPresenceSync {
         if (parts.size != 2) return
         val hex1 = parts[0]
         val hex2 = parts[1]
-        prefs.bannerGradientHex1 = hex1
-        prefs.bannerGradientHex2 = hex2
-        pushBannerConfigForOwnerAsync(myUid)
+        CherrygramAppearanceConfig.bannerGradientHex1 = hex1
+        CherrygramAppearanceConfig.bannerGradientHex2 = hex2
+        pushCurrentBannerConfigAsync(account)
     }
 
     @JvmStatic
     fun pushCurrentBannerConfigAsync(account: Int) {
-        pushBannerConfigForOwnerAsync(UserConfig.getInstance(account).clientUserId)
-    }
-
-    private fun pushBannerConfigForOwnerAsync(myUid: Long) {
+        val myUid = UserConfig.getInstance(account).clientUserId
         if (myUid <= 0L) return
-        val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
-        val mode = prefs.profileBannerMode
-        val imageVersion = prefs.bannerImageVersion
+        val mode = CherrygramAppearanceConfig.profileBannerMode
         val typeStr = when (mode) {
             CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> "custom"
             CherrygramAppearanceConfig.BANNER_MODE_OFF -> "off"
@@ -1055,19 +1035,19 @@ object RustPresenceSync {
         }
         val obj = JSONObject().apply {
             put("banner_type", typeStr)
-            put("gradient_hex_1", prefs.bannerGradientHex1)
-            put("gradient_hex_2", prefs.bannerGradientHex2)
-            put("scale", prefs.bannerScale.coerceIn(0.5f, 2.5f).toDouble())
-            put("offset_x", prefs.bannerOffsetX.coerceIn(-1f, 1f).toDouble())
-            put("offset_y", prefs.bannerOffsetY.coerceIn(-1f, 1f).toDouble())
-            if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && imageVersion.isNotEmpty()) {
-                put("image_version", imageVersion)
+            put("gradient_hex_1", CherrygramAppearanceConfig.bannerGradientHex1)
+            put("gradient_hex_2", CherrygramAppearanceConfig.bannerGradientHex2)
+            put("scale", CherrygramAppearanceConfig.bannerScale.coerceIn(0.5f, 2.5f).toDouble())
+            put("offset_x", CherrygramAppearanceConfig.bannerOffsetX.coerceIn(-1f, 1f).toDouble())
+            put("offset_y", CherrygramAppearanceConfig.bannerOffsetY.coerceIn(-1f, 1f).toDouble())
+            if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && CherrygramAppearanceConfig.bannerImageVersion.isNotEmpty()) {
+                put("image_version", CherrygramAppearanceConfig.bannerImageVersion)
             }
         }
         val json = obj.toString()
         val url = getWorkerUrl()
         Utilities.globalQueue.postRunnable {
-            val token = ensureSessionTokenForOwnerBlocking(myUid) ?: run {
+            val token = ensureSessionTokenBlocking(account) ?: run {
                 Log.w(TAG, "pushCurrentBannerConfigAsync skipped: no session token")
                 return@postRunnable
             }
@@ -1084,10 +1064,10 @@ object RustPresenceSync {
                     bodyBytes = json.toByteArray(Charsets.UTF_8),
                     bearer = token,
                     extraHeaders = mapOf("Content-Type" to "application/json"),
-                    retryOn401OwnerUid = myUid
+                    retryOn401Account = account
                 ) != null
             }
-            Log.i(TAG, "pushCurrentBannerConfigAsync mode=$typeStr ver=$imageVersion ok=$ok")
+            Log.i(TAG, "pushCurrentBannerConfigAsync mode=$typeStr ver=${CherrygramAppearanceConfig.bannerImageVersion} ok=$ok")
         }
     }
 
@@ -1097,9 +1077,7 @@ object RustPresenceSync {
         val height: Int,
         val previewB64: String,
         val isGif: Boolean = false,
-        val isVideo: Boolean = false,
-        val gradientHex1: String = "",
-        val gradientHex2: String = ""
+        val isVideo: Boolean = false
     )
 
     data class BannerMediaResult(
@@ -1138,10 +1116,7 @@ object RustPresenceSync {
         val panRangeX = maxOf(kotlin.math.abs(dw - containerW) * 0.5f, containerW * 0.35f)
         val panRangeY = maxOf(kotlin.math.abs(dh - containerH) * 0.5f, containerH * 0.35f)
         val left = defaultLeft + offsetX.coerceIn(-1f, 1f) * panRangeX
-        val top = RustBannerLayout.clampTop(
-            defaultTop + offsetY.coerceIn(-1f, 1f) * panRangeY + parallaxPx,
-            containerH, dh
-        )
+        val top = defaultTop + offsetY.coerceIn(-1f, 1f) * panRangeY + parallaxPx
         outRect.set(left, top, left + dw, top + dh)
     }
 
@@ -1343,12 +1318,11 @@ object RustPresenceSync {
     fun uploadCustomBannerFromPath(
         account: Int,
         sourcePath: String,
-        scale: Float = bannerPreferencesForAccount(account)?.bannerScale ?: 1.0f,
-        offsetX: Float = bannerPreferencesForAccount(account)?.bannerOffsetX ?: 0.0f,
-        offsetY: Float = bannerPreferencesForAccount(account)?.bannerOffsetY ?: 0.0f,
+        scale: Float = CherrygramAppearanceConfig.bannerScale,
+        offsetX: Float = CherrygramAppearanceConfig.bannerOffsetX,
+        offsetY: Float = CherrygramAppearanceConfig.bannerOffsetY,
         callback: (Boolean) -> Unit
     ) {
-        val prefs = bannerPreferencesForAccount(account)
         Utilities.globalQueue.postRunnable {
             val prepared = prepareCompressedBannerFile(sourcePath)
             if (prepared == null) {
@@ -1356,7 +1330,7 @@ object RustPresenceSync {
                 AndroidUtilities.runOnUIThread { callback(false) }
                 return@postRunnable
             }
-            uploadPreparedBannerInternal(prefs, prepared, scale, offsetX, offsetY, callback)
+            uploadPreparedBannerInternal(account, prepared, scale, offsetX, offsetY, callback)
         }
     }
 
@@ -1369,19 +1343,13 @@ object RustPresenceSync {
         offsetY: Float,
         callback: (Boolean) -> Unit
     ) {
-        val prefs = bannerPreferencesForAccount(account)
         Utilities.globalQueue.postRunnable {
-            uploadPreparedBannerInternal(prefs, prepared, scale, offsetX, offsetY, callback)
+            uploadPreparedBannerInternal(account, prepared, scale, offsetX, offsetY, callback)
         }
     }
 
-    private fun bannerPreferencesForAccount(account: Int): CherrygramAppearanceConfig.OwnerPreferences? {
-        val ownerUid = UserConfig.getInstance(account).clientUserId
-        return if (ownerUid > 0L) CherrygramAppearanceConfig.forOwnerUid(ownerUid) else null
-    }
-
     private fun uploadPreparedBannerInternal(
-        prefs: CherrygramAppearanceConfig.OwnerPreferences?,
+        account: Int,
         prepared: PreparedBanner,
         scale: Float,
         offsetX: Float,
@@ -1389,12 +1357,12 @@ object RustPresenceSync {
         callback: (Boolean) -> Unit
     ) {
         val outFile = prepared.fullFile
-        if (prefs == null) {
+        val myUid = UserConfig.getInstance(account).clientUserId
+        if (myUid <= 0L) {
             AndroidUtilities.runOnUIThread { callback(false) }
             return
         }
-        val myUid = prefs.ownerUid
-        val token = ensureSessionTokenForOwnerBlocking(myUid)
+        val token = ensureSessionTokenBlocking(account)
         if (token.isNullOrEmpty()) {
             Log.e(TAG, "uploadPreparedBannerInternal: missing worker session token")
             AndroidUtilities.runOnUIThread { callback(false) }
@@ -1410,8 +1378,8 @@ object RustPresenceSync {
         val clampedScale = scale.coerceIn(0.5f, 2.5f)
         val clampedOx = offsetX.coerceIn(-1f, 1f)
         val clampedOy = offsetY.coerceIn(-1f, 1f)
-        val g1 = prepared.gradientHex1.ifEmpty { prefs.bannerGradientHex1 }.ifEmpty { "#2C6FB8" }
-        val g2 = prepared.gradientHex2.ifEmpty { prefs.bannerGradientHex2 }.ifEmpty { "#163B66" }
+        val g1 = CherrygramAppearanceConfig.bannerGradientHex1.ifEmpty { "#2C6FB8" }
+        val g2 = CherrygramAppearanceConfig.bannerGradientHex2.ifEmpty { "#163B66" }
         val workerUrl = getWorkerUrl()
         val ctype = when {
             prepared.isGif -> "image/gif"
@@ -1438,7 +1406,7 @@ object RustPresenceSync {
                     "X-Offset-X" to clampedOx.toString(),
                     "X-Offset-Y" to clampedOy.toString()
                 ),
-                retryOn401OwnerUid = myUid
+                retryOn401Account = account
             )
             if (respBytes != null) {
                 version = try {
@@ -1464,16 +1432,14 @@ object RustPresenceSync {
                 outFile.copyTo(cacheFile, overwrite = true)
             } catch (_: Throwable) {
             }
-            prefs.bannerGradientHex1 = g1
-            prefs.bannerGradientHex2 = g2
-            prefs.bannerImageVersion = ver
-            prefs.bannerPreviewB64 = prepared.previewB64
-            prefs.bannerLocalCachePath = outFile.absolutePath
-            prefs.bannerScale = clampedScale
-            prefs.bannerOffsetX = clampedOx
-            prefs.bannerOffsetY = clampedOy
-            prefs.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-            pushBannerConfigForOwnerAsync(myUid)
+            CherrygramAppearanceConfig.bannerImageVersion = ver
+            CherrygramAppearanceConfig.bannerPreviewB64 = prepared.previewB64
+            CherrygramAppearanceConfig.bannerLocalCachePath = outFile.absolutePath
+            CherrygramAppearanceConfig.bannerScale = clampedScale
+            CherrygramAppearanceConfig.bannerOffsetX = clampedOx
+            CherrygramAppearanceConfig.bannerOffsetY = clampedOy
+            CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+            pushCurrentBannerConfigAsync(account)
             Log.i(TAG, "Banner uploaded uid=$myUid ver=$ver ctype=$ctype bytes=${imageBytes.size} scale=$clampedScale")
         } else {
             Log.e(TAG, "Banner upload to Worker failed ctype=$ctype bytes=${imageBytes.size}")
@@ -1483,8 +1449,6 @@ object RustPresenceSync {
 
     @Suppress("DEPRECATION")
     private fun prepareCompressedBannerFile(sourcePath: String): PreparedBanner? {
-        var gradientHex1 = ""
-        var gradientHex2 = ""
         return try {
             val srcFile = File(sourcePath)
             if (isGifFile(srcFile)) {
@@ -1507,8 +1471,8 @@ object RustPresenceSync {
                 }
                 if (frame0 != null) {
                     RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                        gradientHex1 = parts[0]
-                        gradientHex2 = parts[1]
+                        CherrygramAppearanceConfig.bannerGradientHex1 = parts[0]
+                        CherrygramAppearanceConfig.bannerGradientHex2 = parts[1]
                     }
                 }
                 val previewB64 = if (frame0 != null) {
@@ -1526,7 +1490,7 @@ object RustPresenceSync {
                 val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
                 val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.gif")
                 srcFile.copyTo(outFile, overwrite = true)
-                return PreparedBanner(outFile, mw, mh, previewB64, isGif = true, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
+                return PreparedBanner(outFile, mw, mh, previewB64, isGif = true)
             }
 
             if (isVideoFile(srcFile)) {
@@ -1539,8 +1503,8 @@ object RustPresenceSync {
                 val frame0 = meta.frame0
                 if (frame0 != null) {
                     RustNativeBridge.nativeExtractBannerGradient(frame0)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                        gradientHex1 = parts[0]
-                        gradientHex2 = parts[1]
+                        CherrygramAppearanceConfig.bannerGradientHex1 = parts[0]
+                        CherrygramAppearanceConfig.bannerGradientHex2 = parts[1]
                     }
                 }
                 val previewB64 = if (frame0 != null) {
@@ -1565,7 +1529,7 @@ object RustPresenceSync {
                 val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
                 val outFile = File(dir, "profile_banner_${System.currentTimeMillis()}.$ext")
                 srcFile.copyTo(outFile, overwrite = true)
-                return PreparedBanner(outFile, meta.width, meta.height, previewB64, isGif = false, isVideo = true, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
+                return PreparedBanner(outFile, meta.width, meta.height, previewB64, isGif = false, isVideo = true)
             }
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1603,8 +1567,8 @@ object RustPresenceSync {
             }
 
             RustNativeBridge.nativeExtractBannerGradient(scaled)?.split('|')?.takeIf { it.size == 2 }?.let { parts ->
-                gradientHex1 = parts[0]
-                gradientHex2 = parts[1]
+                CherrygramAppearanceConfig.bannerGradientHex1 = parts[0]
+                CherrygramAppearanceConfig.bannerGradientHex2 = parts[1]
             }
 
             val dir = File(ApplicationLoader.getFilesDirFixed(), "rust_cache").apply { mkdirs() }
@@ -1627,7 +1591,7 @@ object RustPresenceSync {
             val previewB64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP or Base64.URL_SAFE)
 
             scaled.recycle()
-            PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false, isVideo = false, gradientHex1 = gradientHex1, gradientHex2 = gradientHex2)
+            PreparedBanner(outFile, targetW, targetH, previewB64, isGif = false, isVideo = false)
         } catch (t: Throwable) {
             Log.e(TAG, "prepareCompressedBannerFile error", t)
             null

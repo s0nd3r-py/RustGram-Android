@@ -17,12 +17,10 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 data class EmojiPackOption(
@@ -36,14 +34,7 @@ object RustEmojiManager {
 
     private val cachedPackId = AtomicReference<String?>(null)
     private val cachedTypeface = AtomicReference<Typeface?>(null)
-    private val httpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-    }
+    private val httpClient by lazy { RustHttpClient.withTimeouts(20, 90) }
 
     @JvmStatic
     val packs = listOf(

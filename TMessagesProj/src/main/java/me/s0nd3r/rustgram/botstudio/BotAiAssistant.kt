@@ -1,24 +1,20 @@
 package me.s0nd3r.rustgram.botstudio
 
+import me.s0nd3r.rustgram.core.RustHttpClient
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.Utilities
-import java.util.concurrent.TimeUnit
 
 /**
  * BYOK (Bring Your Own Key) AI assistant that generates or refines multi-file Telegram bot code.
  */
 object BotAiAssistant {
 
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val httpClient by lazy { RustHttpClient.withTimeouts(20, 60) }
 
     data class GeneratedFile(val fileName: String, val content: String)
 

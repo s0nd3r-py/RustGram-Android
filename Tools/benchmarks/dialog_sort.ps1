@@ -24,7 +24,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$sourcePath = Join-Path $repoRoot 'rustgram-core/src/controller.rs'
+$sourcePath = Join-Path $repoRoot 'rustgram-core/src/engine/controller.rs'
 $referenceLines = & git -C $repoRoot show 'e16c996:rustgram-core/src/controller.rs'
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read reference commit e16c996' }
 $reference = $referenceLines -join "`n"

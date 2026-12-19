@@ -1031,11 +1031,7 @@ public class ChatActivityHelper extends BaseController {
     }
 
     public boolean isDeleteChatButtonUnavailable(long dialogID) {
-        long loggedInUserId = getUserConfig().clientUserId;
-        boolean isPrivilegedUser = loggedInUserId == Constants.RustGram_Owner || loggedInUserId == Constants.Alina;
-        boolean isTargetProtected = dialogID == Constants.RustGram_Owner || dialogID == Constants.Alina;
-
-        return isPrivilegedUser && isTargetProtected;
+        return false;
     }
 
 

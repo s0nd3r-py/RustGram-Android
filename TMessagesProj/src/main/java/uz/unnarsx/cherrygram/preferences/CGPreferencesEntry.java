@@ -1,58 +1,45 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
+ * It is licensed under GNU GPL v. 2 or later.
+ * You should have received a copy of the license in this archive (see LICENSE).
  *
- * We do not and cannot prevent the use of our code,
- * but be respectful and credit the original author.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * Licensed under the GNU GPL v. 3 or later, with the additional terms
- * in ADDITIONAL_TERMS.md at the root of the repository.
- *
- * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
 
 import static org.telegram.messenger.LocaleController.getString;
 
+import static uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.applyNewSpan;
 import static uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper.applyProSpan;
 
 import android.content.Context;
-import android.text.TextUtils;
 import android.view.View;
-import android.widget.EditText;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.R;
-import org.telegram.messenger.browser.Browser;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
-import org.telegram.ui.ActionBar.SimpleActionBarMenu;
-import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.Bulletin;
-import org.telegram.ui.Cells.SettingsSearchCell;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.IconBackgroundColors;
-import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
-import org.telegram.ui.ProfileActivity;
 import org.telegram.ui.SettingsActivity;
 
 import java.util.ArrayList;
 
 import kotlin.Pair;
 import uz.unnarsx.cherrygram.chats.CGChatMenuInjector;
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.Crashlytics;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
-import uz.unnarsx.cherrygram.preferences.helpers.CGSettingsSearch;
 import uz.unnarsx.cherrygram.preferences.helpers.TelegramSettingsHelper;
 
 public class CGPreferencesEntry extends BaseCGPreferencesEntry {
@@ -66,25 +53,18 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int aboutRow = 7;
 
     private final int supportRow = 8;
-    private final int proxyRow = 9;
-
-    private final int alternativeSupportRow = 10;
     private final int rustEngineRow = 11;
     private final int pluginsRow = 12;
     private final int bannerActivityRow = 13;
     private final int controlCenterRow = 14;
     private final int diagnosticsRow = 15;
     private final int botStudioRow = 16;
-    private final int chatEffectsRow = 17;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
     private static final int MENU_RESET = 3;
     private static final int MENU_COPY_REPORT = 4;
     private static final int MENU_RESTART = 5;
-
-    private CGSettingsSearch search;
-    private boolean searchActive;
 
     @Override
     protected CharSequence getTitle() {
@@ -99,7 +79,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     public View createView(Context context) {
-        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
@@ -121,36 +101,10 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             }
         });
 
-        final SimpleActionBarMenu menu = simpleActionBar.createMenu();
-
-        search = new CGSettingsSearch(this);
-        searchItem = menu.addItem(0, R.drawable.outline_header_search, getResourceProvider()).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
-            @Override
-            public void onSearchExpand() {
-                searchActive = true;
-                search.search("");
-                updateActionBarVisible();
-                updateRows(false);
-            }
-
-            @Override
-            public void onSearchCollapse() {
-                searchActive = false;
-                search.search("");
-                updateActionBarVisible();
-                updateRows(false);
-            }
-
-            @Override
-            public void onTextChanged(EditText editText) {
-                search.search(editText.getText().toString());
-                updateRows(true);
-            }
-        });
-        searchItem.setSearchFieldHint(getString(R.string.Search));
-
-        final SimpleActionBarMenuItem otherItem = menu.addItem(0, R.drawable.ic_ab_other);
+        final ActionBarMenu menu = actionBar.createMenu();
+        final ActionBarMenuItem otherItem = menu.addItem(0, R.drawable.ic_ab_other);
         otherItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
+        otherItem.setSubMenuOverlayProvider(this::getSimpleMenuOverlay);
         otherItem.addSubItem(MENU_EXPORT, R.drawable.msg_shareout_solar, getString(R.string.CG_ExportSettings));
         otherItem.addSubItem(MENU_IMPORT, R.drawable.msg_photo_settings_solar, getString(R.string.CG_ImportSettings));
         otherItem.addColoredGap();
@@ -168,96 +122,75 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (searchActive) {
-            search.fillItems(items);
-            return;
-        }
-
-        items.add(UItem.asHeader(getString(R.string.Settings)));
+        items.add(UItem.asHeader(getString(R.string.RG_ControlCenter_Title)));
         items.add(
-                category(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title), IconBackgroundColors.BLUE)
+                UItem.asButton(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title))
                 .slug("rg_control_center")
         );
         items.add(
-                category(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title), IconBackgroundColors.GRAY)
+                UItem.asButton(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title))
                 .slug("rg_diagnostics")
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_UI)));
         items.add(
-                category(appearanceRow, R.drawable.settings_palette_filled_solar, getString(R.string.AP_Header_Appearance), IconBackgroundColors.PURPLE)
+                UItem.asButton(appearanceRow, R.drawable.settings_palette_filled_solar, getString(R.string.AP_Header_Appearance))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance)
         );
         items.add(
-                category(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity), IconBackgroundColors.CYAN)
+                UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
                 .slug("rg_banner_and_activity")
         );
         items.add(
-                category(chatsRow, R.drawable.settings_chats_filled_solar, getString(R.string.FilterChats), IconBackgroundColors.GREEN)
+                UItem.asButton(chatsRow, R.drawable.settings_chats_filled_solar, getString(R.string.FilterChats))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats)
         );
         items.add(
-                category(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera), IconBackgroundColors.RED)
+                UItem.asButton(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
         );
-        items.add(category(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects), IconBackgroundColors.PURPLE));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Behavior)));
         items.add(
-                category(generalRow, R.drawable.settings_filled_solar, getString(R.string.AP_Header_General), IconBackgroundColors.BLUE)
+                UItem.asButton(generalRow, R.drawable.settings_filled_solar, getString(R.string.AP_Header_General))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General)
         );
         items.add(
-                category(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity), IconBackgroundColors.GRAY)
+                UItem.asButton(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy)
         );
         items.add(
-                category(experimentalRow, R.drawable.settings_tube_filled_solar, getString(R.string.EP_Category_Experimental), IconBackgroundColors.ORANGE)
+                UItem.asButton(experimentalRow, R.drawable.settings_tube_filled_solar, getString(R.string.EP_Category_Experimental))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental)
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Engine)));
         items.add(
-                category(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title), IconBackgroundColors.ORANGE_DEEP)
+                UItem.asButton(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title))
         );
         items.add(
-                category(pluginsRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_Plugins_Title), IconBackgroundColors.PURPLE)
+                UItem.asButton(pluginsRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_Plugins_Title))
         );
         items.add(
-                category(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title), IconBackgroundColors.CYAN)
+                UItem.asButton(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title))
                 .slug("rg_bot_studio")
         );
         items.add(UItem.asShadow(null));
 
+        items.add(UItem.asHeader(getString(R.string.CGP_Header_About)));
         items.add(
-                category(aboutRow, R.drawable.settings_info_filled_solar, getString(R.string.CGP_Header_About), IconBackgroundColors.BLUE_DEEP)
+                UItem.asButton(aboutRow, R.drawable.settings_info_filled_solar, getString(R.string.CGP_Header_About))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About)
         );
-        if (CherrygramFirebaseConfig.INSTANCE.getShowProxyInSettings() && CGChatMenuInjector.INSTANCE.showProxyButton()) {
-            items.add(UItem.asShadow(null));
-            items.add(
-                    category(proxyRow, R.drawable.settings_language, getString(R.string.Proxy), IconBackgroundColors.GREEN)
-            );
-        }
         items.add(UItem.asShadow(null));
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.instanceOf(SettingsSearchCell.Factory.class)) {
-            if (item.object instanceof ProfileActivity.SearchAdapter.SearchResult result) {
-                result.openRunnable.run();
-            }
-            return;
-        }
-
-        if (item.id == chatEffectsRow) {
-            presentFragment(new RustChatEffectsEntry());
-        } else if (item.id == generalRow) {
-
+        if (item.id == generalRow) {
             CherrygramPreferencesNavigator.INSTANCE.createGeneral(this);
         } else if (item.id == appearanceRow) {
             CherrygramPreferencesNavigator.INSTANCE.createAppearance(this);
@@ -285,30 +218,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createBotStudio(this);
         } else if (item.id == supportRow) {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
-        } else if (item.id == proxyRow) {
-            Browser.openUrl(getContext(), CherrygramFirebaseConfig.INSTANCE.getProxyURL());
-        } else if (item.id == alternativeSupportRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(this);
         }
-    }
-
-    private static UItem category(int id, int icon, CharSequence title, IconBackgroundColors color) {
-        return SettingsActivity.SettingCell.Factory.of(id, color.top, color.bottom, icon, title);
-    }
-    @Override
-    protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
-        if (item.instanceOf(SettingsSearchCell.Factory.class) && item.object instanceof ProfileActivity.SearchAdapter.SearchResult result && !TextUtils.isEmpty(result.link)) {
-            ItemOptions.makeOptions(this, view)
-                    .setScrimViewBackground(listView.getClipBackground(view))
-                    .add(R.drawable.msg_copy, getString(R.string.CopyLink), () -> {
-                        AndroidUtilities.addToClipboard(result.link);
-                        BulletinFactory.of(this).createCopyLinkBulletin().show();
-                    })
-                    .setMinWidth(190)
-                    .show();
-            return true;
-        }
-        return false;
     }
 
 }

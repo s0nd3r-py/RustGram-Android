@@ -16,8 +16,8 @@ function Get-SourceSection([string] $source, [string] $first, [string] $last) {
     if ($end -lt 0) { throw "Missing source boundary $last" }
     $source.Substring($start, $end - $start)
 }
-$ndk = Read-RustSource 'ndk_media'
-$pet = Read-RustSource 'jni_pet'
+$ndk = Read-RustSource 'media/ndk_media'
+$pet = Read-RustSource 'jni/jni_pet'
 $spoilerExport = Get-SourceSection $ndk 'pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativeStepSpoilerParticles(' '#[no_mangle]'
 $petExport = Get-SourceSection $pet 'pub extern "system" fn Java_me_s0nd3r_rustgram_core_RustNativeBridge_nativePetStep(' 'fn read_jstring('
 $petState = Get-SourceSection $pet 'static NEXT_PET_ID:' '#[no_mangle]'
@@ -36,8 +36,14 @@ crate-type = ["cdylib"]
 jni = { version = "0.21", default-features = false }
 dashmap = "6.0"
 '@)
-foreach ($module in @('jni_buffers', 'ui_math', 'pet_engine', 'pet_sprites')) {
-    [IO.File]::WriteAllText((Join-Path $workPath "src/$module.rs"), (Read-RustSource $module))
+$modulePaths = @{
+    jni_buffers = 'jni/jni_buffers'
+    ui_math = 'features/ui_math'
+    pet_engine = 'features/pet_engine'
+    pet_sprites = 'features/pet_sprites'
+}
+foreach ($module in $modulePaths.Keys) {
+    [IO.File]::WriteAllText((Join-Path $workPath "src/$module.rs"), (Read-RustSource $modulePaths[$module]))
 }
 [IO.File]::WriteAllText((Join-Path $workPath 'src/lib.rs'), @"
 #![allow(dead_code)]
@@ -64,7 +70,8 @@ $petExport
 [IO.File]::WriteAllText((Join-Path $workPath 'android/graphics/Bitmap.java'), 'package android.graphics; public class Bitmap {}')
 & cargo build --offline --manifest-path (Join-Path $workPath 'Cargo.toml')
 if ($LASTEXITCODE -ne 0) { throw "JNI test cdylib compilation failed: $workPath" }
-$libraryName = if ($IsWindows) { 'rustgram_buffer_jni_test.dll' } elseif ($IsMacOS) { 'librustgram_buffer_jni_test.dylib' } else { 'librustgram_buffer_jni_test.so' }
+$isWin = $IsWindows -or ($env:OS -eq 'Windows_NT')
+$libraryName = if ($isWin) { 'rustgram_buffer_jni_test.dll' } elseif ($IsMacOS) { 'librustgram_buffer_jni_test.dylib' } else { 'librustgram_buffer_jni_test.so' }
 $targetPath = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $workPath 'target' }
 $classes = Join-Path $workPath 'classes'
 & javac -d $classes (Join-Path $workPath 'android/graphics/Bitmap.java') (Join-Path $repoRoot 'TMessagesProj/src/main/java/me/s0nd3r/rustgram/core/RustNativeBridge.java') (Join-Path $PSScriptRoot 'RustBufferDirectTest.java')

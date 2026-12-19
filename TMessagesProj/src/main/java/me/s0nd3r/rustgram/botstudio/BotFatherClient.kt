@@ -1,6 +1,5 @@
 package me.s0nd3r.rustgram.botstudio
 
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
@@ -8,7 +7,6 @@ import org.telegram.messenger.MessagesController
 import org.telegram.messenger.Utilities
 import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.TLRPC
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -33,10 +31,7 @@ object BotFatherClient {
     }
 
     private val TOKEN_REGEX = Regex("""\b(\d{6,15}:[A-Za-z0-9_-]{24,80})\b""")
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .build()
+    private val httpClient by lazy { me.s0nd3r.rustgram.core.RustHttpClient.withTimeouts(15, 25) }
 
     private class Session(
         val account: Int,

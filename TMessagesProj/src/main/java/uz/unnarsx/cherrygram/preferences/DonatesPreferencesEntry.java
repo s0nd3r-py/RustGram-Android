@@ -1,15 +1,10 @@
 /**
- * This is the source code of Cherrygram for Android.
+ * This file is part of RustGram for Android.
+ * It is licensed under GNU GPL v. 2 or later.
+ * You should have received a copy of the license in this archive (see LICENSE).
  *
- * We do not and cannot prevent the use of our code,
- * but be respectful and credit the original author.
  *
- * Copyright github.com/arsLan4k1390, 2022-2026.
- *
- * Licensed under the GNU GPL v. 3 or later, with the additional terms
- * in ADDITIONAL_TERMS.md at the root of the repository.
- *
- * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
+ * Repository: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.preferences;
@@ -17,15 +12,27 @@ package uz.unnarsx.cherrygram.preferences;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
+import android.content.Context;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.ColorUtils;
 
 import java.util.ArrayList;
 
 import me.s0nd3r.rustgram.presence.RemoteBadgeInfo;
 import me.s0nd3r.rustgram.presence.RustPresenceSync;
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
@@ -38,6 +45,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
+import uz.unnarsx.cherrygram.donates.BadgeHelper;
 import uz.unnarsx.cherrygram.donates.SupporterBadgeSheet;
 import uz.unnarsx.cherrygram.misc.Constants;
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
@@ -102,43 +110,33 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
         long uid = me != null ? me.id : 0L;
         RemoteBadgeInfo badge = RustPresenceSync.getCachedBadge(uid);
 
-        items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
-        items.add(SettingsHelper.asTextDetail(
-                starsSupportRow,
-                R.drawable.filled_star_plus,
-                getString(R.string.RG_Support_Stars_Title),
-                getString(R.string.RG_Support_Stars_Desc)
-        ));
-        items.add(SettingsHelper.asTextDetail(
-                giftSupportRow,
-                R.drawable.msg_gift_premium,
-                getString(R.string.RG_Support_Gift_Title),
-                getString(R.string.RG_Support_Gift_Desc)
-        ));
-        items.add(SettingsHelper.asTextDetail(
-                nftSupportRow,
-                R.drawable.menu_gift,
-                getString(R.string.RG_Support_Nft_Title),
-                getString(R.string.RG_Support_Nft_Desc)
-        ));
+        String badgeLabel = badge == null ? getString(R.string.RG_Support_No_Badge) : getBadgeLabel(badge);
+        items.add(UItem.asButton(heroRow, R.drawable.rg_supporter_badge, getString(R.string.RG_Support_Current_Badge), badgeLabel));
         items.add(UItem.asShadow(getString(R.string.RG_Support_Hero_Desc)));
 
-        items.add(UItem.asHeader(getString(R.string.RG_Support_Claim_Section)));
-        items.add(SettingsHelper.asTextDetail(
-                heroRow,
-                R.drawable.rg_supporter_badge,
-                getString(R.string.RG_Support_Current_Badge),
-                badgeDescription(badge)
-        ));
-        items.add(UItem.asButton(claimStarsRow, R.drawable.filled_star_plus, getString(R.string.RG_Support_Claim_Stars)));
-        items.add(UItem.asButton(claimGiftRow, R.drawable.msg_gift_premium, getString(R.string.RG_Support_Claim_Gift)));
-        items.add(UItem.asButton(claimNftRow, R.drawable.menu_gift, getString(R.string.RG_Support_Claim_Nft)));
+        items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
+        items.add(UItem.asButton(starsSupportRow, R.drawable.filled_star_plus, "Telegram", "@" + Constants.CG_CHANNEL_USERNAME));
+        items.add(UItem.asButton(giftSupportRow, R.drawable.msg_link, "GitHub", "s0nd3r-py/RustGram-Android"));
         if (badge != null) {
             UItem removeBtn = UItem.asButton(removeBadgeRow, R.drawable.msg_delete, getString(R.string.RG_Support_Remove_Badge));
             removeBtn.red = true;
             items.add(removeBtn);
         }
         items.add(UItem.asShadow(getString(R.string.RG_Badge_Sheet_Desc)));
+    }
+
+    private String getBadgeLabel(RemoteBadgeInfo badge) {
+        String tier = badge.getTier() != null ? badge.getTier().toLowerCase(java.util.Locale.US) : "";
+        switch (tier) {
+            case "nft":
+                return getString(R.string.RG_Support_Nft_Title);
+            case "stars":
+                return getString(R.string.RG_Support_Stars_Title);
+            case "gift":
+                return getString(R.string.RG_Support_Gift_Title);
+            default:
+                return getString(R.string.RG_Badge_Sheet_Title);
+        }
     }
 
     @Override
@@ -148,18 +146,15 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
             if (me != null) {
                 SupporterBadgeSheet.show(this, me);
             }
-        } else if (item.id == starsSupportRow || item.id == giftSupportRow || item.id == nftSupportRow) {
+        } else if (item.id == starsSupportRow) {
             MessagesController.getInstance(currentAccount).openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
-        } else if (item.id == claimStarsRow) {
-            showClaimDialog("stars", "stars_reaction", getString(R.string.RG_Support_Claim_Stars));
-        } else if (item.id == claimGiftRow) {
-            showClaimDialog("gift", "gift", getString(R.string.RG_Support_Claim_Gift));
-        } else if (item.id == claimNftRow) {
-            showClaimDialog("nft", "nft", getString(R.string.RG_Support_Claim_Nft));
+        } else if (item.id == giftSupportRow) {
+            org.telegram.messenger.browser.Browser.openInTelegramBrowser(getContext(), Constants.CG_CHANNEL_URL, null);
         } else if (item.id == removeBadgeRow) {
             RustPresenceSync.revokeSupporterBadgeAsync(currentAccount, ok -> {
                 if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
                 if (ok) {
+                    lastRenderedBadge = null;
                     BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Support_Removed)).show();
                     if (listView != null && listView.adapter != null) {
                         listView.adapter.update(true);
@@ -214,25 +209,71 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
                 .show();
     }
 
-    private String badgeDescription(RemoteBadgeInfo badge) {
+    private View buildStatusCard(Context context, TLRPC.User me, RemoteBadgeInfo badge) {
+        Theme.ResourcesProvider rp = getResourceProvider();
+        int accent = badge != null
+                ? BadgeHelper.getTierColor(badge.getTier())
+                : Theme.getColor(Theme.key_windowBackgroundWhiteGrayIcon, rp);
+
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(18), dp(16), dp(18), dp(16));
+        card.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, rp));
+
+        ImageView iconView = new ImageView(context);
+        GradientDrawable halo = new GradientDrawable();
+        halo.setShape(GradientDrawable.OVAL);
+        halo.setColor(ColorUtils.setAlphaComponent(accent, 30));
+        iconView.setBackground(halo);
+        Drawable d = ContextCompat.getDrawable(context, R.drawable.rg_supporter_badge);
+        if (d != null) {
+            d = d.mutate();
+            d.setColorFilter(new PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN));
+            iconView.setImageDrawable(d);
+        }
+        iconView.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.addView(iconView, LayoutHelper.createLinear(52, 52, 0, 0, 14, 0));
+
+        LinearLayout texts = new LinearLayout(context);
+        texts.setOrientation(LinearLayout.VERTICAL);
+
+        TextView titleTv = new TextView(context);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        titleTv.setTypeface(AndroidUtilities.bold());
+        titleTv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, rp));
+        titleTv.setText(getString(R.string.RG_Support_Current_Badge));
+        texts.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 3));
+
+        TextView subTv = new TextView(context);
+        subTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
+        subTv.setTextColor(badge != null ? accent : Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, rp));
         if (badge == null) {
-            return getString(R.string.RG_Badge_Support_Action);
+            subTv.setText(getString(R.string.RG_Support_No_Badge));
+        } else {
+            String tierText;
+            switch (badge.getTier()) {
+                case "nft":
+                    tierText = "Collectible NFT Badge";
+                    break;
+                case "stars":
+                    tierText = "Telegram Stars Badge";
+                    break;
+                case "gift":
+                    tierText = "Telegram Gift Badge";
+                    break;
+                default:
+                    tierText = "RustGram Supporter";
+                    break;
+            }
+            if (!TextUtils.isEmpty(badge.getNote())) {
+                tierText = tierText + " · " + badge.getNote();
+            }
+            subTv.setText(tierText);
         }
-        String description;
-        switch (badge.getTier()) {
-            case "nft":
-                description = getString(R.string.RG_Badge_Reason_Nft);
-                break;
-            case "stars":
-                description = getString(R.string.RG_Badge_Reason_Stars);
-                break;
-            case "gift":
-                description = getString(R.string.RG_Badge_Reason_Gift);
-                break;
-            default:
-                description = getString(R.string.RG_Badge_Reason_Supporter);
-                break;
-        }
-        return TextUtils.isEmpty(badge.getNote()) ? description : description + " · " + badge.getNote();
+        texts.addView(subTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        card.addView(texts, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
+
+        return card;
     }
 }
