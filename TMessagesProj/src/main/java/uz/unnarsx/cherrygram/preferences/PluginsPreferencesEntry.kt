@@ -315,7 +315,7 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
                 typeface = AndroidUtilities.bold()
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                background = Theme.createSimpleSelectorRoundRectDrawable(dp(12), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f))
+                background = Theme.createSimpleSelectorRoundRectDrawable(dp(12f), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f))
                 setOnClickListener {
                     TgWsProxyEngine.stop(disableProxy = false)
                     TgWsProxyEngine.start()
@@ -324,7 +324,7 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
                     updateRows(true)
                 }
             }
-            container.addView(restartBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 20, 14, 20, 6))
+            container.addView(restartBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 20f, 14f, 20f, 6f))
         } else {
             val deleteBtn = TextView(act).apply {
                 text = getString(R.string.Delete)
@@ -334,7 +334,7 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
                 val danger = Theme.getColor(Theme.key_text_RedRegular, rp)
                 setTextColor(danger)
                 background = Theme.createSimpleSelectorRoundRectDrawable(
-                    dp(12),
+                    dp(12f),
                     ColorUtils.setAlphaComponent(danger, 22),
                     ColorUtils.setAlphaComponent(danger, 44)
                 )
@@ -345,11 +345,11 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
                     updateRows(true)
                 }
             }
-            container.addView(deleteBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 20, 14, 20, 6))
+            container.addView(deleteBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 20f, 14f, 20f, 6f))
         }
 
         val scroll = ScrollView(act).apply {
-            addView(container, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+            addView(container, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
         }
         sheet.setCustomView(scroll)
         sheet.setBackgroundColor(bg)

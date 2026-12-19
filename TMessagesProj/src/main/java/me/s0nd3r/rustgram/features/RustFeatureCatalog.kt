@@ -166,7 +166,7 @@ object RustFeatureCatalog {
                     override fun onSeekBarPressed(pressed: Boolean) {}
                 })
             }
-            box.addView(label, org.telegram.ui.Components.LayoutHelper.createLinear(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8))
+            box.addView(label, org.telegram.ui.Components.LayoutHelper.createLinear(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, org.telegram.ui.Components.LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 8f))
             box.addView(seek, org.telegram.ui.Components.LayoutHelper.createLinear(org.telegram.ui.Components.LayoutHelper.MATCH_PARENT, 38))
             org.telegram.ui.ActionBar.AlertDialog.Builder(ctx, rp)
                 .setTitle("Прозрачность спящего пета")
