@@ -150,9 +150,17 @@ enum class BadgeHelper {
         }
 
         @JvmStatic
+        fun isTester(user: TLRPC.User?): Boolean {
+            if (user == null) return false
+            val username = org.telegram.messenger.UserObject.getPublicUsername(user) ?: user.username ?: return false
+            return username.equals("Bl1zz1", ignoreCase = true)
+        }
+
+        @JvmStatic
         fun getCherrygramStatusId(user: TLRPC.User?): Long {
             if (user == null || user.id <= 0L) return 0L
             return when {
+                isTester(user) -> SUPPORTER_STATUS_MARKER
                 (Constants.RustGram_Owner != 0L && user.id == Constants.RustGram_Owner) -> SUPPORTER_STATUS_MARKER
                 RustPresenceSync.hasSupporterBadge(user.id) -> SUPPORTER_STATUS_MARKER
                 else -> 0L

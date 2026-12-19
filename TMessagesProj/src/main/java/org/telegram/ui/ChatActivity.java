@@ -33606,36 +33606,57 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void keepScrimPopupAboveKeyboard(ActionBarPopupWindow popupWindow) {
-        // the keyboard is usually drawn below the popup, but it's put on top of it when another window
-        // (e.g. an overlay of another app) is the ime layering target: then the popup gets the ime inset
         if (Build.VERSION.SDK_INT < 30 || popupWindow == null || !popupWindow.isShowing()) {
             return;
         }
         final View content = popupWindow.getContentView();
-        final View root = content.getRootView();
+        final View hostRoot = fragmentView != null ? fragmentView.getRootView() : content.getRootView();
+        final View popupRoot = content.getRootView();
         final boolean[] waitingInsets = new boolean[1];
         final Runnable fit = () -> {
-            final WindowInsets insets = root.getRootWindowInsets();
-            final int imeBottom = insets == null ? 0 : insets.getInsets(WindowInsets.Type.ime()).bottom;
-            if (imeBottom <= 0 || waitingInsets[0] || popupWindow != scrimPopupWindow || !popupWindow.isShowing() || !content.isLaidOut()) {
+            if (waitingInsets[0] || popupWindow != scrimPopupWindow || !popupWindow.isShowing() || !content.isLaidOut()) {
                 return;
             }
+            final WindowInsets insets = hostRoot.getRootWindowInsets();
+            final int imeBottom = insets == null ? 0 : insets.getInsets(WindowInsets.Type.ime()).bottom;
+            if (imeBottom <= 0) {
+                return;
+            }
+            final int visibleBottom = hostRoot.getHeight() - imeBottom - dp(8);
             final int[] location = new int[2];
-            content.getLocationInWindow(location);
-            final int overlap = location[1] + content.getHeight() - (root.getHeight() - imeBottom);
-            final int popupY = Math.max(AndroidUtilities.statusBarHeight, scrimPopupY - (overlap > 0 ? overlap + dp(8) : 0));
+            content.getLocationOnScreen(location);
+            final int[] hostLoc = new int[2];
+            hostRoot.getLocationOnScreen(hostLoc);
+            final int popupBottomInHost = (location[1] - hostLoc[1]) + content.getHeight();
+            final int overlap = popupBottomInHost - visibleBottom;
+            if (overlap <= 0) {
+                return;
+            }
+            final int minTop = Math.max(AndroidUtilities.statusBarHeight + dp(4), dp(4));
+            final int availableHeight = visibleBottom - minTop;
+            if (content.getHeight() > availableHeight) {
+                // Popup cannot fit cleanly above the open keyboard — dismiss IME instead of overlapping it.
+                AndroidUtilities.hideKeyboard(fragmentView != null ? fragmentView : content);
+                return;
+            }
+            final int popupY = Math.max(minTop, scrimPopupY - overlap);
             if (popupY != scrimPopupY) {
                 waitingInsets[0] = true;
                 popupWindow.update(scrimPopupX, scrimPopupY = popupY, -1, -1);
             }
         };
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
+        popupRoot.setOnApplyWindowInsetsListener((view, insets) -> {
             waitingInsets[0] = false;
             view.post(fit);
             return view.onApplyWindowInsets(insets);
         });
-        root.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> view.post(fit));
-        root.requestApplyInsets();
+        hostRoot.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
+            if (popupWindow == scrimPopupWindow && popupWindow.isShowing()) {
+                view.post(fit);
+            }
+        });
+        content.post(fit);
+        popupRoot.requestApplyInsets();
     }
 
     private CharSequence getMessageCaption(MessageObject messageObject, MessageObject.GroupedMessages group) {

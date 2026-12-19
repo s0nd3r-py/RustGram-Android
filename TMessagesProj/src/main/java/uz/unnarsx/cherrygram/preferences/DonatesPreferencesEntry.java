@@ -98,10 +98,6 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        TLRPC.User me = getUserConfig().getCurrentUser();
-        long uid = me != null ? me.id : 0L;
-        RemoteBadgeInfo badge = RustPresenceSync.getCachedBadge(uid);
-
         items.add(UItem.asHeader(getString(R.string.DP_SupportOptions)));
         items.add(SettingsHelper.asTextDetail(
                 starsSupportRow,
@@ -122,53 +118,12 @@ public class DonatesPreferencesEntry extends BaseCGPreferencesEntry implements N
                 getString(R.string.RG_Support_Nft_Desc)
         ));
         items.add(UItem.asShadow(getString(R.string.RG_Support_Hero_Desc)));
-
-        items.add(UItem.asHeader(getString(R.string.RG_Support_Claim_Section)));
-        items.add(SettingsHelper.asTextDetail(
-                heroRow,
-                R.drawable.rg_supporter_badge,
-                getString(R.string.RG_Support_Current_Badge),
-                badgeDescription(badge)
-        ));
-        items.add(UItem.asButton(claimStarsRow, R.drawable.filled_star_plus, getString(R.string.RG_Support_Claim_Stars)));
-        items.add(UItem.asButton(claimGiftRow, R.drawable.msg_gift_premium, getString(R.string.RG_Support_Claim_Gift)));
-        items.add(UItem.asButton(claimNftRow, R.drawable.menu_gift, getString(R.string.RG_Support_Claim_Nft)));
-        if (badge != null) {
-            UItem removeBtn = UItem.asButton(removeBadgeRow, R.drawable.msg_delete, getString(R.string.RG_Support_Remove_Badge));
-            removeBtn.red = true;
-            items.add(removeBtn);
-        }
-        items.add(UItem.asShadow(getString(R.string.RG_Badge_Sheet_Desc)));
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.id == heroRow) {
-            TLRPC.User me = getUserConfig().getCurrentUser();
-            if (me != null) {
-                SupporterBadgeSheet.show(this, me);
-            }
-        } else if (item.id == starsSupportRow || item.id == giftSupportRow || item.id == nftSupportRow) {
+        if (item.id == starsSupportRow || item.id == giftSupportRow || item.id == nftSupportRow) {
             MessagesController.getInstance(currentAccount).openByUserName(Constants.CG_CHANNEL_USERNAME, this, 1);
-        } else if (item.id == claimStarsRow) {
-            showClaimDialog("stars", "stars_reaction", getString(R.string.RG_Support_Claim_Stars));
-        } else if (item.id == claimGiftRow) {
-            showClaimDialog("gift", "gift", getString(R.string.RG_Support_Claim_Gift));
-        } else if (item.id == claimNftRow) {
-            showClaimDialog("nft", "nft", getString(R.string.RG_Support_Claim_Nft));
-        } else if (item.id == removeBadgeRow) {
-            RustPresenceSync.revokeSupporterBadgeAsync(currentAccount, ok -> {
-                if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
-                if (ok) {
-                    BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Support_Removed)).show();
-                    if (listView != null && listView.adapter != null) {
-                        listView.adapter.update(true);
-                    }
-                } else {
-                    BulletinFactory.of(this).createSimpleBulletin(R.raw.error, getString(R.string.RG_Support_Claim_Failed)).show();
-                }
-                return kotlin.Unit.INSTANCE;
-            });
         }
     }
 

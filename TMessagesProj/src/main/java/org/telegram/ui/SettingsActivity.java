@@ -383,10 +383,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 rustBannerRenderer.setDrawingVisible(visible);
                 if (visible) {
                     // The list extends above the viewport to provide overscan for the glass effect.
-                    canvas.save();
-                    canvas.translate(0, -getY());
-                    rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
-                    canvas.restore();
+                    final View first = getChildCount() > 0 ? getChildAt(0) : null;
+                    if (first != null && getChildAdapterPosition(first) == 0 && bannerH <= getHeight()) {
+                        canvas.save();
+                        canvas.translate(0, -getY());
+                        rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
+                        canvas.restore();
+                    }
                 }
             }
         };

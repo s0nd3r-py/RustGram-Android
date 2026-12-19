@@ -1,10 +1,15 @@
 /**
- * This file is part of RustGram for Android.
- * It is licensed under GNU GPL v. 2 or later.
- * You should have received a copy of the license in this archive (see LICENSE).
+ * This is the source code of Cherrygram for Android.
  *
+ * We do not and cannot prevent the use of our code,
+ * but be respectful and credit the original author.
  *
- * Repository: https://github.com/s0nd3r-py/RustGram-Android
+ * Copyright github.com/arsLan4k1390, 2022-2026.
+ *
+ * Licensed under the GNU GPL v. 3 or later, with the additional terms
+ * in ADDITIONAL_TERMS.md at the root of the repository.
+ *
+ * Modified for RustGram: https://github.com/s0nd3r-py/RustGram-Android
  */
 
 package uz.unnarsx.cherrygram.camera;
@@ -54,7 +59,7 @@ public class CameraTypeSelector extends LinearLayout {
 
     int[] icons = new int[]{
             R.drawable.camera_icon_telegram,
-            R.drawable.camera_icon_cherrygram,
+            R.drawable.camera_icon_cherrygram
     };
     int currentIcon = CherrygramCameraConfig.INSTANCE.getCameraType();
 
@@ -160,9 +165,8 @@ public class CameraTypeSelector extends LinearLayout {
                 CameraClusterDrawable cameraCluster = new CameraClusterDrawable();
                 cameraCluster.draw(
                         canvas,
-                        left,
-                        right,
-                        top + AndroidUtilities.dp(20),
+                        left + AndroidUtilities.dp(16),
+                        top + AndroidUtilities.dp(16),
                         color,
                         Math.max(AndroidUtilities.dp(1.5f), 3)
                 );
@@ -246,87 +250,45 @@ public class CameraTypeSelector extends LinearLayout {
             clusterPadding = AndroidUtilities.dp(7);
         }
 
-        public void draw(Canvas canvas, int phoneLeft, int phoneRight, int top, int color, float strokeWidth) {
-            // Google Pixel 11 horizontal full-width floating pill camera visor bar
+        public void draw(Canvas canvas, int left, int top, int color, float strokeWidth) {
             int r = Color.red(color);
             int g = Color.green(color);
             int b = Color.blue(color);
 
-            float phoneW = phoneRight - phoneLeft;
-            float visorH = AndroidUtilities.dp(46);
-            float visorPadX = AndroidUtilities.dp(8);
-            float visorLeft = phoneLeft + visorPadX;
-            float visorRight = phoneRight - visorPadX;
-            float visorBottom = top + visorH;
-            float visorRadius = visorH * 0.5f;
-
-            outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x55));
+            outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x3F));
             outlinePaint.setStrokeWidth(strokeWidth);
-            fillPaint.setColor(Color.argb(26, r, g, b));
 
-            // Outer raised visor bar
-            RectF visorRect = new RectF(visorLeft, top, visorRight, visorBottom);
-            canvas.drawRoundRect(visorRect, visorRadius, visorRadius, fillPaint);
-            canvas.drawRoundRect(visorRect, visorRadius, visorRadius, outlinePaint);
+            fillPaint.setColor(Color.argb(15, r, g, b));
+            fillDrawable.setColor(Color.argb(30, r, g, b));
 
-            // Inner dark glass pill cutout holding triple pro lenses (Wide + UltraWide + Periscope)
-            float glassPad = AndroidUtilities.dp(5.5f);
-            float glassRight = visorRight - AndroidUtilities.dp(34);
-            float glassLeft = visorLeft + glassPad;
-            float glassTop = top + glassPad;
-            float glassBottom = visorBottom - glassPad;
-            float glassH = glassBottom - glassTop;
-            RectF glassRect = new RectF(glassLeft, glassTop, glassRight, glassBottom);
-            fillPaint.setColor(Color.argb(72, r, g, b));
-            canvas.drawRoundRect(glassRect, glassH * 0.5f, glassH * 0.5f, fillPaint);
-            outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x3D));
-            canvas.drawRoundRect(glassRect, glassH * 0.5f, glassH * 0.5f, outlinePaint);
+            int bigX = left;
+            int smallX = bigX + bigSize + AndroidUtilities.dp(10) + smallExtraOffset;
+            int flashX = smallX + smallRadius;
 
-            float glassCy = (glassTop + glassBottom) * 0.5f;
-            float lensR = Math.min(glassH * 0.36f, AndroidUtilities.dp(11.5f));
-            float glassW = glassRight - glassLeft;
-            float lens1X = glassLeft + glassW * 0.20f;
-            float lens2X = glassLeft + glassW * 0.50f;
-            float lens3X = glassLeft + glassW * 0.80f;
+            float cy1 = top + bigRadius;
+            float cy2 = cy1 + bigSpacing;
+            float cy3 = cy2 + bigSpacing;
 
-            // Lens 1 (Ultrawide) & Lens 2 (Main Wide) circular
-            drawPixelLens(canvas, lens1X, glassCy, lensR, color, strokeWidth);
-            drawPixelLens(canvas, lens2X, glassCy, lensR * 1.08f, color, strokeWidth);
-            // Lens 3 (Periscope telephoto rounded square inside ring)
-            float peri = lensR * 0.72f;
-            fillPaint.setColor(Color.argb(120, 12, 16, 22));
-            RectF periRect = new RectF(lens3X - peri, glassCy - peri, lens3X + peri, glassCy + peri);
-            canvas.drawRoundRect(periRect, AndroidUtilities.dp(4), AndroidUtilities.dp(4), fillPaint);
-            outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x68));
-            canvas.drawRoundRect(periRect, AndroidUtilities.dp(4), AndroidUtilities.dp(4), outlinePaint);
-            fillPaint.setColor(Color.argb(110, 150, 200, 255));
-            canvas.drawCircle(lens3X, glassCy, peri * 0.38f, fillPaint);
+            RectF clusterRect = new RectF(
+                    bigX - clusterPadding,
+                    cy1 - bigRadius - clusterPadding,
+                    bigX + bigSize + clusterPadding,
+                    cy3 + bigRadius + clusterPadding
+            );
+            float clusterCorner = clusterRect.width() / 2f;
 
-            // Right side: LED flash pill + spectral temperature sensor dot
-            float rightCx = glassRight + (visorRight - glassRight) * 0.48f;
-            float flashR = AndroidUtilities.dp(4.8f);
-            float tempR = AndroidUtilities.dp(3.4f);
-            fillPaint.setColor(Color.argb(95, 255, 245, 210));
-            canvas.drawCircle(rightCx, glassCy - AndroidUtilities.dp(7.5f), flashR, fillPaint);
-            outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x45));
-            canvas.drawCircle(rightCx, glassCy - AndroidUtilities.dp(7.5f), flashR, outlinePaint);
+            canvas.drawRoundRect(clusterRect, clusterCorner, clusterCorner, fillPaint);
+            canvas.drawRoundRect(clusterRect, clusterCorner, clusterCorner, outlinePaint);
 
-            fillPaint.setColor(Color.argb(65, r, g, b));
-            canvas.drawCircle(rightCx, glassCy + AndroidUtilities.dp(8f), tempR, fillPaint);
-            canvas.drawCircle(rightCx, glassCy + AndroidUtilities.dp(8f), tempR, outlinePaint);
-        }
+            drawLens(canvas, bigX, cy1, bigSize, bigRadius);
+            drawLens(canvas, bigX, cy2, bigSize, bigRadius);
+            drawLens(canvas, bigX, cy3, bigSize, bigRadius);
 
-        private void drawPixelLens(Canvas canvas, float cx, float cy, float radius, int color, float strokeWidth) {
-            fillPaint.setColor(Color.argb(135, 10, 14, 20));
-            canvas.drawCircle(cx, cy, radius, fillPaint);
-            outlinePaint.setColor(ColorUtils.setAlphaComponent(color, 0x70));
-            outlinePaint.setStrokeWidth(Math.max(1.5f, strokeWidth * 0.75f));
-            canvas.drawCircle(cx, cy, radius, outlinePaint);
-            // Inner glass iris & glint
-            fillPaint.setColor(Color.argb(85, 120, 175, 240));
-            canvas.drawCircle(cx, cy, radius * 0.46f, fillPaint);
-            fillPaint.setColor(Color.argb(140, 255, 255, 255));
-            canvas.drawCircle(cx - radius * 0.28f, cy - radius * 0.28f, Math.max(1.5f, radius * 0.16f), fillPaint);
+            drawModule(canvas, smallX, cy1, smallSize, smallRadius);
+            drawModule(canvas, smallX, cy2, smallSize, smallRadius);
+
+            float flashCy = (cy1 + cy2) / 2f;
+            canvas.drawCircle(flashX, flashCy, flashRadius, outlinePaint);
         }
 
         private void drawModule(Canvas canvas, int x, float cy, int size, int radius) {

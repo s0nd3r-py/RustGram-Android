@@ -543,6 +543,24 @@ public final class RoundVideoSession {
     private final ExecutorService outputExecutor = Executors.newSingleThreadExecutor(
             runnable -> new Thread(runnable, "RoundVideoOutput")
     );
+
+    private void runOnFileExecutor(@NonNull Runnable task) {
+        if (fileExecutor.isShutdown() || fileExecutor.isTerminated()) return;
+        try {
+            fileExecutor.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            diagnostics.log("ignored late fileExecutor task after shutdown");
+        }
+    }
+
+    private void runOnOutputExecutor(@NonNull Runnable task) {
+        if (outputExecutor.isShutdown() || outputExecutor.isTerminated()) return;
+        try {
+            outputExecutor.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            diagnostics.log("ignored late outputExecutor task after shutdown");
+        }
+    }
     private final RoundVideoCameraSource cameraController;
     private final RoundVideoDiagnostics diagnostics;
     private final OutputResolution outputResolution;
@@ -1089,7 +1107,7 @@ public final class RoundVideoSession {
         previewSnapshotStartedNs = System.nanoTime();
         diagnostics.log("preview snapshot started: file=" + snapshot.getName());
         RoundVideoMp4Writer currentWriter = writer;
-        fileExecutor.execute(() -> {
+        runOnFileExecutor(() -> {
             try {
                 currentWriter.createPreview(snapshot);
                 ensureNotCancelled();
@@ -1170,7 +1188,7 @@ public final class RoundVideoSession {
         final File sourcePreview = previewFile;
         final RoundVideoMp4Writer oldWriter = writer;
         final OutputGeneration oldGeneration = outputGeneration;
-        fileExecutor.execute(() -> {
+        runOnFileExecutor(() -> {
             long rebuildStartedNs = System.nanoTime();
             File replacedFile = null;
             try {
@@ -1232,7 +1250,7 @@ public final class RoundVideoSession {
     private void finishActiveRecording(boolean includeAudio) {
         RoundVideoMp4Writer currentWriter = writer;
         OutputGeneration currentGeneration = outputGeneration;
-        fileExecutor.execute(() -> {
+        runOnFileExecutor(() -> {
             long finishStartedNs = System.nanoTime();
             try {
                 currentWriter.finish();
@@ -1275,7 +1293,7 @@ public final class RoundVideoSession {
         final File source = previewFile;
         final RoundVideoMp4Writer currentWriter = writer;
         final OutputGeneration currentGeneration = outputGeneration;
-        fileExecutor.execute(() -> {
+        runOnFileExecutor(() -> {
             long finishStartedNs = System.nanoTime();
             try {
                 currentWriter.finish();
@@ -1371,7 +1389,7 @@ public final class RoundVideoSession {
             long durationMs,
             boolean hasAudio
     ) {
-        outputExecutor.execute(() -> {
+        runOnOutputExecutor(() -> {
             synchronized (outputLock) {
                 if (cancelRequested || generation.invalidated || generation.completed) return;
                 generation.completed = true;
@@ -1425,7 +1443,7 @@ public final class RoundVideoSession {
                             long length = availableSize - offset;
                             if (length <= 0 || generation.invalidated) return;
                             generation.availableSize = availableSize;
-                            outputExecutor.execute(() -> {
+                            runOnOutputExecutor(() -> {
                                 synchronized (outputLock) {
                                     if (generation.invalidated || generation.completed) return;
                                 }
@@ -1442,7 +1460,7 @@ public final class RoundVideoSession {
             diagnostics.log("output generation started: id=" + generation.id
                     + ", includeAudio=" + includeAudio
                     + ", file=" + file.getName());
-            outputExecutor.execute(() -> outputListener.onOutputStarted(generation.id, file));
+            runOnOutputExecutor(() -> outputListener.onOutputStarted(generation.id, file));
         }
     }
 
@@ -1461,7 +1479,7 @@ public final class RoundVideoSession {
             diagnostics.log("output generation invalidated: id=" + generation.id
                     + ", reason=" + reason
                     + ", availableSize=" + generation.availableSize);
-            outputExecutor.execute(() -> outputListener.onOutputInvalidated(generation.id, reason));
+            runOnOutputExecutor(() -> outputListener.onOutputInvalidated(generation.id, reason));
         }
     }
 
@@ -1555,7 +1573,7 @@ public final class RoundVideoSession {
         mainHandler.removeCallbacks(durationLimitRunnable);
         OutputGeneration generation = outputGeneration;
         if (generation != null) {
-            outputExecutor.execute(() -> outputListener.onOutputError(generation.id, error));
+            runOnOutputExecutor(() -> outputListener.onOutputError(generation.id, error));
         }
         setState(State.ERROR);
         logSummary("error");
@@ -1569,7 +1587,7 @@ public final class RoundVideoSession {
     }
 
     private void deleteMediaFiles() {
-        fileExecutor.execute(() -> {
+        runOnFileExecutor(() -> {
             RoundVideoMp4Writer currentWriter = writer;
             File currentPreview = previewFile;
             if (currentWriter != null) {
@@ -1628,7 +1646,7 @@ public final class RoundVideoSession {
                 diagnostics.log("output generation invalidated: id=" + generation.id
                         + ", reason=" + reason
                         + ", availableSize=" + generation.availableSize);
-                outputExecutor.execute(() -> outputListener.onOutputInvalidated(
+                runOnOutputExecutor(() -> outputListener.onOutputInvalidated(
                         generation.id,
                         reason
                 ));

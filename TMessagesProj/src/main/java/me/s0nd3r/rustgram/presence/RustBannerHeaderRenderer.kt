@@ -145,7 +145,8 @@ class RustBannerHeaderRenderer {
         bannerScale = CherrygramAppearanceConfig.bannerScale
         bannerOffsetX = CherrygramAppearanceConfig.bannerOffsetX
         bannerOffsetY = CherrygramAppearanceConfig.bannerOffsetY
-        bannerVisible = true
+        // Never display a fallback blue gradient when the user has no banner configured.
+        bannerVisible = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && hasUsableLocalCustomBanner()
         // The first bind can happen before the RecyclerView has laid out its
         // header. Request another frame so the banner is not lost when the
         // initial draw happened with a zero-height header.
@@ -206,12 +207,18 @@ class RustBannerHeaderRenderer {
             onUpdated?.run()
             return
         }
-        val banner = data.banner ?: return
+        val banner = data.banner
+        if (banner == null) {
+            bannerVisible = false
+            setMedia(null, null, null, account)
+            host.invalidate()
+            return
+        }
         val generation = bindingGeneration
         // A newer profile response can replace a cached custom banner while
         // its media is still loading, without changing the account or host.
         val mediaGeneration = ++remoteMediaGeneration
-        if (banner.bannerType == "off") {
+        if (banner.bannerType == "off" || (banner.bannerType != "custom" && banner.bannerType != "gradient")) {
             bannerVisible = false
             setMedia(null, null, null, account)
             host.invalidate()
@@ -222,7 +229,7 @@ class RustBannerHeaderRenderer {
         bannerScale = banner.scale
         bannerOffsetX = banner.offsetX
         bannerOffsetY = banner.offsetY
-        bannerVisible = true
+        bannerVisible = banner.bannerType == "custom" || banner.bannerType == "gradient"
         if (banner.bannerType == "custom") {
             RustPresenceSync.loadBannerMedia(account, banner) { media ->
                 if (media != null && bindingGeneration == generation && remoteMediaGeneration == mediaGeneration &&

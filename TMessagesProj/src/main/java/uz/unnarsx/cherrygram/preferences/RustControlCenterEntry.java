@@ -68,6 +68,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
     private static final int ROW_CHAT_OVERRIDES = 20;
     private static final int ROW_TEXT_MACROS = 21;
     private static final int ROW_QUICK_SNIPPETS = 22;
+    private static final int ROW_ENABLE_MACROS = 23;
 
     private static final int ROW_DIAGNOSTICS = 30;
     private static final int ROW_CHANGELOG = 31;
@@ -222,6 +223,11 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_PerChatAndText_Header)));
         int overrideCount = RustControlCenterConfig.listOverriddenDialogIds().size();
         items.add(UItem.asButton(ROW_CHAT_OVERRIDES, R.drawable.msg_chats_remove, getString(R.string.RG_PerChat_ListTitle), overrideCount > 0 ? String.valueOf(overrideCount) : ""));
+        items.add(SettingsHelper.asSwitchCG(
+                ROW_ENABLE_MACROS,
+                "Быстрые макросы и автозамена",
+                "Включает замену ;shrug, ;ty, ;ok, ;omw при вводе сообщения"
+        ).setChecked(RustControlCenterConfig.getEnableTextMacros()));
         items.add(UItem.asButton(ROW_TEXT_MACROS, R.drawable.msg_edit, getString(R.string.RG_Macros_Title), String.valueOf(RustControlCenterConfig.getMacrosMap().size())));
         items.add(UItem.asButton(ROW_QUICK_SNIPPETS, R.drawable.msg_forward, getString(R.string.RG_Snippets_Title), String.valueOf(RustControlCenterConfig.getSnippetsList().size())));
         items.add(UItem.asShadow(null));
@@ -284,7 +290,8 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             boolean next = !RustControlCenterConfig.getVanillaModeEnabled();
             RustControlCenterConfig.setVanillaModeEnabled(next);
             RustControlCenterConfig.recordChange("vanilla_mode", "Vanilla Mode", String.valueOf(!next), String.valueOf(next));
-            RustControlCenterConfig.notifyUiChanged();
+            RustControlCenterConfig.notifyUiChanged(true);
+            item.checked = next;
             SettingsHelper.updateCheckState(view, next);
             BulletinFactory.of(this).createSimpleBulletin(
                     R.raw.info,
@@ -344,6 +351,13 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             showOverriddenChatsDialog();
             return;
         }
+        if (id == ROW_ENABLE_MACROS) {
+            boolean next = !RustControlCenterConfig.getEnableTextMacros();
+            RustControlCenterConfig.setEnableTextMacros(next);
+            item.checked = next;
+            SettingsHelper.updateCheckState(view, next);
+            return;
+        }
         if (id == ROW_TEXT_MACROS) {
             showMacrosEditorDialog();
             return;
@@ -390,6 +404,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
                 if (entry.isToggle() && entry.getGetChecked() != null && entry.getSetChecked() != null) {
                     boolean next = !Boolean.TRUE.equals(entry.getGetChecked().invoke());
                     entry.getSetChecked().invoke(next);
+                    item.checked = next;
                     SettingsHelper.updateCheckState(view, next);
                 } else if (entry.getOnClick() != null) {
                     entry.getOnClick().invoke(this);

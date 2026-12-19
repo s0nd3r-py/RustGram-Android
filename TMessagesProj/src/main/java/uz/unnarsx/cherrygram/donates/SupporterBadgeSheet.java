@@ -93,9 +93,10 @@ public class SupporterBadgeSheet {
         titleView.setGravity(Gravity.CENTER_HORIZONTAL);
         titleView.setTextColor(textColor);
         String userName = UserObject.getUserName(user);
+        final boolean isTester = BadgeHelper.isTester(user);
         titleView.setText(TextUtils.isEmpty(userName)
-                ? getString(R.string.RG_Badge_Sheet_Title)
-                : userName + " · " + getString(R.string.RG_Badge_Sheet_Title));
+                ? (isTester ? "RustGram Tester" : getString(R.string.RG_Badge_Sheet_Title))
+                : userName + (isTester ? " · Тестер RustGram" : " · " + getString(R.string.RG_Badge_Sheet_Title)));
         root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
 
         TextView pillView = new TextView(context);
@@ -107,14 +108,14 @@ public class SupporterBadgeSheet {
         pillBg.setCornerRadius(dp(12));
         pillBg.setColor(ColorUtils.setAlphaComponent(accent, 30));
         pillView.setBackground(pillBg);
-        pillView.setText(getTierLabel(badge));
+        pillView.setText(isTester ? "TESTER" : getTierLabel(badge));
         root.addView(pillView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12));
 
         TextView reasonView = new TextView(context);
         reasonView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f);
         reasonView.setGravity(Gravity.CENTER_HORIZONTAL);
         reasonView.setTextColor(textColor);
-        reasonView.setText(getReasonText(badge));
+        reasonView.setText(isTester ? "Официальный тестер клиента RustGram" : getReasonText(badge));
         root.addView(reasonView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 8));
 
         if (badge != null && badge.getGrantedAtSec() > 0L) {
@@ -212,7 +213,7 @@ public class SupporterBadgeSheet {
     private static boolean isCollectibleRef(String ref) {
         if (TextUtils.isEmpty(ref)) return false;
         String lower = ref.toLowerCase(Locale.US).trim();
-        return lower.contains("t.me/nft/") || lower.startsWith("https://") || lower.startsWith("t.me/");
+        return lower.startsWith("https://t.me/nft/") || lower.startsWith("t.me/nft/");
     }
 
     private static String normalizeRefUrl(String ref) {

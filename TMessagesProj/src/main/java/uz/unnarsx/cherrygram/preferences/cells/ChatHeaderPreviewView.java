@@ -139,7 +139,7 @@ public class ChatHeaderPreviewView extends FrameLayout {
             avatarContainer.getTitleTextView().setGravity(Gravity.CENTER_HORIZONTAL);
             if (avatarContainer.getSubtitleTextView() instanceof SimpleTextView simpleTextView) {
                 simpleTextView.setGravity(Gravity.CENTER_HORIZONTAL);
-                simpleTextView.setTranslationX(-dp(CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton_iOS() ? 46 : 54));
+                simpleTextView.setTranslationX(0f);
             } else if (avatarContainer.getSubtitleTextView() instanceof AnimatedTextView animatedTextView) {
                 animatedTextView.setGravity(Gravity.CENTER_HORIZONTAL);
             }
