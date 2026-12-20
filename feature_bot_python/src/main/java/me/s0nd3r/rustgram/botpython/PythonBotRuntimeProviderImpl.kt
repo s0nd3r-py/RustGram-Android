@@ -155,4 +155,30 @@ class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
             emptyList()
         }
     }
+
+    override fun runPluginSendHook(
+        pluginId: String,
+        sourceCode: String,
+        settingsJson: String,
+        message: String
+    ): Array<String>? {
+        return try {
+            if (!Python.isStarted()) return null
+            val runner = Python.getInstance().getModule("_rustgram_plugins")
+            val res = runner.callAttr(
+                "run_send_hook",
+                pluginId,
+                sourceCode,
+                settingsJson,
+                message
+            ).asList()
+            arrayOf(
+                res[0].toString(),
+                res[1].toString(),
+                res[2].toString()
+            )
+        } catch (t: Throwable) {
+            arrayOf("error", message, "${t.javaClass.simpleName}: ${t.message.orEmpty()}")
+        }
+    }
 }

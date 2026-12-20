@@ -101,6 +101,30 @@ class QuickMacrosPlugin(BasePlugin):
         }
     }
 
+    private fun pluginSourceFile(pluginId: String): File? {
+        val ctx = ApplicationLoader.applicationContext ?: return null
+        val safe = pluginId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        return File(File(ctx.filesDir, "plugins_src"), "$safe.plugin")
+    }
+
+    private fun savePluginSource(pluginId: String, code: String) {
+        try {
+            val file = pluginSourceFile(pluginId) ?: return
+            file.parentFile?.mkdirs()
+            file.writeText(code, Charsets.UTF_8)
+        } catch (_: Throwable) {
+        }
+    }
+
+    @JvmStatic
+    fun isPythonRuntimeAvailable(): Boolean {
+        val ctx = ApplicationLoader.applicationContext ?: return false
+        return runCatching {
+            me.s0nd3r.rustgram.botstudio.BotModuleManager.getState(ctx) ==
+                me.s0nd3r.rustgram.botstudio.BotModuleManager.STATE_READY
+        }.getOrDefault(false)
+    }
+
     @JvmStatic
     fun installFromFile(file: File): RustPluginInfo? {
         if (!ensureInitialized() || !file.exists() || !file.canRead()) {
@@ -108,7 +132,9 @@ class QuickMacrosPlugin(BasePlugin):
         }
         return try {
             val code = file.readText(Charsets.UTF_8)
-            pluginInstallScript(file.name, code)
+            val info = pluginInstallScript(file.name, code)
+            savePluginSource(info.id, code)
+            info
         } catch (t: Throwable) {
             FileLog.e(t)
             null
@@ -119,7 +145,9 @@ class QuickMacrosPlugin(BasePlugin):
     fun installFromSource(name: String, code: String): RustPluginInfo? {
         if (!ensureInitialized()) return null
         return try {
-            pluginInstallScript(name, code)
+            val info = pluginInstallScript(name, code)
+            savePluginSource(info.id, code)
+            info
         } catch (t: Throwable) {
             FileLog.e(t)
             null
@@ -149,6 +177,7 @@ class QuickMacrosPlugin(BasePlugin):
                 TgWsProxyEngine.stop(disableProxy = true)
             }
             pluginRemove(pluginId)
+            pluginSourceFile(pluginId)?.delete()
             true
         } catch (t: Throwable) {
             FileLog.e(t)
@@ -202,8 +231,60 @@ class QuickMacrosPlugin(BasePlugin):
         if (message.isNullOrEmpty() || !ensureInitialized()) {
             return null
         }
+        var current = message
+        var modified = false
+        var cancelled = false
+        val triggered = ArrayList<String>()
+        val pyProvider = runCatching {
+            val ctx = ApplicationLoader.applicationContext ?: return@runCatching null
+            if (me.s0nd3r.rustgram.botstudio.BotModuleManager.getState(ctx) !=
+                me.s0nd3r.rustgram.botstudio.BotModuleManager.STATE_READY
+            ) return@runCatching null
+            me.s0nd3r.rustgram.botstudio.BotModuleManager.getOrLoadProvider(ctx)
+        }.getOrNull()
+
+        if (pyProvider != null) {
+            val enabledPlugins = listAll().filter { it.enabled && it.id != TgWsProxyEngine.PLUGIN_ID }
+            for (plugin in enabledPlugins) {
+                val srcFile = pluginSourceFile(plugin.id) ?: continue
+                if (!srcFile.isFile) continue
+                val src = runCatching { srcFile.readText(Charsets.UTF_8) }.getOrNull() ?: continue
+                val settingsObj = org.json.JSONObject()
+                for (item in getSettings(plugin.id)) {
+                    if (item.key.isNotEmpty()) {
+                        when (item.currentValue.lowercase()) {
+                            "true" -> settingsObj.put(item.key, true)
+                            "false" -> settingsObj.put(item.key, false)
+                            else -> settingsObj.put(item.key, item.currentValue.toIntOrNull() ?: item.currentValue)
+                        }
+                    }
+                }
+                val res = runCatching {
+                    pyProvider.runPluginSendHook(plugin.id, src, settingsObj.toString(), current)
+                }.getOrNull() ?: continue
+                if (res.size >= 2) {
+                    when (res[0]) {
+                        "cancelled" -> {
+                            cancelled = true
+                            triggered.add(plugin.id)
+                            break
+                        }
+                        "modified" -> {
+                            if (res[1] != current) {
+                                current = res[1]
+                                modified = true
+                                triggered.add(plugin.id)
+                            }
+                        }
+                    }
+                }
+            }
+            if (cancelled || modified) {
+                return RustPluginHookOutcome(cancelled, modified, current, triggered)
+            }
+        }
         return try {
-            pluginRunSendHooks(message)
+            pluginRunSendHooks(current)
         } catch (_: Throwable) {
             null
         }
