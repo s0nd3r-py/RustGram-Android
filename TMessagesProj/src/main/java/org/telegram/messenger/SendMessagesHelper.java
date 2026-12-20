@@ -6792,12 +6792,22 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     final TLRPC.InputMedia finalMedia = media;
                     if (media.file == null && !(media instanceof TLRPC.TL_inputMediaDocument) && message.performMediaUpload) {
                         String location = message.obj.messageOwner.attachPath;
-                        TLRPC.Document document = message.obj.getDocument();
+                        TLRPC.Document document = message.obj.getDocument(); // TODO: paid media
                         if (message.obj.documentToPollAddOption != null) {
                             document = message.obj.documentToPollAddOption;
                         }
                         if (location == null) {
                             location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + ".mp4";
+                        }
+                        FileLoader.CompletedUpload completed = getFileLoader().takeRecentCompletedUpload(location, false);
+                        if (completed != null && completed.inputFile != null) {
+                            media.file = completed.inputFile;
+                            if (media.thumb == null && message.photoSize != null && message.photoSize.location != null && (message.obj.videoEditedInfo == null || !message.obj.videoEditedInfo.isSticker)) {
+                                performSendDelayedMessage(message, index);
+                            } else {
+                                performSendMessageRequest(message.sendRequest, message.obj, message.originalPath, message, message.parentObject, null, message.scheduled);
+                            }
+                            return;
                         }
                         putToDelayedMessages(location, message);
                         if (message.obj.videoEditedInfo == null || !message.obj.videoEditedInfo.notReadyYet) {

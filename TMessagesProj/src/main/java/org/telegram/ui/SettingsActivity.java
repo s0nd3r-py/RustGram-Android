@@ -262,15 +262,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public View createView(Context context) {
         setHasOwnBackground(true);
         contentView = new SizeNotifierFrameLayout(context) {
+            private float lastTop = Float.NaN;
+            private int lastScrollOffset = Integer.MIN_VALUE;
+
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
                 if (child == listView && !InterfaceStyle.isModern()
-                        && simpleActionBar != null && simpleActionBar.getHeight() > 0) {
-                    final float toolbarBottom = simpleActionBar.getY() + simpleActionBar.getHeight()
-                            - simpleActionBar.getExtraHeight();
+                        && simpleActionBar != null && simpleActionBar.getVisibility() == View.VISIBLE
+                        && simpleActionBar.getHeight() > 0) {
+                    final float toolbarBottom = (float) Math.floor(simpleActionBar.getY() + simpleActionBar.getHeight()
+                            - simpleActionBar.getExtraHeight());
                     // Keep the expanded banner/header behind the glass. Once collapsed, mask
                     // sharp rows only; the direct list capture and avatar siblings stay intact.
-                    if (top() + listView.getY() <= toolbarBottom) {
+                    if (toolbarBottom > 0 && top() + listView.getY() <= toolbarBottom) {
                         final int saveCount = canvas.save();
                         try {
                             canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
@@ -285,13 +289,19 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                final boolean contentChanged = listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating());
-                // the place of the avatar in the list also changes without scroll: item animations, adapter updates
-                updateAvatarHide();
-                super.dispatchDraw(canvas);
+                final float currentTop = top();
+                final int currentScroll = listView != null ? listView.computeVerticalScrollOffset() : 0;
+                final boolean scrolled = Float.isNaN(lastTop) || Math.abs(currentTop - lastTop) > 0.25f || currentScroll != lastScrollOffset;
+                lastTop = currentTop;
+                lastScrollOffset = currentScroll;
+                final boolean contentChanged = scrolled || (listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating()));
+                // Refresh the glass backdrop before drawing children to avoid a 1-frame stale strip during fast scroll.
                 if (contentChanged || (rustBannerRenderer != null && rustBannerRenderer.getNeedsAnimationFrame())) {
                     glassEngine.invalidate();
                 }
+                // the place of the avatar in the list also changes without scroll: item animations, adapter updates
+                updateAvatarHide();
+                super.dispatchDraw(canvas);
                 if (!hasMainTabs) {
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight);
                 }

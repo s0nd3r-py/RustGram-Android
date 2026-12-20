@@ -182,8 +182,8 @@ mod tests {
     #[test]
     fn download_request_budget_limits() {
         let mut free_budget = DownloadRequestBudget::new(false);
-        assert!(free_budget.acquire(2, false, 1024 * 1024));
-        assert!(free_budget.acquire(2, false, 1024 * 1024));
+        assert!(free_budget.acquire(2, false, 4 * 1024 * 1024));
+        assert!(free_budget.acquire(2, false, 4 * 1024 * 1024));
         assert!(!free_budget.acquire(2, false, 1));
         assert!(free_budget.acquire(2, false, 0));
     }

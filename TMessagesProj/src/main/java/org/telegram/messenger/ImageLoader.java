@@ -3344,7 +3344,8 @@ public class ImageLoader {
                                 runHttpTasks(false);
                             }
                         } else {
-                            int loadingPriority = thumb != 0 ? FileLoader.PRIORITY_HIGH : imageReceiver.getFileLoadingPriority();
+                            boolean isAvatarThumb = imageLocation.photoPeerType == ImageLocation.TYPE_SMALL;
+                            int loadingPriority = (thumb != 0 || isAvatarThumb) ? FileLoader.PRIORITY_HIGH : imageReceiver.getFileLoadingPriority();
                             if (imageLocation.location != null) {
                                 int localCacheType = cacheType;
                                 if (localCacheType == 0 && (size <= 0 || imageLocation.key != null)) {

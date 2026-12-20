@@ -46,7 +46,20 @@ class FloatPreference(
     private val key: String,
     private val defaultValue: Float,
 ) : ReadWriteProperty<Any, Float> {
-    override fun getValue(thisRef: Any, property: KProperty<*>): Float = sharedPreferences.getFloat(key, defaultValue)
+    override fun getValue(thisRef: Any, property: KProperty<*>): Float {
+        return try {
+            sharedPreferences.getFloat(key, defaultValue)
+        } catch (_: ClassCastException) {
+            val raw = sharedPreferences.all[key]
+            val parsed = when (raw) {
+                is Number -> raw.toFloat()
+                is String -> raw.toFloatOrNull() ?: defaultValue
+                else -> defaultValue
+            }
+            sharedPreferences.edit { putFloat(key, parsed) }
+            parsed
+        }
+    }
     override fun setValue(thisRef: Any, property: KProperty<*>, value: Float) {
         sharedPreferences.edit(commit = true) { putFloat(key, value) }
     }

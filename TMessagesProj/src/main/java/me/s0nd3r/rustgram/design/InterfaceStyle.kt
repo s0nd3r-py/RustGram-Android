@@ -264,9 +264,12 @@ object InterfaceStyle {
         val divider = roles?.outlineVariant ?: (scheme?.outlineVariant ?: mi.dividerLine).toArgb()
         fun put(color: Int, vararg keys: Int) = keys.forEach { colors.put(it, color) }
         put(canvas, Theme.key_windowBackgroundGray, Theme.key_actionBarDefault, Theme.key_glass_targetMainTopPanel,
-            Theme.key_chat_topPanelBackground, Theme.key_chat_wallpaper, Theme.key_actionBarDefaultArchived,
+            Theme.key_chat_topPanelBackground, Theme.key_actionBarDefaultArchived,
             Theme.key_graySection, Theme.key_dialogBackgroundGray, Theme.key_avatar_backgroundActionBarBlue,
             Theme.key_avatar_backgroundInProfileBlue, Theme.key_chat_compact_background)
+        if (colors.get(Theme.key_chat_wallpaper, 0) == 0) {
+            colors.put(Theme.key_chat_wallpaper, canvas)
+        }
         put(scheme?.surfaceContainerLow?.toArgb() ?: roles?.surface ?: surface, Theme.key_windowBackgroundWhite)
         put(surface, Theme.key_chat_inBubble,
             Theme.key_glass_targetMainTabs, Theme.key_chats_menuBackground, Theme.key_actionBarActionModeDefault,
@@ -340,8 +343,7 @@ object InterfaceStyle {
         put(ColorUtils.blendARGB(surface, primary, .16f), Theme.key_chat_inBubbleSelected)
         put(ColorUtils.blendARGB(outgoing, primary, .16f), Theme.key_chat_outBubbleSelected)
         put(0, Theme.key_chat_outBubbleGradient1, Theme.key_chat_outBubbleGradient2, Theme.key_chat_outBubbleGradient3,
-            Theme.key_chat_inBubbleShadow, Theme.key_chat_outBubbleShadow, Theme.key_chat_wallpaper_gradient_to1,
-            Theme.key_chat_wallpaper_gradient_to2, Theme.key_chat_wallpaper_gradient_to3, Theme.key_chat_compact_backgroundGradient)
+            Theme.key_chat_inBubbleShadow, Theme.key_chat_outBubbleShadow, Theme.key_chat_compact_backgroundGradient)
         if (scheme != null) {
             applyMaterialRoles(colors, scheme, dark, roles?.incoming ?: surface)
         } else if (roles != null) {

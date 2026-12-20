@@ -63,7 +63,12 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(UItem.asHeader(getString(R.string.RG_Plugins_Actions)))
         items.add(UItem.asButton(importPluginFileRow, R.drawable.msg_addfolder, getString(R.string.RG_Plugins_ImportFile)))
         items.add(UItem.asButton(pastePluginSourceRow, R.drawable.msg_edit, getString(R.string.RG_Plugins_PasteCode)))
-        items.add(UItem.asShadow(getString(R.string.RG_Plugins_CompatDesc)))
+        val runtimeHint = if (RustPluginController.isPythonRuntimeAvailable()) {
+            "Рантайм: CPython 3.11 активен (поддержка реального Python-кода, хуков и настроек)."
+        } else {
+            "Рантайм: быстрый Rust-движок. Для запуска произвольного Python-кода установите Python-модуль в Bot Studio."
+        }
+        items.add(UItem.asShadow(runtimeHint))
 
         items.add(UItem.asHeader("${getString(R.string.RG_Plugins_Installed)} (${plugins.size})"))
         if (plugins.isEmpty()) {

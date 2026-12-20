@@ -586,3 +586,137 @@ pub fn run_send_message_hooks(message: &str) -> RustResult<RustPluginHookOutcome
         })
     })
 }
+
+/// Action returned by a native Rust plugin hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeHookAction {
+    Continue,
+    Modify(String),
+    Cancel,
+}
+
+/// Public trait implemented by native RustGram plugins.
+pub trait NativeRustPlugin: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn name(&self) -> &'static str;
+    fn version(&self) -> &'static str;
+    fn on_send_message(&self, text: &str) -> NativeHookAction;
+}
+
+/// Panic-isolated registry for native RustGram plugins.
+#[derive(Default)]
+pub struct NativePluginRegistry {
+    plugins: Vec<Box<dyn NativeRustPlugin>>,
+}
+
+impl NativePluginRegistry {
+    pub fn new() -> Self {
+        Self { plugins: Vec::new() }
+    }
+
+    pub fn register(&mut self, plugin: Box<dyn NativeRustPlugin>) {
+        let id = plugin.id();
+        self.plugins.retain(|p| p.id() != id);
+        self.plugins.push(plugin);
+    }
+
+    pub fn len(&self) -> usize {
+        self.plugins.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.plugins.is_empty()
+    }
+
+    pub fn run_on_send_message(&self, input: &str) -> RustPluginHookOutcome {
+        let mut text = input.to_string();
+        let mut modified = false;
+        let mut cancelled = false;
+        let mut triggered = Vec::new();
+        for plugin in &self.plugins {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                plugin.on_send_message(&text)
+            }));
+            match outcome {
+                Ok(NativeHookAction::Continue) => {}
+                Ok(NativeHookAction::Modify(next)) => {
+                    if next != text {
+                        text = next;
+                        modified = true;
+                        triggered.push(plugin.id().to_string());
+                    }
+                }
+                Ok(NativeHookAction::Cancel) => {
+                    cancelled = true;
+                    triggered.push(plugin.id().to_string());
+                    break;
+                }
+                Err(_) => {
+                    // Isolate panicking plugins so one buggy extension never crashes the client.
+                    continue;
+                }
+            }
+        }
+        RustPluginHookOutcome {
+            cancelled,
+            modified,
+            text,
+            triggered_plugins: triggered,
+        }
+    }
+}
+
+/// Built-in reference native Rust plugin demonstrating safe message transformation.
+pub struct QuickMacrosNativePlugin;
+
+impl NativeRustPlugin for QuickMacrosNativePlugin {
+    fn id(&self) -> &'static str {
+        "rustgram.native.quick_macros"
+    }
+
+    fn name(&self) -> &'static str {
+        "RustGram Quick Macros"
+    }
+
+    fn version(&self) -> &'static str {
+        "1.0.0"
+    }
+
+    fn on_send_message(&self, text: &str) -> NativeHookAction {
+        if !text.contains(".shrug") && !text.contains(".check") {
+            return NativeHookAction::Continue;
+        }
+        let next = text
+            .replace(".shrug", r#"¯\_(ツ)_/¯"#)
+            .replace(".check", "✅");
+        NativeHookAction::Modify(next)
+    }
+}
+
+#[cfg(test)]
+mod native_plugin_tests {
+    use super::*;
+
+    struct PanickingPlugin;
+    impl NativeRustPlugin for PanickingPlugin {
+        fn id(&self) -> &'static str { "test.panic" }
+        fn name(&self) -> &'static str { "Panic" }
+        fn version(&self) -> &'static str { "0.1.0" }
+        fn on_send_message(&self, _text: &str) -> NativeHookAction {
+            panic!("boom");
+        }
+    }
+
+    #[test]
+    fn native_registry_transforms_and_isolates_panics() {
+        let mut reg = NativePluginRegistry::new();
+        reg.register(Box::new(PanickingPlugin));
+        reg.register(Box::new(QuickMacrosNativePlugin));
+        assert_eq!(reg.len(), 2);
+        let out = reg.run_on_send_message("hello .check .shrug");
+        assert!(!out.cancelled);
+        assert!(out.modified);
+        assert_eq!(out.text, r#"hello ✅ ¯\_(ツ)_/¯"#);
+        assert_eq!(out.triggered_plugins, vec!["rustgram.native.quick_macros".to_string()]);
+    }
+}

@@ -214,9 +214,41 @@ public class FileLoader extends BaseController {
     private int currentUploadSmallOperationsCount = 0;
 
 
+    public static final class CompletedUpload {
+        public final TLRPC.InputFile inputFile;
+        public final TLRPC.InputEncryptedFile encryptedFile;
+        public final byte[] key;
+        public final byte[] iv;
+        public final long totalFileSize;
+        public final long timestampMs;
+
+        CompletedUpload(TLRPC.InputFile inputFile, TLRPC.InputEncryptedFile encryptedFile, byte[] key, byte[] iv, long totalFileSize) {
+            this.inputFile = inputFile;
+            this.encryptedFile = encryptedFile;
+            this.key = key;
+            this.iv = iv;
+            this.totalFileSize = totalFileSize;
+            this.timestampMs = System.currentTimeMillis();
+        }
+    }
+
     private final ConcurrentHashMap<String, FileLoadOperation> loadOperationPaths = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, LoadOperationUIObject> loadOperationPathsUI = new ConcurrentHashMap<>(10, 1, 2);
     private final HashMap<String, Long> uploadSizes = new HashMap<>();
+    private final ConcurrentHashMap<String, CompletedUpload> recentCompletedUploads = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletedUpload> recentCompletedUploadsEnc = new ConcurrentHashMap<>();
+
+    public CompletedUpload takeRecentCompletedUpload(String location, boolean encrypted) {
+        if (location == null) {
+            return null;
+        }
+        ConcurrentHashMap<String, CompletedUpload> map = encrypted ? recentCompletedUploadsEnc : recentCompletedUploads;
+        CompletedUpload item = map.remove(location);
+        if (item == null || System.currentTimeMillis() - item.timestampMs > 60_000L) {
+            return null;
+        }
+        return item;
+    }
 
     private final HashMap<String, Boolean> loadingVideos = new HashMap<>();
 
@@ -504,6 +536,13 @@ public class FileLoader extends BaseController {
                                 }
                             }
                         }
+                        CompletedUpload completed = new CompletedUpload(inputFile, inputEncryptedFile, key, iv, operation.getTotalFileSize());
+                        ConcurrentHashMap<String, CompletedUpload> completedMap = encrypted ? recentCompletedUploadsEnc : recentCompletedUploads;
+                        if (completedMap.size() > 32) {
+                            long cutoff = System.currentTimeMillis() - 60_000L;
+                            completedMap.entrySet().removeIf(e -> e.getValue().timestampMs < cutoff);
+                        }
+                        completedMap.put(location, completed);
                         if (delegate != null) {
                             delegate.fileDidUploaded(location, inputFile, inputEncryptedFile, key, iv, operation.getTotalFileSize());
                         }

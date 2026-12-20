@@ -34,6 +34,7 @@ internal class RoundVideoCameraXController(
     private var activeFacing = RoundVideoSession.CameraFacing.FRONT
     private var released = false
     private val recordingArmed = AtomicBoolean(false)
+    private var pendingPreviewListener: android.view.TextureView.SurfaceTextureListener? = null
 
     private fun previewDisplayRotationDegrees(): Int {
         return when (previewView.display?.rotation) {
@@ -50,6 +51,29 @@ internal class RoundVideoCameraXController(
         facing: RoundVideoSession.CameraFacing
     ) {
         if (released) {
+            return
+        }
+        val st = previewView.surfaceTexture
+        if (st == null) {
+            if (pendingPreviewListener == null) {
+                val listener = object : android.view.TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: android.graphics.SurfaceTexture, width: Int, height: Int) {
+                        if (pendingPreviewListener === this) {
+                            pendingPreviewListener = null
+                            previewView.surfaceTextureListener = null
+                        }
+                        if (!released) {
+                            startSegment(writer, timelineOffsetUs, facing)
+                        }
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(surface: android.graphics.SurfaceTexture, width: Int, height: Int) = Unit
+                    override fun onSurfaceTextureDestroyed(surface: android.graphics.SurfaceTexture): Boolean = true
+                    override fun onSurfaceTextureUpdated(surface: android.graphics.SurfaceTexture) = Unit
+                }
+                pendingPreviewListener = listener
+                previewView.surfaceTextureListener = listener
+            }
             return
         }
         activeFacing = facing
@@ -69,7 +93,7 @@ internal class RoundVideoCameraXController(
             )
             recorder = rec
             val codecSurface = rec.prepare()
-            val previewSurface = previewView.surfaceTexture?.let { Surface(it) }
+            val previewSurface = Surface(st)
             val inputSize = Size(outSize, outSize)
             val gl = RoundVideoGlProcessor(
                 inputSize,
@@ -182,14 +206,35 @@ internal class RoundVideoCameraXController(
 
     override fun stopSegment(): Boolean {
         recordingArmed.set(false)
+        pendingPreviewListener?.let {
+            previewView.surfaceTextureListener = null
+            pendingPreviewListener = null
+        }
         val currentRecorder = recorder
         recorder = null
         val currentGl = glProcessor
         glProcessor = null
         try {
-            currentRecorder?.stop()
-        } finally {
+            if (currentRecorder != null) {
+                val stopPtsUs = currentRecorder.requestStop()
+                if (currentGl != null && stopPtsUs != Long.MAX_VALUE) {
+                    currentGl.stopRecordingAt(stopPtsUs)
+                }
+            }
+            cameraXController?.closeCamera()
+            cameraXController = null
             currentGl?.stop()
+            currentRecorder?.stop()
+        } catch (e: RuntimeException) {
+            diagnostics.log("CameraX stopSegment error: ${e.message}")
+            try {
+                currentRecorder?.stop()
+            } catch (_: Throwable) {
+            }
+            try {
+                currentGl?.stop()
+            } catch (_: Throwable) {
+            }
         }
         mainHandler.post { callback.onRecordingStopped() }
         return true

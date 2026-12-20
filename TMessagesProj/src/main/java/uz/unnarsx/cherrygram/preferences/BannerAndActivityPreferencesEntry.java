@@ -964,6 +964,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         private Canvas customMovieCanvas;
         private long customMovieStartMs;
         private String cachedPath = "";
+        private int loadGeneration = 0;
 
         BannerPreviewCard(Context context) {
             super(context);
@@ -996,23 +997,45 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         }
 
         void release() {
+            loadGeneration++;
             if (customVideoDrawable != null) {
-                if (customVideoParent != null) customVideoDrawable.removeParent(customVideoParent);
-                customVideoDrawable.stop();
-                customVideoDrawable.recycle();
+                try {
+                    if (customVideoParent != null) customVideoDrawable.removeParent(customVideoParent);
+                    customVideoDrawable.stop();
+                    customVideoDrawable.recycle();
+                } catch (Throwable ignored) {
+                }
                 customVideoDrawable = null;
             }
             customMovie = null;
             customMovieCanvas = null;
             if (customMovieBmp != null) {
-                customMovieBmp.recycle();
+                if (!customMovieBmp.isRecycled()) customMovieBmp.recycle();
                 customMovieBmp = null;
             }
             if (customBmp != null) {
-                customBmp.recycle();
+                if (!customBmp.isRecycled()) customBmp.recycle();
                 customBmp = null;
             }
             cachedPath = "";
+        }
+
+        private Bitmap decodeScaledBitmap(String path, int maxDim) {
+            try {
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(path, opts);
+                if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
+                int sample = 1;
+                while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) {
+                    sample *= 2;
+                }
+                opts.inJustDecodeBounds = false;
+                opts.inSampleSize = sample;
+                return BitmapFactory.decodeFile(path, opts);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
 
         void refresh() {
@@ -1023,49 +1046,86 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                 AvatarDrawable ad = new AvatarDrawable(me);
                 avatarView.setImage(ImageLocation.getForUser(me, ImageLocation.TYPE_SMALL), "60_60", ad, me);
             }
-            String p = CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
+            final String p = CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
             if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && !TextUtils.isEmpty(p)) {
                 if (!p.equals(cachedPath)) {
                     release();
                     cachedPath = p;
-                    File f = new File(p);
-                    boolean isGif = isGifPath(p);
-                    boolean isVid = !isGif && RustPresenceSync.isVideoFile(f);
-                    if (isGif || isVid) {
-                        try {
-                            AnimatedFileDrawable d = new AnimatedFileDrawable(
-                                    f, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
-                            );
-                            if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
-                                if (customVideoParent == null) customVideoParent = new ImageReceiver(this);
-                                d.setParentView(this);
-                                d.addParent(customVideoParent);
-                                d.setAllowDecodeSingleFrame(true);
-                                d.start();
-                                customVideoDrawable = d;
+                    final int gen = loadGeneration;
+                    final int acc = currentAccount;
+                    Utilities.globalQueue.postRunnable(() -> {
+                        File f = new File(p);
+                        if (!f.isFile()) return;
+                        boolean isGif = isGifPath(p);
+                        boolean isVid = !isGif && RustPresenceSync.isVideoFile(f);
+                        AnimatedFileDrawable decodedVid = null;
+                        android.graphics.Movie decodedMovie = null;
+                        Bitmap decodedMovieBmp = null;
+                        Bitmap decodedBmp = null;
+                        if (isGif || isVid) {
+                            try {
+                                AnimatedFileDrawable d = new AnimatedFileDrawable(
+                                        f, true, 0, 0, null, null, null, 0, acc, true, 0, 0, null, 0, true
+                                );
+                                if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
+                                    decodedVid = d;
+                                } else {
+                                    d.recycle();
+                                }
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (decodedVid == null && isGif) {
+                            try {
+                                android.graphics.Movie m = android.graphics.Movie.decodeFile(p);
+                                if (m != null && m.width() > 0 && m.height() > 0) {
+                                    int mw = Math.min(720, m.width());
+                                    int mh = Math.max(1, (int) (m.height() * (mw / (float) m.width())));
+                                    decodedMovie = m;
+                                    decodedMovieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
+                                }
+                            } catch (Throwable ignored) {
+                                decodedMovie = null;
+                            }
+                        }
+                        if (decodedVid == null && decodedMovieBmp == null && !isVid) {
+                            decodedBmp = decodeScaledBitmap(p, 1080);
+                        }
+                        final AnimatedFileDrawable finalVid = decodedVid;
+                        final android.graphics.Movie finalMovie = decodedMovie;
+                        final Bitmap finalMovieBmp = decodedMovieBmp;
+                        final Bitmap finalBmp = decodedBmp;
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (gen != loadGeneration || !p.equals(cachedPath)) {
+                                if (finalVid != null) {
+                                    try { finalVid.recycle(); } catch (Throwable ignored) {}
+                                }
+                                if (finalMovieBmp != null && !finalMovieBmp.isRecycled()) finalMovieBmp.recycle();
+                                if (finalBmp != null && !finalBmp.isRecycled()) finalBmp.recycle();
+                                return;
+                            }
+                            if (finalVid != null) {
+                                if (customVideoParent == null) customVideoParent = new ImageReceiver(BannerPreviewCard.this);
+                                finalVid.setParentView(BannerPreviewCard.this);
+                                finalVid.addParent(customVideoParent);
+                                finalVid.setAllowDecodeSingleFrame(true);
+                                finalVid.start();
+                                customVideoDrawable = finalVid;
+                            } else if (finalMovie != null && finalMovieBmp != null) {
+                                customMovie = finalMovie;
+                                customMovieBmp = finalMovieBmp;
+                                customMovieCanvas = new Canvas(finalMovieBmp);
+                                customMovieStartMs = 0L;
                             } else {
-                                d.recycle();
+                                customBmp = finalBmp;
                             }
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    if (customVideoDrawable == null && isGif) {
-                        try {
-                            android.graphics.Movie m = android.graphics.Movie.decodeFile(p);
-                            if (m != null && m.width() > 0 && m.height() > 0) {
-                                int mw = Math.min(720, m.width());
-                                int mh = Math.max(1, (int) (m.height() * (mw / (float) m.width())));
-                                customMovie = m;
-                                customMovieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
-                                customMovieCanvas = new Canvas(customMovieBmp);
-                            }
-                        } catch (Throwable ignored) {
-                            customMovie = null;
-                        }
-                    }
-                    if (customVideoDrawable == null && customMovieBmp == null && !isVid) {
-                        customBmp = BitmapFactory.decodeFile(p);
-                    }
+                            boolean hasMedia = (customVideoDrawable != null && customVideoDrawable.getIntrinsicWidth() > 0)
+                                    || (customBmp != null && !customBmp.isRecycled())
+                                    || (customMovieBmp != null && !customMovieBmp.isRecycled());
+                            nameView.setTextColor((hasMedia || Theme.isCurrentThemeDark()) ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+                            invalidate();
+                        });
+                    });
                 }
             } else {
                 release();
@@ -1158,44 +1218,52 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                 float uOx = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
                 float uOy = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
                 if (hasVid) {
-                    RustPresenceSync.computeBannerDrawRect(
-                            cardRect.width(), cardRect.height(),
-                            customVideoDrawable.getIntrinsicWidth(), customVideoDrawable.getIntrinsicHeight(),
-                            uScale, uOx, uOy, 0f, bannerRect
-                    );
-                    bannerRect.offset(cardRect.left, cardRect.top);
-                    customVideoDrawable.setBounds(
-                            Math.round(bannerRect.left),
-                            Math.round(bannerRect.top),
-                            Math.round(bannerRect.right),
-                            Math.round(bannerRect.bottom)
-                    );
-                    customVideoDrawable.draw(canvas);
+                    try {
+                        RustPresenceSync.computeBannerDrawRect(
+                                cardRect.width(), cardRect.height(),
+                                customVideoDrawable.getIntrinsicWidth(), customVideoDrawable.getIntrinsicHeight(),
+                                uScale, uOx, uOy, 0f, bannerRect
+                        );
+                        bannerRect.offset(cardRect.left, cardRect.top);
+                        customVideoDrawable.setBounds(
+                                Math.round(bannerRect.left),
+                                Math.round(bannerRect.top),
+                                Math.round(bannerRect.right),
+                                Math.round(bannerRect.bottom)
+                        );
+                        customVideoDrawable.draw(canvas);
+                    } catch (Throwable ignored) {
+                    }
                 } else {
                     Bitmap drawBmp = customBmp;
-                    if (hasMovie) {
-                        int dur = customMovie.duration();
-                        if (dur <= 0) dur = 1000;
-                        long now = android.os.SystemClock.uptimeMillis();
-                        if (customMovieStartMs == 0L) customMovieStartMs = now;
-                        customMovie.setTime((int) ((now - customMovieStartMs) % dur));
-                        customMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
-                        customMovieCanvas.save();
-                        customMovieCanvas.scale(customMovieBmp.getWidth() / (float) Math.max(1, customMovie.width()), customMovieBmp.getHeight() / (float) Math.max(1, customMovie.height()));
-                        customMovie.draw(customMovieCanvas, 0f, 0f);
-                        customMovieCanvas.restore();
-                        drawBmp = customMovieBmp;
-                        postInvalidateOnAnimation();
+                    if (hasMovie && customMovieBmp != null && !customMovieBmp.isRecycled()) {
+                        try {
+                            int dur = customMovie.duration();
+                            if (dur <= 0) dur = 1000;
+                            long now = android.os.SystemClock.uptimeMillis();
+                            if (customMovieStartMs == 0L) customMovieStartMs = now;
+                            customMovie.setTime((int) ((now - customMovieStartMs) % dur));
+                            customMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
+                            customMovieCanvas.save();
+                            customMovieCanvas.scale(customMovieBmp.getWidth() / (float) Math.max(1, customMovie.width()), customMovieBmp.getHeight() / (float) Math.max(1, customMovie.height()));
+                            customMovie.draw(customMovieCanvas, 0f, 0f);
+                            customMovieCanvas.restore();
+                            drawBmp = customMovieBmp;
+                            postInvalidateOnAnimation();
+                        } catch (Throwable ignored) {
+                        }
                     }
-                    RustPresenceSync.computeBannerDrawRect(
-                            cardRect.width(), cardRect.height(),
-                            drawBmp.getWidth(), drawBmp.getHeight(),
-                            uScale, uOx, uOy, 0f, bannerRect
-                    );
-                    bannerRect.offset(cardRect.left, cardRect.top);
-                    bannerPaint.setShader(null);
-                    bannerPaint.setFilterBitmap(true);
-                    canvas.drawBitmap(drawBmp, null, bannerRect, bannerPaint);
+                    if (drawBmp != null && !drawBmp.isRecycled()) {
+                        RustPresenceSync.computeBannerDrawRect(
+                                cardRect.width(), cardRect.height(),
+                                drawBmp.getWidth(), drawBmp.getHeight(),
+                                uScale, uOx, uOy, 0f, bannerRect
+                        );
+                        bannerRect.offset(cardRect.left, cardRect.top);
+                        bannerPaint.setShader(null);
+                        bannerPaint.setFilterBitmap(true);
+                        canvas.drawBitmap(drawBmp, null, bannerRect, bannerPaint);
+                    }
                 }
                 scrimPaint.setShader(scrimShader);
                 canvas.drawRect(cardRect, scrimPaint);

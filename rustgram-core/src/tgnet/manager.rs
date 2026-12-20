@@ -50,9 +50,9 @@ const CONFIG_VERSION: u32 = 5;
 const MAX_CAPTCHA_CHECKS: i32 = 5;
 const MAX_GENERAL_REQUESTS: usize = 60 * 8;
 const MAX_DOWNLOAD_REQUESTS_CANCELS: usize = 24 * 2;
-const MAX_DOWNLOAD_REQUESTS_PREMIUM: usize = 32 * 2;
-const MAX_DOWNLOAD_REQUESTS: usize = 16 * 2;
-const MAX_UPLOAD_REQUESTS: usize = 10 * 3;
+const MAX_DOWNLOAD_REQUESTS_PREMIUM: usize = 32 * 4;
+const MAX_DOWNLOAD_REQUESTS: usize = 16 * 4;
+const MAX_UPLOAD_REQUESTS: usize = 10 * 4;
 const RPC_SLOT_IDLE_MS: i64 = 60_000;
 
 /// Delegate interface bridging `ConnectionsManager` events out to Android JNI (or test mocks).
@@ -255,7 +255,7 @@ enum ManagerCmd {
 type TaggedSocketEvent = TaggedConnectionEvent;
 
 const ACTOR_CMD_CAPACITY: usize = 1024;
-const ACTOR_SOCK_CAPACITY: usize = 1024;
+const ACTOR_SOCK_CAPACITY: usize = 2048;
 
 #[derive(Default)]
 struct CommandAdmission {

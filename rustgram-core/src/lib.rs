@@ -1298,7 +1298,7 @@ class ShrugPlugin(BasePlugin):
         assert_eq!(metrics[2], 0);
         let policy = file_recommend_policy(0, 20 * 1024 * 1024, false, true, false);
         assert_eq!(policy.chunk_size, 512 * 1024);
-        assert_eq!(policy.download_connections, 4);
+        assert_eq!(policy.download_connections, 8);
 
         let fixture = storage_lifecycle_tests::Fixture::new();
         let generation = fixture.open(101);

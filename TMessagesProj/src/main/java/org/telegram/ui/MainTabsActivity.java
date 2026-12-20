@@ -185,7 +185,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private FrameLayout tabsViewWrapper;
     private StyleNavigation styleNavigation;
     // MIUIX 0.8.7 NavigationBarItem height; system insets are handled here.
-    private static final int MIUIX_BAR_HEIGHT = 64;
+    private static final int MIUIX_BAR_HEIGHT = 76;
     private View miuixGestureTarget;
     private final Matrix miuixTouchMatrix = new Matrix();
     private BlurredBackgroundProvider materialSearchProvider;

@@ -43,6 +43,7 @@ import java.util.Set;
 import kotlin.Pair;
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper;
 import me.s0nd3r.rustgram.core.RustEmojiManager;
+import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustMotionBlurController;
 import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
@@ -85,6 +86,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int clawdCompanionRow = 23;
     private final int clawdRealtimeRow = 24;
     private final int particleStyleRow = 25;
+    private final int importEmojiRow = 26;
+    private final int importFontRow = 27;
+    private static final int REQ_IMPORT_EMOJI = 7821;
+    private static final int REQ_IMPORT_FONT = 7822;
     private ClawdPetPreviewView clawdPreviewView;
     private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
@@ -132,6 +137,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
+        );
+        items.add(UItem.asButton(importEmojiRow, "Импорт эмодзи (.ttf)")
+                .slug("importEmoji")
+        );
+        items.add(UItem.asButton(importFontRow, "Импорт шрифта (.ttf/.otf)", RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+                .slug("importFont")
         );
         items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
                 .slug("avatarShape")
@@ -417,6 +428,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             presentFragment(new me.s0nd3r.rustgram.ui.styles.DesignSystemShowcaseActivity());
         } else if (item.id == emojiPackRow) {
             RustEmojiManager.selectOrInstallPack(this, view, () -> updateRows(true));
+        } else if (item.id == importEmojiRow) {
+            openAssetFilePicker(REQ_IMPORT_EMOJI);
+        } else if (item.id == importFontRow) {
+            openAssetFilePicker(REQ_IMPORT_FONT);
         } else if (item.id == avatarShapeRow) {
             showAvatarShapeDialog(view);
         } else if (item.id == motionBlurTypeRow) {
@@ -434,6 +449,68 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramAppearanceConfig.INSTANCE.setPetRealtimeSync(next);
             SettingsHelper.updateCheckState(view, next);
         }
+    }
+
+    private void openAssetFilePicker(int requestCode) {
+        if (getParentActivity() == null) return;
+        try {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, requestCode);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, android.content.Intent data) {
+        if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        if (requestCode != REQ_IMPORT_EMOJI && requestCode != REQ_IMPORT_FONT) {
+            return;
+        }
+        final android.net.Uri uri = data.getData();
+        final android.content.Context ctx = getContext();
+        if (ctx == null) return;
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            java.io.File temp = new java.io.File(ctx.getCacheDir(), requestCode == REQ_IMPORT_EMOJI ? "import_emoji.ttf" : "import_font.ttf");
+            boolean ok = false;
+            try (java.io.InputStream is = ctx.getContentResolver().openInputStream(uri);
+                 java.io.FileOutputStream os = new java.io.FileOutputStream(temp)) {
+                if (is != null) {
+                    byte[] buf = new byte[16 * 1024];
+                    int n;
+                    long total = 0;
+                    while ((n = is.read(buf)) > 0 && total < 64L * 1024L * 1024L) {
+                        os.write(buf, 0, n);
+                        total += n;
+                    }
+                    os.flush();
+                    ok = requestCode == REQ_IMPORT_EMOJI
+                            ? RustEmojiManager.importCustomEmojiFile(temp)
+                            : RustFontController.importCustomFontFile(temp);
+                }
+            } catch (Throwable ignored) {
+                ok = false;
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                temp.delete();
+            }
+            final boolean imported = ok;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (imported) {
+                    org.telegram.ui.Components.BulletinFactory.of(this)
+                            .createSuccessBulletin(requestCode == REQ_IMPORT_EMOJI ? "Эмодзи-пак импортирован" : "Шрифт импортирован")
+                            .show();
+                    updateRows(true);
+                } else {
+                    org.telegram.ui.Components.BulletinFactory.of(this)
+                            .createErrorBulletin("Неверный файл (.ttf / .otf)")
+                            .show();
+                }
+            });
+        });
     }
 
     @Override

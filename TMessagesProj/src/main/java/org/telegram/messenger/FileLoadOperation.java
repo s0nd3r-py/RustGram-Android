@@ -165,17 +165,17 @@ public class FileLoadOperation {
     private final static int stateCanceled = 4;
     private final static int stateCancelling = 5;
 
-    private int downloadChunkSize = 1024 * 32;
-    private int downloadChunkSizeBig = 1024 * 128;
+    private int downloadChunkSize = 1024 * 64;
+    private int downloadChunkSizeBig = 1024 * 256;
     private int cdnChunkCheckSize = 1024 * 128;
-    private int maxDownloadRequests = 4;
-    private int maxDownloadRequestsBig = 4;
+    private int maxDownloadRequests = 8;
+    private int maxDownloadRequestsBig = 8;
     private int bigFileSizeFrom = 10 * 1024 * 1024;
-    private int maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE / downloadChunkSizeBig);
+    private int maxCdnParts = (int) (FileLoader.DEFAULT_MAX_FILE_SIZE / cdnChunkCheckSize);
 
     //load small parts for stream
     private int downloadChunkSizeAnimation = 1024 * 128;
-    private int maxDownloadRequestsAnimation = 4;
+    private int maxDownloadRequestsAnimation = 6;
 
     private final static int preloadMaxBytes = 2 * 1024 * 1024;
 
@@ -913,9 +913,9 @@ public class FileLoadOperation {
                 totalBytesCount > 0 && key == null && !encryptFile && !isPreloadVideoOperation && preloadPrefixSize == 0;
         if (useDownloadByteBudget) {
             boolean premium = UserConfig.getInstance(currentAccount).isPremium();
-            downloadConnectionsCount = premium ? ConnectionsManager.DownloadConnectionsCount : 2;
-            int byteBudget = (premium ? 16 : 2) * 1024 * 1024;
-            currentMaxDownloadRequests = byteBudget / currentDownloadChunkSize;
+            downloadConnectionsCount = premium ? ConnectionsManager.DownloadConnectionsCount : 4;
+            int byteBudget = (premium ? 16 : 8) * 1024 * 1024;
+            currentMaxDownloadRequests = Math.max(4, byteBudget / currentDownloadChunkSize);
         }
     }
 

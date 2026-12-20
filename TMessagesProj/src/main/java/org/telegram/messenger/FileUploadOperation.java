@@ -531,6 +531,29 @@ public class FileUploadOperation {
                 currentRequestBytes = stream.read(readBuffer);
             }
             if (currentRequestBytes == -1) {
+                if (estimatedSize == 0 && !isLastPart && currentUploadRequetsCount == 0 && totalFileSize > 0 && readBytesCount >= totalFileSize) {
+                    state = 3;
+                    if (key == null) {
+                        TLRPC.InputFile result = isBigFile ? new TLRPC.TL_inputFileBig() : new TLRPC.TL_inputFile();
+                        if (!isBigFile) result.md5_checksum = "";
+                        result.parts = Math.max(1, currentPartNum);
+                        result.id = currentFileId;
+                        result.name = uploadingFilePath.substring(uploadingFilePath.lastIndexOf("/") + 1);
+                        delegate.didFinishUploadingFile(this, result, null, null, null);
+                    } else {
+                        TLRPC.InputEncryptedFile result = isBigFile ? new TLRPC.TL_inputEncryptedFileBigUploaded() : new TLRPC.TL_inputEncryptedFileUploaded();
+                        if (!isBigFile) result.md5_checksum = "";
+                        result.parts = Math.max(1, currentPartNum);
+                        result.id = currentFileId;
+                        result.key_fingerprint = fingerprint;
+                        delegate.didFinishUploadingFile(this, null, result, key, iv);
+                    }
+                    cleanup();
+                } else if (estimatedSize == 0 && currentUploadRequetsCount == 0) {
+                    state = 4;
+                    delegate.didFailedUploadingFile(this);
+                    cleanup();
+                }
                 return;
             }
             int toAdd = 0;

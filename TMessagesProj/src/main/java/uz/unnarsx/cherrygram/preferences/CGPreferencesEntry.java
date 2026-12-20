@@ -173,17 +173,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             return;
         }
 
-        items.add(UItem.asHeader(getString(R.string.Settings)));
-        items.add(
-                category(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title), IconBackgroundColors.BLUE)
-                .slug("rg_control_center")
-        );
-        items.add(
-                category(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title), IconBackgroundColors.GRAY)
-                .slug("rg_diagnostics")
-        );
-        items.add(UItem.asShadow(null));
-
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_UI)));
         items.add(
                 category(appearanceRow, R.drawable.settings_palette_filled_solar, getString(R.string.AP_Header_Appearance), IconBackgroundColors.PURPLE)
@@ -197,17 +186,21 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
                 category(chatsRow, R.drawable.settings_chats_filled_solar, getString(R.string.FilterChats), IconBackgroundColors.GREEN)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats)
         );
+        items.add(category(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects), IconBackgroundColors.PURPLE));
         items.add(
                 category(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera), IconBackgroundColors.RED)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
         );
-        items.add(category(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects), IconBackgroundColors.PURPLE));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Behavior)));
         items.add(
                 category(generalRow, R.drawable.settings_filled_solar, getString(R.string.AP_Header_General), IconBackgroundColors.BLUE)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General)
+        );
+        items.add(
+                category(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title), IconBackgroundColors.BLUE)
+                .slug("rg_control_center")
         );
         items.add(
                 category(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity), IconBackgroundColors.GRAY)
@@ -221,14 +214,18 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asHeader(getString(R.string.RG_SettingsGroup_Engine)));
         items.add(
-                category(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title), IconBackgroundColors.ORANGE_DEEP)
+                category(pluginsRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_Plugins_Title), IconBackgroundColors.PURPLE)
         );
         items.add(
-                category(pluginsRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_Plugins_Title), IconBackgroundColors.PURPLE)
+                category(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title), IconBackgroundColors.ORANGE_DEEP)
         );
         items.add(
                 category(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title), IconBackgroundColors.CYAN)
                 .slug("rg_bot_studio")
+        );
+        items.add(
+                category(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title), IconBackgroundColors.GRAY)
+                .slug("rg_diagnostics")
         );
         items.add(UItem.asShadow(null));
 

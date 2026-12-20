@@ -37,4 +37,13 @@ public interface BotRuntimeProvider {
     );
 
     List<String> listInstalledPackages(File botVenvDir);
+
+    /**
+     * Optional CPython compatibility hook runner for .plugin scripts.
+     * Returns [status, text, error] where status is default | modified | cancelled | error,
+     * or null if unsupported.
+     */
+    default String[] runPluginSendHook(String pluginId, String sourceCode, String settingsJson, String message) {
+        return null;
+    }
 }
