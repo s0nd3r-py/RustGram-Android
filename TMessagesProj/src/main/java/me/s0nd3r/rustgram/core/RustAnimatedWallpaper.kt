@@ -284,7 +284,7 @@ class AnimatedWallpaperEditorActivity : BaseFragment() {
         val root = FrameLayout(context)
         val canvasView = WallpaperCanvasView(context)
         previewView = canvasView
-        root.addView(canvasView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT))
+        root.addView(canvasView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT.toFloat()))
 
         // Sample chat bubbles preview so the user judges contrast & framing directly.
         val bubbles = LinearLayout(context).apply {
