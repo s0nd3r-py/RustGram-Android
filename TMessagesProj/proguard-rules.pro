@@ -171,6 +171,39 @@
 
 -keep class org.telegram.tgnet.** { *; }
 
+# Keep core Telegram runtime classes accessed via Chaquopy by .plugin scripts
+-keep class org.telegram.messenger.AccountInstance { *; }
+-keep class org.telegram.messenger.AndroidUtilities { *; }
+-keep class org.telegram.messenger.ApplicationLoader { *; }
+-keep class org.telegram.messenger.ContactsController { *; }
+-keep class org.telegram.messenger.DispatchQueue { *; }
+-keep class org.telegram.messenger.DownloadController { *; }
+-keep class org.telegram.messenger.FileLoader { *; }
+-keep class org.telegram.messenger.FileLog { *; }
+-keep class org.telegram.messenger.LocaleController { *; }
+-keep class org.telegram.messenger.LocationController { *; }
+-keep class org.telegram.messenger.MediaController { *; }
+-keep class org.telegram.messenger.MediaDataController { *; }
+-keep class org.telegram.messenger.MessagesController { *; }
+-keep class org.telegram.messenger.MessagesStorage { *; }
+-keep class org.telegram.messenger.NotificationCenter { *; }
+-keep class org.telegram.messenger.NotificationsController { *; }
+-keep class org.telegram.messenger.SecretChatHelper { *; }
+-keep class org.telegram.messenger.SendMessagesHelper { *; }
+-keep class org.telegram.messenger.SendMessagesHelper$SendMessageParams { *; }
+-keep class org.telegram.messenger.SharedConfig { *; }
+-keep class org.telegram.messenger.UserConfig { *; }
+-keep class org.telegram.messenger.Utilities { *; }
+-keep class org.telegram.ui.LaunchActivity { *; }
+-keep class org.telegram.ui.ActionBar.AlertDialog { *; }
+-keep class org.telegram.ui.ActionBar.AlertDialog$Builder { *; }
+-keep class org.telegram.ui.ActionBar.AlertDialog$OnButtonClickListener { *; }
+-keep class org.telegram.ui.ActionBar.BaseFragment { *; }
+-keep class org.telegram.ui.ActionBar.Theme { *; }
+-keep class org.telegram.ui.Components.Bulletin { *; }
+-keep class org.telegram.ui.Components.BulletinFactory { *; }
+-keep class org.telegram.ui.Components.BulletinFactory$FileType { *; }
+
 # JLatexMath: macro/atom classes are loaded reflectively by Class.forName
 -keep class org.scilab.forge.jlatexmath.** { *; }
 -keep class ru.noties.jlatexmath.** { *; }
