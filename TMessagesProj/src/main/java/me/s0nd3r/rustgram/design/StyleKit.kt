@@ -4,7 +4,11 @@ import android.content.Context
 import android.os.Build
 import androidx.core.view.WindowCompat
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -270,57 +274,147 @@ internal fun MiuixDestinationBar(entries: List<Destination>, selected: Int, badg
                                  pressedIndex: Int = -1, labels: Boolean = true) {
     val colors = MiuixTheme.colorScheme
     val surface = chrome ?: colors.surface
+    val isDark = surface.luminance() < 0.5f
+    val capsuleFill = remember(surface, isDark) {
+        surface.copy(alpha = if (isDark) 0.78f else 0.86f)
+    }
+    val capsuleBorder = remember(isDark) {
+        if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.65f)
+    }
+    val pillActiveFill = remember(isDark) {
+        if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
+    }
+    val capsuleShape = remember { RoundedCornerShape(32.dp) }
+    val itemPillShape = remember { RoundedCornerShape(28.dp) }
     val ink = colors.onSurfaceContainer.readableOn(surface)
     val direction = LocalLayoutDirection.current
-    // NavigationBarItem states and metrics from the pinned upstream source. Selection changes
-    // content opacity and weight; the upstream component has no selection pill.
-    // The native host owns the frosted background, insets and complete touch stream.
-    // MainTabsLayout uses physical-left slots. Keep that ordering for its menu
-    // anchors and gesture mapping, while labels retain the locale's direction.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Row(Modifier.fillMaxWidth().height(MiuixTokens.NAVIGATION_ITEM.dp)
-        .selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-        entries.forEachIndexed { index, item ->
-            val active = selected == index
-            val badge = badges[index]?.takeIf { it.isNotBlank() }
-            val source = remember { MutableInteractionSource() }
-            val composePressed by source.collectIsPressedAsState()
-            val pressed = pressedIndex == index || composePressed
-            val tint = ink.copy(alpha = ink.alpha * when {
-                pressed && active -> MiuixTokens.SELECTED_PRESSED_ALPHA
-                pressed -> MiuixTokens.UNSELECTED_PRESSED_ALPHA
-                active -> 1f
-                else -> MiuixTokens.UNSELECTED_ALPHA
-            })
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-            Box(Modifier.weight(1f).fillMaxHeight()
-                .semantics {
-                contentDescription = item.label
-                this.selected = active
-                if (badge != null) stateDescription = badge
-            }.combinedClickable(interactionSource = source, indication = null,
-                role = Role.Tab, onLongClick = { hold(index) }, onClick = { click(index) }),
-                contentAlignment = if (labels) Alignment.TopCenter else Alignment.Center) {
-                Column(Modifier.fillMaxWidth().padding(top = if (labels) MiuixTokens.NAVIGATION_ICON_TOP.dp else 0.dp).clearAndSetSemantics { },
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    DestinationIcon(item.icon, null, Modifier.size(MiuixTokens.NAVIGATION_ICON.dp), tint = tint, miuix = true)
-                    if (labels) MiText(item.label, Modifier.padding(horizontal = 2.dp).heightIn(max = 22.dp),
-                        color = tint, autoSize = TextAutoSize.StepBased(10.sp, MiuixTokens.NAVIGATION_LABEL.sp, .5.sp),
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        lineHeight = 1.33.em, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // Floating frosted capsule navigation bar aligned with compose-miuix-ui/miuix.
+    // MainTabsLayout uses physical-left slots; keep LTR slot ordering while preserving locale label direction.
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .clip(capsuleShape)
+                    .background(capsuleFill, capsuleShape)
+                    .border(0.75.dp, capsuleBorder, capsuleShape)
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                entries.forEachIndexed { index, item ->
+                    val active = selected == index
+                    val badge = badges[index]?.takeIf { it.isNotBlank() }
+                    val source = remember { MutableInteractionSource() }
+                    val composePressed by source.collectIsPressedAsState()
+                    val pressed = pressedIndex == index || composePressed
+                    val pillColor by animateColorAsState(
+                        targetValue = when {
+                            active -> pillActiveFill
+                            pressed -> pillActiveFill.copy(alpha = pillActiveFill.alpha * 0.55f)
+                            else -> Color.Transparent
+                        },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "miuix_tab_pill"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = when {
+                            pressed -> 0.90f
+                            active -> 1.04f
+                            else -> 0.96f
+                        },
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
+                        label = "miuix_tab_scale"
+                    )
+                    val tint = ink.copy(
+                        alpha = ink.alpha * when {
+                            pressed && active -> MiuixTokens.SELECTED_PRESSED_ALPHA
+                            pressed -> MiuixTokens.UNSELECTED_PRESSED_ALPHA
+                            active -> 1f
+                            else -> 0.62f
+                        }
+                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(itemPillShape)
+                                .background(pillColor, itemPillShape)
+                                .semantics {
+                                    contentDescription = item.label
+                                    this.selected = active
+                                    if (badge != null) stateDescription = badge
+                                }
+                                .combinedClickable(
+                                    interactionSource = source,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onLongClick = { hold(index) },
+                                    onClick = { click(index) }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                                    .clearAndSetSemantics { },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                DestinationIcon(
+                                    item.icon,
+                                    null,
+                                    Modifier.size(24.dp),
+                                    tint = tint,
+                                    miuix = true
+                                )
+                                if (labels) {
+                                    Spacer(Modifier.height(2.dp))
+                                    MiText(
+                                        item.label,
+                                        Modifier.padding(horizontal = 2.dp).heightIn(max = 16.dp),
+                                        color = tint,
+                                        autoSize = TextAutoSize.StepBased(9.sp, 11.sp, 0.5.sp),
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        lineHeight = 1.2.em,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (badge != null) {
+                                MiText(
+                                    badge.destinationBadge(),
+                                    Modifier
+                                        .align(Alignment.TopCenter)
+                                        .offset(12.dp, if (labels) 2.dp else 4.dp)
+                                        .clearAndSetSemantics { }
+                                        .background(colors.error, CircleShape)
+                                        .widthIn(min = 17.dp)
+                                        .heightIn(max = 18.dp)
+                                        .padding(horizontal = 4.dp),
+                                    color = colors.onError,
+                                    autoSize = TextAutoSize.StepBased(8.sp, 10.sp),
+                                    lineHeight = 1.4.em,
+                                    textAlign = TextAlign.Center,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
-                if (badge != null) {
-                    MiText(badge.destinationBadge(), Modifier.align(if (labels) Alignment.TopCenter else Alignment.Center)
-                        .offset(12.dp, if (labels) 4.dp else (-10).dp)
-                        .clearAndSetSemantics { }.background(colors.error, CircleShape)
-                        .widthIn(min = 18.dp).heightIn(max = 20.dp).padding(horizontal = 4.dp),
-                        color = colors.onError, autoSize = TextAutoSize.StepBased(8.sp, 11.sp),
-                        lineHeight = 1.6.em, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
             }
         }
-    }
     }
 }
 
