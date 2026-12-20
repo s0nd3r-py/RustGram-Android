@@ -99,7 +99,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             .slug("rg_control_center"))
         items.add(UItem.asButton(privacyRow, R.drawable.msg_secret, getString(R.string.SettingsPrivacySecurity))
             .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy))
-        items.add(UItem.asButton(rustEngineRow, R.drawable.msg_data, getString(R.string.RG_Engine_Title)))
+        items.add(UItem.asButton(rustEngineRow, R.drawable.msg2_data, getString(R.string.RG_Engine_Title)))
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.LiteMode)))
@@ -280,7 +280,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asExpandableSwitch(
                 rustSectionRow,
-                R.drawable.msg_data,
+                R.drawable.msg2_data,
                 getString(R.string.RG_RustOptimizations),
                 " "
             )
