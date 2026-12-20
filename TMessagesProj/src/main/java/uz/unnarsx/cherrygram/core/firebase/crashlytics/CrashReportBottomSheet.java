@@ -63,18 +63,27 @@ public class CrashReportBottomSheet extends OnceBottomSheetHelper {
 
         ImageView imageView = new ImageView(activity);
         imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Drawable activeIcon = null;
-        try {
-            LauncherIconController.LauncherIcon currentIcon = LauncherIconController.getCurrentIcon();
-            if (currentIcon != null) {
-                activeIcon = new LauncherIconDrawable(activity, currentIcon, dp(76));
+        android.graphics.Bitmap customIcon = me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()
+                ? me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(256)
+                : null;
+        if (customIcon != null) {
+            imageView.setImageBitmap(customIcon);
+            imageView.setClipToOutline(true);
+            imageView.setBackground(Theme.createRoundRectDrawable(dp(18), 0));
+        } else {
+            Drawable activeIcon = null;
+            try {
+                LauncherIconController.LauncherIcon currentIcon = LauncherIconController.getCurrentIcon();
+                if (currentIcon != null) {
+                    activeIcon = new LauncherIconDrawable(activity, currentIcon, dp(76));
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
+            if (activeIcon == null) {
+                activeIcon = ContextCompat.getDrawable(activity, R.drawable.cg_logo_notch);
+            }
+            imageView.setImageDrawable(activeIcon);
         }
-        if (activeIcon == null) {
-            activeIcon = ContextCompat.getDrawable(activity, R.drawable.cg_logo_notch);
-        }
-        imageView.setImageDrawable(activeIcon);
         linearLayout.addView(imageView, LayoutHelper.createLinear(76, 76, Gravity.CENTER_HORIZONTAL, 0, 8, 0, 14));
 
         TextView title = new TextView(activity);

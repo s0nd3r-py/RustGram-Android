@@ -224,7 +224,7 @@ object RustPluginInstallSheet {
             gravity = Gravity.CENTER_HORIZONTAL
             setTextColor(textColor)
         }
-        root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 6))
+        root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 6f))
 
         val kindPill = TextView(act).apply {
             text = preview.kind.label
@@ -250,7 +250,7 @@ object RustPluginInstallSheet {
             typeface = AndroidUtilities.bold()
             setTextColor(textColor)
         }
-        infoCard.addView(authorTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 4))
+        infoCard.addView(authorTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 4f))
 
         if (preview.description.isNotBlank()) {
             val descTv = TextView(act).apply {
@@ -259,7 +259,7 @@ object RustPluginInstallSheet {
                 setTextColor(subColor)
                 setLineSpacing(dp(2f).toFloat(), 1.0f)
             }
-            infoCard.addView(descTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 6))
+            infoCard.addView(descTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 6f))
         }
 
         val metaParts = buildList {
@@ -272,7 +272,7 @@ object RustPluginInstallSheet {
             setTextColor(subColor)
         }
         infoCard.addView(metaTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        root.addView(infoCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+        root.addView(infoCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         if (preview.kind == PluginKind.PYTHON && !RustPluginController.isPythonRuntimeAvailable()) {
             val hint = TextView(act).apply {
@@ -281,7 +281,7 @@ object RustPluginInstallSheet {
                 setTextColor(subColor)
                 gravity = Gravity.CENTER_HORIZONTAL
             }
-            root.addView(hint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+            root.addView(hint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
         }
 
         val installBtn = TextView(act).apply {
@@ -310,7 +310,7 @@ object RustPluginInstallSheet {
                 }
             }
         }
-        root.addView(installBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0, 0, 0, 8))
+        root.addView(installBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0f, 0f, 0f, 8f))
 
         val cancelBtn = TextView(act).apply {
             text = "Отмена"

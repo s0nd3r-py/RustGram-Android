@@ -68,7 +68,9 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
     private ViewPager pager;
     private ImageButton previous, next;
     private TextView position;
+    private static final int REQ_PICK_CUSTOM_ICON = 7915;
     private ButtonWithCounterView apply;
+    private TextView customIconBtn;
 
     @Override
     protected CharSequence getTitle() {
@@ -188,6 +190,22 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
         apply.setOnClickListener(v -> applySelection());
         controls.addView(apply, LayoutHelper.createLinear(MATCH_PARENT, 48));
 
+        customIconBtn = new TextView(context);
+        customIconBtn.setText(me.s0nd3r.rustgram.core.RustCustomIconManager.hasCustomIconFile()
+                ? "Своя иконка (PNG) · Ярлык / Обновить"
+                : "Загрузить свою иконку (PNG)");
+        customIconBtn.setGravity(Gravity.CENTER);
+        customIconBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f);
+        customIconBtn.setTypeface(AndroidUtilities.bold());
+        customIconBtn.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText));
+        customIconBtn.setBackground(Theme.createSimpleSelectorRoundRectDrawable(
+                dp(12),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), 20),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), 40)
+        ));
+        customIconBtn.setOnClickListener(v -> openCustomIconActions());
+        controls.addView(customIconBtn, LayoutHelper.createLinear(MATCH_PARENT, 44, 0, 8, 0, 0));
+
         pager.addOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
             @Override
             public void onPageSelected(int page) {
@@ -243,11 +261,82 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
             ((IconPage) pager.getChildAt(i)).updateCheck();
         }
         if (changed) {
+            me.s0nd3r.rustgram.core.RustCustomIconManager.setCustomIconActive(false);
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin,
                     Bulletin.TYPE_APP_ICON, selection.active());
         } else {
             BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
         }
+    }
+
+    private void openCustomIconActions() {
+        if (getParentActivity() == null) return;
+        if (!me.s0nd3r.rustgram.core.RustCustomIconManager.hasCustomIconFile()) {
+            pickCustomIconPng();
+            return;
+        }
+        CharSequence[] items = new CharSequence[]{
+                "Выбрать другой PNG",
+                "Создать ярлык на главном экране",
+                "Сбросить свою иконку"
+        };
+        new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider())
+                .setTitle("Своя иконка приложения")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        pickCustomIconPng();
+                    } else if (which == 1) {
+                        boolean ok = me.s0nd3r.rustgram.core.RustCustomIconManager.requestPinShortcut(getParentActivity(), "RustGram");
+                        if (ok) {
+                            BulletinFactory.of(this).createSuccessBulletin("Запрос на создание ярлыка отправлен").show();
+                        } else {
+                            BulletinFactory.of(this).createErrorBulletin("Лаунчер не поддерживает закрепление ярлыков").show();
+                        }
+                    } else if (which == 2) {
+                        me.s0nd3r.rustgram.core.RustCustomIconManager.clearCustomIcon();
+                        if (customIconBtn != null) {
+                            customIconBtn.setText("Загрузить свою иконку (PNG)");
+                        }
+                        BulletinFactory.of(this).createSimpleBulletin(R.raw.info, "Своя иконка удалена").show();
+                    }
+                })
+                .setNegativeButton(getString(R.string.Cancel), null)
+                .show();
+    }
+
+    private void pickCustomIconPng() {
+        if (getParentActivity() == null) return;
+        try {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQ_PICK_CUSTOM_ICON);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode != REQ_PICK_CUSTOM_ICON || resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        final android.net.Uri uri = data.getData();
+        final Context ctx = getContext();
+        if (ctx == null) return;
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            final boolean ok = me.s0nd3r.rustgram.core.RustCustomIconManager.importFromUri(ctx, uri);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (ok) {
+                    if (customIconBtn != null) {
+                        customIconBtn.setText("Своя иконка (PNG) · Ярлык / Обновить");
+                    }
+                    BulletinFactory.of(this).createSuccessBulletin("Иконка сохранена! Создайте ярлык для главного экрана.").show();
+                    openCustomIconActions();
+                } else {
+                    BulletinFactory.of(this).createErrorBulletin("Не удалось прочитать изображение").show();
+                }
+            });
+        });
     }
 
     @Override
