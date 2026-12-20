@@ -89,7 +89,40 @@ object RustEmojiManager {
     @JvmStatic
     fun getActivePackTitle(): String {
         val active = CherrygramAppearanceConfig.emojiPack
+        if (active == "custom") return "Custom (.ttf)"
         return packs.firstOrNull { it.id == active }?.title ?: "Telegram"
+    }
+
+    @JvmStatic
+    fun importCustomEmojiFile(source: File): Boolean {
+        if (!source.isFile || !hasValidTtfHeader(source)) {
+            return false
+        }
+        val dest = getPackFile("custom") ?: return false
+        return try {
+            dest.parentFile?.mkdirs()
+            val tmp = File(dest.parentFile, "custom.tmp")
+            source.copyTo(tmp, overwrite = true)
+            val tf = Typeface.createFromFile(tmp)
+            if (tf == null) {
+                tmp.delete()
+                return false
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            CherrygramAppearanceConfig.emojiPack = "custom"
+            CherrygramCoreConfig.systemEmoji = false
+            cachedPackId.set("custom")
+            cachedTypeface.set(tf)
+            reloadEmojiRenderer()
+            true
+        } catch (t: Throwable) {
+            FileLog.e(t)
+            false
+        }
     }
 
     @JvmStatic

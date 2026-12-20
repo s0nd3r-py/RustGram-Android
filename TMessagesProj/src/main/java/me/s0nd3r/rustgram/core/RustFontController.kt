@@ -21,10 +21,44 @@ object RustFontController {
     const val FONT_UNBOUNDED = 6
     const val FONT_LORA = 7
     const val FONT_GOOGLE_SANS = 8
+    const val FONT_CUSTOM_FILE = 99
 
     private const val FAST_CACHE_SIZE = 576
     private val fastCache = AtomicReferenceArray<Typeface?>(FAST_CACHE_SIZE)
     private val customCache = ConcurrentHashMap<Int, Typeface>()
+
+    @JvmStatic
+    fun getCustomFontFile(): java.io.File? {
+        val ctx = ApplicationLoader.applicationContext ?: return null
+        return java.io.File(java.io.File(ctx.filesDir, "custom_fonts"), "user_font.ttf")
+    }
+
+    @JvmStatic
+    fun importCustomFontFile(source: java.io.File): Boolean {
+        if (!source.isFile || source.length() < 16L || source.length() > 32L * 1024L * 1024L) {
+            return false
+        }
+        val dest = getCustomFontFile() ?: return false
+        return try {
+            dest.parentFile?.mkdirs()
+            val tmp = java.io.File(dest.parentFile, "user_font.tmp")
+            source.copyTo(tmp, overwrite = true)
+            val test = Typeface.createFromFile(tmp)
+            if (test == null) {
+                tmp.delete()
+                return false
+            }
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            applyCustomFont(FONT_CUSTOM_FILE)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
     @JvmStatic
     fun getFontTitle(fontId: Int): String {
@@ -37,6 +71,7 @@ object RustFontController {
             FONT_UNBOUNDED -> "Unbounded"
             FONT_LORA -> "Lora"
             FONT_GOOGLE_SANS -> "Google Sans"
+            FONT_CUSTOM_FILE -> "Custom (.ttf/.otf)"
             else -> getString(R.string.Default)
         }
     }
@@ -85,6 +120,27 @@ object RustFontController {
         } else {
             val fallbackKey = (fontId shl 16) or (weight shl 2) or (if (isItalic) 2 else 0) or (if (isBold || isMedium) 1 else 0)
             customCache[fallbackKey]?.let { return it }
+        }
+
+        if (fontId == FONT_CUSTOM_FILE) {
+            val file = getCustomFontFile() ?: return null
+            if (!file.isFile) return null
+            val fallbackKey = (fontId shl 16) or (weight shl 2) or (if (isItalic) 2 else 0) or (if (isBold || isMedium) 1 else 0)
+            customCache[fallbackKey]?.let { return it }
+            return try {
+                val base = Typeface.createFromFile(file)
+                val style = when {
+                    (isBold || isMedium) && isItalic -> Typeface.BOLD_ITALIC
+                    isBold || isMedium -> Typeface.BOLD
+                    isItalic -> Typeface.ITALIC
+                    else -> Typeface.NORMAL
+                }
+                val built = Typeface.create(base, style)
+                customCache[fallbackKey] = built
+                built
+            } catch (_: Throwable) {
+                null
+            }
         }
 
         val assetName = when (fontId) {
@@ -138,6 +194,19 @@ object RustFontController {
     @JvmStatic
     fun getPreviewTypeface(fontId: Int): Typeface? {
         if (fontId == FONT_DEFAULT) return null
+        if (fontId == FONT_CUSTOM_FILE) {
+            val file = getCustomFontFile() ?: return null
+            if (!file.isFile) return null
+            val key = (fontId shl 16) or 0x7FFF
+            customCache[key]?.let { return it }
+            return try {
+                val tf = Typeface.createFromFile(file)
+                customCache[key] = tf
+                tf
+            } catch (_: Throwable) {
+                null
+            }
+        }
         val assetName = when (fontId) {
             FONT_GEOLOGICA -> "fonts/geologica.ttf"
             FONT_MINECRAFT -> "fonts/minecraft.ttf"
