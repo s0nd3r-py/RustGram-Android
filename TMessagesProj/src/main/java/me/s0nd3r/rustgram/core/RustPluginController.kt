@@ -71,7 +71,7 @@ class QuickMacrosPlugin(BasePlugin):
                 pluginInstallScript("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
             } else {
                 val existing = list.firstOrNull { it.id == "rustgram_quick_macros" }
-                if (existing != null && existing.description.contains("Extera", ignoreCase = true)) {
+                if (existing != null && existing.version != "1.0.0") {
                     pluginInstallScript("rustgram_quick_macros.plugin", SAMPLE_PLUGIN_CLEAN_TEXT)
                 }
             }

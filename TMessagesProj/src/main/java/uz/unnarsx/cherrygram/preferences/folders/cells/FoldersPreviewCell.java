@@ -5,7 +5,6 @@
  * but be respectful and credit the original author.
  *
  * Copyright github.com/arsLan4k1390, 2022-2026.
- * Based on exteraGram code, Copyright @immat0x1, 2023.
  *
  * Licensed under the GNU GPL v. 3 or later, with the additional terms
  * in ADDITIONAL_TERMS.md at the root of the repository.
