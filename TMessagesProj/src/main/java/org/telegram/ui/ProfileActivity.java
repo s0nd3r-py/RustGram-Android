@@ -1836,17 +1836,40 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
+        private int lastGlassY1 = Integer.MIN_VALUE;
+        private float lastGlassBlur = Float.NaN;
+        private float lastGlassExtra = Float.NaN;
+        private float lastGlassAnim = Float.NaN;
+        private int lastGlassColor1;
+        private int lastGlassColor2;
+
         @Override
         protected void onDraw(Canvas canvas) {
-            if (!capturing) {
-                // the capture records this view's drawing, not its node
-                glassEngine.invalidate();
-                updateRustBannerPlayback();
-            }
             final int height = ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
             final float v = height + extraHeight + searchTransitionOffset;
 
             int y1 = (int) (v * (1.0f - mediaHeaderAnimationProgress));
+            if (!capturing) {
+                final boolean bannerAnimating = (rustBannerVideoDrawable != null && rustBannerActive)
+                        || (rustBannerMovie != null && rustBannerActive);
+                final boolean glassDirty = bannerAnimating
+                        || y1 != lastGlassY1
+                        || Float.isNaN(lastGlassBlur) || Math.abs(headerBlurFactor - lastGlassBlur) > 0.001f
+                        || Float.isNaN(lastGlassExtra) || Math.abs(v - lastGlassExtra) > 0.25f
+                        || Float.isNaN(lastGlassAnim) || Math.abs(avatarAnimationProgress - lastGlassAnim) > 0.001f
+                        || color1 != lastGlassColor1 || color2 != lastGlassColor2;
+                if (glassDirty) {
+                    lastGlassY1 = y1;
+                    lastGlassBlur = headerBlurFactor;
+                    lastGlassExtra = v;
+                    lastGlassAnim = avatarAnimationProgress;
+                    lastGlassColor1 = color1;
+                    lastGlassColor2 = color2;
+                    // the capture records this view's drawing, not its node
+                    glassEngine.invalidate();
+                }
+                updateRustBannerPlayback();
+            }
 
             final boolean fading = headerBlurFactor > 0 && y1 != 0;
             if (fading) {
