@@ -90,14 +90,29 @@ object CherrygramAppearanceConfig {
             get() = sharedPreferences.getString(scopedKey("RG_BannerImageVer_v1"), "") ?: ""
             set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerImageVer_v1"), v).apply()
         var bannerScale: Float
-            get() = sharedPreferences.getFloat(scopedKey("RG_BannerScale_v1"), 1.0f)
+            get() = getFloatSafe(scopedKey("RG_BannerScale_v1"), 1.0f)
             set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerScale_v1"), v).apply()
         var bannerOffsetX: Float
-            get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetX_v1"), 0.0f)
+            get() = getFloatSafe(scopedKey("RG_BannerOffsetX_v1"), 0.0f)
             set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetX_v1"), v).apply()
         var bannerOffsetY: Float
-            get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
+            get() = getFloatSafe(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
             set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetY_v1"), v).apply()
+    }
+
+    private fun getFloatSafe(key: String, defaultValue: Float): Float {
+        return try {
+            sharedPreferences.getFloat(key, defaultValue)
+        } catch (_: ClassCastException) {
+            val raw = sharedPreferences.all[key]
+            val parsed = when (raw) {
+                is Number -> raw.toFloat()
+                is String -> raw.toFloatOrNull() ?: defaultValue
+                else -> defaultValue
+            }
+            sharedPreferences.edit().putFloat(key, parsed).apply()
+            parsed
+        }
     }
 
     @Synchronized
@@ -356,15 +371,15 @@ object CherrygramAppearanceConfig {
         set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerImageVer_v1"), v).apply()
 
     var bannerScale: Float
-        get() = sharedPreferences.getFloat(scopedKey("RG_BannerScale_v1"), 1.0f)
+        get() = getFloatSafe(scopedKey("RG_BannerScale_v1"), 1.0f)
         set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerScale_v1"), v).apply()
 
     var bannerOffsetX: Float
-        get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetX_v1"), 0.0f)
+        get() = getFloatSafe(scopedKey("RG_BannerOffsetX_v1"), 0.0f)
         set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetX_v1"), v).apply()
 
     var bannerOffsetY: Float
-        get() = sharedPreferences.getFloat(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
+        get() = getFloatSafe(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
         set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetY_v1"), v).apply()
 
     var sharePresenceEnabled: Boolean

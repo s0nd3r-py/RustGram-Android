@@ -531,8 +531,6 @@ open class ChatPetOverlayView @JvmOverloads constructor(
 
         val childCount = listView.childCount
         val protectTimes = InterfaceStyle.isMaterial()
-        // Allow for the magnifier below the feet and rounding at the bubble edge.
-        val footClearance = 3.5f * pixelSize
         var count = 0
         for (i in 0 until childCount) {
             if (count >= MAX_BUBBLES) break
@@ -548,7 +546,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 val y = offsetY + child.y
                 val base = count * 4
                 bubblesFloatBuf.put(base, x + if (right > left) left else 0)
-                bubblesFloatBuf.put(base + 1, y - footClearance)
+                bubblesFloatBuf.put(base + 1, y)
                 bubblesFloatBuf.put(base + 2, x + if (right > left) right else child.width)
                 bubblesFloatBuf.put(base + 3, y + child.height)
                 bubbleIdsIntBuf.put(count, Int.MIN_VALUE or date.stableId)
@@ -587,7 +585,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
                 val drawable = child.currentBackgroundDrawable ?: continue
                 bLeft = childX + child.getBackgroundDrawableLeft().toFloat() + AndroidUtilities.dp(4f)
                 bRight = childX + child.getBackgroundDrawableRight().toFloat() - AndroidUtilities.dp(4f)
-                bTop = childY + child.getBackgroundDrawableTop().toFloat() + AndroidUtilities.dp(2.5f)
+                bTop = childY + child.getBackgroundDrawableTop().toFloat() + AndroidUtilities.dp(1.5f)
                 bBottom = childY + child.getBackgroundDrawableBottom().toFloat() - AndroidUtilities.dp(2f)
                 if (drawable.bounds == null) continue
             }
@@ -597,7 +595,7 @@ open class ChatPetOverlayView @JvmOverloads constructor(
             }
             val base = count * 4
             bubblesFloatBuf.put(base, bLeft)
-            bubblesFloatBuf.put(base + 1, bTop - footClearance)
+            bubblesFloatBuf.put(base + 1, bTop)
             bubblesFloatBuf.put(base + 2, bRight)
             bubblesFloatBuf.put(base + 3, bBottom)
             bubbleIdsIntBuf.put(count, msgObj?.getId() ?: (count + 1))

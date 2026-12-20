@@ -65,12 +65,14 @@ public class ToolbarContentClipTest {
         }
     }
     static class View {
+        static final int VISIBLE = 0;
         float y;
-        int height = 1000, extraHeight;
+        int height = 1000, extraHeight, visibility = VISIBLE;
         float inkTop, inkBottom = 1000;
         float getY() { return y; }
         int getHeight() { return height; }
         int getExtraHeight() { return extraHeight; }
+        int getVisibility() { return visibility; }
         void draw(Canvas canvas) { canvas.mark(inkTop, inkBottom); }
     }
     static class RecyclerView {

@@ -411,21 +411,25 @@ class RustBannerHeaderRenderer {
                 bh = maxOf(1, vid.intrinsicHeight)
             } else {
                 if (hasCustomGif) {
-                    val movie = bannerMovie!!
-                    val movieBmp = bannerMovieBmp!!
+                    val movie = bannerMovie
+                    val movieBmp = bannerMovieBmp
                     val movieCanvas = bannerMovieCanvas
-                    if (movieCanvas != null) {
-                        val dur = movie.duration().let { if (it <= 0) 1000 else it }
-                        val nowMs = SystemClock.uptimeMillis()
-                        if (bannerMovieStartMs == 0L) bannerMovieStartMs = nowMs
-                        movie.setTime(((nowMs - bannerMovieStartMs) % dur).toInt())
-                        movieCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        movieCanvas.save()
-                        movieCanvas.scale(movieBmp.width / maxOf(1, movie.width()).toFloat(), movieBmp.height / maxOf(1, movie.height()).toFloat())
-                        movie.draw(movieCanvas, 0f, 0f)
-                        movieCanvas.restore()
-                        drawBmp = movieBmp
-                        if (needsAnimationFrame) hostView?.postInvalidateDelayed(33L)
+                    if (movie != null && movieBmp != null && !movieBmp.isRecycled && movieCanvas != null) {
+                        try {
+                            val dur = movie.duration().let { if (it <= 0) 1000 else it }
+                            val nowMs = SystemClock.uptimeMillis()
+                            if (bannerMovieStartMs == 0L) bannerMovieStartMs = nowMs
+                            movie.setTime(((nowMs - bannerMovieStartMs) % dur).toInt())
+                            movieCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                            movieCanvas.save()
+                            movieCanvas.scale(movieBmp.width / maxOf(1, movie.width()).toFloat(), movieBmp.height / maxOf(1, movie.height()).toFloat())
+                            movie.draw(movieCanvas, 0f, 0f)
+                            movieCanvas.restore()
+                            drawBmp = movieBmp
+                            if (needsAnimationFrame) hostView?.postInvalidateDelayed(33L)
+                        } catch (_: Throwable) {
+                            releaseMovie()
+                        }
                     }
                 }
                 bw = maxOf(1, drawBmp?.width ?: 1)
@@ -445,11 +449,17 @@ class RustBannerHeaderRenderer {
                 bannerPaint.shader = null
             }
             if (hasCustomVideo) {
-                val vid = bannerVideoDrawable!!
-                vid.setBounds(Math.round(bannerRect.left), Math.round(bannerRect.top), Math.round(bannerRect.right), Math.round(bannerRect.bottom))
-                vid.alpha = (0xFF * layerAlpha).toInt()
-                vid.draw(canvas)
-                vid.alpha = 0xFF
+                val vid = bannerVideoDrawable
+                if (vid != null) {
+                    try {
+                        vid.setBounds(Math.round(bannerRect.left), Math.round(bannerRect.top), Math.round(bannerRect.right), Math.round(bannerRect.bottom))
+                        vid.alpha = (0xFF * layerAlpha).toInt()
+                        vid.draw(canvas)
+                        vid.alpha = 0xFF
+                    } catch (_: Throwable) {
+                        releaseVideo()
+                    }
+                }
             } else if (drawBmp != null && !drawBmp.isRecycled) {
                 bannerPaint.shader = null
                 bannerPaint.isFilterBitmap = true

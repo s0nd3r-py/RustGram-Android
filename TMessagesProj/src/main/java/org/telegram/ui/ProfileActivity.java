@@ -1961,21 +1961,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     bitmap = rustBannerMovieBmp;
                                     if (!capturing && rustBannerActive && expanded > 0.05f) postInvalidateDelayed(33);
                                 }
-                                final int bw = hasVideo ? rustBannerVideoDrawable.getIntrinsicWidth() : bitmap.getWidth();
-                                final int bh = hasVideo ? rustBannerVideoDrawable.getIntrinsicHeight() : bitmap.getHeight();
-                                me.s0nd3r.rustgram.presence.RustPresenceSync.computeBannerDrawRect(
-                                        w, bannerH, bw, bh, rustBannerScale, rustBannerOffsetX, rustBannerOffsetY,
-                                        -(extraHeight + searchTransitionOffset) * 0.014f, rustBannerRect);
-                                if (hasVideo) {
-                                    rustBannerVideoDrawable.setBounds(Math.round(rustBannerRect.left), Math.round(rustBannerRect.top),
-                                            Math.round(rustBannerRect.right), Math.round(rustBannerRect.bottom));
-                                    rustBannerVideoDrawable.setAlpha(255);
-                                    rustBannerVideoDrawable.draw(canvas);
-                                    rustBannerVideoDrawable.setAlpha(255);
-                                } else {
-                                    rustBannerPaint.setFilterBitmap(true);
-                                    rustBannerPaint.setDither(true);
-                                    canvas.drawBitmap(bitmap, null, rustBannerRect, rustBannerPaint);
+                                final int bw = hasVideo ? rustBannerVideoDrawable.getIntrinsicWidth() : (bitmap != null && !bitmap.isRecycled() ? bitmap.getWidth() : 0);
+                                final int bh = hasVideo ? rustBannerVideoDrawable.getIntrinsicHeight() : (bitmap != null && !bitmap.isRecycled() ? bitmap.getHeight() : 0);
+                                if (bw > 0 && bh > 0) {
+                                    me.s0nd3r.rustgram.presence.RustPresenceSync.computeBannerDrawRect(
+                                            w, bannerH, bw, bh, rustBannerScale, rustBannerOffsetX, rustBannerOffsetY,
+                                            -(extraHeight + searchTransitionOffset) * 0.014f, rustBannerRect);
+                                    if (hasVideo) {
+                                        try {
+                                            rustBannerVideoDrawable.setBounds(Math.round(rustBannerRect.left), Math.round(rustBannerRect.top),
+                                                    Math.round(rustBannerRect.right), Math.round(rustBannerRect.bottom));
+                                            rustBannerVideoDrawable.setAlpha(255);
+                                            rustBannerVideoDrawable.draw(canvas);
+                                            rustBannerVideoDrawable.setAlpha(255);
+                                        } catch (Throwable ignored) {
+                                        }
+                                    } else if (bitmap != null && !bitmap.isRecycled()) {
+                                        rustBannerPaint.setFilterBitmap(true);
+                                        rustBannerPaint.setDither(true);
+                                        canvas.drawBitmap(bitmap, null, rustBannerRect, rustBannerPaint);
+                                    }
                                 }
                                 // A neutral scrim keeps white names legible over bright photos.
                                 rustScrimPaint.setShader(null);
