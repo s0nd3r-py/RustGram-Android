@@ -7002,7 +7002,7 @@ public class AndroidUtilities {
     }
 
     public static void drawNavigationBarProtection(Canvas canvas, View view, int color, int navigationBarHeight, float alpha) {
-        navbarProtactionPaint.setColor(Theme.multAlpha(color, alpha * AndroidUtilities.getNavigationBarThirdButtonsFactor(0, 0.94f, navigationBarHeight)));
+        navbarProtactionPaint.setColor(Theme.multAlpha(color, alpha * AndroidUtilities.getNavigationBarThirdButtonsFactor(0, 1.0f, navigationBarHeight)));
         // bug? : view.getY() is unnecessary
         canvas.drawRect(
                 0, view.getY() + view.getMeasuredHeight() - navigationBarHeight,

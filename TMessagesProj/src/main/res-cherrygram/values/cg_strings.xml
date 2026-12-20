@@ -1042,4 +1042,18 @@
     <string name="RG_SendFocus">Halo</string>
     <string name="RG_SendSpotlight">Chevron</string>
     <string name="RG_SendSoftPulse">Soft pulse</string>
+    <string name="RG_Categories">Categories</string>
+    <string name="RG_Links">Links</string>
+    <string name="RG_SourceCode">Source Code</string>
+    <string name="RG_ImportEmoji">Import Emoji</string>
+    <string name="RG_ImportFont">Import Font</string>
+    <string name="RG_VideoWallpaper">Video Wallpaper</string>
+    <string name="RG_WallpaperFraming">Wallpaper Framing</string>
+    <string name="RG_InterfaceTweaks">Interface</string>
+    <string name="RG_ThemeAndColors">Themes &amp; Colors</string>
+    <string name="RG_QuietNotification">Quiet Notification</string>
+    <string name="RG_QuietNotification_Desc">Persistent silent status indicator</string>
+    <string name="RG_RustOptimizations">Performance &amp; Cache</string>
+    <string name="RG_StateOn">On</string>
+    <string name="RG_StateOff">Off</string>
 </resources>

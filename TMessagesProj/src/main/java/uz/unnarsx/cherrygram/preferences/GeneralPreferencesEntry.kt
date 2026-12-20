@@ -80,8 +80,10 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private val controlCenterRow = 30
     private val privacyRow = 31
     private val rustEngineRow = 32
+    private val rustSectionRow = 33
 
     private var expandedArchiveStoriesSection = false
+    private var expandedRustSection = false
 
     override fun getTitle(): CharSequence {
         FirebaseAnalyticsHelper.trackEventWithEmptyBundle("general_preferences_screen")
@@ -93,11 +95,11 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        items.add(UItem.asButton(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title))
+        items.add(UItem.asButton(controlCenterRow, R.drawable.msg_settings, getString(R.string.RG_ControlCenter_Title))
             .slug("rg_control_center"))
-        items.add(UItem.asButton(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity))
+        items.add(UItem.asButton(privacyRow, R.drawable.msg_secret, getString(R.string.SettingsPrivacySecurity))
             .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy))
-        items.add(UItem.asButton(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title)))
+        items.add(UItem.asButton(rustEngineRow, R.drawable.msg_data, getString(R.string.RG_Engine_Title)))
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.LiteMode)))
@@ -142,8 +144,8 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 greetingNotificationRow,
-                "Уведомление-приветствие RustGram",
-                "Постоянное тихое уведомление «🙂» в шторке"
+                getString(R.string.RG_QuietNotification),
+                getString(R.string.RG_QuietNotification_Desc)
             )
                 .setChecked(me.s0nd3r.rustgram.features.GreetingNotification.isEnabled(ApplicationLoader.applicationContext))
                 .slug("greetingNotification")
@@ -224,17 +226,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
         items.add(UItem.asShadow(getString(R.string.CP_ArchiveStories_Desc)))
 
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)))
-        items.add(
-            SettingsHelper.asSwitchCG(useSystemEmojiRow, getString(R.string.AP_SystemEmoji))
-                .setChecked(CherrygramCoreConfig.systemEmoji)
-                .slug("systemEmoji")
-        )
-        items.add(
-            SettingsHelper.asSwitchCG(useSystemFontsRow, getString(R.string.AP_SystemFonts))
-                .setChecked(CherrygramCoreConfig.systemFonts)
-                .slug("systemFonts")
-        )
+        items.add(UItem.asHeader(getString(R.string.AP_Header_General)))
         items.add(
             UItem.asButton(tabledModeRow, getString(R.string.AP_Tablet_Mode), getTabletModeValue())
                 .slug("tabletMode")
@@ -285,51 +277,67 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         )
         items.add(UItem.asShadow(null))
 
-        items.add(UItem.asHeader(getString(R.string.RG_RustCategory)))
         items.add(
-            SettingsHelper.asSwitchCG(
-                rustPerfBoostRow,
-                getString(R.string.RG_RustPerfBoost),
-                getString(R.string.RG_RustPerfBoost_Desc)
+            SettingsHelper.asExpandableSwitch(
+                rustSectionRow,
+                R.drawable.msg_data,
+                getString(R.string.RG_RustOptimizations),
+                " "
             )
-                .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
-                .slug("rustPerfBoost")
+                .setCollapsed(!expandedRustSection)
+                .setClickCallback {
+                    expandedRustSection = !expandedRustSection
+                    updateRows(true)
+                }
+                .hideCheckbox(true)
+                .slug("rustOptimizations")
         )
-        items.add(
-            SettingsHelper.asSwitchCG(
-                scrollThrottleBgRow,
-                getString(R.string.RG_ScrollThrottleBg),
-                getString(R.string.RG_ScrollThrottleBg_Desc)
+        if (expandedRustSection) {
+            items.add(
+                SettingsHelper.asSwitchCG(
+                    rustPerfBoostRow,
+                    getString(R.string.RG_RustPerfBoost),
+                    getString(R.string.RG_RustPerfBoost_Desc)
+                )
+                    .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
+                    .slug("rustPerfBoost")
             )
-                .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
-                .slug("scrollThrottleBg")
-        )
-        items.add(
-            SettingsHelper.asSwitchCG(
-                ftsIndexingRow,
-                getString(R.string.RG_FtsIndexing),
-                getString(R.string.RG_FtsIndexing_Desc)
+            items.add(
+                SettingsHelper.asSwitchCG(
+                    scrollThrottleBgRow,
+                    getString(R.string.RG_ScrollThrottleBg),
+                    getString(R.string.RG_ScrollThrottleBg_Desc)
+                )
+                    .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
+                    .slug("scrollThrottleBg")
             )
-                .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
-                .slug("ftsIndexing")
-        )
-        items.add(
-            SettingsHelper.asSwitchCG(
-                rustCryptoAccelRow,
-                getString(R.string.RG_RustCryptoAccel),
-                getString(R.string.RG_RustCryptoAccel_Desc)
+            items.add(
+                SettingsHelper.asSwitchCG(
+                    ftsIndexingRow,
+                    getString(R.string.RG_FtsIndexing),
+                    getString(R.string.RG_FtsIndexing_Desc)
+                )
+                    .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
+                    .slug("ftsIndexing")
             )
-                .setChecked(CherrygramCoreConfig.rustCryptoAccel)
-                .slug("rustCryptoAccel")
-        )
-        items.add(
-            UItem.asButton(
-                rustFlushCacheRow,
-                R.drawable.msg2_data,
-                getString(R.string.RG_RustFlushCache),
-                getRustStatsSummary()
-            ).slug("rustFlushCache")
-        )
+            items.add(
+                SettingsHelper.asSwitchCG(
+                    rustCryptoAccelRow,
+                    getString(R.string.RG_RustCryptoAccel),
+                    getString(R.string.RG_RustCryptoAccel_Desc)
+                )
+                    .setChecked(CherrygramCoreConfig.rustCryptoAccel)
+                    .slug("rustCryptoAccel")
+            )
+            items.add(
+                UItem.asButton(
+                    rustFlushCacheRow,
+                    R.drawable.msg2_data,
+                    getString(R.string.RG_RustFlushCache),
+                    getRustStatsSummary()
+                ).slug("rustFlushCache")
+            )
+        }
         items.add(UItem.asShadow(null))
     }
 
@@ -338,6 +346,11 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             controlCenterRow -> CherrygramPreferencesNavigator.createControlCenter(this)
             privacyRow -> CherrygramPreferencesNavigator.createPrivacy(this)
             rustEngineRow -> CherrygramPreferencesNavigator.createRustEngine(this)
+            rustSectionRow -> {
+                expandedRustSection = !expandedRustSection
+                item.collapsed = !expandedRustSection
+                updateRows(true)
+            }
             animationsRow -> {
                 val configStringKeys = ArrayList<CharSequence>().apply {
                     add(getString(R.string.AppName))

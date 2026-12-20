@@ -152,14 +152,17 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
+        items.add(UItem.asButton(cameraRow, R.drawable.msg_camera, getString(R.string.CP_Category_Camera))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
+        );
+        items.add(UItem.asButton(messagesPreferencesRow, R.drawable.msg_discussion, getString(R.string.MessagesSettings))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
+        );
         items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
                 .slug("chatMenuShortcuts")
         );
         items.add(UItem.asButton(chatColorSchemeRow, R.drawable.msg_colors, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
                 .slug("chatColorScheme")
-        );
-        items.add(UItem.asButton(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera))
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
         );
         items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("chatUiStyle")
@@ -210,18 +213,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("recentsCounter")
             );
         }
-        items.add(UItem.asShadow(null));
-
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        messagesPreferencesRow, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
-                        R.drawable.settings_messages_filled_solar,
-                        getString(R.string.MessagesSettings),
-                        getString(R.string.CGP_Messages_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
-        );
         items.add(UItem.asShadow(null));
 
         items.add(SettingsHelper.asSwitchCG(customChatRow, getString(R.string.EP_CustomChat), getString(R.string.EP_CustomChat_Desc))

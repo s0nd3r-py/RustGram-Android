@@ -1032,4 +1032,18 @@
     <string name="RG_SendFocus">Ореол</string>
     <string name="RG_SendSpotlight">Шеврон</string>
     <string name="RG_SendSoftPulse">Мягкий пульс</string>
+    <string name="RG_Categories">Категории</string>
+    <string name="RG_Links">Ссылки</string>
+    <string name="RG_SourceCode">Исходный код</string>
+    <string name="RG_ImportEmoji">Импорт эмодзи</string>
+    <string name="RG_ImportFont">Импорт шрифта</string>
+    <string name="RG_VideoWallpaper">Видеообои</string>
+    <string name="RG_WallpaperFraming">Кадрирование обоев</string>
+    <string name="RG_InterfaceTweaks">Интерфейс</string>
+    <string name="RG_ThemeAndColors">Темы и цвета</string>
+    <string name="RG_QuietNotification">Тихое уведомление</string>
+    <string name="RG_QuietNotification_Desc">Постоянное тихое уведомление «🙂» в шторке</string>
+    <string name="RG_RustOptimizations">Производительность и кэш</string>
+    <string name="RG_StateOn">Вкл</string>
+    <string name="RG_StateOff">Выкл</string>
 </resources>

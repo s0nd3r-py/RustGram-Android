@@ -49,6 +49,7 @@ import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
@@ -93,7 +94,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int bannerActivityRow = 30;
     private final int chatEffectsRow = 31;
     private final int visualTweaksSectionRow = 32;
+    private final int useSystemEmojiRow = 33;
+    private final int useSystemFontsRow = 34;
+    private final int clawdSectionRow = 35;
     private boolean expandedVisualTweaks = false;
+    private boolean expandedClawdSection = false;
     private static final int REQ_IMPORT_EMOJI = 7821;
     private static final int REQ_IMPORT_FONT = 7822;
     private static final int REQ_IMPORT_WALLPAPER = 7823;
@@ -129,7 +134,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
         // 1. Theme & Icons
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
-        items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
+        items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.RG_ThemeAndColors))
                 .slug("appearance")
         );
         LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
@@ -151,7 +156,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("iconBasedSplash")
             );
         }
-        items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
+        items.add(UItem.asButton(iconPackRow, R.drawable.msg_colors, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
         items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
@@ -160,33 +165,55 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects)));
         items.add(UItem.asShadow(null));
 
-        // 2. Fonts, Emoji & Wallpaper
+        // 2. Navigation & Layout (clean monochrome rows, no giant gradient cards)
+        items.add(UItem.asButton(foldersRow, R.drawable.msg_folders, getString(R.string.CP_Filters_Header))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Folders)
+        );
+        items.add(UItem.asButton(bottomTabsRow, R.drawable.msg_list, getString(R.string.CP_MainTabs_Header))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Tabs)
+        );
+        items.add(UItem.asButton(messagesAndProfilesRow, R.drawable.msg_discussion, getString(R.string.CP_ProfileReplyBackground))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages_And_Profiles)
+        );
+        items.add(UItem.asShadow(null));
+
+        // 3. Fonts, Emoji & Wallpaper
+        items.add(SettingsHelper.asSwitchCG(useSystemFontsRow, getString(R.string.AP_SystemFonts))
+                .setChecked(CherrygramCoreConfig.INSTANCE.getSystemFonts())
+                .slug("systemFonts")
+        );
+        items.add(SettingsHelper.asSwitchCG(useSystemEmojiRow, getString(R.string.AP_SystemEmoji))
+                .setChecked(CherrygramCoreConfig.INSTANCE.getSystemEmoji())
+                .slug("systemEmoji")
+        );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
-        items.add(UItem.asButton(importEmojiRow, "Import Emoji", ".ttf")
+        items.add(UItem.asButton(importEmojiRow, getString(R.string.RG_ImportEmoji), ".ttf")
                 .slug("importEmoji")
         );
-        items.add(UItem.asButton(importFontRow, "Import Font", RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+        items.add(UItem.asButton(importFontRow, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
                 .slug("importFont")
         );
-        items.add(UItem.asButton(animatedWallpaperRow, "Video Wallpaper",
-                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled() ? "On" : "Off")
+        items.add(UItem.asButton(animatedWallpaperRow, getString(R.string.RG_VideoWallpaper),
+                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()
+                                ? getString(R.string.RG_StateOn)
+                                : getString(R.string.RG_StateOff))
                 .slug("animatedWallpaper")
         );
         if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
-            items.add(UItem.asButton(editAnimatedWallpaperRow, "Wallpaper Framing")
+            items.add(UItem.asButton(editAnimatedWallpaperRow, getString(R.string.RG_WallpaperFraming))
                     .slug("editAnimatedWallpaper")
             );
         }
         items.add(UItem.asShadow(null));
 
-        // 3. Interface & Header (collapsible accordion keeps screen short & clean)
+        // 4. Interface & Header (collapsible accordion keeps screen short & clean)
         items.add(
                 SettingsHelper.asExpandableSwitch(
                         visualTweaksSectionRow,
-                        R.drawable.msg_photo_settings_solar,
-                        getString(R.string.AP_Header),
+                        R.drawable.msg_settings,
+                        getString(R.string.RG_InterfaceTweaks),
                         " "
                 )
                 .setCollapsed(!expandedVisualTweaks)
@@ -239,7 +266,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        // 4. Bubble Radius
+        // 5. Bubble Radius
         items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
         items.add(UItem.asIntSlideView(
                 1,
@@ -254,32 +281,48 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         ).slug("bubbleRadius"));
         items.add(UItem.asShadow(null));
 
-        // 5. Clawd Pet
-        items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
-        if (clawdPreviewView == null && getContext() != null) {
-            clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
-            clawdPreviewView.setHostActive(previewHostResumed);
+        // 6. Clawd Pet (collapsible accordion to keep Appearance concise)
+        items.add(
+                SettingsHelper.asExpandableSwitch(
+                        clawdSectionRow,
+                        R.drawable.msg_openprofile,
+                        getString(R.string.RG_ClawdPet_Header),
+                        getClawdModeValueText()
+                )
+                .setCollapsed(!expandedClawdSection)
+                .setClickCallback(v -> {
+                    expandedClawdSection = !expandedClawdSection;
+                    updateRows(true);
+                })
+                .hideCheckbox(true)
+                .slug("clawdPetSection")
+        );
+        if (expandedClawdSection) {
+            if (clawdPreviewView == null && getContext() != null) {
+                clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
+                clawdPreviewView.setHostActive(previewHostResumed);
+            }
+            if (clawdPreviewView != null) {
+                clawdPreviewView.updateState();
+                items.add(UItem.asCustom(clawdPreviewView, 168));
+            }
+            items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
+                    .slug("clawdPetMode")
+            );
+            items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
+                    .slug("clawdPetSize")
+            );
+            items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
+                    .slug("clawdPetColor")
+            );
+            items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
+                    .slug("clawdCompanionMode")
+            );
+            items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
+                    .slug("clawdRealtimeSync")
+            );
         }
-        if (clawdPreviewView != null) {
-            clawdPreviewView.updateState();
-            items.add(UItem.asCustom(clawdPreviewView, 168));
-        }
-        items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
-                .slug("clawdPetMode")
-        );
-        items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
-                .slug("clawdPetSize")
-        );
-        items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
-                .slug("clawdPetColor")
-        );
-        items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
-                .slug("clawdCompanionMode")
-        );
-        items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
-                .slug("clawdRealtimeSync")
-        );
         items.add(UItem.asShadow(null));
 
         items.add(
@@ -315,44 +358,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         } else {
             items.add(UItem.asShadow(null));
         }
-
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        foldersRow,
-                        IconBackgroundColors.BLUE_ALT.top, IconBackgroundColors.BLUE_ALT.bottom,
-                        R.drawable.settings_folders_filled_solar,
-                        getString(R.string.CP_Filters_Header),
-                        getString(R.string.CGP_Folders_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Folders)
-        );
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        bottomTabsRow,
-                        IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom,
-                        R.drawable.settings_reorder_filled_solar,
-                        getString(R.string.CP_MainTabs_Header),
-                        getString(R.string.CGP_BottomTabs_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Tabs)
-        );
-        Pair<Integer, Integer> colors = TelegramSettingsHelper.Helper.INSTANCE.getProfileButtonColor(getUserConfig().getCurrentUser(), true);
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        messagesAndProfilesRow,
-                        Theme.isCurrentThemeDay() ? colors.getSecond() : colors.getFirst(),
-                        Theme.isCurrentThemeDay() ? colors.getFirst() : colors.getSecond(),
-                        R.drawable.settings_customize_filled_solar,
-                        getString(R.string.CP_ProfileReplyBackground),
-                        getString(R.string.CGP_MessagesProfiles_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages_And_Profiles)
-        );
-        items.add(UItem.asShadow(null));
     }
 
     @Override
@@ -367,6 +372,22 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             expandedVisualTweaks = !expandedVisualTweaks;
             item.collapsed = !expandedVisualTweaks;
             updateRows(true);
+            return;
+        } else if (item.id == clawdSectionRow) {
+            expandedClawdSection = !expandedClawdSection;
+            item.collapsed = !expandedClawdSection;
+            updateRows(true);
+            return;
+        } else if (item.id == useSystemEmojiRow) {
+            boolean next = !CherrygramCoreConfig.INSTANCE.getSystemEmoji();
+            CherrygramCoreConfig.INSTANCE.setSystemEmoji(next);
+            SettingsHelper.updateCheckState(view, next);
+            return;
+        } else if (item.id == useSystemFontsRow) {
+            boolean next = !CherrygramCoreConfig.INSTANCE.getSystemFonts();
+            CherrygramCoreConfig.INSTANCE.setSystemFonts(next);
+            SettingsHelper.updateCheckState(view, next);
+            showRestartBulletin();
             return;
         }
         if (item.id == glareEffectsSectionRow) {
