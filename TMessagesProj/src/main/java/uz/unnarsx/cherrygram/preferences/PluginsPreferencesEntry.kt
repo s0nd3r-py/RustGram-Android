@@ -16,6 +16,7 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.core.RustPluginController
 import me.s0nd3r.rustgram.core.RustPluginInfo
+import me.s0nd3r.rustgram.core.RustPluginInstallSheet
 import me.s0nd3r.rustgram.features.TgWsProxyEngine
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.AndroidUtilities.dp
@@ -59,46 +60,64 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         updateRows(false)
     }
 
+    private fun isNativeRustPlugin(p: RustPluginInfo): Boolean {
+        return p.id == TgWsProxyEngine.PLUGIN_ID || p.id.startsWith("rustgram.") || p.id.startsWith("rustgram_")
+    }
+
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         items.add(UItem.asHeader(getString(R.string.RG_Plugins_Actions)))
         items.add(UItem.asButton(importPluginFileRow, R.drawable.msg_addfolder, getString(R.string.RG_Plugins_ImportFile)))
         items.add(UItem.asButton(pastePluginSourceRow, R.drawable.msg_edit, getString(R.string.RG_Plugins_PasteCode)))
         val runtimeHint = if (RustPluginController.isPythonRuntimeAvailable()) {
-            "Рантайм: CPython 3.11 активен (поддержка реального Python-кода, хуков и настроек)."
+            "CPython 3.11 активен — полная поддержка Python-скриптов, AppEvent и JVM-моста."
         } else {
-            "Рантайм: быстрый Rust-движок. Для запуска произвольного Python-кода установите Python-модуль в Bot Studio."
+            "Для выполнения Python-скриптов установите Python 3.11 модуль в Bot Studio. Нативные Rust-плагины работают сразу."
         }
         items.add(UItem.asShadow(runtimeHint))
 
-        items.add(UItem.asHeader("${getString(R.string.RG_Plugins_Installed)} (${plugins.size})"))
-        if (plugins.isEmpty()) {
-            items.add(UItem.asShadow(getString(R.string.RG_Plugins_Empty)))
-            return
-        }
-        for (i in plugins.indices) {
-            val p = plugins[i]
-            val status = pluginStatusLabel(p)
-            val subtitle = buildString {
-                if (p.description.isNotBlank()) {
-                    append(p.description.trim())
-                    append('\n')
-                }
-                append("v${p.version} · ${p.author}")
-                if (status.isNotEmpty()) {
-                    append(" · ")
-                    append(status)
-                }
+        val rustPlugins = plugins.mapIndexedNotNull { idx, p -> if (isNativeRustPlugin(p)) idx to p else null }
+        val pythonPlugins = plugins.mapIndexedNotNull { idx, p -> if (!isNativeRustPlugin(p)) idx to p else null }
+
+        items.add(UItem.asHeader("RustGram · Нативные (Rust / CPython + PyO3) (${rustPlugins.size})"))
+        if (rustPlugins.isEmpty()) {
+            items.add(UItem.asShadow("Нативные плагины не установлены."))
+        } else {
+            for ((idx, p) in rustPlugins) {
+                items.add(buildPluginItem(idx, p))
             }
-            items.add(
-                SettingsHelper.asTextDetail(
-                    100 + i,
-                    if (p.id == TgWsProxyEngine.PLUGIN_ID) R.drawable.shield_network_solar else R.drawable.msg_settings,
-                    p.name,
-                    subtitle
-                )
-            )
+            items.add(UItem.asShadow("Встроенные и нативные модули RustGram с изоляцией ошибок."))
         }
-        items.add(UItem.asShadow("Нажмите на плагин, чтобы включить/выключить его или открыть настройки."))
+
+        items.add(UItem.asHeader("Python-плагины · Совместимость (.plugin) (${pythonPlugins.size})"))
+        if (pythonPlugins.isEmpty()) {
+            items.add(UItem.asShadow("Нажмите на файл .plugin или .py в чате либо импортируйте выше."))
+        } else {
+            for ((idx, p) in pythonPlugins) {
+                items.add(buildPluginItem(idx, p))
+            }
+            items.add(UItem.asShadow("Нажмите на плагин, чтобы посмотреть автора, описание, включить/выключить или открыть настройки."))
+        }
+    }
+
+    private fun buildPluginItem(index: Int, p: RustPluginInfo): UItem {
+        val status = pluginStatusLabel(p)
+        val subtitle = buildString {
+            if (p.description.isNotBlank()) {
+                append(p.description.trim())
+                append('\n')
+            }
+            append("v${p.version} · ${p.author}")
+            if (status.isNotEmpty()) {
+                append(" · ")
+                append(status)
+            }
+        }
+        val icon = when {
+            p.id == TgWsProxyEngine.PLUGIN_ID -> R.drawable.shield_network_solar
+            isNativeRustPlugin(p) -> R.drawable.settings_filled_solar
+            else -> R.drawable.msg_settings
+        }
+        return SettingsHelper.asTextDetail(100 + index, icon, p.name, subtitle)
     }
 
     private fun pluginStatusLabel(p: RustPluginInfo): String {
@@ -138,19 +157,16 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
     private fun installFromUri(uri: Uri) {
         val ctx = context ?: return
         try {
-            val text = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            if (text.isNullOrBlank()) {
+            val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null || bytes.isEmpty()) {
                 BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Plugins_InstallError)).show()
                 return
             }
-            val name = uri.lastPathSegment ?: "imported.plugin"
-            val installed = RustPluginController.installFromSource(name, text)
-            if (installed != null) {
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "imported.plugin"
+            val preview = RustPluginInstallSheet.parsePreview(name, bytes)
+            RustPluginInstallSheet.showPreview(this, preview, null) {
                 plugins = RustPluginController.listAll()
                 updateRows(true)
-                BulletinFactory.of(this).createSuccessBulletin("${installed.name} v${installed.version}").show()
-            } else {
-                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Plugins_InstallError)).show()
             }
         } catch (_: Throwable) {
             BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Plugins_InstallError)).show()

@@ -58,10 +58,44 @@ class _MethodReplacement(_MethodHook):
         pass
 
 
+class AppEvent:
+    START = "START"
+    STOP = "STOP"
+    PAUSE = "PAUSE"
+    RESUME = "RESUME"
+
+
+class MenuItemType:
+    MESSAGE_CONTEXT_MENU = "MESSAGE_CONTEXT_MENU"
+    DRAWER_MENU = "DRAWER_MENU"
+    CHAT_ACTION_MENU = "CHAT_ACTION_MENU"
+    PROFILE_ACTION_MENU = "PROFILE_ACTION_MENU"
+
+
+class MenuItemData:
+    def __init__(self, menu_type="", text="", on_click=None, icon="", subtext="", priority=0, condition=None):
+        self.menu_type = menu_type
+        self.text = text
+        self.on_click = on_click
+        self.icon = icon
+        self.subtext = subtext
+        self.priority = priority
+        self.condition = condition
+
+
+def _jclass_safe(name):
+    try:
+        from java import jclass
+        return jclass(name)
+    except Exception:
+        return None
+
+
 class _BasePlugin:
     def __init__(self):
         self._settings_store = {}
         self._hooks = []
+        self._menu_items = []
 
     def get_setting(self, key, default=None):
         return self._settings_store.get(key, default)
@@ -73,6 +107,9 @@ class _BasePlugin:
         pass
 
     def on_plugin_unload(self):
+        pass
+
+    def on_app_event(self, event_type):
         pass
 
     def create_settings(self):
@@ -89,6 +126,9 @@ class _BasePlugin:
 
     def add_hook(self, name, match_substring=False, priority=0):
         self._hooks.append((name, match_substring, priority))
+
+    def add_menu_item(self, item):
+        self._menu_items.append(item)
 
     def hook_method(self, *args, **kwargs):
         return None
@@ -118,6 +158,9 @@ def _install_shims():
         "HookResult": HookResult,
         "HookStrategy": HookStrategy,
         "Strategy": HookStrategy,
+        "AppEvent": AppEvent,
+        "MenuItemData": MenuItemData,
+        "MenuItemType": MenuItemType,
         "MethodHook": _MethodHook,
         "MethodReplacement": _MethodReplacement,
         "XposedHook": _MethodHook,
@@ -149,18 +192,113 @@ def _install_shims():
         "run_on_queue": lambda fn, *a, **kw: threading.Thread(target=fn, args=a, kwargs=kw, daemon=True).start(),
     })
 
+    def _get_account():
+        uc = _jclass_safe("org.telegram.messenger.UserConfig")
+        if uc is not None:
+            try:
+                return int(uc.selectedAccount)
+            except Exception:
+                pass
+        return 0
+
+    def _get_account_instance(account=None):
+        cls = _jclass_safe("org.telegram.messenger.AccountInstance")
+        if cls is None:
+            return None
+        try:
+            return cls.getInstance(_get_account() if account is None else int(account))
+        except Exception:
+            return None
+
+    def _get_connections_manager(account=None):
+        ai = _get_account_instance(account)
+        if ai is not None:
+            try:
+                return ai.getConnectionsManager()
+            except Exception:
+                pass
+        cls = _jclass_safe("org.telegram.tgnet.ConnectionsManager")
+        return cls.getInstance(_get_account() if account is None else int(account)) if cls else None
+
+    def _get_messages_controller(account=None):
+        ai = _get_account_instance(account)
+        if ai is not None:
+            try:
+                return ai.getMessagesController()
+            except Exception:
+                pass
+        return None
+
+    def _get_user_config(account=None):
+        ai = _get_account_instance(account)
+        if ai is not None:
+            try:
+                return ai.getUserConfig()
+            except Exception:
+                pass
+        return None
+
+    def _get_notification_center(account=None):
+        cls = _jclass_safe("org.telegram.messenger.NotificationCenter")
+        return cls.getInstance(_get_account() if account is None else int(account)) if cls else None
+
+    def _find_class(name):
+        cls = _jclass_safe("java.lang.Class")
+        if cls is None:
+            return None
+        try:
+            return cls.forName(name)
+        except Exception:
+            return None
+
+    def _get_private_field(obj, field_name):
+        if obj is None:
+            return None
+        try:
+            cls = obj.getClass()
+            while cls is not None:
+                try:
+                    f = cls.getDeclaredField(field_name)
+                    f.setAccessible(True)
+                    return f.get(obj)
+                except Exception:
+                    cls = cls.getSuperclass()
+        except Exception:
+            pass
+        return None
+
+    def _set_private_field(obj, field_name, value):
+        if obj is None:
+            return False
+        try:
+            cls = obj.getClass()
+            while cls is not None:
+                try:
+                    f = cls.getDeclaredField(field_name)
+                    f.setAccessible(True)
+                    f.set(obj, value)
+                    return True
+                except Exception:
+                    cls = cls.getSuperclass()
+        except Exception:
+            pass
+        return False
+
     client_utils_mod = _make_module("client_utils", {
         "run_on_queue": android_utils_mod.run_on_queue,
+        "get_account_instance": _get_account_instance,
+        "get_connections_manager": _get_connections_manager,
+        "get_messages_controller": _get_messages_controller,
+        "get_user_config": _get_user_config,
+        "get_notification_center": _get_notification_center,
         "get_last_fragment": lambda: None,
-        "get_messages_controller": lambda: None,
-        "get_user_config": lambda: None,
         "send_message": lambda *a, **kw: None,
     })
 
     hook_utils_mod = _make_module("hook_utils", {
-        "find_class": lambda *a, **kw: None,
-        "get_private_field": lambda *a, **kw: None,
-        "set_private_field": lambda *a, **kw: None,
+        "find_class": _find_class,
+        "get_private_field": _get_private_field,
+        "set_private_field": _set_private_field,
     })
 
     for mod_name, mod in (
