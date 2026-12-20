@@ -69,33 +69,33 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(UItem.asButton(importPluginFileRow, R.drawable.msg_addfolder, getString(R.string.RG_Plugins_ImportFile)))
         items.add(UItem.asButton(pastePluginSourceRow, R.drawable.msg_edit, getString(R.string.RG_Plugins_PasteCode)))
         val runtimeHint = if (RustPluginController.isPythonRuntimeAvailable()) {
-            "CPython 3.11 активен — полная поддержка Python-скриптов, AppEvent и JVM-моста."
+            null
         } else {
-            "Для выполнения Python-скриптов установите Python 3.11 модуль в Bot Studio. Нативные Rust-плагины работают сразу."
+            "Для Python-плагинов установите модуль в Bot Studio."
         }
         items.add(UItem.asShadow(runtimeHint))
 
         val rustPlugins = plugins.mapIndexedNotNull { idx, p -> if (isNativeRustPlugin(p)) idx to p else null }
         val pythonPlugins = plugins.mapIndexedNotNull { idx, p -> if (!isNativeRustPlugin(p)) idx to p else null }
 
-        items.add(UItem.asHeader("RustGram · Нативные (Rust / CPython + PyO3) (${rustPlugins.size})"))
+        items.add(UItem.asHeader("Встроенные (${rustPlugins.size})"))
         if (rustPlugins.isEmpty()) {
-            items.add(UItem.asShadow("Нативные плагины не установлены."))
+            items.add(UItem.asShadow("Нет встроенных плагинов."))
         } else {
             for ((idx, p) in rustPlugins) {
                 items.add(buildPluginItem(idx, p))
             }
-            items.add(UItem.asShadow("Встроенные и нативные модули RustGram с изоляцией ошибок."))
+            items.add(UItem.asShadow(null))
         }
 
-        items.add(UItem.asHeader("Python-плагины · Совместимость (.plugin) (${pythonPlugins.size})"))
+        items.add(UItem.asHeader("Плагины (.plugin) (${pythonPlugins.size})"))
         if (pythonPlugins.isEmpty()) {
-            items.add(UItem.asShadow("Нажмите на файл .plugin или .py в чате либо импортируйте выше."))
+            items.add(UItem.asShadow("Нажмите на файл .plugin или .py в чате либо добавьте выше."))
         } else {
             for ((idx, p) in pythonPlugins) {
                 items.add(buildPluginItem(idx, p))
             }
-            items.add(UItem.asShadow("Нажмите на плагин, чтобы посмотреть автора, описание, включить/выключить или открыть настройки."))
+            items.add(UItem.asShadow(null))
         }
     }
 

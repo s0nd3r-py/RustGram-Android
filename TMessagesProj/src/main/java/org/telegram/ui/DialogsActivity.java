@@ -905,9 +905,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private final android.graphics.RectF topBlurRectF = new android.graphics.RectF();
         private final float[] topBlurRadii = new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f};
         private float topBlurCornerRadius = 0f;
-        private final Paint topBlurCornerShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private android.graphics.RadialGradient topBlurCornerShadow;
-        private float topBlurShadowRadius;
         private final Paint topBlurCornerFadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private float topBlurFadeRadius;
         private final android.graphics.Path topBlurCornerRegions = new android.graphics.Path();
@@ -940,32 +937,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 canvas.translate(cx, y);
                 canvas.drawCircle(0, 0, radius, topBlurCornerFadePaint);
                 canvas.restore();
-                canvas.restore();
-            }
-            canvas.restore();
-        }
-
-        private void drawTopBlurCornerShadows(Canvas canvas) {
-            if (topBlurCornerRadius <= 0.5f) return;
-            final float radius = topBlurCornerRadius + dp(6);
-            if (topBlurCornerShadow == null || topBlurShadowRadius != radius) {
-                topBlurShadowRadius = radius;
-                topBlurCornerShadow = new android.graphics.RadialGradient(0, 0, radius,
-                        new int[]{0x24000000, 0x24000000, Color.TRANSPARENT},
-                        new float[]{0, topBlurCornerRadius / radius, 1}, android.graphics.Shader.TileMode.CLAMP);
-                topBlurCornerShadowPaint.setShader(topBlurCornerShadow);
-            }
-            canvas.save();
-            canvas.clipRect(topBlurRectF.left, topBlurRectF.bottom - topBlurCornerRadius,
-                    topBlurRectF.right, topBlurRectF.bottom + dp(6));
-            // The list is drawn in the exterior wedges. Shade it after children
-            // using the same arc as the header, rather than leaving sharp gaps.
-            canvas.clipPath(topBlurClipPath, android.graphics.Region.Op.DIFFERENCE);
-            for (int side = 0; side < 2; side++) {
-                canvas.save();
-                canvas.translate(side == 0 ? topBlurRectF.left + topBlurCornerRadius : topBlurRectF.right - topBlurCornerRadius,
-                        topBlurRectF.bottom - topBlurCornerRadius);
-                canvas.drawCircle(0, 0, radius, topBlurCornerShadowPaint);
                 canvas.restore();
             }
             canvas.restore();
@@ -1209,7 +1180,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             super.dispatchDraw(canvas);
             if (topBlurCornerRadius > 0.5f) {
                 drawTopBlurCornerBlur(canvas);
-                drawTopBlurCornerShadows(canvas);
                 canvas.save();
                 canvas.clipRect(topBlurCornerRadius, 0, Math.max(topBlurCornerRadius, getMeasuredWidth() - topBlurCornerRadius), getMeasuredHeight());
                 drawHeaderShadow(canvas, top + actionBarHeight);

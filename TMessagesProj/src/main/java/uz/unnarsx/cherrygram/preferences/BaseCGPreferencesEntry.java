@@ -88,24 +88,52 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         materialPreferenceBar = false;
         lastThemeGeneration = ThemeBind.generation();
         contentView = new FrameLayout(context) {
+            private int lastScrollOffset = Integer.MIN_VALUE;
+            private float lastToolbarBottom = Float.NaN;
+
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
                 final View header = getHeader();
                 if (child == listView && needActionBarPadding() && !InterfaceStyle.isModern()
-                        && header != null && header.getHeight() > 0) {
+                        && header != null && header.getVisibility() == View.VISIBLE && header.getHeight() > 0) {
                     // Clip only the sharp on-screen rows. Telegram captures the list directly,
                     // outside this parent, so the glass still receives the full overscan.
-                    final float toolbarBottom = header.getY() + header.getHeight()
-                            - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0);
-                    final int saveCount = canvas.save();
-                    try {
-                        canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
-                        return super.drawChild(canvas, child, drawingTime);
-                    } finally {
-                        canvas.restoreToCount(saveCount);
+                    final float toolbarBottom = (float) Math.floor(header.getY() + header.getHeight()
+                            - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0));
+                    if (toolbarBottom > 0f) {
+                        final int saveCount = canvas.save();
+                        try {
+                            canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
+                            return super.drawChild(canvas, child, drawingTime);
+                        } finally {
+                            canvas.restoreToCount(saveCount);
+                        }
                     }
                 }
                 return super.drawChild(canvas, child, drawingTime);
+            }
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                final View header = getHeader();
+                final float toolbarBottom = header != null
+                        ? header.getY() + header.getHeight() - (simpleActionBar != null ? simpleActionBar.getExtraHeight() : 0)
+                        : 0f;
+                final int currentScroll = listView != null ? listView.computeVerticalScrollOffset() : 0;
+                final boolean changed = Float.isNaN(lastToolbarBottom)
+                        || Math.abs(toolbarBottom - lastToolbarBottom) > 0.25f
+                        || currentScroll != lastScrollOffset;
+                lastToolbarBottom = toolbarBottom;
+                lastScrollOffset = currentScroll;
+                // Refresh glass before drawing children to eliminate the 1-frame stale strip on fast fling.
+                if (changed || (listView != null && (listView.isDirty() || listView.isLayoutRequested() || listView.isAnimating()))) {
+                    glassEngine.invalidate();
+                }
+                super.dispatchDraw(canvas);
+                final int navBottom = Math.max(mSystemInsets.bottom, AndroidUtilities.navigationBarHeight);
+                if (navBottom > 0) {
+                    AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundGray), navBottom);
+                }
             }
         };
         ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray);
@@ -117,6 +145,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
+        me.s0nd3r.rustgram.core.RustFontController.attachFontListener(listView);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {

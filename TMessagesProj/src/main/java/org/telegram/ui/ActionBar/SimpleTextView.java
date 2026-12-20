@@ -309,6 +309,10 @@ public class SimpleTextView extends View implements Drawable.Callback {
         textPaint.setTypeface(typeface);
     }
 
+    public Typeface getTypeface() {
+        return textPaint.getTypeface();
+    }
+
     public int getSideDrawablesSize() {
         int size = 0;
         if (leftDrawable != null) {

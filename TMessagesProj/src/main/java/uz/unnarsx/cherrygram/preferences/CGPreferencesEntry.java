@@ -188,7 +188,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         box.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 2));
 
         TextView subTv = new TextView(context);
-        subTv.setText("v" + BuildVars.BUILD_VERSION_STRING + " · Telegram + Rust Core");
+        subTv.setText("v" + BuildVars.BUILD_VERSION_STRING);
         subTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
         subTv.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         box.addView(subTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
@@ -207,21 +207,21 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asCustomShadow(headerRow, headerCardView));
         }
 
-        items.add(UItem.asHeader("Категории"));
+        items.add(UItem.asHeader(getString(R.string.RG_Categories)));
         items.add(UItem.asButton(generalRow, R.drawable.msg_media, getString(R.string.AP_Header_General))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_General));
         items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.AP_Header_Appearance))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Appearance));
         items.add(UItem.asButton(chatsRow, R.drawable.msg_discussion, getString(R.string.FilterChats))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Chats));
-        items.add(UItem.asButton(pluginsRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_Plugins_Title)));
+        items.add(UItem.asButton(pluginsRow, R.drawable.msg_settings, getString(R.string.RG_Plugins_Title)));
         items.add(UItem.asButton(otherRow, R.drawable.msg_fave, getString(R.string.LocalOther)));
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader("Ссылки"));
+        items.add(UItem.asHeader(getString(R.string.RG_Links)));
         items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
-        items.add(UItem.asButton(sourceCodeRow, R.drawable.msg_link, "Исходный код", "GitHub"));
+        items.add(UItem.asButton(sourceCodeRow, R.drawable.msg_link, getString(R.string.RG_SourceCode), "GitHub"));
         items.add(UItem.asShadow(null));
     }
 

@@ -49,6 +49,7 @@ import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
+import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
@@ -90,10 +91,19 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int importFontRow = 27;
     private final int animatedWallpaperRow = 28;
     private final int editAnimatedWallpaperRow = 29;
+    private final int bannerActivityRow = 30;
+    private final int chatEffectsRow = 31;
+    private final int visualTweaksSectionRow = 32;
+    private final int useSystemEmojiRow = 33;
+    private final int useSystemFontsRow = 34;
+    private final int clawdSectionRow = 35;
+    private boolean expandedVisualTweaks = false;
+    private boolean expandedClawdSection = false;
     private static final int REQ_IMPORT_EMOJI = 7821;
     private static final int REQ_IMPORT_FONT = 7822;
     private static final int REQ_IMPORT_WALLPAPER = 7823;
     private ClawdPetPreviewView clawdPreviewView;
+    private me.s0nd3r.rustgram.core.RustAppearancePreviewView liveStylePreviewView;
     private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -114,115 +124,19 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.AP_Header)));
-        items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getCenterTitle())
-                .slug("centerTitle")
-        );
-        items.add(SettingsHelper.asSwitchCG(hideSearchBar, getString(R.string.AP_HideSearchBar))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
-                .slug("hideSearchBar")
-        );
-        items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
-                .slug("snowflakes")
-        );
-        items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
-                .slug("particleStyle")
-        );
-        items.add(UItem.asShadow(null));
+        if (liveStylePreviewView == null && getContext() != null) {
+            liveStylePreviewView = new me.s0nd3r.rustgram.core.RustAppearancePreviewView(getContext(), getResourceProvider());
+        }
+        if (liveStylePreviewView != null) {
+            liveStylePreviewView.invalidate();
+            items.add(UItem.asCustomShadow(liveStylePreviewView, 116));
+        }
 
+        // 1. Theme & Icons
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
-        items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
+        items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.RG_ThemeAndColors))
                 .slug("appearance")
         );
-        items.add(UItem.asButton(99, "Design System Showcase", "Miuix / M3E")
-                .slug("designShowcase")
-        );
-        items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
-                .slug("emojiPack")
-        );
-        items.add(UItem.asButton(importEmojiRow, "Импорт эмодзи (.ttf)")
-                .slug("importEmoji")
-        );
-        items.add(UItem.asButton(importFontRow, "Импорт шрифта (.ttf/.otf)", RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
-                .slug("importFont")
-        );
-        items.add(UItem.asButton(animatedWallpaperRow, "Анимированные обои (MP4/GIF)",
-                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled() ? "Вкл" : "Выкл")
-                .slug("animatedWallpaper")
-        );
-        if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
-            items.add(UItem.asButton(editAnimatedWallpaperRow, "Положение и затемнение обоев")
-                    .slug("editAnimatedWallpaper")
-            );
-        }
-        items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
-                .slug("avatarShape")
-        );
-        items.add(UItem.asButton(motionBlurTypeRow, getString(R.string.RG_MotionBlur), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
-                .slug("motionBlur")
-        );
-        if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
-            items.add(UItem.asIntSlideView(
-                    2,
-                    0,
-                    CherrygramAppearanceConfig.INSTANCE.getMotionBlurIntensity(),
-                    100,
-                    val -> val + "%",
-                    val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
-            ));
-        }
-        items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
-                .slug("iconPack")
-        );
-        items.add(SettingsHelper.asSwitchCG(oneUISwitchesRow, getString(R.string.AP_OneUI_Switch_Style))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle())
-                .slug("oneUI_Switches")
-        );
-        items.add(SettingsHelper.asSwitchCG(disableDividersRow, getString(R.string.AP_DisableDividers))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
-                .slug("dividers")
-        );
-        items.add(UItem.asShadow(getString(R.string.RG_ColorScheme_Desc)));
-
-        items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
-        if (clawdPreviewView == null && getContext() != null) {
-            clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
-            clawdPreviewView.setHostActive(previewHostResumed);
-        }
-        if (clawdPreviewView != null) {
-            clawdPreviewView.updateState();
-            items.add(UItem.asCustom(clawdPreviewView, 168));
-        }
-        items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
-                .slug("clawdPetMode")
-        );
-        items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
-                .slug("clawdPetSize")
-        );
-        items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
-                .slug("clawdPetColor")
-        );
-        items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
-                .slug("clawdCompanionMode")
-        );
-        items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
-                .slug("clawdRealtimeSync")
-        );
-        items.add(UItem.asShadow(getString(R.string.RG_ClawdPet_Desc)));
-
-        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
-        items.add(UItem.asIntSlideView(
-                1,
-                4,
-                SharedConfig.bubbleRadius,
-                24,
-                val -> val + "dp",
-                val -> RustThemeController.applyBubbleRadius(val, true)
-        ).slug("bubbleRadius"));
-        items.add(UItem.asShadow(null));
-
         LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
         items.add(UItem.asButton(appIconRow, getString(R.string.AppIcon))
                 .onBind(view -> {
@@ -236,11 +150,177 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             items.add(
                     SettingsHelper.asSwitchCG(
                             iconBasedSplashRow,
-                            getString(R.string.AP_IconBasedSplash),
-                            getString(R.string.AP_IconBasedSplash_Desc)
+                            getString(R.string.AP_IconBasedSplash)
                     )
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
                     .slug("iconBasedSplash")
+            );
+        }
+        items.add(UItem.asButton(iconPackRow, R.drawable.msg_colors, getString(R.string.AP_IconReplacements), getIconPackValueText())
+                .slug("iconPack")
+        );
+        items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
+                .slug("rg_banner_and_activity")
+        );
+        items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects)));
+        items.add(UItem.asShadow(null));
+
+        // 2. Navigation & Layout (clean monochrome rows, no giant gradient cards)
+        items.add(UItem.asButton(foldersRow, R.drawable.msg_folders, getString(R.string.CP_Filters_Header))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Folders)
+        );
+        items.add(UItem.asButton(bottomTabsRow, R.drawable.msg_list, getString(R.string.CP_MainTabs_Header))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Tabs)
+        );
+        items.add(UItem.asButton(messagesAndProfilesRow, R.drawable.msg_discussion, getString(R.string.CP_ProfileReplyBackground))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages_And_Profiles)
+        );
+        items.add(UItem.asShadow(null));
+
+        // 3. Fonts, Emoji & Wallpaper
+        items.add(SettingsHelper.asSwitchCG(useSystemFontsRow, getString(R.string.AP_SystemFonts))
+                .setChecked(CherrygramCoreConfig.INSTANCE.getSystemFonts())
+                .slug("systemFonts")
+        );
+        items.add(SettingsHelper.asSwitchCG(useSystemEmojiRow, getString(R.string.AP_SystemEmoji))
+                .setChecked(CherrygramCoreConfig.INSTANCE.getSystemEmoji())
+                .slug("systemEmoji")
+        );
+        items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
+                .slug("emojiPack")
+        );
+        items.add(UItem.asButton(importEmojiRow, getString(R.string.RG_ImportEmoji), ".ttf")
+                .slug("importEmoji")
+        );
+        items.add(UItem.asButton(importFontRow, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+                .slug("importFont")
+        );
+        items.add(UItem.asButton(animatedWallpaperRow, getString(R.string.RG_VideoWallpaper),
+                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()
+                                ? getString(R.string.RG_StateOn)
+                                : getString(R.string.RG_StateOff))
+                .slug("animatedWallpaper")
+        );
+        if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
+            items.add(UItem.asButton(editAnimatedWallpaperRow, getString(R.string.RG_WallpaperFraming))
+                    .slug("editAnimatedWallpaper")
+            );
+        }
+        items.add(UItem.asShadow(null));
+
+        // 4. Interface & Header (collapsible accordion keeps screen short & clean)
+        items.add(
+                SettingsHelper.asExpandableSwitch(
+                        visualTweaksSectionRow,
+                        R.drawable.msg_settings,
+                        getString(R.string.RG_InterfaceTweaks),
+                        " "
+                )
+                .setCollapsed(!expandedVisualTweaks)
+                .setClickCallback(v -> {
+                    expandedVisualTweaks = !expandedVisualTweaks;
+                    updateRows(true);
+                })
+                .hideCheckbox(true)
+                .slug("interfaceTweaks")
+        );
+        if (expandedVisualTweaks) {
+            items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getCenterTitle())
+                    .slug("centerTitle")
+            );
+            items.add(SettingsHelper.asSwitchCG(hideSearchBar, getString(R.string.AP_HideSearchBar))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
+                    .slug("hideSearchBar")
+            );
+            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+                    .slug("avatarShape")
+            );
+            items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
+                    .slug("snowflakes")
+            );
+            items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
+                    .slug("particleStyle")
+            );
+            items.add(UItem.asButton(motionBlurTypeRow, getString(R.string.RG_MotionBlur), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
+                    .slug("motionBlur")
+            );
+            if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
+                items.add(UItem.asIntSlideView(
+                        2,
+                        0,
+                        CherrygramAppearanceConfig.INSTANCE.getMotionBlurIntensity(),
+                        100,
+                        val -> val + "%",
+                        val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
+                ));
+            }
+            items.add(SettingsHelper.asSwitchCG(oneUISwitchesRow, getString(R.string.AP_OneUI_Switch_Style))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle())
+                    .slug("oneUI_Switches")
+            );
+            items.add(SettingsHelper.asSwitchCG(disableDividersRow, getString(R.string.AP_DisableDividers))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
+                    .slug("dividers")
+            );
+        }
+        items.add(UItem.asShadow(null));
+
+        // 5. Bubble Radius
+        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
+        items.add(UItem.asIntSlideView(
+                1,
+                4,
+                SharedConfig.bubbleRadius,
+                24,
+                val -> val + "dp",
+                val -> {
+                    RustThemeController.applyBubbleRadius(val, true);
+                    if (liveStylePreviewView != null) liveStylePreviewView.invalidate();
+                }
+        ).slug("bubbleRadius"));
+        items.add(UItem.asShadow(null));
+
+        // 6. Clawd Pet (collapsible accordion to keep Appearance concise)
+        items.add(
+                SettingsHelper.asExpandableSwitch(
+                        clawdSectionRow,
+                        R.drawable.msg_openprofile,
+                        getString(R.string.RG_ClawdPet_Header),
+                        getClawdModeValueText()
+                )
+                .setCollapsed(!expandedClawdSection)
+                .setClickCallback(v -> {
+                    expandedClawdSection = !expandedClawdSection;
+                    updateRows(true);
+                })
+                .hideCheckbox(true)
+                .slug("clawdPetSection")
+        );
+        if (expandedClawdSection) {
+            if (clawdPreviewView == null && getContext() != null) {
+                clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
+                clawdPreviewView.setHostActive(previewHostResumed);
+            }
+            if (clawdPreviewView != null) {
+                clawdPreviewView.updateState();
+                items.add(UItem.asCustom(clawdPreviewView, 168));
+            }
+            items.add(UItem.asButton(clawdModeRow, R.drawable.msg_openprofile, getString(R.string.RG_ClawdPet_Mode), getClawdModeValueText())
+                    .slug("clawdPetMode")
+            );
+            items.add(UItem.asButton(clawdSizeRow, R.drawable.msg_zoomin, getString(R.string.RG_ClawdPet_Size), getClawdSizeValueText())
+                    .slug("clawdPetSize")
+            );
+            items.add(UItem.asButton(clawdColorRow, R.drawable.msg_colors, getString(R.string.RG_ClawdPet_Color), getClawdColorValueText())
+                    .slug("clawdPetColor")
+            );
+            items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
+                    .slug("clawdCompanionMode")
+            );
+            items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
+                    .slug("clawdRealtimeSync")
             );
         }
         items.add(UItem.asShadow(null));
@@ -278,48 +358,38 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         } else {
             items.add(UItem.asShadow(null));
         }
-
-        items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        foldersRow,
-                        IconBackgroundColors.BLUE_ALT.top, IconBackgroundColors.BLUE_ALT.bottom,
-                        R.drawable.settings_folders_filled_solar,
-                        getString(R.string.CP_Filters_Header),
-                        getString(R.string.CGP_Folders_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Folders)
-        );
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        bottomTabsRow,
-                        IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom,
-                        R.drawable.settings_reorder_filled_solar,
-                        getString(R.string.CP_MainTabs_Header),
-                        getString(R.string.CGP_BottomTabs_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Tabs)
-        );
-        Pair<Integer, Integer> colors = TelegramSettingsHelper.Helper.INSTANCE.getProfileButtonColor(getUserConfig().getCurrentUser(), true);
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        messagesAndProfilesRow,
-                        Theme.isCurrentThemeDay() ? colors.getSecond() : colors.getFirst(),
-                        Theme.isCurrentThemeDay() ? colors.getFirst() : colors.getSecond(),
-                        R.drawable.settings_customize_filled_solar,
-                        getString(R.string.CP_ProfileReplyBackground),
-                        getString(R.string.CGP_MessagesProfiles_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages_And_Profiles)
-        );
-        items.add(UItem.asShadow(null));
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == bannerActivityRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(this);
+            return;
+        } else if (item.id == chatEffectsRow) {
+            presentFragment(new RustChatEffectsEntry());
+            return;
+        } else if (item.id == visualTweaksSectionRow) {
+            expandedVisualTweaks = !expandedVisualTweaks;
+            item.collapsed = !expandedVisualTweaks;
+            updateRows(true);
+            return;
+        } else if (item.id == clawdSectionRow) {
+            expandedClawdSection = !expandedClawdSection;
+            item.collapsed = !expandedClawdSection;
+            updateRows(true);
+            return;
+        } else if (item.id == useSystemEmojiRow) {
+            boolean next = !CherrygramCoreConfig.INSTANCE.getSystemEmoji();
+            CherrygramCoreConfig.INSTANCE.setSystemEmoji(next);
+            SettingsHelper.updateCheckState(view, next);
+            return;
+        } else if (item.id == useSystemFontsRow) {
+            boolean next = !CherrygramCoreConfig.INSTANCE.getSystemFonts();
+            CherrygramCoreConfig.INSTANCE.setSystemFonts(next);
+            SettingsHelper.updateCheckState(view, next);
+            showRestartBulletin();
+            return;
+        }
         if (item.id == glareEffectsSectionRow) {
             expandedGlareEffectsSectionRow = !expandedGlareEffectsSectionRow;
             item.collapsed = !item.collapsed;

@@ -125,9 +125,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.RG_Diag_SessionHeader)));
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_info, "Telegram APP_ID", String.valueOf(BuildVars.APP_ID)));
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_language, "TL_initConnection lang_pack", "android"));
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL + " (SDK " + Build.VERSION.SDK_INT + ")"));
+        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_openprofile, getString(R.string.RG_Diag_DeviceModel), Build.MANUFACTURER + " " + Build.MODEL));
         items.add(UItem.asButton(ROW_NOTIFICATION_PREVIEW, R.drawable.msg_notifications, getString(R.string.RG_NotificationPreview)));
         items.add(UItem.asShadow(null));
 
@@ -135,8 +133,7 @@ public class RustDiagnosticsEntry extends BaseCGPreferencesEntry {
         String wsState = RustPresenceSync.isRoomConnected()
                 ? formatString("RG_Diag_Connected", R.string.RG_Diag_Connected, RustPresenceSync.INSTANCE.getLastRoomRttMs())
                 : getString(R.string.RG_Diag_Standby);
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_link, "Cloudflare Worker", RustPresenceSync.getWorkerUrl()));
-        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, "WebSocket PetRoomDO", wsState));
+        items.add(SettingsHelper.asTextDetail(0, R.drawable.msg_speed, getString(R.string.RG_Diag_AutomationState), wsState));
         items.add(UItem.asButton(ROW_PING_WORKER, R.drawable.msg_retry_solar, getString(R.string.RG_Worker_CheckPing), pingValue));
         items.add(UItem.asShadow(null));
 

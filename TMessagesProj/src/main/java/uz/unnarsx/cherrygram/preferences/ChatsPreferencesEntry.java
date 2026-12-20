@@ -79,7 +79,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int videoSeekSliderRow = 29;
 
     private final int notificationSoundRow = 30, vibrateInChatsRow = 31;
-    private final int chatColorSchemeRow = 32, chatUiStyleRow = 33, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37;
+    private final int chatColorSchemeRow = 32, chatUiStyleRow = 33, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37, cameraRow = 38;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -152,6 +152,12 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
+        items.add(UItem.asButton(cameraRow, R.drawable.msg_camera, getString(R.string.CP_Category_Camera))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
+        );
+        items.add(UItem.asButton(messagesPreferencesRow, R.drawable.msg_discussion, getString(R.string.MessagesSettings))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
+        );
         items.add(UItem.asButton(chatMenuShortcutsRow, R.drawable.msg_list, getString(R.string.CP_ChatMenuShortcuts))
                 .slug("chatMenuShortcuts")
         );
@@ -207,18 +213,6 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("recentsCounter")
             );
         }
-        items.add(UItem.asShadow(null));
-
-        items.add(
-                SettingsActivity.SettingCell.Factory.of(
-                        messagesPreferencesRow, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
-                        R.drawable.settings_messages_filled_solar,
-                        getString(R.string.MessagesSettings),
-                        getString(R.string.CGP_Messages_Desc),
-                        true
-                )
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_Messages)
-        );
         items.add(UItem.asShadow(null));
 
         items.add(SettingsHelper.asSwitchCG(customChatRow, getString(R.string.EP_CustomChat), getString(R.string.EP_CustomChat_Desc))
@@ -341,6 +335,10 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == cameraRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createCamera(this);
+            return;
+        }
         if (item.id == headerSettingsRow) {
             expandedHeaderSettingsSection = !expandedHeaderSettingsSection;
             item.collapsed = !item.collapsed;
