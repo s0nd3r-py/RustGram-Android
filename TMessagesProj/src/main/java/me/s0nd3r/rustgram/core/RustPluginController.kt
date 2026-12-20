@@ -231,7 +231,7 @@ class QuickMacrosPlugin(BasePlugin):
         if (message.isNullOrEmpty() || !ensureInitialized()) {
             return null
         }
-        var current = message
+        var current: String = message
         var modified = false
         var cancelled = false
         val triggered = ArrayList<String>()
@@ -270,8 +270,9 @@ class QuickMacrosPlugin(BasePlugin):
                             break
                         }
                         "modified" -> {
-                            if (res[1] != current) {
-                                current = res[1]
+                            val next = res[1] ?: continue
+                            if (next != current) {
+                                current = next
                                 modified = true
                                 triggered.add(plugin.id)
                             }
