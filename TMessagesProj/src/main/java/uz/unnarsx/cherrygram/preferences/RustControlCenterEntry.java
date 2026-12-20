@@ -172,8 +172,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asHeader(getString(R.string.RG_Vanilla_Header)));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_VANILLA,
-                        getString(R.string.RG_Vanilla_Title),
-                        getString(R.string.RG_Vanilla_Desc)
+                        getString(R.string.RG_Vanilla_Title)
                 )
                 .setChecked(RustControlCenterConfig.getVanillaModeEnabled())
                 .slug("vanillaMode"));
@@ -201,20 +200,17 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(ROW_FOCUS_TIMER, R.drawable.msg_autodelete, getString(R.string.RG_Focus_Title), getFocusValueText()));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_BATTERY,
-                        getString(R.string.RG_Auto_Battery),
-                        getString(R.string.RG_Auto_Battery_Desc)
+                        getString(R.string.RG_Auto_Battery)
                 )
                 .setChecked(RustControlCenterConfig.getAutoEcoOnLowBattery()));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_CELLULAR,
-                        getString(R.string.RG_Auto_Cellular),
-                        getString(R.string.RG_Auto_Cellular_Desc)
+                        getString(R.string.RG_Auto_Cellular)
                 )
                 .setChecked(RustControlCenterConfig.getPausePresenceOnCellular()));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_QUIET,
-                        getString(R.string.RG_Auto_Quiet),
-                        getString(R.string.RG_Auto_Quiet_Desc)
+                        getString(R.string.RG_Auto_Quiet)
                 )
                 .setChecked(RustControlCenterConfig.getQuietScheduleEnabled()));
         items.add(UItem.asShadow(null));
@@ -225,8 +221,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(ROW_CHAT_OVERRIDES, R.drawable.msg_chats_remove, getString(R.string.RG_PerChat_ListTitle), overrideCount > 0 ? String.valueOf(overrideCount) : ""));
         items.add(SettingsHelper.asSwitchCG(
                 ROW_ENABLE_MACROS,
-                "Быстрые макросы и автозамена",
-                "Включает замену ;shrug, ;ty, ;ok, ;omw при вводе сообщения"
+                "Text Macros"
         ).setChecked(RustControlCenterConfig.getEnableTextMacros()));
         items.add(UItem.asButton(ROW_TEXT_MACROS, R.drawable.msg_edit, getString(R.string.RG_Macros_Title), String.valueOf(RustControlCenterConfig.getMacrosMap().size())));
         items.add(UItem.asButton(ROW_QUICK_SNIPPETS, R.drawable.msg_forward, getString(R.string.RG_Snippets_Title), String.valueOf(RustControlCenterConfig.getSnippetsList().size())));
@@ -330,6 +325,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             boolean next = !RustControlCenterConfig.getAutoEcoOnLowBattery();
             RustControlCenterConfig.setAutoEcoOnLowBattery(next);
             RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
+            item.checked = next;
             SettingsHelper.updateCheckState(view, next);
             return;
         }
@@ -337,6 +333,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             boolean next = !RustControlCenterConfig.getPausePresenceOnCellular();
             RustControlCenterConfig.setPausePresenceOnCellular(next);
             RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
+            item.checked = next;
             SettingsHelper.updateCheckState(view, next);
             return;
         }
@@ -344,6 +341,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
             boolean next = !RustControlCenterConfig.getQuietScheduleEnabled();
             RustControlCenterConfig.setQuietScheduleEnabled(next);
             RustAutomationManager.evaluate(ApplicationLoader.applicationContext);
+            item.checked = next;
             SettingsHelper.updateCheckState(view, next);
             return;
         }

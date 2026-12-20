@@ -188,7 +188,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         box.addView(titleTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 2));
 
         TextView subTv = new TextView(context);
-        subTv.setText("v" + BuildVars.BUILD_VERSION_STRING + " · Telegram + Rust Core");
+        subTv.setText("v" + BuildVars.BUILD_VERSION_STRING);
         subTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f);
         subTv.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         box.addView(subTv, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));

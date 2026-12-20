@@ -76,45 +76,31 @@ class RustEnginePreferencesEntry : BaseCGPreferencesEntry() {
     override fun getKey(): String = "rg_engine"
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
-        val fpsText = formatString(
-            R.string.RG_Engine_DisplayRateValue,
-            AndroidUtilities.screenRefreshRate.roundToInt(),
-            AndroidUtilities.screenMaxRefreshRate.roundToInt()
-        )
-        val storage = RustEventDispatcher.getCachedStats(UserConfig.selectedAccount)
-        val cacheText = if (storage != null) {
-            formatString(R.string.RG_Engine_CacheValue, storage.cachedDialogs.toString(), storage.l1Hits.toString(), storage.l2Hits.toString())
-        } else getString(R.string.RG_Engine_StatsUnavailable)
         val vault = RustEventDispatcher.getVaultStats(UserConfig.selectedAccount)
         val vaultText = if (vault != null) {
             formatString(R.string.RG_Engine_VaultValue, vault.deletedCount.toString(), vault.editsCount.toString())
         } else "0"
 
-        items.add(UItem.asHeader(getString(R.string.RG_Engine_Telemetry)))
-        items.add(SettingsHelper.asTextDetail(100, R.drawable.msg_speed, getString(R.string.RG_Engine_DisplayRate), fpsText).setEnabled(false))
-        items.add(SettingsHelper.asTextDetail(101, R.drawable.msg_filled_storageusage, getString(R.string.RG_RustCacheStats), cacheText).setEnabled(false))
-        items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary))
-        items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText))
-        items.add(UItem.asShadow(getString(R.string.RG_Engine_TelemetryDesc)))
-
         items.add(UItem.asHeader(getString(R.string.RG_Engine_Exclusive)))
         items.add(
-            SettingsHelper.asSwitchCG(highRefreshRow, getString(R.string.RG_HighRefreshUnlock), getString(R.string.RG_HighRefreshUnlock_Desc))
+            SettingsHelper.asSwitchCG(highRefreshRow, getString(R.string.RG_HighRefreshUnlock))
                 .setChecked(CherrygramCoreConfig.highRefreshRateUnlock)
         )
         items.add(
             UItem.asButton(voiceStudioRow, getString(R.string.RG_VoiceStudio), getVoiceProfileName())
         )
         items.add(
-            SettingsHelper.asSwitchCG(urlShieldRow, getString(R.string.RG_UrlShield_Title), getString(R.string.RG_UrlShield_Desc))
+            SettingsHelper.asSwitchCG(urlShieldRow, getString(R.string.RG_UrlShield_Title))
                 .setChecked(CherrygramCoreConfig.urlSafetyGuard)
         )
+        items.add(UItem.asButton(pingDcRow, R.drawable.msg_channel, getString(R.string.RG_Engine_PingDC), dcPingSummary))
+        items.add(UItem.asButton(deletedVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title), vaultText))
         items.add(UItem.asShadow(null))
 
         items.add(UItem.asHeader(getString(R.string.RG_MiniAppEngine)))
         items.add(UItem.asButton(miniAppEngineRow, getString(R.string.RG_MiniAppEngine), getMiniAppEngineName()))
         items.add(UItem.asButton(geckoModuleRow, getString(R.string.RG_GeckoModule_Title), getGeckoModuleStatus()))
-        items.add(UItem.asShadow(getString(R.string.RG_GeckoModule_Desc)))
+        items.add(UItem.asShadow(null))
     }
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {

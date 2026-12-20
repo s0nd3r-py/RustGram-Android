@@ -135,9 +135,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
                 .slug("appearance")
         );
-        items.add(UItem.asButton(99, "Design Showcase", "Miuix / M3E")
-                .slug("designShowcase")
-        );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
@@ -183,7 +180,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
                 .slug("dividers")
         );
-        items.add(UItem.asShadow(getString(R.string.RG_ColorScheme_Desc)));
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         if (clawdPreviewView == null && getContext() != null) {
@@ -206,11 +203,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
                 .slug("clawdCompanionMode")
         );
-        items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
+        items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
                 .slug("clawdRealtimeSync")
         );
-        items.add(UItem.asShadow(getString(R.string.RG_ClawdPet_Desc)));
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
         items.add(UItem.asIntSlideView(
