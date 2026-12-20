@@ -247,4 +247,70 @@ object RustFontController {
         org.telegram.messenger.NotificationCenter.getGlobalInstance()
             .postNotificationName(org.telegram.messenger.NotificationCenter.didSetNewTheme)
     }
+
+    private const val FONT_LISTENER_TAG = 0x5247464E
+
+    @JvmStatic
+    fun applyToView(view: android.view.View?) {
+        if (view == null || CherrygramAppearanceConfig.customFont == FONT_DEFAULT) return
+        val regular = getRegularTypefaceOrNull() ?: return
+        val bold = getBoldTypefaceOrNull() ?: regular
+        when (view) {
+            is android.widget.TextView -> {
+                val cur = view.typeface
+                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold) return
+                val isBold = cur != null && cur.isBold
+                val isItalic = cur != null && cur.isItalic
+                val target = when {
+                    isBold && isItalic -> resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC) ?: bold
+                    isBold -> bold
+                    isItalic -> resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_ITALIC) ?: regular
+                    else -> regular
+                }
+                if (cur !== target) {
+                    view.typeface = target
+                }
+            }
+            is org.telegram.ui.ActionBar.SimpleTextView -> {
+                val cur = view.getTypeface()
+                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold) return
+                val target = if (cur != null && cur.isBold) bold else regular
+                if (cur !== target) {
+                    view.setTypeface(target)
+                    view.invalidate()
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun applyToTree(root: android.view.View?) {
+        if (root == null || CherrygramAppearanceConfig.customFont == FONT_DEFAULT) return
+        if (root is android.view.ViewGroup) {
+            for (i in 0 until root.childCount) {
+                applyToTree(root.getChildAt(i))
+            }
+            if (root is androidx.recyclerview.widget.RecyclerView) {
+                attachFontListener(root)
+            }
+        } else {
+            applyToView(root)
+        }
+    }
+
+    @JvmStatic
+    fun attachFontListener(recyclerView: androidx.recyclerview.widget.RecyclerView?) {
+        if (recyclerView == null) return
+        if (recyclerView.getTag(FONT_LISTENER_TAG) != null) return
+        recyclerView.setTag(FONT_LISTENER_TAG, true)
+        recyclerView.addOnChildAttachStateChangeListener(object : androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(view: android.view.View) {
+                if (CherrygramAppearanceConfig.customFont != FONT_DEFAULT) {
+                    applyToTree(view)
+                }
+            }
+
+            override fun onChildViewDetachedFromWindow(view: android.view.View) {}
+        })
+    }
 }

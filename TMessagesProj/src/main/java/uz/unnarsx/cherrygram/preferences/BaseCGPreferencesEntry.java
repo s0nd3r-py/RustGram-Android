@@ -145,6 +145,7 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
+        me.s0nd3r.rustgram.core.RustFontController.attachFontListener(listView);
         listView.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {

@@ -1148,6 +1148,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (!fragmentsStack.isEmpty()) {
             BaseFragment lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
             lastFragment.onResume();
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getCustomFont() != me.s0nd3r.rustgram.core.RustFontController.FONT_DEFAULT) {
+            me.s0nd3r.rustgram.core.RustFontController.applyToTree(lastFragment.fragmentView);
+            if (lastFragment.actionBar != null) {
+                me.s0nd3r.rustgram.core.RustFontController.applyToTree(lastFragment.actionBar);
+            }
+        }
         }
         if (sheetFragment != null) {
             sheetFragment.onResume();
@@ -1481,6 +1487,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 lastFragment = fragmentsStack.get(fragmentsStack.size() - 1);
                 currentActionBar = lastFragment.actionBar;
                 lastFragment.onResume();
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getCustomFont() != me.s0nd3r.rustgram.core.RustFontController.FONT_DEFAULT) {
+            me.s0nd3r.rustgram.core.RustFontController.applyToTree(lastFragment.fragmentView);
+            if (lastFragment.actionBar != null) {
+                me.s0nd3r.rustgram.core.RustFontController.applyToTree(lastFragment.actionBar);
+            }
+        }
                 lastFragment.onBecomeFullyVisible();
                 lastFragment.prepareFragmentToSlide(false, false);
             }
@@ -1568,6 +1580,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
         }
         lastFragment.onResume();
+        if (uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getCustomFont() != me.s0nd3r.rustgram.core.RustFontController.FONT_DEFAULT) {
+            me.s0nd3r.rustgram.core.RustFontController.applyToTree(lastFragment.fragmentView);
+            if (lastFragment.actionBar != null) {
+                me.s0nd3r.rustgram.core.RustFontController.applyToTree(lastFragment.actionBar);
+            }
+        }
         if (themeAnimatorSet != null) {
             presentingFragmentDescriptions = lastFragment.getThemeDescriptions();
         }

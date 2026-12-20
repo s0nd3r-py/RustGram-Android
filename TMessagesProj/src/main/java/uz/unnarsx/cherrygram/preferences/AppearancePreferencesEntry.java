@@ -114,27 +114,36 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.AP_Header)));
-        items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getCenterTitle())
-                .slug("centerTitle")
-        );
-        items.add(SettingsHelper.asSwitchCG(hideSearchBar, getString(R.string.AP_HideSearchBar))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
-                .slug("hideSearchBar")
-        );
-        items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
-                .slug("snowflakes")
-        );
-        items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
-                .slug("particleStyle")
-        );
-        items.add(UItem.asShadow(null));
-
+        // 1. Theme & Icons
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
         items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
                 .slug("appearance")
         );
+        LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
+        items.add(UItem.asButton(appIconRow, getString(R.string.AppIcon))
+                .onBind(view -> {
+                    ImageView valueImageView = ((TextCell) view).getValueImageView();
+                    valueImageView.setImageDrawable(appIconDrawable);
+                    valueImageView.setVisibility(View.VISIBLE);
+                })
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_App_Icon)
+        );
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            items.add(
+                    SettingsHelper.asSwitchCG(
+                            iconBasedSplashRow,
+                            getString(R.string.AP_IconBasedSplash)
+                    )
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
+                    .slug("iconBasedSplash")
+            );
+        }
+        items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
+                .slug("iconPack")
+        );
+        items.add(UItem.asShadow(null));
+
+        // 2. Fonts, Emoji & Wallpaper
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
@@ -153,8 +162,26 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("editAnimatedWallpaper")
             );
         }
+        items.add(UItem.asShadow(null));
+
+        // 3. Interface & Header
+        items.add(UItem.asHeader(getString(R.string.AP_Header)));
+        items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
+                .setChecked(CherrygramAppearanceConfig.INSTANCE.getCenterTitle())
+                .slug("centerTitle")
+        );
+        items.add(SettingsHelper.asSwitchCG(hideSearchBar, getString(R.string.AP_HideSearchBar))
+                .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
+                .slug("hideSearchBar")
+        );
         items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
                 .slug("avatarShape")
+        );
+        items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
+                .slug("snowflakes")
+        );
+        items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
+                .slug("particleStyle")
         );
         items.add(UItem.asButton(motionBlurTypeRow, getString(R.string.RG_MotionBlur), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
                 .slug("motionBlur")
@@ -169,9 +196,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
             ));
         }
-        items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
-                .slug("iconPack")
-        );
         items.add(SettingsHelper.asSwitchCG(oneUISwitchesRow, getString(R.string.AP_OneUI_Switch_Style))
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle())
                 .slug("oneUI_Switches")
@@ -182,6 +206,19 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
+        // 4. Bubble Radius
+        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
+        items.add(UItem.asIntSlideView(
+                1,
+                4,
+                SharedConfig.bubbleRadius,
+                24,
+                val -> val + "dp",
+                val -> RustThemeController.applyBubbleRadius(val, true)
+        ).slug("bubbleRadius"));
+        items.add(UItem.asShadow(null));
+
+        // 5. Clawd Pet
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         if (clawdPreviewView == null && getContext() != null) {
             clawdPreviewView = new ClawdPetPreviewView(getContext(), getParentLayout(), getResourceProvider());
@@ -207,39 +244,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
                 .slug("clawdRealtimeSync")
         );
-        items.add(UItem.asShadow(null));
-
-        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
-        items.add(UItem.asIntSlideView(
-                1,
-                4,
-                SharedConfig.bubbleRadius,
-                24,
-                val -> val + "dp",
-                val -> RustThemeController.applyBubbleRadius(val, true)
-        ).slug("bubbleRadius"));
-        items.add(UItem.asShadow(null));
-
-        LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
-        items.add(UItem.asButton(appIconRow, getString(R.string.AppIcon))
-                .onBind(view -> {
-                    ImageView valueImageView = ((TextCell) view).getValueImageView();
-                    valueImageView.setImageDrawable(appIconDrawable);
-                    valueImageView.setVisibility(View.VISIBLE);
-                })
-                .slug(DeeplinkHelper.DeepLinksRepo.CG_App_Icon)
-        );
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            items.add(
-                    SettingsHelper.asSwitchCG(
-                            iconBasedSplashRow,
-                            getString(R.string.AP_IconBasedSplash),
-                            getString(R.string.AP_IconBasedSplash_Desc)
-                    )
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
-                    .slug("iconBasedSplash")
-            );
-        }
         items.add(UItem.asShadow(null));
 
         items.add(

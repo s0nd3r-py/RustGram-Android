@@ -49,21 +49,21 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
         items.add(category(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects), IconBackgroundColors.PURPLE));
         items.add(category(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera), IconBackgroundColors.RED)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera));
+        items.add(UItem.asShadow(null));
+
         items.add(category(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title), IconBackgroundColors.BLUE)
                 .slug("rg_control_center"));
         items.add(category(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity), IconBackgroundColors.GRAY)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy));
+        items.add(category(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title), IconBackgroundColors.ORANGE_DEEP));
         items.add(UItem.asShadow(null));
 
-        items.add(category(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title), IconBackgroundColors.ORANGE_DEEP));
         items.add(category(botStudioRow, R.drawable.msg_bot, getString(R.string.RG_BotStudio_Title), IconBackgroundColors.CYAN)
                 .slug("rg_bot_studio"));
         items.add(category(diagnosticsRow, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title), IconBackgroundColors.GRAY)
                 .slug("rg_diagnostics"));
         items.add(category(experimentalRow, R.drawable.settings_tube_filled_solar, getString(R.string.EP_Category_Experimental), IconBackgroundColors.ORANGE)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Experimental));
-        items.add(UItem.asShadow(null));
-
         items.add(category(supportRow, R.drawable.msg_premium_liststar, getString(R.string.DP_Support), IconBackgroundColors.ORANGE));
         items.add(category(aboutRow, R.drawable.settings_info_filled_solar, getString(R.string.CGP_Header_About), IconBackgroundColors.BLUE_DEEP)
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
