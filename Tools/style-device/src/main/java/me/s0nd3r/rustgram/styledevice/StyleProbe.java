@@ -2355,10 +2355,10 @@ public final class StyleProbe extends Instrumentation {
                 main(() -> {
                     Class<?> chats = type("uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig");
                     Object chat = chats.getField("INSTANCE").get(null);
-                    require((Boolean) chats.getMethod("getCenterChatTitle").invoke(chat) == (id != 1));
-                    require((Boolean) chats.getMethod("getIOSMessageInputField").invoke(chat) == (id != 1));
+                    require((Boolean) chats.getMethod("getCenterChatTitle").invoke(chat) == (id == 2));
+                    require((Boolean) chats.getMethod("getIOSMessageInputField").invoke(chat) == (id == 2));
                     require(!(Boolean) chats.getMethod("getUnreadBadgeOnBackButton").invoke(chat));
-                    require((Boolean) chats.getMethod("getUnreadBadgeOnBackButton_iOS").invoke(chat) == (id != 1));
+                    require((Boolean) chats.getMethod("getUnreadBadgeOnBackButton_iOS").invoke(chat) == (id == 2));
                     Class<?> core = type("uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig");
                     require((Integer) core.getMethod("getNavigationAnimation").invoke(core.getField("INSTANCE").get(null))
                             == (id == 1 ? 2 : 0));

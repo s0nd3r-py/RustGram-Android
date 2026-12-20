@@ -135,24 +135,24 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
                 .slug("appearance")
         );
-        items.add(UItem.asButton(99, "Design System Showcase", "Miuix / M3E")
+        items.add(UItem.asButton(99, "Design Showcase", "Miuix / M3E")
                 .slug("designShowcase")
         );
         items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
-        items.add(UItem.asButton(importEmojiRow, "Импорт эмодзи (.ttf)")
+        items.add(UItem.asButton(importEmojiRow, "Import Emoji", ".ttf")
                 .slug("importEmoji")
         );
-        items.add(UItem.asButton(importFontRow, "Импорт шрифта (.ttf/.otf)", RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+        items.add(UItem.asButton(importFontRow, "Import Font", RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
                 .slug("importFont")
         );
-        items.add(UItem.asButton(animatedWallpaperRow, "Анимированные обои (MP4/GIF)",
-                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled() ? "Вкл" : "Выкл")
+        items.add(UItem.asButton(animatedWallpaperRow, "Video Wallpaper",
+                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled() ? "On" : "Off")
                 .slug("animatedWallpaper")
         );
         if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
-            items.add(UItem.asButton(editAnimatedWallpaperRow, "Положение и затемнение обоев")
+            items.add(UItem.asButton(editAnimatedWallpaperRow, "Wallpaper Framing")
                     .slug("editAnimatedWallpaper")
             );
         }

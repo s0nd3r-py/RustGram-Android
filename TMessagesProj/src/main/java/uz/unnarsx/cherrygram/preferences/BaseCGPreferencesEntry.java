@@ -130,6 +130,10 @@ public class BaseCGPreferencesEntry extends UniversalFragment {
                     glassEngine.invalidate();
                 }
                 super.dispatchDraw(canvas);
+                final int navBottom = Math.max(mSystemInsets.bottom, AndroidUtilities.navigationBarHeight);
+                if (navBottom > 0) {
+                    AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundGray), navBottom);
+                }
             }
         };
         ThemeBind.backgroundColor(contentView, Theme.key_windowBackgroundGray);

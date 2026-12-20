@@ -7845,7 +7845,7 @@ public class Theme {
         dialogs_pinnedPaint.setColor(getColor(key_chats_pinnedOverlay));
         dialogs_timePaint.setColor(getColor(key_chats_date));
         dialogs_timePaintBold.setColor(getColor(key_chats_date_bold));
-        dialogs_timePaintBoldAccent.setColor(getColor(key_telegram_color_text));
+        dialogs_timePaintBoldAccent.setColor(getColor(me.s0nd3r.rustgram.design.InterfaceStyle.isModern() ? key_chats_unreadCounter : key_telegram_color_text));
         dialogs_countTextPaint.setColor(getColor(key_chats_unreadCounterText));
         dialogs_countTextPaint2.setColor(getColor(key_chats_unreadCounterText));
         dialogs_countTextPaintCherry.setColor(getColor(key_chats_menuItemText));

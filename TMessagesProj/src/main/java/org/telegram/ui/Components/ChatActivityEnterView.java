@@ -9015,7 +9015,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         messageEditText.setMaxLines(10);
         messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         messageEditText.setGravity(Gravity.BOTTOM);
-        messageEditText.setPadding(0, dp(9), 0, dp(10));
+        final int modernLeftPad = InterfaceStyle.isModern() ? dp(14) : 0;
+        messageEditText.setPadding(modernLeftPad, dp(9), 0, dp(10));
         android.graphics.Typeface customFont = me.s0nd3r.rustgram.core.RustFontController.getRegularTypefaceOrNull();
         if (customFont != null) {
             messageEditText.setTypeface(customFont);
@@ -13544,7 +13545,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                             if (messageEditText != null && fromPadding != 0) {
                                 final int p = (int) lerp(fromPadding, 0, a.getAnimatedFraction());
                                 if (messageEditText.getPaddingRight() != p) {
-                                    messageEditText.setPadding(0, dp(9), p, dp(10));
+                                    messageEditText.setPadding(InterfaceStyle.isModern() ? dp(14) : 0, dp(9), p, dp(10));
                                 }
                             }
                         });
@@ -14095,7 +14096,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         slowModeButton.setVisibility(visible ? VISIBLE : GONE);
         int padding = visible ? dp(slowModeButton.isPremiumMode ? 26 : 16) : 0;
         if (messageEditText != null && messageEditText.getPaddingRight() != padding) {
-            messageEditText.setPadding(0, dp(9), padding, dp(10));
+            messageEditText.setPadding(InterfaceStyle.isModern() ? dp(14) : 0, dp(9), padding, dp(10));
         }
     }
 
