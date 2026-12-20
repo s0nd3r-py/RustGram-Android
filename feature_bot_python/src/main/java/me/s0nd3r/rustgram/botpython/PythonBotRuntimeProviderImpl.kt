@@ -181,4 +181,106 @@ class PythonBotRuntimeProviderImpl : BotRuntimeProvider {
             arrayOf("error", message, "${t.javaClass.simpleName}: ${t.message.orEmpty()}")
         }
     }
+
+    override fun initPluginStorage(pluginsDir: String): Boolean {
+        return try {
+            if (!Python.isStarted()) return false
+            Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("init_storage", pluginsDir)
+                .toBoolean()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    override fun loadPlugin(pluginId: String, sourceCode: String, settingsJson: String): Array<String>? {
+        return try {
+            if (!Python.isStarted()) return null
+            val res = Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("load_plugin", pluginId, sourceCode, settingsJson)
+                .asList()
+            arrayOf(res[0].toString(), res[1].toString())
+        } catch (t: Throwable) {
+            arrayOf("error", "${t.javaClass.simpleName}: ${t.message.orEmpty()}")
+        }
+    }
+
+    override fun unloadPlugin(pluginId: String): Boolean {
+        return try {
+            if (!Python.isStarted()) return false
+            Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("unload_plugin", pluginId)
+                .toBoolean()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    override fun dispatchPluginAppEvent(eventName: String): Boolean {
+        return try {
+            if (!Python.isStarted()) return false
+            Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("dispatch_app_event", eventName)
+                .toBoolean()
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    override fun getPluginSettingsSchema(pluginId: String, sourceCode: String, settingsJson: String): String? {
+        return try {
+            if (!Python.isStarted()) return null
+            Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("get_plugin_settings_schema", pluginId, sourceCode, settingsJson)
+                .toString()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    override fun applyPluginSettingChange(
+        pluginId: String,
+        sourceCode: String,
+        settingsJson: String,
+        key: String,
+        valueStr: String
+    ): Array<String>? {
+        return try {
+            if (!Python.isStarted()) return null
+            val res = Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("apply_plugin_setting_change", pluginId, sourceCode, settingsJson, key, valueStr)
+                .asList()
+            arrayOf(res[0].toString(), res[1].toString())
+        } catch (t: Throwable) {
+            arrayOf("error", "${t.javaClass.simpleName}: ${t.message.orEmpty()}")
+        }
+    }
+
+    override fun invokePluginTextClick(
+        pluginId: String,
+        sourceCode: String,
+        settingsJson: String,
+        itemIndex: Int
+    ): Array<String>? {
+        return try {
+            if (!Python.isStarted()) return null
+            val res = Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("invoke_plugin_text_click", pluginId, sourceCode, settingsJson, itemIndex)
+                .asList()
+            arrayOf(res[0].toString(), res[1].toString())
+        } catch (t: Throwable) {
+            arrayOf("error", "${t.javaClass.simpleName}: ${t.message.orEmpty()}")
+        }
+    }
+
+    override fun clearPluginSettings(pluginId: String): Boolean {
+        return try {
+            if (!Python.isStarted()) return false
+            Python.getInstance().getModule("_rustgram_plugins")
+                .callAttr("clear_plugin_settings", pluginId)
+                .toBoolean()
+        } catch (_: Throwable) {
+            false
+        }
+    }
 }

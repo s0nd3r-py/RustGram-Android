@@ -70,6 +70,10 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private GiftContainer giftContainer;
     private GiftView giftView;
     boolean attached;
+    private AnimatedFileDrawable animatedWallpaperDrawable;
+    private int animatedWallpaperVersion = -1;
+    private boolean animatedWallpaperLoading;
+    private final android.graphics.Paint animatedWallpaperDimPaint = new android.graphics.Paint();
 
 
     private float themeAnimationValue = 1f;
@@ -120,6 +124,56 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     giftContainer.hide();
                 }
                 return;
+            }
+            if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()) {
+                final int ver = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion();
+                if (ver != animatedWallpaperVersion && !animatedWallpaperLoading) {
+                    animatedWallpaperLoading = true;
+                    final int targetW = getMeasuredWidth();
+                    final int targetH = getMeasuredHeight();
+                    final View targetView = this;
+                    org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                        final AnimatedFileDrawable next = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.createDrawable(targetView, targetW, targetH);
+                        AndroidUtilities.runOnUIThread(() -> {
+                            animatedWallpaperLoading = false;
+                            if (!attached) {
+                                if (next != null) next.recycle();
+                                return;
+                            }
+                            if (animatedWallpaperDrawable != null) {
+                                animatedWallpaperDrawable.recycle();
+                            }
+                            animatedWallpaperDrawable = next;
+                            animatedWallpaperVersion = ver;
+                            if (paused && animatedWallpaperDrawable != null) {
+                                animatedWallpaperDrawable.stop();
+                            }
+                            invalidate();
+                        });
+                    });
+                }
+                if (animatedWallpaperDrawable != null) {
+                    if (giftContainer != null) {
+                        giftContainer.hide();
+                    }
+                    me.s0nd3r.rustgram.core.RustAnimatedWallpaper.drawScaled(
+                            canvas,
+                            animatedWallpaperDrawable,
+                            getMeasuredWidth(),
+                            getMeasuredHeight(),
+                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getScale(),
+                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetX(),
+                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getOffsetY(),
+                            me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getDimAlpha(),
+                            animatedWallpaperDimPaint
+                    );
+                    checkSnowflake(canvas);
+                    return;
+                }
+            } else if (animatedWallpaperDrawable != null) {
+                animatedWallpaperDrawable.recycle();
+                animatedWallpaperDrawable = null;
+                animatedWallpaperVersion = -1;
             }
             Drawable newDrawable = getNewDrawable();
             boolean newMotion = getNewDrawableMotion();
@@ -566,6 +620,9 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         if (snowflakesEffect != null) {
             snowflakesEffect.setPaused(true);
         }
+        if (animatedWallpaperDrawable != null) {
+            animatedWallpaperDrawable.stop();
+        }
     }
 
     public void onResume() {
@@ -573,6 +630,12 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(true);
         }
         paused = false;
+        if (animatedWallpaperDrawable != null && attached) {
+            animatedWallpaperDrawable.start();
+            if (backgroundView != null) {
+                backgroundView.postInvalidateOnAnimation();
+            }
+        }
         if (snowflakesEffect != null) {
             snowflakesEffect.setPaused(false);
             if (backgroundView != null) {
@@ -771,6 +834,11 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
         if (oldBackgroundDrawable instanceof MotionBackgroundDrawable) {
             ((MotionBackgroundDrawable) oldBackgroundDrawable).onDetachedFromWindow();
+        }
+        if (animatedWallpaperDrawable != null) {
+            animatedWallpaperDrawable.recycle();
+            animatedWallpaperDrawable = null;
+            animatedWallpaperVersion = -1;
         }
     }
 

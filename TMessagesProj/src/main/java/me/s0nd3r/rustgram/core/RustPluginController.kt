@@ -176,6 +176,10 @@ class QuickMacrosPlugin(BasePlugin):
             if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
                 TgWsProxyEngine.stop(disableProxy = true)
             }
+            getReadyPythonProvider()?.let { py ->
+                runCatching { py.unloadPlugin(pluginId) }
+                runCatching { py.clearPluginSettings(pluginId) }
+            }
             pluginRemove(pluginId)
             pluginSourceFile(pluginId)?.delete()
             true
@@ -183,6 +187,167 @@ class QuickMacrosPlugin(BasePlugin):
             FileLog.e(t)
             false
         }
+    }
+
+    data class DynamicPluginSetting(
+        val index: Int,
+        val kind: String,
+        val key: String,
+        val title: String,
+        val subtext: String,
+        val hint: String,
+        val defaultValue: String,
+        val currentValue: String,
+        val items: List<String>,
+        val accent: Boolean,
+        val red: Boolean,
+        val multiline: Boolean,
+        val maxLength: Int,
+        val hasClick: Boolean
+    )
+
+    private fun getReadyPythonProvider(): me.s0nd3r.rustgram.botstudio.contract.BotRuntimeProvider? {
+        return runCatching {
+            val ctx = ApplicationLoader.applicationContext ?: return@runCatching null
+            if (me.s0nd3r.rustgram.botstudio.BotModuleManager.getState(ctx) !=
+                me.s0nd3r.rustgram.botstudio.BotModuleManager.STATE_READY
+            ) return@runCatching null
+            val provider = me.s0nd3r.rustgram.botstudio.BotModuleManager.getOrLoadProvider(ctx)
+            if (provider != null) {
+                val srcDir = File(ctx.filesDir, "plugins_src")
+                srcDir.mkdirs()
+                runCatching { provider.initPluginStorage(srcDir.absolutePath) }
+            }
+            provider
+        }.getOrNull()
+    }
+
+    private fun buildSettingsJson(pluginId: String): String {
+        val obj = org.json.JSONObject()
+        for (item in getSettings(pluginId)) {
+            if (item.key.isNotEmpty()) {
+                when (item.currentValue.lowercase()) {
+                    "true" -> obj.put(item.key, true)
+                    "false" -> obj.put(item.key, false)
+                    else -> obj.put(item.key, item.currentValue.toIntOrNull() ?: item.currentValue)
+                }
+            }
+        }
+        return obj.toString()
+    }
+
+    @JvmStatic
+    fun getDynamicSettings(pluginId: String): List<DynamicPluginSetting> {
+        if (pluginId != TgWsProxyEngine.PLUGIN_ID) {
+            val py = getReadyPythonProvider()
+            val src = pluginSourceFile(pluginId)?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+            if (py != null && !src.isNullOrEmpty()) {
+                val rawJson = runCatching { py.getPluginSettingsSchema(pluginId, src, buildSettingsJson(pluginId)) }.getOrNull()
+                if (!rawJson.isNullOrBlank()) {
+                    val parsed = runCatching {
+                        val arr = org.json.JSONArray(rawJson)
+                        buildList {
+                            for (i in 0 until arr.length()) {
+                                val o = arr.optJSONObject(i) ?: continue
+                                val itemsArr = o.optJSONArray("items")
+                                val itemsList = if (itemsArr != null) {
+                                    (0 until itemsArr.length()).map { itemsArr.optString(it) }
+                                } else emptyList()
+                                add(
+                                    DynamicPluginSetting(
+                                        index = o.optInt("index", i),
+                                        kind = o.optString("kind", ""),
+                                        key = o.optString("key", ""),
+                                        title = o.optString("text", ""),
+                                        subtext = o.optString("subtext", ""),
+                                        hint = o.optString("hint", ""),
+                                        defaultValue = o.optString("default", ""),
+                                        currentValue = o.optString("value", o.optString("default", "")),
+                                        items = itemsList,
+                                        accent = o.optBoolean("accent", false),
+                                        red = o.optBoolean("red", false),
+                                        multiline = o.optBoolean("multiline", false),
+                                        maxLength = o.optInt("max_length", 256),
+                                        hasClick = o.optBoolean("has_click", false)
+                                    )
+                                )
+                            }
+                        }
+                    }.getOrNull()
+                    if (!parsed.isNullOrEmpty()) {
+                        return parsed
+                    }
+                }
+            }
+        }
+        return getSettings(pluginId).mapIndexed { idx, s ->
+            DynamicPluginSetting(
+                index = idx,
+                kind = s.kind,
+                key = s.key,
+                title = s.title,
+                subtext = s.subtext,
+                hint = s.subtext,
+                defaultValue = s.defaultValue,
+                currentValue = s.currentValue,
+                items = emptyList(),
+                accent = false,
+                red = false,
+                multiline = false,
+                maxLength = 256,
+                hasClick = false
+            )
+        }
+    }
+
+    @JvmStatic
+    fun saveDynamicSetting(pluginId: String, key: String, value: String): Boolean {
+        val ok = saveSetting(pluginId, key, value)
+        if (pluginId != TgWsProxyEngine.PLUGIN_ID) {
+            val py = getReadyPythonProvider()
+            val src = pluginSourceFile(pluginId)?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+            if (py != null && !src.isNullOrEmpty()) {
+                runCatching { py.applyPluginSettingChange(pluginId, src, buildSettingsJson(pluginId), key, value) }
+            }
+        }
+        return ok
+    }
+
+    @JvmStatic
+    fun invokeDynamicTextClick(pluginId: String, itemIndex: Int): String? {
+        if (pluginId == TgWsProxyEngine.PLUGIN_ID) return null
+        val py = getReadyPythonProvider() ?: return null
+        val src = pluginSourceFile(pluginId)?.takeIf { it.isFile }?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() } ?: return null
+        val res = runCatching { py.invokePluginTextClick(pluginId, src, buildSettingsJson(pluginId), itemIndex) }.getOrNull()
+        return if (res != null && res.size >= 2 && res[0] == "error") res[1] else null
+    }
+
+    @JvmStatic
+    fun clearSettings(pluginId: String): Boolean {
+        if (pluginId == TgWsProxyEngine.PLUGIN_ID) {
+            TgWsProxyEngine.saveSetting("auto_start", "True")
+            TgWsProxyEngine.saveSetting("port", "1080")
+            TgWsProxyEngine.saveSetting("dc2_ip", TgWsProxyEngine.DEFAULT_DC2_IP)
+            TgWsProxyEngine.saveSetting("dc4_ip", TgWsProxyEngine.DEFAULT_DC4_IP)
+            TgWsProxyEngine.saveSetting("pool_size", "4")
+            TgWsProxyEngine.saveSetting("tcp_fallback", "True")
+            return true
+        }
+        getReadyPythonProvider()?.let { py ->
+            runCatching { py.clearPluginSettings(pluginId) }
+        }
+        for (item in getSettings(pluginId)) {
+            if (item.key.isNotEmpty()) {
+                saveSetting(pluginId, item.key, item.defaultValue)
+            }
+        }
+        return true
+    }
+
+    @JvmStatic
+    fun dispatchAppEvent(eventName: String) {
+        val py = getReadyPythonProvider() ?: return
+        runCatching { py.dispatchPluginAppEvent(eventName) }
     }
 
     @JvmStatic

@@ -46,4 +46,36 @@ public interface BotRuntimeProvider {
     default String[] runPluginSendHook(String pluginId, String sourceCode, String settingsJson, String message) {
         return null;
     }
+
+    default boolean initPluginStorage(String pluginsDir) {
+        return false;
+    }
+
+    default String[] loadPlugin(String pluginId, String sourceCode, String settingsJson) {
+        return null;
+    }
+
+    default boolean unloadPlugin(String pluginId) {
+        return false;
+    }
+
+    default boolean dispatchPluginAppEvent(String eventName) {
+        return false;
+    }
+
+    default String getPluginSettingsSchema(String pluginId, String sourceCode, String settingsJson) {
+        return null;
+    }
+
+    default String[] applyPluginSettingChange(String pluginId, String sourceCode, String settingsJson, String key, String valueStr) {
+        return null;
+    }
+
+    default String[] invokePluginTextClick(String pluginId, String sourceCode, String settingsJson, int itemIndex) {
+        return null;
+    }
+
+    default boolean clearPluginSettings(String pluginId) {
+        return false;
+    }
 }

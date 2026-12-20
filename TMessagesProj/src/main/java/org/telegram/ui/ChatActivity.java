@@ -45112,6 +45112,23 @@ public class ChatActivity extends BaseFragment implements
                         BackupHelper.INSTANCE.importSettings(locFile, getContext());
                         return;
                     }
+                } else if (me.s0nd3r.rustgram.core.RustPluginInstallSheet.isPluginFileName(message.getDocumentName())) {
+                    if (message.messageOwner.attachPath != null && message.messageOwner.attachPath.length() != 0) {
+                        File f = new File(message.messageOwner.attachPath);
+                        if (f.exists()) {
+                            locFile = f;
+                        }
+                    }
+                    if (locFile == null) {
+                        File f = getFileLoader().getPathToMessage(message.messageOwner);
+                        if (f.exists()) {
+                            locFile = f;
+                        }
+                    }
+                    if (locFile != null) {
+                        me.s0nd3r.rustgram.core.RustPluginInstallSheet.showFromFile(ChatActivity.this, locFile, message.getDocumentName(), null);
+                        return;
+                    }
                 }
                 boolean handled = false;
                 if (message.canPreviewDocument()) {

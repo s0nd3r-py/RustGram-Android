@@ -88,8 +88,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int particleStyleRow = 25;
     private final int importEmojiRow = 26;
     private final int importFontRow = 27;
+    private final int animatedWallpaperRow = 28;
+    private final int editAnimatedWallpaperRow = 29;
     private static final int REQ_IMPORT_EMOJI = 7821;
     private static final int REQ_IMPORT_FONT = 7822;
+    private static final int REQ_IMPORT_WALLPAPER = 7823;
     private ClawdPetPreviewView clawdPreviewView;
     private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
@@ -144,6 +147,15 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(importFontRow, "Импорт шрифта (.ttf/.otf)", RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
                 .slug("importFont")
         );
+        items.add(UItem.asButton(animatedWallpaperRow, "Анимированные обои (MP4/GIF)",
+                        me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled() ? "Вкл" : "Выкл")
+                .slug("animatedWallpaper")
+        );
+        if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
+            items.add(UItem.asButton(editAnimatedWallpaperRow, "Положение и затемнение обоев")
+                    .slug("editAnimatedWallpaper")
+            );
+        }
         items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
                 .slug("avatarShape")
         );
@@ -432,6 +444,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             openAssetFilePicker(REQ_IMPORT_EMOJI);
         } else if (item.id == importFontRow) {
             openAssetFilePicker(REQ_IMPORT_FONT);
+        } else if (item.id == animatedWallpaperRow) {
+            openAssetFilePicker(REQ_IMPORT_WALLPAPER);
+        } else if (item.id == editAnimatedWallpaperRow) {
+            presentFragment(new me.s0nd3r.rustgram.core.AnimatedWallpaperEditorActivity());
         } else if (item.id == avatarShapeRow) {
             showAvatarShapeDialog(view);
         } else if (item.id == motionBlurTypeRow) {
@@ -465,6 +481,25 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, android.content.Intent data) {
         if (resultCode != android.app.Activity.RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        if (requestCode == REQ_IMPORT_WALLPAPER) {
+            final android.net.Uri wpUri = data.getData();
+            final android.content.Context wpCtx = getContext();
+            if (wpCtx == null) return;
+            org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+                final boolean imported = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.importFromUri(wpCtx, wpUri, null);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (imported) {
+                        updateRows(true);
+                        presentFragment(new me.s0nd3r.rustgram.core.AnimatedWallpaperEditorActivity());
+                    } else {
+                        org.telegram.ui.Components.BulletinFactory.of(this)
+                                .createErrorBulletin("Не удалось загрузить обои (MP4 / GIF / WebM до 48 МБ)")
+                                .show();
+                    }
+                });
+            });
             return;
         }
         if (requestCode != REQ_IMPORT_EMOJI && requestCode != REQ_IMPORT_FONT) {
