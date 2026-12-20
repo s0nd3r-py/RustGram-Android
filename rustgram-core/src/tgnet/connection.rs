@@ -133,7 +133,7 @@ pub enum ConnectionEvent {
     },
 }
 
-pub const OUTBOUND_QUEUE_CAPACITY: usize = 256;
+pub const OUTBOUND_QUEUE_CAPACITY: usize = 512;
 const MAX_WRITE_BATCH_BYTES: usize = 256 * 1024;
 
 #[derive(Debug)]

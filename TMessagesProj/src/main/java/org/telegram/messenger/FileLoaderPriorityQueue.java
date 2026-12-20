@@ -121,7 +121,7 @@ public class FileLoaderPriorityQueue {
                         pauseAllNextOperations = true;
                     }
                 }
-                if (lastPriority > PRIORITY_VALUE_LOW && operation.getPriority() == PRIORITY_VALUE_LOW) {
+                if (type == TYPE_LARGE && lastPriority > PRIORITY_VALUE_LOW && operation.getPriority() == PRIORITY_VALUE_LOW) {
                     pauseAllNextOperations = true;
                 }
             }

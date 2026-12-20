@@ -140,7 +140,7 @@ pub struct DownloadRequestBudget {
 impl DownloadRequestBudget {
     pub fn new(premium: bool) -> Self {
         Self {
-            limit: (if premium { 16 } else { 2 }) * 1024 * 1024,
+            limit: (if premium { 16 } else { 8 }) * 1024 * 1024,
             used: BTreeMap::new(),
         }
     }

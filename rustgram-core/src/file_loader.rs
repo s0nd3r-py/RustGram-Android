@@ -15,7 +15,7 @@ use tokio::task::JoinSet;
 
 const SMALL_CHUNK_SIZE: u64 = 128 * 1024;
 const LARGE_CHUNK_SIZE: u64 = 512 * 1024;
-const MAX_IN_FLIGHT_CHUNKS: usize = 6;
+const MAX_IN_FLIGHT_CHUNKS: usize = 12;
 const METADATA_HEADER_LEN: u64 = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,8 +164,8 @@ impl ParallelFileLoader {
         } else {
             128 * 1024
         };
-        let connections = if is_premium { 4 } else { 2 };
-        let byte_budget = if is_premium { 16 * 1024 * 1024 } else { 2 * 1024 * 1024 };
+        let connections = if is_premium { 8 } else { 4 };
+        let byte_budget = if is_premium { 16 * 1024 * 1024 } else { 8 * 1024 * 1024 };
         let max_requests = if is_stream {
             4
         } else if total_bytes > 0 {
