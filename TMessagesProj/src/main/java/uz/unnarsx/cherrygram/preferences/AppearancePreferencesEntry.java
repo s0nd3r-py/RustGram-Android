@@ -90,10 +90,15 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private final int importFontRow = 27;
     private final int animatedWallpaperRow = 28;
     private final int editAnimatedWallpaperRow = 29;
+    private final int bannerActivityRow = 30;
+    private final int chatEffectsRow = 31;
+    private final int visualTweaksSectionRow = 32;
+    private boolean expandedVisualTweaks = false;
     private static final int REQ_IMPORT_EMOJI = 7821;
     private static final int REQ_IMPORT_FONT = 7822;
     private static final int REQ_IMPORT_WALLPAPER = 7823;
     private ClawdPetPreviewView clawdPreviewView;
+    private me.s0nd3r.rustgram.core.RustAppearancePreviewView liveStylePreviewView;
     private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -114,6 +119,14 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (liveStylePreviewView == null && getContext() != null) {
+            liveStylePreviewView = new me.s0nd3r.rustgram.core.RustAppearancePreviewView(getContext(), getResourceProvider());
+        }
+        if (liveStylePreviewView != null) {
+            liveStylePreviewView.invalidate();
+            items.add(UItem.asCustomShadow(liveStylePreviewView, 116));
+        }
+
         // 1. Theme & Icons
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
         items.add(UItem.asButton(appearanceRow, getString(R.string.AP_Header_Appearance))
@@ -141,6 +154,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
+        items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
+                .slug("rg_banner_and_activity")
+        );
+        items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects)));
         items.add(UItem.asShadow(null));
 
         // 2. Fonts, Emoji & Wallpaper
@@ -164,46 +181,62 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        // 3. Interface & Header
-        items.add(UItem.asHeader(getString(R.string.AP_Header)));
-        items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getCenterTitle())
-                .slug("centerTitle")
+        // 3. Interface & Header (collapsible accordion keeps screen short & clean)
+        items.add(
+                SettingsHelper.asExpandableSwitch(
+                        visualTweaksSectionRow,
+                        R.drawable.msg_photo_settings_solar,
+                        getString(R.string.AP_Header),
+                        " "
+                )
+                .setCollapsed(!expandedVisualTweaks)
+                .setClickCallback(v -> {
+                    expandedVisualTweaks = !expandedVisualTweaks;
+                    updateRows(true);
+                })
+                .hideCheckbox(true)
+                .slug("interfaceTweaks")
         );
-        items.add(SettingsHelper.asSwitchCG(hideSearchBar, getString(R.string.AP_HideSearchBar))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
-                .slug("hideSearchBar")
-        );
-        items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
-                .slug("avatarShape")
-        );
-        items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
-                .slug("snowflakes")
-        );
-        items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
-                .slug("particleStyle")
-        );
-        items.add(UItem.asButton(motionBlurTypeRow, getString(R.string.RG_MotionBlur), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
-                .slug("motionBlur")
-        );
-        if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
-            items.add(UItem.asIntSlideView(
-                    2,
-                    0,
-                    CherrygramAppearanceConfig.INSTANCE.getMotionBlurIntensity(),
-                    100,
-                    val -> val + "%",
-                    val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
-            ));
+        if (expandedVisualTweaks) {
+            items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getCenterTitle())
+                    .slug("centerTitle")
+            );
+            items.add(SettingsHelper.asSwitchCG(hideSearchBar, getString(R.string.AP_HideSearchBar))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
+                    .slug("hideSearchBar")
+            );
+            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+                    .slug("avatarShape")
+            );
+            items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
+                    .slug("snowflakes")
+            );
+            items.add(UItem.asButton(particleStyleRow, getString(R.string.RG_ParticleStyle_Title), getParticleStyleValueText())
+                    .slug("particleStyle")
+            );
+            items.add(UItem.asButton(motionBlurTypeRow, getString(R.string.RG_MotionBlur), RustMotionBlurController.getTypeTitle(CherrygramAppearanceConfig.INSTANCE.getMotionBlurType()))
+                    .slug("motionBlur")
+            );
+            if (CherrygramAppearanceConfig.INSTANCE.getMotionBlurType() != RustMotionBlurController.TYPE_OFF) {
+                items.add(UItem.asIntSlideView(
+                        2,
+                        0,
+                        CherrygramAppearanceConfig.INSTANCE.getMotionBlurIntensity(),
+                        100,
+                        val -> val + "%",
+                        val -> CherrygramAppearanceConfig.INSTANCE.setMotionBlurIntensity(val)
+                ));
+            }
+            items.add(SettingsHelper.asSwitchCG(oneUISwitchesRow, getString(R.string.AP_OneUI_Switch_Style))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle())
+                    .slug("oneUI_Switches")
+            );
+            items.add(SettingsHelper.asSwitchCG(disableDividersRow, getString(R.string.AP_DisableDividers))
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
+                    .slug("dividers")
+            );
         }
-        items.add(SettingsHelper.asSwitchCG(oneUISwitchesRow, getString(R.string.AP_OneUI_Switch_Style))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle())
-                .slug("oneUI_Switches")
-        );
-        items.add(SettingsHelper.asSwitchCG(disableDividersRow, getString(R.string.AP_DisableDividers))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getDisableDividers())
-                .slug("dividers")
-        );
         items.add(UItem.asShadow(null));
 
         // 4. Bubble Radius
@@ -214,7 +247,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 SharedConfig.bubbleRadius,
                 24,
                 val -> val + "dp",
-                val -> RustThemeController.applyBubbleRadius(val, true)
+                val -> {
+                    RustThemeController.applyBubbleRadius(val, true);
+                    if (liveStylePreviewView != null) liveStylePreviewView.invalidate();
+                }
         ).slug("bubbleRadius"));
         items.add(UItem.asShadow(null));
 
@@ -321,6 +357,18 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == bannerActivityRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(this);
+            return;
+        } else if (item.id == chatEffectsRow) {
+            presentFragment(new RustChatEffectsEntry());
+            return;
+        } else if (item.id == visualTweaksSectionRow) {
+            expandedVisualTweaks = !expandedVisualTweaks;
+            item.collapsed = !expandedVisualTweaks;
+            updateRows(true);
+            return;
+        }
         if (item.id == glareEffectsSectionRow) {
             expandedGlareEffectsSectionRow = !expandedGlareEffectsSectionRow;
             item.collapsed = !item.collapsed;

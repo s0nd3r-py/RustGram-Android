@@ -79,7 +79,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     private final int videoSeekSliderRow = 29;
 
     private final int notificationSoundRow = 30, vibrateInChatsRow = 31;
-    private final int chatColorSchemeRow = 32, chatUiStyleRow = 33, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37;
+    private final int chatColorSchemeRow = 32, chatUiStyleRow = 33, confirmSendStickersRow = 34, hideDateOnScrollRow = 35, copyMsgIdShortcutRow = 36, replaceEditedWithIconRow = 37, cameraRow = 38;
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
@@ -157,6 +157,9 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asButton(chatColorSchemeRow, R.drawable.msg_colors, getString(R.string.RG_ColorScheme), RustThemeController.getActiveSchemeName())
                 .slug("chatColorScheme")
+        );
+        items.add(UItem.asButton(cameraRow, R.drawable.settings_camera_filled_solar, getString(R.string.CP_Category_Camera))
+                .slug(DeeplinkHelper.DeepLinksRepo.CG_Camera)
         );
         items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("chatUiStyle")
@@ -341,6 +344,10 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (item.id == cameraRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createCamera(this);
+            return;
+        }
         if (item.id == headerSettingsRow) {
             expandedHeaderSettingsSection = !expandedHeaderSettingsSection;
             item.collapsed = !item.collapsed;

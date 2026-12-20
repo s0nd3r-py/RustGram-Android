@@ -77,6 +77,9 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private val filterZalgoRow = 26
     private val archiveOnPullRow = 27
     private val noRoundingRow = 28
+    private val controlCenterRow = 30
+    private val privacyRow = 31
+    private val rustEngineRow = 32
 
     private var expandedArchiveStoriesSection = false
 
@@ -90,6 +93,13 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     }
 
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
+        items.add(UItem.asButton(controlCenterRow, R.drawable.settings_customize_filled_solar, getString(R.string.RG_ControlCenter_Title))
+            .slug("rg_control_center"))
+        items.add(UItem.asButton(privacyRow, R.drawable.settings_privacy_solar_filled, getString(R.string.SettingsPrivacySecurity))
+            .slug(DeeplinkHelper.DeepLinksRepo.CG_Privacy))
+        items.add(UItem.asButton(rustEngineRow, R.drawable.settings_filled_solar, getString(R.string.RG_Engine_Title)))
+        items.add(UItem.asShadow(null))
+
         items.add(UItem.asHeader(getString(R.string.LiteMode)))
         items.add(
             UItem.asButton(animationsRow, getString(R.string.EP_NavigationAnimation), getAnimationValue())
@@ -325,6 +335,9 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
     override fun onClick(item: UItem, view: View, position: Int, x: Float, y: Float) {
         when (item.id) {
+            controlCenterRow -> CherrygramPreferencesNavigator.createControlCenter(this)
+            privacyRow -> CherrygramPreferencesNavigator.createPrivacy(this)
+            rustEngineRow -> CherrygramPreferencesNavigator.createRustEngine(this)
             animationsRow -> {
                 val configStringKeys = ArrayList<CharSequence>().apply {
                     add(getString(R.string.AppName))

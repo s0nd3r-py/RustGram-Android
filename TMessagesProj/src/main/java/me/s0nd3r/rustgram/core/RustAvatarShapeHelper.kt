@@ -141,7 +141,7 @@ object RustAvatarShapeHelper {
         return out
     }
 
-    private fun buildShapePath(path: Path, shape: Int, left: Float, top: Float, w: Float, h: Float) {
+    internal fun buildShapePath(path: Path, shape: Int, left: Float, top: Float, w: Float, h: Float) {
         path.rewind()
         val cx = left + w * 0.5f
         val cy = top + h * 0.5f
