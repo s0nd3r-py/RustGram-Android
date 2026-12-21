@@ -1983,6 +1983,11 @@ impl ConnectionsManagerActor {
                 if generation != cur_gen {
                     return;
                 }
+                if matches!(conn_type, ConnectionType::Generic | ConnectionType::GenericMedia) {
+                    log::warn!(
+                        "tgnet disconnect dc={dc_id} ct={conn_type:?} reason={reason} err={error} tls_mismatch={tls_hash_mismatch}"
+                    );
+                }
                 self.on_connection_disconnected(
                     dc_id,
                     conn_type,
@@ -2331,6 +2336,7 @@ impl ConnectionsManagerActor {
                     d.on_proxy_error(self.instance_num);
                 }
             } else if code == -404 && (is_cdn || PFS_ENABLED) {
+                log::warn!("tgnet dc={dc_id} ct={conn_type:?} got -404, restarting temp handshake");
                 let hs_type = if is_media {
                     HandshakeType::MediaTemp
                 } else {
@@ -2343,6 +2349,7 @@ impl ConnectionsManagerActor {
                     }
                 }
             } else {
+                log::warn!("tgnet dc={dc_id} ct={conn_type:?} transport error code={code}, reconnecting");
                 self.reconnect_slot(dc_id, conn_type, conn_num);
             }
             return;
@@ -2436,6 +2443,7 @@ impl ConnectionsManagerActor {
             false
         };
         if !decrypt_ok {
+            log::warn!("tgnet dc={dc_id} ct={conn_type:?} decrypt failed len={enc_len} key_id={key_id:#x}");
             self.reconnect_slot(dc_id, conn_type, conn_num);
             return;
         }
@@ -2511,7 +2519,8 @@ impl ConnectionsManagerActor {
                     self.send_ack_only_if_needed(dc_id, conn_type, conn_num);
                 }
             }
-            Err(_) => {
+            Err(err) => {
+                log::warn!("tgnet dc={dc_id} ct={conn_type:?} deserialize failed: {err:?}");
                 self.reconnect_slot(dc_id, conn_type, conn_num);
             }
         }
@@ -2608,6 +2617,7 @@ impl ConnectionsManagerActor {
         match action {
             HandshakeStepAction::None => {}
             HandshakeStepAction::Restart => {
+                log::warn!("tgnet dc={dc_id} ct={conn_type:?} handshake restart (media={is_media})");
                 self.begin_handshake(
                     dc_id,
                     if is_media { HandshakeType::MediaTemp } else { HandshakeType::Current },
@@ -3168,7 +3178,7 @@ impl ConnectionsManagerActor {
     fn handle_rpc_result(
         &mut self,
         dc_id: u32,
-        _conn_type: ConnectionType,
+        conn_type: ConnectionType,
         req_msg_id: i64,
         time_message: i64,
         raw_payload: &mut NativeByteBuffer,
@@ -3267,6 +3277,7 @@ impl ConnectionsManagerActor {
         let req = &mut self.running_requests[pos];
 
         if let Some((code, ref err_text)) = rpc_err {
+            log::warn!("tgnet rpc_error dc={dc_id} ct={conn_type:?} code={code} text={err_text}");
             allow_init_connection = false;
             if code == 401 && err_text.contains("AUTH_KEY_PERM_EMPTY") {
                 discard_response = true;
@@ -3485,7 +3496,7 @@ impl ConnectionsManagerActor {
             if !discard_response {
                 if let Some(kind) = req_internal_kind {
                     payload_buf.set_position(4);
-                    self.handle_internal_rpc_success(dc_id, kind, top_ctor, payload_buf);
+                    self.handle_internal_rpc_success(dc_id, conn_type, req_msg_id, kind, top_ctor, payload_buf);
                 } else if cb_on_complete {
                     let total_len = payload_buf.limit();
                     let mut resp_buf = BuffersStorage::global().get_free_buffer(total_len);
@@ -3574,6 +3585,8 @@ impl ConnectionsManagerActor {
     fn handle_internal_rpc_success(
         &mut self,
         dc_id: u32,
+        conn_type: ConnectionType,
+        req_msg_id: i64,
         kind: InternalRequestKind,
         ctor: u32,
         stream: &mut NativeByteBuffer,
@@ -3661,9 +3674,28 @@ impl ConnectionsManagerActor {
                 }
             }
             InternalRequestKind::AuthBindTempAuthKey => {
+                let is_media = conn_type.is_media();
+                let target_hs_type = if is_media {
+                    HandshakeType::MediaTemp
+                } else {
+                    HandshakeType::Temp
+                };
                 if ctor == TlBool::TRUE_CONSTRUCTOR {
-                    let completed = self.datacenters.get_mut(&dc_id).and_then(|d| {
-                        let hs = d.handshakes.iter_mut().find(|h| h.stage == HandshakeStage::BindingTempKey)?;
+                    let completed = self.datacenters.get(&dc_id).and_then(|d| {
+                        let idx = d
+                            .handshakes
+                            .iter()
+                            .position(|h| {
+                                h.stage == HandshakeStage::BindingTempKey
+                                    && h.pending_bind_msg_id == req_msg_id
+                            })
+                            .or_else(|| {
+                                d.handshakes.iter().position(|h| {
+                                    h.stage == HandshakeStage::BindingTempKey
+                                        && h.handshake_type == target_hs_type
+                                })
+                            })?;
+                        let hs = &d.handshakes[idx];
                         let key = hs.temp_pending_key?;
                         let key_id = hs.temp_pending_key_id;
                         let ht = hs.handshake_type;
@@ -3682,10 +3714,17 @@ impl ConnectionsManagerActor {
                         })
                     });
                     if let Some(c) = completed {
+                        log::warn!("tgnet dc={dc_id} ct={conn_type:?} bound temp key {:?} ok", c.handshake_type);
                         self.finish_handshake(dc_id, c);
+                    } else {
+                        log::warn!("tgnet dc={dc_id} ct={conn_type:?} bind ok but no matching BindingTempKey handshake");
                     }
                 } else {
-                    self.begin_handshake(dc_id, HandshakeType::Current, true);
+                    log::warn!("tgnet dc={dc_id} ct={conn_type:?} bind temp key returned ctor={ctor:#x}, restarting {target_hs_type:?}");
+                    if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                        d.handshakes.retain(|h| h.handshake_type != target_hs_type);
+                    }
+                    self.begin_handshake(dc_id, target_hs_type, true);
                 }
             }
             _ => {}
@@ -5353,6 +5392,7 @@ impl ConnectionsManagerActor {
         }
         self.quick_ack_to_req_ids.clear();
         let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
+        let mut stale_bind_handshakes: Vec<(u32, HandshakeType)> = Vec::new();
         for id in dc_ids {
             if target_dc_id != -1 && id as i32 != target_dc_id {
                 continue;
@@ -5361,11 +5401,45 @@ impl ConnectionsManagerActor {
                 if let Some(dc) = self.datacenters.get_mut(&id) {
                     dc.clear_auth_key(HandshakeType::All);
                 }
+            } else if let Some(dc) = self.datacenters.get_mut(&id) {
+                for hs in &dc.handshakes {
+                    if hs.stage == HandshakeStage::BindingTempKey {
+                        stale_bind_handshakes.push((id, hs.handshake_type));
+                    }
+                }
+                dc.handshakes.retain(|h| h.stage != HandshakeStage::BindingTempKey);
             }
             self.recreate_dc_sessions(id, HandshakeType::All);
             if let Some(dc) = self.datacenters.get_mut(&id) {
                 dc.authorized = false;
                 dc.exporting_authorization = false;
+            }
+        }
+        if !stale_bind_handshakes.is_empty() {
+            log::warn!(
+                "tgnet cleanup(reset_keys={reset_keys}) invalidated {} BindingTempKey handshake(s)",
+                stale_bind_handshakes.len()
+            );
+            for queue in [&mut self.requests_queue, &mut self.running_requests] {
+                queue.retain(|r| {
+                    if r.internal_kind != Some(InternalRequestKind::AuthBindTempAuthKey) {
+                        return true;
+                    }
+                    let r_dc = if r.datacenter_id == DEFAULT_DATACENTER_ID {
+                        cur_dc
+                    } else {
+                        r.datacenter_id
+                    };
+                    let r_hs = if r.is_media_request() {
+                        HandshakeType::MediaTemp
+                    } else {
+                        HandshakeType::Temp
+                    };
+                    !stale_bind_handshakes.contains(&(r_dc, r_hs))
+                });
+            }
+            for (id, hs_type) in stale_bind_handshakes {
+                self.begin_handshake(id, hs_type, false);
             }
         }
         if target_dc_id == -1 {
@@ -5577,10 +5651,20 @@ impl ConnectionsManagerActor {
                 }
             }
         } else {
+            let mut rotate_flags = None;
             if let Some(d) = self.datacenters.get_mut(&dc_id) {
                 if let Some(c) = d.connections.get_mut(conn_type, conn_num) {
-                    c.force_next_port = true;
+                    log::warn!(
+                        "tgnet reconnect_slot dc={dc_id} ct={conn_type:?} addr={}:{}",
+                        c.host_address,
+                        c.host_port
+                    );
+                    c.force_next_port = false;
+                    rotate_flags = Some(c.current_address_flags as i32);
                     c.suspend(true);
+                }
+                if let Some(flags) = rotate_flags {
+                    d.next_address_or_port(flags);
                 }
             }
             self.connect_slot(dc_id, conn_type, conn_num);

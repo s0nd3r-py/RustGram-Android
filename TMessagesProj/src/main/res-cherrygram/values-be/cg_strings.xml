@@ -243,6 +243,6 @@
     <string name="UP_Download">Спампаваць</string>
     <!--Updates Preferences-->
     <!--Donations-->
-    <string name="DP_RateUs">Ацаніць RustGram</string>
+    <string name="DP_RateUs">GitHub</string>
     <!--Donations-->
 </resources>

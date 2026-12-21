@@ -77,10 +77,10 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         subscribersView.getDrawable().setHacks(true, true, true);
         subscribersView.setAnimationProperties(.3f, 0, 165, CubicBezierInterpolator.EASE_OUT_QUINT);
         subscribersView.setTypeface(AndroidUtilities.bold());
-        subscribersView.setTextSize(dp(11));
-        subscribersView.setPadding(dp(4.33f), 0, dp(4.33f), 0);
-        subscribersView.setGravity(Gravity.LEFT);
-        headerLayout.addView(subscribersView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 17, Gravity.LEFT | Gravity.TOP, 4, 1, 4, 0));
+        subscribersView.setTextSize(dp(12));
+        subscribersView.setPadding(dp(2), 0, dp(2), 0);
+        subscribersView.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        headerLayout.addView(subscribersView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 17, Gravity.LEFT | Gravity.CENTER_VERTICAL, 6, 0, 0, 0));
 
         dialogCell = new DialogCell(null, context, false, true, UserConfig.selectedAccount, resourcesProvider);
         dialogCell.setBackgroundColor(0);
@@ -210,7 +210,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
             int[] result = new int[1];
             boolean ignoreShort = AndroidUtilities.isAccessibilityScreenReaderEnabled();
             String shortNumber = ignoreShort ? String.valueOf(result[0] = channel.participants_count) : LocaleController.formatShortNumber(channel.participants_count, result);
-            subscribersView.setText(LocaleController.formatPluralString(isFromGroup || isFromUser ? "Subscribers" : "Members", result[0]).replace(String.format("%d", result[0]), shortNumber), true);
+            subscribersView.setText("· " + LocaleController.formatPluralString(isFromGroup || isFromUser ? "Subscribers" : "Members", result[0]).replace(String.format("%d", result[0]), shortNumber), true);
 
             if (loading = (messageObjects == null || messageObjects.isEmpty())) {
                 dialogCell.setDialog(-channel.id, null, 0, false, animated);
@@ -413,8 +413,8 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
     @Override
     public void updateColors() {
         final int headerColor = processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader, resourcesProvider));
-        subscribersView.setTextColor(headerColor);
-        subscribersView.setBackground(Theme.createRoundRectDrawable(dp(9f), dp(9f), Theme.multAlpha(headerColor, .1f)));
+        subscribersView.setTextColor(Theme.multAlpha(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider), 0.9f));
+        subscribersView.setBackground(null);
         headerView.setTextColor(headerColor);
         loadingDrawable.setColors(
                 Theme.multAlpha(Theme.getColor(Theme.key_listSelector, resourcesProvider), 1.25f),

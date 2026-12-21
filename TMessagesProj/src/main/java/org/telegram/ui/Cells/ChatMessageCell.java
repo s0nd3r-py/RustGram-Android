@@ -18401,8 +18401,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     petBubbleRight = shiftX + pb.right - dp(4);
                     // MessageDrawable reserves dp(2) internal top padding + ~0.5dp shadow inset
                     petBubbleTop = shiftY + pb.top + dp(2.5f);
-                    petBubbleBottom = shiftY + pb.bottom - dp(2);
-                    petBubbleValid = true;
+                    float commentBarOffset = drawCommentButton ? getCommentButtonHeight() : 0f;
+                    petBubbleBottom = shiftY + pb.bottom - dp(2) - commentBarOffset;
+                    petBubbleValid = petBubbleBottom > petBubbleTop + dp(12);
                 }
             }
             float alphaInternal = this.alphaInternal;
@@ -21143,7 +21144,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 commentAvatarImages[a].setImageCoords(ax, y, size, size);
                 if (a != commentAvatarImages.length - 1) {
                     borderPaint.setColor(borderColor);
-                    canvas.drawCircle(ax + size / 2f, y + size / 2f, size / 2f + dp(1.33f), borderPaint);
+                    me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, ax + size / 2f, y + size / 2f, size / 2f + dp(1.33f), borderPaint);
                 }
                 commentAvatarImages[a].draw(canvas);
             }
@@ -21293,7 +21294,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         commentAvatarImages[a].setImageX(ax + toAdd * a);
                         commentAvatarImages[a].setImageY(y - dp(4) + (pinnedBottom ? dp(2) : 0));
                         if (a != commentAvatarImages.length - 1) {
-                            canvas.drawCircle(commentAvatarImages[a].getCenterX(), commentAvatarImages[a].getCenterY(), dp(13), currentBackgroundDrawable.getPaint());
+                            me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, commentAvatarImages[a].getCenterX(), commentAvatarImages[a].getCenterY(), dp(13), currentBackgroundDrawable.getPaint());
                         }
                         commentAvatarImages[a].draw(canvas);
                         drawnAvatars = true;

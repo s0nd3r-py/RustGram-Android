@@ -230,22 +230,25 @@ public class OutlineTextContainerView extends FrameLayout implements Theme.Color
         float scaleX = useCenter ? 0.75f + 0.25f * (1f - titleProgress) : 0.75f;
         float textWidth = textPaint.measureText(mText) * scaleX;
 
-        canvas.save();
-        rect.set(getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT - PADDING_TEXT), getPaddingTop(), getWidth() - AndroidUtilities.dp(PADDING_LEFT + PADDING_TEXT) - getPaddingRight(), getPaddingTop() + stroke * 2);
-        canvas.clipRect(rect, Region.Op.DIFFERENCE);
-        rect.set(getPaddingLeft() + stroke, getPaddingTop() + stroke, getWidth() - stroke - getPaddingRight(), getHeight() - stroke - getPaddingBottom());
-        canvas.drawRoundRect(rect, AndroidUtilities.dp(8), AndroidUtilities.dp(8), outlinePaint);
-        canvas.restore();
-
-        float left = getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT - PADDING_TEXT), lineY = getPaddingTop() + stroke,
-                right = getWidth() - stroke - getPaddingRight() - AndroidUtilities.dp(6);
-
-        float activeLeft = left + textWidth + AndroidUtilities.dp(PADDING_LEFT - PADDING_TEXT);
-        float fromLeft = left + textWidth / 2f;
-        canvas.drawLine(fromLeft + (activeLeft - fromLeft) * (useCenter ? titleProgress : 1f), lineY, right, lineY, outlinePaint);
+        float radius = AndroidUtilities.dp(8);
+        float left = getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT - PADDING_TEXT);
+        float right = getWidth() - stroke - getPaddingRight() - radius;
 
         float fromRight = left + textWidth / 2f + AndroidUtilities.dp(PADDING_TEXT);
-        canvas.drawLine(left, lineY, fromRight + (left - fromRight) * (useCenter ? titleProgress : 1f), lineY, outlinePaint);
+        float activeLeft = left + textWidth + AndroidUtilities.dp(PADDING_LEFT - PADDING_TEXT);
+        float fromLeft = left + textWidth / 2f;
+        float gapLeft = Math.max(left, Math.min(right, fromRight + (left - fromRight) * (useCenter ? titleProgress : 1f)));
+        float gapRight = Math.max(left, Math.min(right, fromLeft + (activeLeft - fromLeft) * (useCenter ? titleProgress : 1f)));
+
+        canvas.save();
+        // Clip only the floating-label gap so the rounded top corners are never double-drawn.
+        if (gapRight > gapLeft) {
+            rect.set(gapLeft, getPaddingTop(), gapRight, getPaddingTop() + stroke * 2.5f);
+            canvas.clipRect(rect, Region.Op.DIFFERENCE);
+        }
+        rect.set(getPaddingLeft() + stroke, getPaddingTop() + stroke, getWidth() - stroke - getPaddingRight(), getHeight() - stroke - getPaddingBottom());
+        canvas.drawRoundRect(rect, radius, radius, outlinePaint);
+        canvas.restore();
 
         canvas.save();
         canvas.scale(scaleX, scaleX, getPaddingLeft() + AndroidUtilities.dp(PADDING_LEFT + PADDING_TEXT), textY);

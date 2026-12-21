@@ -1,4 +1,8 @@
 use crate::error::{RustGramError, RustResult};
+use crate::net_core::{
+    BackoffPolicy, CancelToken, ConnEvent, ConnectionStateFsm, PrioritizedItem,
+    PriorityRequestQueue, ThrottledLogger, TimeoutConfig,
+};
 use crate::runtime::{emit_notification, tokio_runtime, TaskPriority};
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::Aes256;
@@ -7,13 +11,15 @@ use num_bigint::BigUint;
 use rand::RngCore;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{oneshot, watch, Notify};
+use tokio::sync::oneshot;
+
+const MAX_PENDING_PER_LANE: usize = 128;
 
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct DcEndpoint {
@@ -30,51 +36,16 @@ pub enum ConnectionStatus {
     Connected = 3,
 }
 
-#[derive(Clone, Debug)]
-struct QueuedRequest {
-    request_id: i64,
+struct PendingRpc {
     dc_id: i32,
-    priority: TaskPriority,
     payload: Vec<u8>,
     reply_tx: Arc<Mutex<Option<oneshot::Sender<RustResult<Vec<u8>>>>>>,
-    lifetime: Arc<RequestLifetime>,
-}
-
-#[derive(Debug)]
-struct RequestLifetime {
-    deadline: tokio::time::Instant,
-    canceled: watch::Sender<bool>,
-}
-
-impl RequestLifetime {
-    fn new() -> Self {
-        Self { deadline: tokio::time::Instant::now() + Duration::from_secs(15),
-            canceled: watch::channel(false).0 }
-    }
-
-    async fn run<F>(&self, request: F) -> RustResult<Vec<u8>>
-    where F: std::future::Future<Output = RustResult<Vec<u8>>> {
-        let mut canceled = self.canceled.subscribe();
-        if *canceled.borrow() {
-            return Err(RustGramError::Network { reason: "Request canceled".into() });
-        }
-        if tokio::time::Instant::now() >= self.deadline {
-            return Err(RustGramError::Network { reason: "MTProto request timed out".into() });
-        }
-        tokio::select! {
-            biased;
-            _ = canceled.changed() => Err(RustGramError::Network { reason: "Request canceled".into() }),
-            result = tokio::time::timeout_at(self.deadline, request) => result.map_err(|_|
-                RustGramError::Network { reason: "MTProto request timed out".into() })?,
-        }
-    }
-
-    fn cancel(&self) { self.canceled.send_replace(true); }
 }
 
 struct ReplayGuard {
     last_msg_id: u64,
     seen_ids: VecDeque<u64>,
+    seen_set: HashSet<u64>,
 }
 
 impl ReplayGuard {
@@ -82,6 +53,7 @@ impl ReplayGuard {
         Self {
             last_msg_id: 0,
             seen_ids: VecDeque::with_capacity(512),
+            seen_set: HashSet::with_capacity(512),
         }
     }
 
@@ -91,15 +63,18 @@ impl ReplayGuard {
                 reason: "Invalid incoming server msg_id parity".to_string(),
             });
         }
-        if self.seen_ids.contains(&msg_id) {
+        if self.seen_set.contains(&msg_id) {
             return Err(RustGramError::Crypto {
                 reason: "Replay msg_id detected".to_string(),
             });
         }
         if self.seen_ids.len() >= 512 {
-            self.seen_ids.pop_front();
+            if let Some(evicted) = self.seen_ids.pop_front() {
+                self.seen_set.remove(&evicted);
+            }
         }
         self.seen_ids.push_back(msg_id);
+        self.seen_set.insert(msg_id);
         if msg_id > self.last_msg_id {
             self.last_msg_id = msg_id;
         }
@@ -512,15 +487,18 @@ fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
 pub struct MtprotoEngine {
     account: i32,
     endpoints: DashMap<i32, DcEndpoint>,
+    // Session state is preserved across reconnects and network switches.
     auth_keys: DashMap<i32, Vec<u8>>,
     salts: DashMap<i32, i64>,
     session_ids: DashMap<i32, i64>,
     seq_nos: DashMap<i32, AtomicI32>,
     replay_guards: DashMap<i32, Arc<Mutex<ReplayGuard>>>,
-    pending_queue: Arc<Mutex<Vec<QueuedRequest>>>,
-    generation: Arc<AtomicU64>,
-    reconnect_notify: Arc<Notify>,
-    connection_state: AtomicI32,
+    pending_queue: Arc<PriorityRequestQueue<PendingRpc>>,
+    fsm: Arc<Mutex<ConnectionStateFsm>>,
+    backoff: Arc<Mutex<BackoffPolicy>>,
+    gen_cancel: Mutex<CancelToken>,
+    timeouts: TimeoutConfig,
+    logger: Arc<ThrottledLogger>,
     next_request_id: AtomicU64,
     last_msg_id: AtomicU64,
 }
@@ -558,12 +536,38 @@ impl MtprotoEngine {
             session_ids: DashMap::new(),
             seq_nos: DashMap::new(),
             replay_guards: DashMap::new(),
-            pending_queue: Arc::new(Mutex::new(Vec::new())),
-            generation: Arc::new(AtomicU64::new(1)),
-            reconnect_notify: Arc::new(Notify::new()),
-            connection_state: AtomicI32::new(ConnectionStatus::Connecting as i32),
+            pending_queue: Arc::new(PriorityRequestQueue::new(MAX_PENDING_PER_LANE)),
+            fsm: Arc::new(Mutex::new(ConnectionStateFsm::new())),
+            backoff: Arc::new(Mutex::new(BackoffPolicy::default())),
+            gen_cancel: Mutex::new(CancelToken::new()),
+            timeouts: TimeoutConfig::default(),
+            logger: Arc::new(ThrottledLogger::new(Duration::from_secs(10))),
             next_request_id: AtomicU64::new(1),
             last_msg_id: AtomicU64::new(0),
+        }
+    }
+
+    fn current_cancel_token(&self) -> CancelToken {
+        self.gen_cancel
+            .lock()
+            .map(|t| t.clone())
+            .unwrap_or_else(|_| CancelToken::new())
+    }
+
+    fn rotate_cancel_token(&self) -> CancelToken {
+        let fresh = CancelToken::new();
+        if let Ok(mut guard) = self.gen_cancel.lock() {
+            guard.cancel();
+            *guard = fresh.clone();
+        }
+        fresh
+    }
+
+    pub fn connection_status(&self) -> ConnectionStatus {
+        match self.fsm.lock().map(|f| f.as_status_code()).unwrap_or(1) {
+            3 => ConnectionStatus::Connected,
+            2 => ConnectionStatus::WaitingForNetwork,
+            _ => ConnectionStatus::Connecting,
         }
     }
 
@@ -612,86 +616,136 @@ impl MtprotoEngine {
         }
     }
 
+    fn apply_fsm(&self, event: ConnEvent) -> Option<(u64, i32)> {
+        let mut guard = self.fsm.lock().ok()?;
+        let gen = guard.generation();
+        let tr = guard.apply(gen, event)?;
+        Some((tr.generation, guard.as_status_code()))
+    }
+
     pub fn on_network_changed(&self, has_network: bool) -> RustResult<()> {
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        self.reconnect_notify.notify_waiters();
+        // Cancel all in-flight sockets for the previous network immediately.
+        let gen_token = self.rotate_cancel_token();
+        if let Ok(mut bo) = self.backoff.lock() {
+            bo.reset();
+        }
         if !has_network {
-            self.connection_state
-                .store(ConnectionStatus::WaitingForNetwork as i32, Ordering::SeqCst);
-            emit_notification(self.account, 1002, ConnectionStatus::WaitingForNetwork as i64, 0, "net_down");
+            let _ = self.apply_fsm(ConnEvent::NetworkDown);
+            emit_notification(
+                self.account,
+                1002,
+                ConnectionStatus::WaitingForNetwork as i64,
+                0,
+                "net_down",
+            );
             return Ok(());
         }
-        self.connection_state
-            .store(ConnectionStatus::Connecting as i32, Ordering::SeqCst);
-        emit_notification(self.account, 1002, ConnectionStatus::Connecting as i64, 0, "net_reconnect");
 
-        let pending_to_replay: Vec<QueuedRequest> = {
-            let guard = self.pending_queue.lock().map_err(|_| RustGramError::Network {
-                reason: "Pending queue lock failed".to_string(),
-            })?;
-            guard
-                .iter()
-                .filter(|r| (r.priority == TaskPriority::Critical || r.priority == TaskPriority::High)
-                    && !*r.lifetime.canceled.borrow() && tokio::time::Instant::now() < r.lifetime.deadline)
-                .cloned()
-                .collect()
-        };
+        let _ = self.apply_fsm(ConnEvent::NetworkAvailable);
+        emit_notification(
+            self.account,
+            1002,
+            ConnectionStatus::Connecting as i64,
+            0,
+            "net_reconnect",
+        );
 
+        // Drain live requests in priority order (Critical -> High -> Background).
+        // Interactive RPCs are replayed first; auth_keys/session_ids/salts stay untouched.
+        let pending = self.pending_queue.sweep_and_drain_live();
+        if pending.is_empty() {
+            return Ok(());
+        }
         let rt = tokio_runtime()?;
-        for req in pending_to_replay {
-            if let Some(ep) = self.endpoints.get(&req.dc_id) {
-                let host = ep.host.clone();
-                let port = ep.port;
-                let auth_key = self.auth_keys.get(&req.dc_id).map(|k| k.clone());
-                let salt = self.salts.get(&req.dc_id).map(|s| *s).unwrap_or(0);
-                let session_id = self.session_ids.get(&req.dc_id).map(|s| *s).unwrap_or(1);
-                let msg_id = self.next_msg_id();
-                let seq_no = self
-                    .seq_nos
-                    .get(&req.dc_id)
-                    .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
-                    .unwrap_or(1);
-                let gen_ref = Arc::clone(&self.generation);
-                let my_gen = gen_ref.load(Ordering::Relaxed);
-                let notify_ref = Arc::clone(&self.reconnect_notify);
-                let pending_ref = Arc::clone(&self.pending_queue);
-                let account = self.account;
-                let replay_guard = self
-                    .replay_guards
-                    .get(&req.dc_id)
-                    .map(|g| Arc::clone(&g));
+        for item in pending {
+            if item.priority == TaskPriority::Background {
+                // Re-queue background items rather than storming sockets on reconnect.
+                let _ = self.pending_queue.push(item);
+                continue;
+            }
+            let dc_id = item.payload.dc_id;
+            let Some(ep) = self.endpoints.get(&dc_id) else {
+                send_reply(&item.payload.reply_tx, Err(RustGramError::Network {
+                    reason: format!("Unknown DC endpoint {dc_id}"),
+                }));
+                continue;
+            };
+            let Some(auth_key) = self.auth_keys.get(&dc_id).map(|k| k.clone()) else {
+                send_reply(&item.payload.reply_tx, Err(RustGramError::Crypto {
+                    reason: format!("Missing auth_key for DC {dc_id}"),
+                }));
+                continue;
+            };
+            let host = ep.host.clone();
+            let port = ep.port;
+            drop(ep);
+            let salt = self.salts.get(&dc_id).map(|s| *s).unwrap_or(0);
+            let session_id = self.session_ids.get(&dc_id).map(|s| *s).unwrap_or(1);
+            let msg_id = self.next_msg_id();
+            let seq_no = self
+                .seq_nos
+                .get(&dc_id)
+                .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
+                .unwrap_or(1);
+            let replay_guard = self.replay_guards.get(&dc_id).map(|g| Arc::clone(&g));
+            let timeouts = self.timeouts;
+            let account = self.account;
+            let fsm_ref = Arc::clone(&self.fsm);
+            let bo_ref = Arc::clone(&self.backoff);
+            let logger_ref = Arc::clone(&self.logger);
+            let req_token = item.token.child();
+            let net_token = gen_token.child();
 
-                rt.spawn(async move {
-                    if let Some(key) = auth_key {
-                        let res = req.lifetime.run(execute_mtproto_tcp(
+            rt.spawn(async move {
+                let remaining = item.deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() || req_token.is_cancelled() {
+                    send_reply(&item.payload.reply_tx, Err(RustGramError::Network {
+                        reason: "MTProto request expired before replay".into(),
+                    }));
+                    return;
+                }
+                let res = tokio::select! {
+                    biased;
+                    _ = net_token.cancelled() => Err(RustGramError::Network {
+                        reason: "Aborted replay due to network switch".into(),
+                    }),
+                    r = req_token.run_with_timeout(
+                        remaining,
+                        "MTProto replay",
+                        execute_mtproto_tcp(
                             &host,
                             port,
-                            &key,
+                            &auth_key,
                             salt,
                             session_id,
                             msg_id,
                             seq_no,
-                            &req.payload,
-                            gen_ref,
-                            my_gen,
-                            notify_ref,
+                            &item.payload.payload,
+                            timeouts,
+                            net_token.clone(),
                             replay_guard,
-                        ))
-                        .await;
-                        if let Ok(mut queue) = pending_ref.lock() {
-                            queue.retain(|item| item.request_id != req.request_id);
+                        ),
+                    ) => r,
+                };
+                match &res {
+                    Ok(_) => {
+                        if let Ok(mut f) = fsm_ref.lock() {
+                            let g = f.generation();
+                            let _ = f.apply(g, ConnEvent::TcpConnected);
+                            let g2 = f.generation();
+                            let _ = f.apply(g2, ConnEvent::HandshakeCompleted);
                         }
-                        if res.is_ok() {
-                            emit_notification(account, 1002, ConnectionStatus::Connected as i64, 0, "net_connected");
+                        if let Ok(mut b) = bo_ref.lock() {
+                            b.reset();
                         }
-                        if let Ok(mut tx_opt) = req.reply_tx.lock() {
-                            if let Some(tx) = tx_opt.take() {
-                                let _ = tx.send(res);
-                            }
-                        }
+                        emit_notification(account, 1002, ConnectionStatus::Connected as i64, 0, "net_connected");
                     }
-                });
-            }
+                    Err(e) => {
+                        logger_ref.warn("replay_err", &e.to_string());
+                    }
+                }
+                send_reply(&item.payload.reply_tx, res);
+            });
         }
         Ok(())
     }
@@ -713,6 +767,10 @@ impl MtprotoEngine {
                 reason: format!("Missing auth_key for DC {}", dc_id),
             })?
             .clone();
+        let host = ep.host.clone();
+        let port = ep.port;
+        drop(ep);
+
         let salt = self.salts.get(&dc_id).map(|s| *s).unwrap_or(0);
         let session_id = self.session_ids.get(&dc_id).map(|s| *s).unwrap_or(1);
         let msg_id = self.next_msg_id();
@@ -721,78 +779,91 @@ impl MtprotoEngine {
             .get(&dc_id)
             .map(|s| s.fetch_add(2, Ordering::SeqCst) + 1)
             .unwrap_or(1);
-        let replay_guard = self
-            .replay_guards
-            .get(&dc_id)
-            .map(|g| Arc::clone(&g));
+        let replay_guard = self.replay_guards.get(&dc_id).map(|g| Arc::clone(&g));
 
-        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed) as i64;
+        let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         let reply_tx = Arc::new(Mutex::new(Some(tx)));
-        let lifetime = Arc::new(RequestLifetime::new());
+        let req_token = CancelToken::new();
+        let deadline = Instant::now() + self.timeouts.rpc;
+        let gen_token = self.current_cancel_token();
 
-        {
-            let mut queue = self.pending_queue.lock().map_err(|_| RustGramError::Network {
-                reason: "Pending queue lock failed".to_string(),
-            })?;
-            queue.push(QueuedRequest {
-                request_id,
+        self.pending_queue.push(PrioritizedItem {
+            id: request_id,
+            priority,
+            deadline,
+            token: req_token.clone(),
+            payload: PendingRpc {
                 dc_id,
-                priority,
                 payload: payload.clone(),
                 reply_tx: Arc::clone(&reply_tx),
-                lifetime: Arc::clone(&lifetime),
-            });
+            },
+        })?;
+
+        let timeouts = self.timeouts;
+        let pending_ref = Arc::clone(&self.pending_queue);
+        let fsm_ref = Arc::clone(&self.fsm);
+        let bo_ref = Arc::clone(&self.backoff);
+        let logger_ref = Arc::clone(&self.logger);
+        let task_token = req_token.clone();
+
+        if let Ok(mut f) = fsm_ref.lock() {
+            let g = f.generation();
+            let _ = f.apply(g, ConnEvent::StartConnect);
         }
 
-        let host = ep.host.clone();
-        let port = ep.port;
-        drop(ep);
-        let gen_ref = Arc::clone(&self.generation);
-        let my_gen = gen_ref.load(Ordering::Relaxed);
-        let notify_ref = Arc::clone(&self.reconnect_notify);
-        let pending_ref = Arc::clone(&self.pending_queue);
-
-        let task_lifetime = Arc::clone(&lifetime);
         let task = rt.spawn(async move {
-            let res = task_lifetime.run(execute_mtproto_tcp(
-                &host,
-                port,
-                &auth_key,
-                salt,
-                session_id,
-                msg_id,
-                seq_no,
-                &payload,
-                gen_ref,
-                my_gen,
-                notify_ref,
-                replay_guard,
-            ))
-            .await;
-            if res.is_ok() {
-                if let Ok(mut queue) = pending_ref.lock() {
-                    queue.retain(|item| item.request_id != request_id);
-                }
-                if let Ok(mut tx_opt) = reply_tx.lock() {
-                    if let Some(sender) = tx_opt.take() {
-                        let _ = sender.send(res);
+            let res = task_token
+                .run_with_timeout(
+                    timeouts.rpc,
+                    "MTProto request",
+                    execute_mtproto_tcp(
+                        &host,
+                        port,
+                        &auth_key,
+                        salt,
+                        session_id,
+                        msg_id,
+                        seq_no,
+                        &payload,
+                        timeouts,
+                        gen_token,
+                        replay_guard,
+                    ),
+                )
+                .await;
+
+            // Always remove from pending queue and deliver outcome immediately
+            // (fixes silent hang when Critical/High requests fail).
+            pending_ref.remove(request_id);
+            match &res {
+                Ok(_) => {
+                    if let Ok(mut f) = fsm_ref.lock() {
+                        let g = f.generation();
+                        let _ = f.apply(g, ConnEvent::TcpConnected);
+                        let g2 = f.generation();
+                        let _ = f.apply(g2, ConnEvent::HandshakeCompleted);
+                    }
+                    if let Ok(mut b) = bo_ref.lock() {
+                        b.reset();
                     }
                 }
-            } else if priority == TaskPriority::Background {
-                if let Ok(mut queue) = pending_ref.lock() {
-                    queue.retain(|item| item.request_id != request_id);
-                }
-                if let Ok(mut tx_opt) = reply_tx.lock() {
-                    if let Some(sender) = tx_opt.take() {
-                        let _ = sender.send(res);
+                Err(e) => {
+                    logger_ref.warn("rpc_err", &e.to_string());
+                    if let Ok(mut f) = fsm_ref.lock() {
+                        let g = f.generation();
+                        let _ = f.apply(g, ConnEvent::ConnectionLost);
+                    }
+                    if let Ok(mut b) = bo_ref.lock() {
+                        let _ = b.next_delay();
                     }
                 }
             }
+            send_reply(&reply_tx, res);
         });
 
         let result = rt.block_on(async {
-            match tokio::time::timeout_at(lifetime.deadline, rx).await {
+            match tokio::time::timeout(self.timeouts.rpc, rx).await {
                 Ok(Ok(inner)) => inner,
                 Ok(Err(_)) => Err(RustGramError::Network {
                     reason: "Request channel closed".to_string(),
@@ -802,13 +873,9 @@ impl MtprotoEngine {
                 }),
             }
         });
-        // Timed-out callers must not leave requests queued for a later network
-        // change, nor leave a socket task hanging on an incomplete frame.
-        lifetime.cancel();
+        req_token.cancel();
         task.abort();
-        if let Ok(mut queue) = self.pending_queue.lock() {
-            queue.retain(|item| item.request_id != request_id);
-        }
+        self.pending_queue.remove(request_id);
         result
     }
 
@@ -817,10 +884,11 @@ impl MtprotoEngine {
             reason: format!("Unknown DC {}", dc_id),
         })?;
         let addr = format!("{}:{}", ep.host, ep.port);
+        let connect_timeout = self.timeouts.connect.min(Duration::from_secs(3));
         let rt = tokio_runtime()?;
         rt.block_on(async move {
             let start = tokio::time::Instant::now();
-            let stream = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(&addr))
+            let stream = tokio::time::timeout(connect_timeout, TcpStream::connect(&addr))
                 .await
                 .map_err(|_| RustGramError::Network {
                     reason: "DC probe timed out".to_string(),
@@ -828,6 +896,17 @@ impl MtprotoEngine {
             let _ = stream.set_nodelay(true);
             Ok(start.elapsed().as_millis() as i64)
         })
+    }
+}
+
+fn send_reply(
+    slot: &Arc<Mutex<Option<oneshot::Sender<RustResult<Vec<u8>>>>>>,
+    res: RustResult<Vec<u8>>,
+) {
+    if let Ok(mut guard) = slot.lock() {
+        if let Some(tx) = guard.take() {
+            let _ = tx.send(res);
+        }
     }
 }
 
@@ -840,26 +919,22 @@ async fn execute_mtproto_tcp(
     msg_id: i64,
     seq_no: i32,
     payload: &[u8],
-    generation: Arc<AtomicU64>,
-    expected_gen: u64,
-    reconnect_notify: Arc<Notify>,
+    timeouts: TimeoutConfig,
+    cancel_token: CancelToken,
     replay_guard: Option<Arc<Mutex<ReplayGuard>>>,
 ) -> RustResult<Vec<u8>> {
-    // Bound the complete socket lifecycle, including writes and fragmented
-    // response bodies, by the existing request deadline.
-    let operation = async {
     let encrypted = MtprotoCrypto::encrypt_packet(auth_key, salt, session_id, msg_id, seq_no, payload)?;
     let addr = format!("{}:{}", host, port);
-    let mut stream = tokio::select! {
-        res = TcpStream::connect(&addr) => res?,
-        _ = reconnect_notify.notified() => {
-            return Err(RustGramError::Network {
-                reason: "Aborted connect due to network switch".to_string(),
-            });
-        }
-    };
+
+    // 1. Connect with strict timeout + cancellation.
+    let mut stream = cancel_token
+        .run_with_timeout(timeouts.connect, "TCP connect", async {
+            TcpStream::connect(&addr).await.map_err(Into::into)
+        })
+        .await?;
     let _ = stream.set_nodelay(true);
 
+    // 2. Encode abridged frame and write with strict timeout.
     let mut framed = Vec::with_capacity(4 + encrypted.len());
     framed.push(0xEF);
     let words = encrypted.len() / 4;
@@ -873,84 +948,79 @@ async fn execute_mtproto_tcp(
     }
     framed.extend_from_slice(&encrypted);
 
-    stream.write_all(&framed).await?;
-    stream.flush().await?;
+    cancel_token
+        .run_with_timeout(timeouts.write, "TCP write", async {
+            stream.write_all(&framed).await?;
+            stream.flush().await?;
+            Ok(())
+        })
+        .await?;
 
+    // 3. Read abridged frame header and body with strict timeout.
     let mut hdr = [0u8; 1];
-    tokio::select! {
-        res = stream.read_exact(&mut hdr) => {
-            res?;
-        }
-        _ = reconnect_notify.notified() => {
-            return Err(RustGramError::Network {
-                reason: "Socket dropped for aggressive reconnect".to_string(),
-            });
-        }
-    }
-    if generation.load(Ordering::Relaxed) != expected_gen {
-        return Err(RustGramError::Network {
-            reason: "Stale socket generation".to_string(),
-        });
-    }
+    cancel_token
+        .run_with_timeout(timeouts.read, "TCP header read", async {
+            stream.read_exact(&mut hdr).await.map_err(Into::into)
+        })
+        .await?;
+
     let resp_words = if hdr[0] < 0x7F {
         usize::from(hdr[0])
     } else if hdr[0] == 0x7F {
         let mut ext = [0u8; 3];
-        stream.read_exact(&mut ext).await?;
+        cancel_token
+            .run_with_timeout(timeouts.read, "TCP length read", async {
+                stream.read_exact(&mut ext).await.map_err(Into::into)
+            })
+            .await?;
         usize::from(ext[0]) | (usize::from(ext[1]) << 8) | (usize::from(ext[2]) << 16)
     } else {
-        return Err(RustGramError::Protocol { reason: "Invalid abridged frame header".into() });
+        return Err(RustGramError::Protocol {
+            reason: "Invalid abridged frame header".into(),
+        });
     };
+
     let byte_len = resp_words.saturating_mul(4);
     if byte_len == 0 || byte_len > 16 * 1024 * 1024 {
         return Err(RustGramError::Protocol {
             reason: "Invalid MTProto abridged frame length".to_string(),
         });
     }
-    let mut resp_buf = vec![0u8; byte_len];
-    stream.read_exact(&mut resp_buf).await?;
 
-    if generation.load(Ordering::SeqCst) != expected_gen {
-        return Err(RustGramError::Network { reason: "Stale socket generation".into() });
+    let mut resp_buf = vec![0u8; byte_len];
+    cancel_token
+        .run_with_timeout(timeouts.read, "TCP body read", async {
+            stream.read_exact(&mut resp_buf).await.map_err(Into::into)
+        })
+        .await?;
+
+    if cancel_token.is_cancelled() {
+        return Err(RustGramError::Network {
+            reason: "Socket canceled after read".into(),
+        });
     }
-    let (_, response_session, resp_msg_id, _, inner) = MtprotoCrypto::decrypt_packet(auth_key, &resp_buf)?;
+
+    // 4. Decrypt and verify session + replay protection.
+    let (_, response_session, resp_msg_id, _, inner) =
+        MtprotoCrypto::decrypt_packet(auth_key, &resp_buf)?;
     if response_session != session_id {
-        return Err(RustGramError::Crypto { reason: "MTProto session_id mismatch".into() });
+        return Err(RustGramError::Crypto {
+            reason: "MTProto session_id mismatch".into(),
+        });
     }
     if let Some(guard) = replay_guard {
-        let mut g = guard.lock().map_err(|_| RustGramError::Crypto { reason: "Replay guard lock poisoned".into() })?;
+        let mut g = guard.lock().map_err(|_| RustGramError::Crypto {
+            reason: "Replay guard lock poisoned".into(),
+        })?;
         g.verify_and_record(resp_msg_id as u64)?;
     }
     Ok(inner)
-    };
-    tokio::time::timeout(Duration::from_secs(15), operation).await.map_err(|_| RustGramError::Network {
-        reason: "MTProto request timed out".into(),
-    })?
 }
 
 #[cfg(test)]
 mod network_regression_tests {
     use super::*;
     use tokio::net::TcpListener;
-
-    #[tokio::test]
-    async fn original_and_replay_observe_shared_cancellation_and_deadline() {
-        let lifetime = Arc::new(RequestLifetime::new());
-        let mut tasks = tokio::task::JoinSet::new();
-        for _ in 0..2 {
-            let lifetime = Arc::clone(&lifetime);
-            tasks.spawn(async move { lifetime.run(std::future::pending()).await });
-        }
-        lifetime.cancel();
-        while let Some(result) = tasks.join_next().await {
-            assert!(matches!(result.unwrap(), Err(RustGramError::Network { reason }) if reason.contains("canceled")));
-        }
-        let expired = RequestLifetime { deadline: tokio::time::Instant::now(), canceled: watch::channel(false).0 };
-        for _ in 0..2 {
-            assert!(matches!(expired.run(std::future::pending()).await,
-                Err(RustGramError::Network { reason }) if reason.contains("timed out")));
-        }
-    }
 
     fn server_packet(key: &[u8], session: i64) -> Vec<u8> {
         let mut plain = Vec::new();
@@ -967,7 +1037,10 @@ mod network_regression_tests {
         let hash = hash.finalize();
         let msg_key = &hash[8..24];
         let (aes_key, iv) = MtprotoCrypto::kdf_v2(key, msg_key, false).unwrap();
-        let mut packet = MtprotoCrypto::compute_auth_key_id(key).unwrap().to_le_bytes().to_vec();
+        let mut packet = MtprotoCrypto::compute_auth_key_id(key)
+            .unwrap()
+            .to_le_bytes()
+            .to_vec();
         packet.extend_from_slice(msg_key);
         packet.extend_from_slice(&MtprotoCrypto::aes_ige_encrypt(&plain, &aes_key, &iv).unwrap());
         packet
@@ -990,34 +1063,151 @@ mod network_regression_tests {
                 socket.write_all(&[(packet.len() / 4) as u8]).await.unwrap();
                 socket.write_all(&packet).await.unwrap();
             });
-            let result = execute_mtproto_tcp("127.0.0.1", port, &key, 0, 42, 4, 1, b"ping",
-                Arc::new(AtomicU64::new(1)), 1, Arc::new(Notify::new()),
-                Some(Arc::new(Mutex::new(ReplayGuard::new())))).await;
-            if session == 42 { assert_eq!(result.unwrap(), b"data"); }
-            else { assert!(matches!(result, Err(RustGramError::Crypto { reason }) if reason.contains("session_id"))); }
+            let result = execute_mtproto_tcp(
+                "127.0.0.1",
+                port,
+                &key,
+                0,
+                42,
+                4,
+                1,
+                b"ping",
+                TimeoutConfig::default(),
+                CancelToken::new(),
+                Some(Arc::new(Mutex::new(ReplayGuard::new()))),
+            )
+            .await;
+            if session == 42 {
+                assert_eq!(result.unwrap(), b"data");
+            } else {
+                assert!(
+                    matches!(result, Err(RustGramError::Crypto { reason }) if reason.contains("session_id"))
+                );
+            }
             server.await.unwrap();
         }
     }
 
     #[test]
-    fn failed_background_requests_do_not_remain_queued() {
+    fn failed_requests_return_immediately_for_all_priorities_and_preserve_session() {
+        let engine = MtprotoEngine::new(1);
+        let key = vec![0x42u8; 256];
+        engine.set_dc_auth_key(2, key.clone(), 0x1234).unwrap();
+        let initial_session = *engine.session_ids.get(&2).unwrap();
+
+        for priority in [
+            TaskPriority::Critical,
+            TaskPriority::High,
+            TaskPriority::Background,
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                use std::io::{Read, Write};
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut header = [0u8; 2];
+                socket.read_exact(&mut header).unwrap();
+                let mut request = vec![0; header[1] as usize * 4];
+                socket.read_exact(&mut request).unwrap();
+                // Reply with invalid zero-length abridged frame.
+                socket.write_all(&[0]).unwrap();
+            });
+            engine.set_dc_endpoint(DcEndpoint {
+                dc_id: 2,
+                host: "127.0.0.1".into(),
+                port,
+                is_media_only: false,
+            });
+            let started = Instant::now();
+            let res = engine.send_encrypted_request(2, priority, b"ping".to_vec());
+            assert!(res.is_err(), "expected error for {:?}", priority);
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "{:?} must fail immediately instead of hanging until rpc timeout",
+                priority
+            );
+            assert!(engine.pending_queue.is_empty());
+            server.join().unwrap();
+        }
+
+        // Network transitions must never wipe auth_key, session_id, or salt.
+        engine.on_network_changed(false).unwrap();
+        assert_eq!(engine.connection_status(), ConnectionStatus::WaitingForNetwork);
+        engine.on_network_changed(true).unwrap();
+        assert_eq!(engine.connection_status(), ConnectionStatus::Connecting);
+        assert_eq!(engine.auth_keys.get(&2).unwrap().as_slice(), key.as_slice());
+        assert_eq!(*engine.session_ids.get(&2).unwrap(), initial_session);
+        assert_eq!(*engine.salts.get(&2).unwrap(), 0x1234);
+    }
+
+    #[test]
+    fn concurrent_requests_succeed_without_deadlock() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            use std::io::{Read, Write};
-            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            let mut header = [0u8; 2];
-            socket.read_exact(&mut header).unwrap();
-            let mut request = vec![0; header[1] as usize * 4];
-            socket.read_exact(&mut request).unwrap();
-            socket.write_all(&[0]).unwrap(); // invalid zero-length frame
+        let key = vec![0x42u8; 256];
+        let engine = Arc::new(MtprotoEngine::new(2));
+        engine.set_dc_endpoint(DcEndpoint {
+            dc_id: 2,
+            host: "127.0.0.1".into(),
+            port,
+            is_media_only: false,
         });
-        let engine = MtprotoEngine::new(1);
-        engine.set_dc_endpoint(DcEndpoint { dc_id: 2, host: "127.0.0.1".into(), port, is_media_only: false });
-        engine.set_dc_auth_key(2, vec![0x42; 256], 0).unwrap();
-        assert!(engine.send_encrypted_request(2, TaskPriority::Background, b"ping".to_vec()).is_err());
-        assert!(engine.pending_queue.lock().unwrap().is_empty());
+        engine.set_dc_auth_key(2, key.clone(), 0).unwrap();
+        let session = *engine.session_ids.get(&2).unwrap();
+
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for i in 0..4u8 {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut header = [0u8; 2];
+                socket.read_exact(&mut header).unwrap();
+                let mut req = vec![0; header[1] as usize * 4];
+                socket.read_exact(&mut req).unwrap();
+
+                let mut plain = Vec::new();
+                plain.extend_from_slice(&0i64.to_le_bytes());
+                plain.extend_from_slice(&session.to_le_bytes());
+                plain.extend_from_slice(&((i as i64) * 2 + 11).to_le_bytes());
+                plain.extend_from_slice(&1i32.to_le_bytes());
+                plain.extend_from_slice(&4i32.to_le_bytes());
+                plain.extend_from_slice(b"data");
+                plain.resize(48, 0x55);
+                let mut hash = Sha256::new();
+                hash.update(&key[96..128]);
+                hash.update(&plain);
+                let digest = hash.finalize();
+                let msg_key = &digest[8..24];
+                let (aes_key, iv) = MtprotoCrypto::kdf_v2(&key, msg_key, false).unwrap();
+                let mut pkt = MtprotoCrypto::compute_auth_key_id(&key)
+                    .unwrap()
+                    .to_le_bytes()
+                    .to_vec();
+                pkt.extend_from_slice(msg_key);
+                pkt.extend_from_slice(&MtprotoCrypto::aes_ige_encrypt(&plain, &aes_key, &iv).unwrap());
+                socket.write_all(&[(pkt.len() / 4) as u8]).unwrap();
+                socket.write_all(&pkt).unwrap();
+            }
+        });
+
+        let handles: Vec<_> = (0..4)
+            .map(|i| {
+                let e = Arc::clone(&engine);
+                let prio = if i == 0 {
+                    TaskPriority::Critical
+                } else {
+                    TaskPriority::High
+                };
+                std::thread::spawn(move || e.send_encrypted_request(2, prio, b"ping".to_vec()))
+            })
+            .collect();
+
+        for h in handles {
+            assert_eq!(h.join().unwrap().unwrap(), b"data");
+        }
+        assert_eq!(engine.connection_status(), ConnectionStatus::Connected);
+        assert!(engine.pending_queue.is_empty());
         server.join().unwrap();
     }
 }

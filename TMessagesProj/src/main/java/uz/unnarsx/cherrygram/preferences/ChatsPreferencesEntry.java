@@ -50,7 +50,6 @@ import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.VibrateUtil;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
 import uz.unnarsx.cherrygram.preferences.cells.ChatHeaderPreviewView;
@@ -83,6 +82,8 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
 
     private boolean expandedHeaderSettingsSection = false;
     private boolean expandedBottomBarSettingsSection = false;
+    private ChatHeaderPreviewView cachedHeaderPreviewView;
+    private ChatInputPreviewView cachedInputPreviewView;
 
     private static final Set<String> HEADER_SECTION_SLUGS = Set.of(
             "centerTitle", "adaptiveWidth", "unreadBadge", "unreadBadgeIOS"
@@ -93,8 +94,14 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
     );
 
     @Override
+    public void onFragmentDestroy() {
+        super.onFragmentDestroy();
+        cachedHeaderPreviewView = null;
+        cachedInputPreviewView = null;
+    }
+
+    @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("chats_preferences_screen");
         return getString(R.string.FilterChats);
     }
 
@@ -123,11 +130,15 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         );
         if (expandedHeaderSettingsSection) {
             items.add(UItem.asShadow(null));
-            ChatHeaderPreviewView headerPreviewView = new ChatHeaderPreviewView(getContext(), this, getResourceProvider());
-            headerPreviewView.setTitleCentered(CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
-            headerPreviewView.updateIOSUnreadBadge();
-            items.add(SettingsHelper.asCustomWithBackground(headerPreviewView, 70));
-            items.add(UItem.asShadow(null));
+            if (cachedHeaderPreviewView == null && getContext() != null) {
+                cachedHeaderPreviewView = new ChatHeaderPreviewView(getContext(), this, getResourceProvider());
+            }
+            if (cachedHeaderPreviewView != null) {
+                cachedHeaderPreviewView.setTitleCentered(CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
+                cachedHeaderPreviewView.updateIOSUnreadBadge();
+                items.add(SettingsHelper.asCustomWithBackground(cachedHeaderPreviewView, 70));
+                items.add(UItem.asShadow(null));
+            }
 
             items.add(SettingsHelper.asSwitchCG(centerTitleRow, getString(R.string.AP_CenterTitle))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getCenterChatTitle())
@@ -139,7 +150,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                         .slug("adaptiveWidth")
                 );
             }
-            items.add(SettingsHelper.asSwitchCG(unreadBadgeRow, getString(R.string.CP_UnreadBadgeOnBackButton), getString(R.string.CP_UnreadBadgeOnBackButton_Desc))
+            items.add(SettingsHelper.asSwitchCG(unreadBadgeRow, getString(R.string.CP_UnreadBadgeOnBackButton))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getUnreadBadgeOnBackButton())
                     .slug("unreadBadge")
             );
@@ -167,7 +178,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("chatUiStyle")
         );
-        items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers), getString(R.string.CP_CustomWallpapers_Desc))
+        items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomWallpapers())
                 .slug("customBackground")
         );
@@ -190,18 +201,22 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         );
         if (expandedBottomBarSettingsSection) {
             items.add(UItem.asShadow(null));
-            ChatInputPreviewView inputPreviewView = new ChatInputPreviewView(getContext(), this, getResourceProvider());
-            items.add(SettingsHelper.asCustomWithBackground(inputPreviewView, 62));
-            items.add(UItem.asShadow(null));
-            items.add(SettingsHelper.asSwitchCG(iOSMessageInputField, getString(R.string.CP_iOSMessageInputField), getString(R.string.CP_iOSMessageInputField_Desc))
+            if (cachedInputPreviewView == null && getContext() != null) {
+                cachedInputPreviewView = new ChatInputPreviewView(getContext(), this, getResourceProvider());
+            }
+            if (cachedInputPreviewView != null) {
+                items.add(SettingsHelper.asCustomWithBackground(cachedInputPreviewView, 62));
+                items.add(UItem.asShadow(null));
+            }
+            items.add(SettingsHelper.asSwitchCG(iOSMessageInputField, getString(R.string.CP_iOSMessageInputField))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getIOSMessageInputField())
                     .slug("iosInputField")
             );
-            items.add(SettingsHelper.asSwitchCG(sendAsChannelButtonRow, getString(R.string.CP_HideSendAsChannel), getString(R.string.CP_HideSendAsChannelDesc))
+            items.add(SettingsHelper.asSwitchCG(sendAsChannelButtonRow, getString(R.string.CP_HideSendAsChannel))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getHideSendAsChannel())
                     .slug("hideSendAs")
             );
-            items.add(SettingsHelper.asSwitchCG(oldChannelBottomBarRow, getString(R.string.CP_OldChannelBottomBar), getString(R.string.CP_OldChannelBottomBar_Desc))
+            items.add(SettingsHelper.asSwitchCG(oldChannelBottomBarRow, getString(R.string.CP_OldChannelBottomBar))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getOldChannelBottomBar())
                     .slug("oldChannelBottomBar")
             );
@@ -215,7 +230,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         }
         items.add(UItem.asShadow(null));
 
-        items.add(SettingsHelper.asSwitchCG(customChatRow, getString(R.string.EP_CustomChat), getString(R.string.EP_CustomChat_Desc))
+        items.add(SettingsHelper.asSwitchCG(customChatRow, getString(R.string.EP_CustomChat))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomChatForSavedMessages())
                 .slug("customSaved")
         );
@@ -225,11 +240,11 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.ActionsChartTitle)));
-        items.add(SettingsHelper.asSwitchCG(autoQuoteRow, getString(R.string.CP_AutoQuoteReplies), getString(R.string.CP_AutoQuoteReplies_Desc))
+        items.add(SettingsHelper.asSwitchCG(autoQuoteRow, getString(R.string.CP_AutoQuoteReplies))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getAutoQuoteReplies())
                 .slug("quoteReplies")
         );
-        items.add(SettingsHelper.asSwitchCG(disableSwipeToNextRow, getString(R.string.CP_DisableSwipeToNext), getString(R.string.CP_DisableSwipeToNext_Desc))
+        items.add(SettingsHelper.asSwitchCG(disableSwipeToNextRow, getString(R.string.CP_DisableSwipeToNext))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getDisableSwipeToNext())
                 .slug("swipeToNext")
         );
@@ -253,7 +268,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCopyMessageIdShortcut())
                 .slug("copyMsgIdShortcut")
         );
-        items.add(SettingsHelper.asSwitchCG(replaceEditedWithIconRow, getString(R.string.RG_ReplaceEditedWithIcon), getString(R.string.RG_ReplaceEditedWithIcon_Desc))
+        items.add(SettingsHelper.asSwitchCG(replaceEditedWithIconRow, getString(R.string.RG_ReplaceEditedWithIcon))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getReplaceEditedWithIcon())
                 .slug("replaceEditedIcon")
         );
@@ -274,17 +289,17 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_Header_Record)));
-        items.add(SettingsHelper.asSwitchCG(multiMicRow, getString(R.string.CP_RecordMultiMic), getString(R.string.CP_RecordMultiMic_Desc))
+        items.add(SettingsHelper.asSwitchCG(multiMicRow, getString(R.string.CP_RecordMultiMic))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getRecordMultiMic())
                 .slug("multiMic")
         );
         if (CherrygramChatsConfig.INSTANCE.getRecordMultiMic()) {
-            items.add(SettingsHelper.asSwitchCG(recordInStereoRow, getString(R.string.CP_RecordInStereo), AndroidUtilities.replaceTags(getString(R.string.CP_RecordInStereo_Desc)))
+            items.add(SettingsHelper.asSwitchCG(recordInStereoRow, getString(R.string.CP_RecordInStereo))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getRecordInStereo())
                     .slug("recordInStereo")
             );
         }
-        items.add(SettingsHelper.asSwitchCG(muteSystemSounds, getString(R.string.CP_MuteSystemSounds), getString(R.string.CP_MuteSystemSounds_Desc))
+        items.add(SettingsHelper.asSwitchCG(muteSystemSounds, getString(R.string.CP_MuteSystemSounds))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getMuteSystemSounds())
                 .slug("muteSystemSounds")
         );
@@ -294,15 +309,15 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        items.add(SettingsHelper.asSwitchCG(playVideoOnVolumeBtnRow, getString(R.string.CP_PlayVideo), getString(R.string.CP_PlayVideo_Desc))
+        items.add(SettingsHelper.asSwitchCG(playVideoOnVolumeBtnRow, getString(R.string.CP_PlayVideo))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getPlayVideoOnVolume())
                 .slug("playVideoOnVolumeClick")
         );
-        items.add(SettingsHelper.asSwitchCG(autoPauseVideoRow, getString(R.string.CP_AutoPauseVideo), getString(R.string.CP_AutoPauseVideo_Desc))
+        items.add(SettingsHelper.asSwitchCG(autoPauseVideoRow, getString(R.string.CP_AutoPauseVideo))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getAutoPauseVideo())
                 .slug("videoAutoPause")
         );
-        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, applyNewSpan(getString(R.string.CP_MaxVideoQuality)), getString(R.string.CP_MaxVideoQuality_Desc))
+        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, applyNewSpan(getString(R.string.CP_MaxVideoQuality)))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getMaxVideoQuality())
                 .slug("maxVideoQuality")
         );

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="RG_BasedOnCherrygram">Based on Cherrygram</string>
     <!-- RustGram localization -->
     <string name="CG_AppName" translatable="false">RustGram</string>
     <string name="CG_FollowChannelTitle">Subscribe to the official channel</string>
@@ -570,8 +569,8 @@
     <string name="UP_BTBeta">Beta</string>
     <string name="UP_InstallBetas">Install Beta Versions</string>
     <string name="UP_Auto_OTA">Check on launch</string>
-    <string name="RG_AutoUpdateComponents">Auto-update app components</string>
-    <string name="RG_AutoUpdateComponents_Desc">Automatically check and update badges, lists, filters and app modules in background.</string>
+    <string name="RG_AutoUpdateComponents">Auto-update</string>
+    <string name="RG_AutoUpdateComponents_Desc">Update components and lists in the background.</string>
     <string name="RG_UiStyle">Interface Style</string>
     <string name="RG_UiStyle_MIUIX">MIUIX (HyperOS)</string>
     <string name="RG_UiStyle_Material3">Material You</string>
@@ -582,15 +581,15 @@
     <string name="RG_MaterialDynamic">System colors</string>
     <string name="RG_BubbleRadius">Message Bubble Corner Radius</string>
     <string name="RG_RustCategory">Rust Core Engine</string>
-    <string name="RG_RustPerfBoost">Rust Zero-GC Performance Boost</string>
-    <string name="RG_RustPerfBoost_Desc">Prioritize Rust thread pools and parallel file chunking for faster loading.</string>
-    <string name="RG_ScrollThrottleBg">144Hz Scroll Background Throttle</string>
-    <string name="RG_ScrollThrottleBg_Desc">Pause heavy background I/O while scrolling lists for zero micro-stutters.</string>
-    <string name="RG_FtsIndexing">Rust FTS5 Full-Text Search</string>
-    <string name="RG_FtsIndexing_Desc">Index incoming and cached messages in native Rust SQLite FTS5.</string>
-    <string name="RG_RustCryptoAccel">Rust Native Crypto Acceleration</string>
-    <string name="RG_RustCryptoAccel_Desc">Route SHA-256/512, PBKDF2, AES-CBC/CTR and stack blur through rustgram-core.</string>
-    <string name="RG_RustFlushCache">Flush &amp; Optimize Rust L1/L2 Cache</string>
+    <string name="RG_RustPerfBoost">Rust Zero-GC boost</string>
+    <string name="RG_RustPerfBoost_Desc">Prioritize Rust pools and parallel chunking.</string>
+    <string name="RG_ScrollThrottleBg">Scroll background throttle</string>
+    <string name="RG_ScrollThrottleBg_Desc">Pause heavy background I/O while scrolling.</string>
+    <string name="RG_FtsIndexing">Rust FTS5 search</string>
+    <string name="RG_FtsIndexing_Desc">Index messages in native Rust SQLite FTS5.</string>
+    <string name="RG_RustCryptoAccel">Rust crypto &amp; blur</string>
+    <string name="RG_RustCryptoAccel_Desc">SHA-256, PBKDF2, AES, and StackBlur in rustgram-core.</string>
+    <string name="RG_RustFlushCache">Clear Rust cache</string>
     <string name="RG_RustCacheStats">Cache</string>
     <string name="RG_RustCacheFlushed">Rust cache flushed and optimized</string>
     <string name="RG_ConfirmSendStickers">Confirm sending stickers &amp; GIFs</string>
@@ -604,7 +603,7 @@
 
     <!--Donations-->
     <string name="DP_EnjoyingUs">Enjoying RustGram?</string>
-    <string name="DP_RateUs">Rate us on Google Play!</string>
+    <string name="DP_RateUs">Star on GitHub</string>
 
     <string name="DP_DonatesMoreInfo">Want to help RustGram grow? Check out **RustGram Support** chat.</string>
     <string name="DP_DonatesThanks">Thanks for your support! Thank you for supporting RustGram ❤️</string>
@@ -629,7 +628,7 @@
 
     <string name="DP_Donate_Bulletin">**%s** supported **RustGram\'s** development!</string>
 
-    <string name="DP_Support">Like RustGram? Support it!</string>
+    <string name="DP_Support">Support RustGram</string>
     <string name="DP_SupportOptions">Support options</string>
 
     <string name="DP_CameraCutoutHeader">Branded screenshots</string>
@@ -1053,7 +1052,7 @@
     <string name="RG_ThemeAndColors">Themes &amp; Colors</string>
     <string name="RG_QuietNotification">Quiet Notification</string>
     <string name="RG_QuietNotification_Desc">Persistent silent status indicator</string>
-    <string name="RG_RustOptimizations">Performance &amp; Cache</string>
+    <string name="RG_RustOptimizations">Performance</string>
     <string name="RG_StateOn">On</string>
     <string name="RG_StateOff">Off</string>
 </resources>

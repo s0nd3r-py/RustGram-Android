@@ -52,6 +52,24 @@ object CGResourcesHelper {
 
     @JvmStatic
     fun getNotificationSmallIcon(): IconCompat {
+        if (me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()) {
+            val customBmp = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(128)
+            if (customBmp != null && !customBmp.isRecycled) {
+                val size = AndroidUtilities.dp(24f)
+                val contentSize = AndroidUtilities.dp(20f).toFloat()
+                val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+                paint.colorFilter = android.graphics.PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
+                val pad = (size - contentSize) / 2f
+                Canvas(out).drawBitmap(
+                    customBmp,
+                    null,
+                    android.graphics.RectF(pad, pad, pad + contentSize, pad + contentSize),
+                    paint
+                )
+                return IconCompat.createWithBitmap(out)
+            }
+        }
         return getNotificationSmallIcon(LauncherIconController.getCurrentIcon())
     }
 
@@ -113,6 +131,12 @@ object CGResourcesHelper {
     @JvmStatic
     @Synchronized
     fun getNotificationLauncherBitmap(): android.graphics.Bitmap {
+        if (me.s0nd3r.rustgram.core.RustCustomIconManager.isCustomIconActive()) {
+            val customBmp = me.s0nd3r.rustgram.core.RustCustomIconManager.loadBitmap(192)
+            if (customBmp != null && !customBmp.isRecycled) {
+                return customBmp
+            }
+        }
         val icon = LauncherIconController.getCurrentIcon()
         notificationLauncherBitmap?.let { if (notificationLauncherKey == icon.key) return it }
         val size = org.telegram.messenger.AndroidUtilities.dp(48f)
@@ -272,12 +296,12 @@ object CGResourcesHelper {
         return try {
             val raw = uz.unnarsx.cherrygram.preferences.cells.LauncherIconTint.getColor(LauncherIconController.getCurrentIcon())
             if (androidx.core.graphics.ColorUtils.calculateLuminance(raw) > 0.72) {
-                0xFFEA580C.toInt()
+                0xFF607D8B.toInt()
             } else {
                 raw
             }
         } catch (_: Exception) {
-            0xFFEA580C.toInt()
+            0xFF607D8B.toInt()
         }
     }
 

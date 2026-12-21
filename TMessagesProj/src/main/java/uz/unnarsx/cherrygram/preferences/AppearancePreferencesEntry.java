@@ -50,7 +50,6 @@ import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
 import uz.unnarsx.cherrygram.preferences.cells.ChatHeaderPreviewView;
@@ -103,7 +102,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private static final int REQ_IMPORT_FONT = 7822;
     private static final int REQ_IMPORT_WALLPAPER = 7823;
     private ClawdPetPreviewView clawdPreviewView;
-    private me.s0nd3r.rustgram.core.RustAppearancePreviewView liveStylePreviewView;
+    private org.telegram.ui.Cells.ThemePreviewMessagesCell liveStylePreviewView;
+    private ChatHeaderPreviewView cachedHeaderPreviewView;
+    private ChatInputPreviewView cachedInputPreviewView;
+    private LauncherIconController.LauncherIcon cachedLauncherIcon;
+    private LauncherIconDrawable cachedLauncherIconDrawable;
     private boolean previewHostResumed;
     private boolean expandedGlareEffectsSectionRow = false;
 
@@ -113,7 +116,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("appearance_preferences_screen");
         return getString(R.string.AP_Header_Appearance);
     }
 
@@ -125,11 +127,18 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         if (liveStylePreviewView == null && getContext() != null) {
-            liveStylePreviewView = new me.s0nd3r.rustgram.core.RustAppearancePreviewView(getContext(), getResourceProvider());
+            liveStylePreviewView = new org.telegram.ui.Cells.ThemePreviewMessagesCell(
+                    getContext(),
+                    getParentLayout(),
+                    org.telegram.ui.Cells.ThemePreviewMessagesCell.TYPE_CLAWD_PREVIEW,
+                    0,
+                    getResourceProvider()
+            );
+            liveStylePreviewView.fragment = this;
         }
         if (liveStylePreviewView != null) {
             liveStylePreviewView.invalidate();
-            items.add(UItem.asCustomShadow(liveStylePreviewView, 116));
+            items.add(UItem.asCustomShadow(liveStylePreviewView));
         }
 
         // 1. Theme & Icons
@@ -137,8 +146,13 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.RG_ThemeAndColors))
                 .slug("appearance")
         );
-        LauncherIconDrawable appIconDrawable = new LauncherIconDrawable(getContext(), LauncherIconController.getCurrentIcon(), AndroidUtilities.dp(30));
-        items.add(UItem.asButton(appIconRow, getString(R.string.AppIcon))
+        LauncherIconController.LauncherIcon activeIcon = LauncherIconController.getCurrentIcon();
+        if (cachedLauncherIconDrawable == null || cachedLauncherIcon != activeIcon) {
+            cachedLauncherIcon = activeIcon;
+            cachedLauncherIconDrawable = new LauncherIconDrawable(getContext(), activeIcon, AndroidUtilities.dp(30));
+        }
+        final LauncherIconDrawable appIconDrawable = cachedLauncherIconDrawable;
+        items.add(UItem.asButton(appIconRow, R.drawable.msg_photo_settings, getString(R.string.AppIcon))
                 .onBind(view -> {
                     ImageView valueImageView = ((TextCell) view).getValueImageView();
                     valueImageView.setImageDrawable(appIconDrawable);
@@ -146,16 +160,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 })
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_App_Icon)
         );
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            items.add(
-                    SettingsHelper.asSwitchCG(
-                            iconBasedSplashRow,
-                            getString(R.string.AP_IconBasedSplash)
-                    )
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
-                    .slug("iconBasedSplash")
-            );
-        }
         items.add(UItem.asButton(iconPackRow, R.drawable.msg_colors, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
@@ -177,7 +181,17 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        // 3. Fonts, Emoji & Wallpaper
+        // 3. Switches grouped together so left edges align cleanly
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            items.add(
+                    SettingsHelper.asSwitchCG(
+                            iconBasedSplashRow,
+                            getString(R.string.AP_IconBasedSplash)
+                    )
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
+                    .slug("iconBasedSplash")
+            );
+        }
         items.add(SettingsHelper.asSwitchCG(useSystemFontsRow, getString(R.string.AP_SystemFonts))
                 .setChecked(CherrygramCoreConfig.INSTANCE.getSystemFonts())
                 .slug("systemFonts")
@@ -186,23 +200,26 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramCoreConfig.INSTANCE.getSystemEmoji())
                 .slug("systemEmoji")
         );
-        items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
+        items.add(UItem.asShadow(null));
+
+        // 4. Custom Assets (consistent monochrome icons)
+        items.add(UItem.asButton(emojiPackRow, R.drawable.msg_reactions2, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
-        items.add(UItem.asButton(importEmojiRow, getString(R.string.RG_ImportEmoji), ".ttf")
+        items.add(UItem.asButton(importEmojiRow, R.drawable.msg_addfolder, getString(R.string.RG_ImportEmoji), ".ttf")
                 .slug("importEmoji")
         );
-        items.add(UItem.asButton(importFontRow, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+        items.add(UItem.asButton(importFontRow, R.drawable.msg_edit, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
                 .slug("importFont")
         );
-        items.add(UItem.asButton(animatedWallpaperRow, getString(R.string.RG_VideoWallpaper),
+        items.add(UItem.asButton(animatedWallpaperRow, R.drawable.msg_gallery, getString(R.string.RG_VideoWallpaper),
                         me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()
                                 ? getString(R.string.RG_StateOn)
                                 : getString(R.string.RG_StateOff))
                 .slug("animatedWallpaper")
         );
         if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
-            items.add(UItem.asButton(editAnimatedWallpaperRow, getString(R.string.RG_WallpaperFraming))
+            items.add(UItem.asButton(editAnimatedWallpaperRow, R.drawable.msg_photo_cropfix, getString(R.string.RG_WallpaperFraming))
                     .slug("editAnimatedWallpaper")
             );
         }
@@ -346,15 +363,23 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             );
             items.add(UItem.asShadow(null));
 
-            ChatHeaderPreviewView headerPreviewView = new ChatHeaderPreviewView(getContext(), this, getResourceProvider());
-            headerPreviewView.setTitleCentered(CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
-            headerPreviewView.updateIOSUnreadBadge();
-            items.add(SettingsHelper.asCustomWithBackground(headerPreviewView, 62));
-            items.add(UItem.asShadow(null));
+            if (cachedHeaderPreviewView == null && getContext() != null) {
+                cachedHeaderPreviewView = new ChatHeaderPreviewView(getContext(), this, getResourceProvider());
+            }
+            if (cachedHeaderPreviewView != null) {
+                cachedHeaderPreviewView.setTitleCentered(CherrygramChatsConfig.INSTANCE.getCenterChatTitle());
+                cachedHeaderPreviewView.updateIOSUnreadBadge();
+                items.add(SettingsHelper.asCustomWithBackground(cachedHeaderPreviewView, 62));
+                items.add(UItem.asShadow(null));
+            }
 
-            ChatInputPreviewView inputPreviewView = new ChatInputPreviewView(getContext(), this, getResourceProvider());
-            items.add(SettingsHelper.asCustomWithBackground(inputPreviewView, 62));
-            items.add(UItem.asShadow(null));
+            if (cachedInputPreviewView == null && getContext() != null) {
+                cachedInputPreviewView = new ChatInputPreviewView(getContext(), this, getResourceProvider());
+            }
+            if (cachedInputPreviewView != null) {
+                items.add(SettingsHelper.asCustomWithBackground(cachedInputPreviewView, 62));
+                items.add(UItem.asShadow(null));
+            }
         } else {
             items.add(UItem.asShadow(null));
         }
@@ -723,6 +748,20 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             SettingsHelper.updateButtonValue(view, RustMotionBlurController.getTypeTitle(idx));
             updateRows(true);
         });
+    }
+
+    @Override
+    public void onFragmentDestroy() {
+        super.onFragmentDestroy();
+        if (clawdPreviewView != null) {
+            clawdPreviewView.setHostActive(false);
+            clawdPreviewView = null;
+        }
+        liveStylePreviewView = null;
+        cachedHeaderPreviewView = null;
+        cachedInputPreviewView = null;
+        cachedLauncherIconDrawable = null;
+        cachedLauncherIcon = null;
     }
 
     @Override

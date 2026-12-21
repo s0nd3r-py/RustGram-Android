@@ -5780,7 +5780,29 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         notFound = 1;
                     }
                 } else if (error != null && "THEME_FORMAT_INVALID".equals(error.text)) {
-                    notFound = 1;
+                    // Fallback: try fetching the theme in iOS format and converting via RustIosThemeBridge.
+                    TL_account.getTheme iosReq = new TL_account.getTheme();
+                    iosReq.format = "ios";
+                    TLRPC.TL_inputThemeSlug iosSlug = new TLRPC.TL_inputThemeSlug();
+                    iosSlug.slug = theme;
+                    iosReq.theme = iosSlug;
+                    requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(iosReq, (iosResp, iosErr) -> AndroidUtilities.runOnUIThread(() -> {
+                        if (iosResp instanceof TLRPC.TL_theme && ((TLRPC.TL_theme) iosResp).document != null) {
+                            loadingThemeAccent = false;
+                            loadingTheme = (TLRPC.TL_theme) iosResp;
+                            loadingThemeFileName = FileLoader.getAttachFileName(loadingTheme.document);
+                            loadingThemeProgressDialog = progressDialog;
+                            FileLoader.getInstance(currentAccount).loadFile(loadingTheme.document, loadingTheme, FileLoader.PRIORITY_NORMAL, 1);
+                            return;
+                        }
+                        try {
+                            dismissLoading.run();
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                        }
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotSupported)));
+                    }));
+                    return;
                 }
                 if (notFound != 0) {
                     try {
@@ -8131,7 +8153,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 if (loadingThemeFileName.equals(path)) {
                     loadingThemeFileName = null;
                     File locFile = new File(ApplicationLoader.getFilesDirFixed(), "remote" + loadingTheme.id + ".attheme");
-                    Theme.ThemeInfo themeInfo = Theme.fillThemeValues(locFile, loadingTheme.title, loadingTheme);
+                    if (loadingTheme.document != null) {
+                        File downloaded = FileLoader.getInstance(currentAccount).getPathToAttach(loadingTheme.document, true);
+                        String docName = FileLoader.getDocumentFileName(loadingTheme.document);
+                        if (downloaded != null && downloaded.exists() && (me.s0nd3r.rustgram.core.RustIosThemeBridge.isIosThemeFileName(docName) || !locFile.exists())) {
+                            File converted = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(downloaded, docName);
+                            if (converted != null && converted.exists()) {
+                                locFile = converted;
+                            }
+                        }
+                    }
+                    locFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, loadingTheme.title);
+                    Theme.ThemeInfo themeInfo = locFile != null ? Theme.fillThemeValues(locFile, loadingTheme.title, loadingTheme) : null;
                     if (themeInfo != null) {
                         if (themeInfo.pathToWallpaper != null) {
                             File file = new File(themeInfo.pathToWallpaper);
@@ -8177,7 +8210,18 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                     return;
                                 }
                                 File locFile = new File(ApplicationLoader.getFilesDirFixed(), "remote" + loadingTheme.id + ".attheme");
-                                Theme.ThemeInfo finalThemeInfo = Theme.applyThemeFile(locFile, loadingTheme.title, loadingTheme, true);
+                                if (loadingTheme.document != null) {
+                                    File downloaded = FileLoader.getInstance(currentAccount).getPathToAttach(loadingTheme.document, true);
+                                    String docName = FileLoader.getDocumentFileName(loadingTheme.document);
+                                    if (downloaded != null && downloaded.exists() && (me.s0nd3r.rustgram.core.RustIosThemeBridge.isIosThemeFileName(docName) || !locFile.exists())) {
+                                        File converted = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(downloaded, docName);
+                                        if (converted != null && converted.exists()) {
+                                            locFile = converted;
+                                        }
+                                    }
+                                }
+                                locFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, loadingTheme.title);
+                                Theme.ThemeInfo finalThemeInfo = locFile != null ? Theme.applyThemeFile(locFile, loadingTheme.title, loadingTheme, true) : null;
                                 if (finalThemeInfo != null) {
                                     presentFragment(new ThemePreviewActivity(finalThemeInfo, true, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
                                 }

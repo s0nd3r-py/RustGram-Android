@@ -52,7 +52,6 @@ import java.util.ArrayList;
 
 import me.s0nd3r.rustgram.core.RustCustomIconManager;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.Crashlytics;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
@@ -82,7 +81,6 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("main_preferences_screen");
         return getString(R.string.CGP_AdvancedSettings);
     }
 

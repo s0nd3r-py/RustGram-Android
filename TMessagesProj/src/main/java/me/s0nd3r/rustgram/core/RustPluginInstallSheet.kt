@@ -191,107 +191,128 @@ object RustPluginInstallSheet {
         val bg = Theme.getColor(Theme.key_dialogBackground, rp)
         val textColor = Theme.getColor(Theme.key_dialogTextBlack, rp)
         val subColor = Theme.getColor(Theme.key_dialogTextGray2, rp)
+        val iconColor = Theme.getColor(Theme.key_dialogIcon, rp)
+        val dividerColor = Theme.getColor(Theme.key_divider, rp)
         val accent = Theme.getColor(Theme.key_featuredStickers_addButton, rp)
-        val cardBg = ColorUtils.setAlphaComponent(textColor, if (Theme.isCurrentThemeDark()) 16 else 9)
 
         val root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(14f), dp(20f), dp(16f))
+            setPadding(0, dp(12f), 0, dp(10f))
         }
 
-        // Icon / Avatar with fallback tinted emblem.
+        // Native Telegram header row: icon + title + version/author subtitle.
+        val headerRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(22f), dp(4f), dp(22f), dp(14f))
+        }
+
         val iconView = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(ColorUtils.setAlphaComponent(preview.kind.badgeColor, 34))
+                setColor(ColorUtils.setAlphaComponent(textColor, 18))
             }
             val fallbackRes = if (preview.kind == PluginKind.RUSTGRAM) R.drawable.settings_filled_solar else R.drawable.msg_settings
             ContextCompat.getDrawable(act, fallbackRes)?.mutate()?.let { d ->
-                d.colorFilter = PorterDuffColorFilter(preview.kind.badgeColor, PorterDuff.Mode.SRC_IN)
+                d.colorFilter = PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN)
                 setImageDrawable(d)
-                setPadding(dp(16f), dp(16f), dp(16f), dp(16f))
+                setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
             }
         }
-        root.addView(iconView, LayoutHelper.createLinear(64, 64, Gravity.CENTER_HORIZONTAL, 0, 2, 0, 12))
+        headerRow.addView(iconView, LayoutHelper.createLinear(48, 48, 0f, 0f, 14f, 0f))
         loadAvatarAsync(iconView, preview)
 
-        val titleView = TextView(act).apply {
-            text = "${preview.name}  v${preview.version}"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18.5f)
-            typeface = AndroidUtilities.bold()
-            gravity = Gravity.CENTER_HORIZONTAL
-            setTextColor(textColor)
-        }
-        root.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 6f))
-
-        val kindPill = TextView(act).apply {
-            text = preview.kind.label
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
-            typeface = AndroidUtilities.bold()
-            setTextColor(preview.kind.badgeColor)
-            setPadding(dp(12f), dp(4f), dp(12f), dp(4f))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12f).toFloat()
-                setColor(ColorUtils.setAlphaComponent(preview.kind.badgeColor, 28))
-            }
-        }
-        root.addView(kindPill, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 0, 0, 12))
-
-        val infoCard = LinearLayout(act).apply {
+        val titleBlock = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
-            background = Theme.createRoundRectDrawable(dp(14f), cardBg)
         }
-        val authorTv = TextView(act).apply {
-            text = "Автор: ${preview.author}"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+        val titleView = TextView(act).apply {
+            text = preview.name
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18f)
             typeface = AndroidUtilities.bold()
             setTextColor(textColor)
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
         }
-        infoCard.addView(authorTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 4f))
+        titleBlock.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
+        val subtitleParts = buildList {
+            add("v${preview.version}")
+            if (preview.author.isNotBlank()) add(preview.author)
+            add(if (preview.kind == PluginKind.RUSTGRAM) "RustGram" else "Python")
+        }
+        val subtitleView = TextView(act).apply {
+            text = subtitleParts.joinToString(" · ")
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
+            setTextColor(subColor)
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        titleBlock.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 0f))
+        headerRow.addView(titleBlock, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f))
+        root.addView(headerRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+
+        // Hairline divider matching native Telegram sheets.
+        val topDivider = android.view.View(act).apply { setBackgroundColor(dividerColor) }
+        root.addView(topDivider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 0f, 0f, 0f, 0f))
+
+        // Optional description & file metadata as clean flat rows.
+        val bodyBlock = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22f), dp(14f), dp(22f), dp(14f))
+        }
         if (preview.description.isNotBlank()) {
             val descTv = TextView(act).apply {
                 text = preview.description.trim()
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13.5f)
-                setTextColor(subColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+                setTextColor(textColor)
                 setLineSpacing(dp(2f).toFloat(), 1.0f)
             }
-            infoCard.addView(descTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 2f, 0f, 6f))
+            bodyBlock.addView(descTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 10f))
         }
-
         val metaParts = buildList {
-            add("Файл: ${preview.fileName}")
-            if (preview.minVersion.isNotBlank()) add("Мин. версия: ${preview.minVersion}")
+            add(preview.fileName)
+            if (preview.minVersion.isNotBlank()) add("min v${preview.minVersion}")
         }
         val metaTv = TextView(act).apply {
             text = metaParts.joinToString(" · ")
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
             setTextColor(subColor)
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.MIDDLE
         }
-        infoCard.addView(metaTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
-        root.addView(infoCard, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+        bodyBlock.addView(metaTv, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        root.addView(bodyBlock, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
-        if (preview.kind == PluginKind.PYTHON && !RustPluginController.isPythonRuntimeAvailable()) {
-            val hint = TextView(act).apply {
-                text = "Для полного выполнения Python-кода установите Python 3.11 модуль в Bot Studio."
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12.5f)
-                setTextColor(subColor)
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-            root.addView(hint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
+        // Native Telegram action row (Cancel / Install).
+        val actionsRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(4f), dp(16f), dp(6f))
         }
+
+        val cancelBtn = TextView(act).apply {
+            text = org.telegram.messenger.LocaleController.getString(R.string.Cancel)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
+            typeface = AndroidUtilities.bold()
+            gravity = Gravity.CENTER
+            setTextColor(Theme.getColor(Theme.key_dialogTextBlue2, rp))
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
+            background = Theme.createSimpleSelectorRoundRectDrawable(dp(8f), 0, ColorUtils.setAlphaComponent(textColor, 18))
+            setOnClickListener { sheet.dismiss() }
+        }
+        actionsRow.addView(cancelBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 8f, 0f))
 
         val installBtn = TextView(act).apply {
             text = "Установить"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
             typeface = AndroidUtilities.bold()
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText, rp))
+            setPadding(dp(20f), dp(10f), dp(20f), dp(10f))
             background = Theme.createSimpleSelectorRoundRectDrawable(
-                dp(12f), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f)
+                dp(8f), accent, ColorUtils.blendARGB(accent, Color.BLACK, 0.14f)
             )
             setOnClickListener {
                 sheet.dismiss()
@@ -310,18 +331,8 @@ object RustPluginInstallSheet {
                 }
             }
         }
-        root.addView(installBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0f, 0f, 0f, 8f))
-
-        val cancelBtn = TextView(act).apply {
-            text = "Отмена"
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14.5f)
-            typeface = AndroidUtilities.bold()
-            gravity = Gravity.CENTER
-            setTextColor(subColor)
-            background = Theme.createSimpleSelectorRoundRectDrawable(dp(12f), 0, ColorUtils.setAlphaComponent(textColor, 20))
-            setOnClickListener { sheet.dismiss() }
-        }
-        root.addView(cancelBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 42))
+        actionsRow.addView(installBtn, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT))
+        root.addView(actionsRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
 
         val scroll = ScrollView(act).apply { addView(root) }
         sheet.setCustomView(scroll)

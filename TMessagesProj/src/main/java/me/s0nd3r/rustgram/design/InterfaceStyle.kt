@@ -47,7 +47,7 @@ object InterfaceStyle {
         private set
 
     internal fun normalize(id: Int) = when (id) {
-        Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3 -> id
+        Appearance.UI_STYLE_MATERIAL3 -> id
         else -> Appearance.UI_STYLE_AIOS
     }
 
@@ -57,12 +57,9 @@ object InterfaceStyle {
         if (ApplicationLoader.applicationContext == null) return Appearance.UI_STYLE_AIOS
         return normalize(Appearance.uiStyle).also { active = it }
     }
-    @JvmStatic fun isMiuix() = current() == Appearance.UI_STYLE_MIUIX
+    @JvmStatic fun isMiuix() = false
     @JvmStatic fun isMaterial() = current() == Appearance.UI_STYLE_MATERIAL3
-    @JvmStatic fun isModern() = when (current()) {
-        Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3 -> true
-        else -> false
-    }
+    @JvmStatic fun isModern() = current() == Appearance.UI_STYLE_MATERIAL3
 
     @JvmStatic fun messageAction(owner: View): View = ComposeView(owner.context).apply {
         setContent {
@@ -366,7 +363,7 @@ object InterfaceStyle {
             ids.map(RustThemeController::getUiStyleTitle), null, ids.indexOf(selected), true) { onSelect(ids[it]) }
     }
 
-    internal val pickerIds = listOf(Appearance.UI_STYLE_AIOS, Appearance.UI_STYLE_MIUIX, Appearance.UI_STYLE_MATERIAL3)
+    internal val pickerIds = listOf(Appearance.UI_STYLE_AIOS, Appearance.UI_STYLE_MATERIAL3)
 
     @JvmStatic fun choices(context: Context, title: String?, entries: List<CharSequence>, descriptions: List<String>?,
                            selected: Int, sheet: Boolean, choose: IntConsumer): Boolean {

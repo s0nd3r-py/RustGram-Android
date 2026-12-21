@@ -68,34 +68,27 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(UItem.asHeader(getString(R.string.RG_Plugins_Actions)))
         items.add(UItem.asButton(importPluginFileRow, R.drawable.msg_addfolder, getString(R.string.RG_Plugins_ImportFile)))
         items.add(UItem.asButton(pastePluginSourceRow, R.drawable.msg_edit, getString(R.string.RG_Plugins_PasteCode)))
-        val runtimeHint = if (RustPluginController.isPythonRuntimeAvailable()) {
-            null
-        } else {
-            "Для Python-плагинов установите модуль в Bot Studio."
-        }
-        items.add(UItem.asShadow(runtimeHint))
+        items.add(UItem.asShadow(null))
 
         val rustPlugins = plugins.mapIndexedNotNull { idx, p -> if (isNativeRustPlugin(p)) idx to p else null }
         val pythonPlugins = plugins.mapIndexedNotNull { idx, p -> if (!isNativeRustPlugin(p)) idx to p else null }
 
-        items.add(UItem.asHeader("Встроенные (${rustPlugins.size})"))
-        if (rustPlugins.isEmpty()) {
-            items.add(UItem.asShadow("Нет встроенных плагинов."))
-        } else {
+        if (rustPlugins.isNotEmpty()) {
+            items.add(UItem.asHeader("Встроенные"))
             for ((idx, p) in rustPlugins) {
                 items.add(buildPluginItem(idx, p))
             }
             items.add(UItem.asShadow(null))
         }
 
-        items.add(UItem.asHeader("Плагины (.plugin) (${pythonPlugins.size})"))
-        if (pythonPlugins.isEmpty()) {
-            items.add(UItem.asShadow("Нажмите на файл .plugin или .py в чате либо добавьте выше."))
-        } else {
+        if (pythonPlugins.isNotEmpty()) {
+            items.add(UItem.asHeader("Установленные"))
             for ((idx, p) in pythonPlugins) {
                 items.add(buildPluginItem(idx, p))
             }
             items.add(UItem.asShadow(null))
+        } else {
+            items.add(UItem.asShadow("Чтобы установить плагин, откройте файл .plugin или .py в чате."))
         }
     }
 

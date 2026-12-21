@@ -416,7 +416,7 @@ Se uma correspondência for encontrada dentro do link, toda a mensagem será aut
     <!--Updates Preferences-->
     <!--Donations-->
     <string name="DP_EnjoyingUs">Aproveitando o RustGram?</string>
-    <string name="DP_RateUs">Avalie-nos no Google Play!</string>
+    <string name="DP_RateUs">GitHub</string>
     <string name="DP_DonatesMoreInfo">Quer ajudar o RustGram a crescer? Confira o **chat de suporte do RustGram.**</string>
     <string name="DP_DonatesThanks">Obrigada pelo seu apoio! Você fez a RustGram feliz ❤️</string>
     <string name="DP_DonateBadge">Faça uma doação e desbloqueie bônus</string>

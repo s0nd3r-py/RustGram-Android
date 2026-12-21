@@ -230,6 +230,8 @@ object CherrygramAppearanceConfig {
     var uiStyle by sharedPreferences.int("RG_UiStyle_v2", UI_STYLE_AIOS)
     // Build 224 stored one global choice. Keep that choice as a read-only fallback for
     // each style until the user edits that style. A style switch never writes a palette.
+    // Keep UI_STYLE_MIUIX as a read-only legacy storage bucket for palette migration tests;
+    // MIUIX is removed from pickerIds and InterfaceStyle.normalize() maps it to UI_STYLE_AIOS.
     private val paletteStyle get() = when (val style = uiStyle) {
         UI_STYLE_MIUIX, UI_STYLE_MATERIAL3 -> style
         else -> UI_STYLE_AIOS

@@ -56,7 +56,6 @@ object RustThemeController {
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
-            UI_STYLE_MIUIX -> getString(R.string.RG_UiStyle_MIUIX)
             UI_STYLE_MATERIAL3 -> getString(R.string.RG_UiStyle_Material3)
             else -> getString(R.string.RG_UiStyle_AIOS)
         }
@@ -335,9 +334,12 @@ object RustThemeController {
     @JvmStatic
     fun applyBubbleRadius(radiusDp: Int, rebuild: Boolean = true) {
         val clamped = radiusDp.coerceIn(4, 24)
+        val changed = SharedConfig.bubbleRadius != clamped
         SharedConfig.bubbleRadius = clamped
-        MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", clamped).commit()
-        if (rebuild) {
+        if (changed) {
+            MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", clamped).apply()
+        }
+        if (rebuild && changed) {
             Theme.applyCommonTheme()
         }
     }

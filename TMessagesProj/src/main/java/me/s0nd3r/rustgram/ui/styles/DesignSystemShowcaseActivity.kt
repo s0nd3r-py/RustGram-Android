@@ -83,12 +83,12 @@ class DesignSystemShowcaseActivity : BaseFragment() {
         actionBar.setTitleColor(textPrimary)
         actionBar.setItemsColor(textPrimary, false)
 
-        // 1. Segmented style & theme switchers
+        // 1. Theme mode switchers (MIUIX removed: Material You + iOS only)
         val styleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, dp(10f))
         }
-        styleRow.addView(makeChip(context, "MIUIX (HyperOS)", previewMiuix, accent, onAccent, cardColor, textPrimary) {
+        styleRow.addView(makeChip(context, "iOS (Liquid Glass)", previewMiuix, accent, onAccent, cardColor, textPrimary) {
             previewMiuix = true
             rebuildShowcase(context)
         }, LayoutHelper.createLinear(0, 42, 1f, 0, 0, 6, 0))
@@ -218,7 +218,7 @@ class DesignSystemShowcaseActivity : BaseFragment() {
             background = M3EMorphShapeDrawable(accentContainer, dp(if (previewMiuix) 16f else 14f).toFloat())
             isClickable = true
             setOnClickListener {
-                val target = if (previewMiuix) RustThemeController.UI_STYLE_MIUIX else RustThemeController.UI_STYLE_MATERIAL3
+                val target = if (previewMiuix) RustThemeController.UI_STYLE_AIOS else RustThemeController.UI_STYLE_MATERIAL3
                 RustThemeController.applyUiStyle(target, this@DesignSystemShowcaseActivity)
             }
         }

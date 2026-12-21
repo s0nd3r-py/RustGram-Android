@@ -471,7 +471,7 @@
     <!--Updates Preferences-->
     <!--Donations-->
     <string name="DP_EnjoyingUs">喜歡使用 RustGram 嗎？</string>
-    <string name="DP_RateUs">評價 RustGram</string>
+    <string name="DP_RateUs">GitHub</string>
     <string name="DP_DonatesMoreInfo">想協助 RustGram 發展嗎？歡迎加入 **RustGram Support** 聊天室。</string>
     <string name="DP_DonatesThanks">感謝您的支持！正是您讓 RustGram 茁壯成長❤️</string>
     <string name="DP_DonateBadge">捐款並解鎖額外功能</string>

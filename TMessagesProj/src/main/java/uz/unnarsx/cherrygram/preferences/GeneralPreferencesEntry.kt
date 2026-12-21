@@ -32,7 +32,6 @@ import org.telegram.ui.UsersSelectActivity
 import me.s0nd3r.rustgram.core.RustEventDispatcher
 import uz.unnarsx.cherrygram.core.CherrygramLogger
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
@@ -86,7 +85,6 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private var expandedRustSection = false
 
     override fun getTitle(): CharSequence {
-        FirebaseAnalyticsHelper.trackEventWithEmptyBundle("general_preferences_screen")
         return getString(R.string.AP_Header_General)
     }
 
@@ -125,7 +123,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
         items.add(UItem.asHeader(getString(R.string.SettingsNotifications)))
         items.add(
-            SettingsHelper.asSwitchCG(silenceNonContactsRow, getString(R.string.CP_SilenceNonContacts), getString(R.string.CP_SilenceNonContacts_Desc))
+            SettingsHelper.asSwitchCG(silenceNonContactsRow, getString(R.string.CP_SilenceNonContacts))
                 .setChecked(CherrygramCoreConfig.silenceNonContacts)
                 .slug("silenceNonContacts")
         )
@@ -136,7 +134,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             items.add(
-                SettingsHelper.asSwitchCG(residentNotificationRow, getString(R.string.CG_ResidentNotification), getString(R.string.NotificationsService))
+                SettingsHelper.asSwitchCG(residentNotificationRow, getString(R.string.CG_ResidentNotification))
                     .setChecked(CherrygramCoreConfig.residentNotification)
                     .slug("residentNotification")
             )
@@ -144,8 +142,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 greetingNotificationRow,
-                getString(R.string.RG_QuietNotification),
-                getString(R.string.RG_QuietNotification_Desc)
+                getString(R.string.RG_QuietNotification)
             )
                 .setChecked(me.s0nd3r.rustgram.features.GreetingNotification.isEnabled(ApplicationLoader.applicationContext))
                 .slug("greetingNotification")
@@ -155,8 +152,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 ignoreMentionsRow,
-                getString(R.string.CG_IgnoreMentions),
-                getString(R.string.CG_IgnoreMentionsDesc)
+                getString(R.string.CG_IgnoreMentions)
             )
                 .setChecked(CherrygramCoreConfig.ignoreMentions)
                 .slug("ignoreMentions")
@@ -176,8 +172,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     ignoreMentionsAutoReadRow,
-                    getString(R.string.CG_IgnoreMentionsAutoRead),
-                    getString(R.string.CG_IgnoreMentionsAutoReadDesc)
+                    getString(R.string.CG_IgnoreMentionsAutoRead)
                 )
                     .setChecked(CherrygramCoreConfig.ignoreMentionsMarkAsRead)
                     .slug("ignoreMentionsAutoRead")
@@ -188,7 +183,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
         items.add(UItem.asHeader(getString(R.string.FilterStories)))
         items.add(
-            SettingsHelper.asSwitchCG(hideStoriesRow, getString(R.string.CP_HideStories), getString(R.string.CP_HideStories_Desc))
+            SettingsHelper.asSwitchCG(hideStoriesRow, getString(R.string.CP_HideStories))
                 .setChecked(CherrygramCoreConfig.hideStories)
                 .slug("hideStories")
         )
@@ -232,7 +227,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 .slug("tabletMode")
         )
         items.add(
-            SettingsHelper.asSwitchCG(filterZalgoRow, getString(R.string.RG_FilterZalgo), getString(R.string.RG_FilterZalgo_Desc))
+            SettingsHelper.asSwitchCG(filterZalgoRow, getString(R.string.RG_FilterZalgo))
                 .setChecked(CherrygramCoreConfig.filterZalgo)
                 .slug("filterZalgo")
         )
@@ -242,7 +237,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 .slug("noRounding")
         )
         items.add(
-            SettingsHelper.asSwitchCG(archiveOnPullRow, getString(R.string.RG_ArchiveOnPull), getString(R.string.RG_ArchiveOnPull_Desc))
+            SettingsHelper.asSwitchCG(archiveOnPullRow, getString(R.string.RG_ArchiveOnPull))
                 .setChecked(CherrygramCoreConfig.archiveOnPull)
                 .slug("archiveOnPull")
         )
@@ -269,8 +264,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 autoUpdateComponentsRow,
-                getString(R.string.RG_AutoUpdateComponents),
-                getString(R.string.RG_AutoUpdateComponents_Desc)
+                getString(R.string.RG_AutoUpdateComponents)
             )
                 .setChecked(CherrygramCoreConfig.autoUpdateComponents)
                 .slug("autoUpdateComponents")
@@ -296,8 +290,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     rustPerfBoostRow,
-                    getString(R.string.RG_RustPerfBoost),
-                    getString(R.string.RG_RustPerfBoost_Desc)
+                    getString(R.string.RG_RustPerfBoost)
                 )
                     .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
                     .slug("rustPerfBoost")
@@ -305,8 +298,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     scrollThrottleBgRow,
-                    getString(R.string.RG_ScrollThrottleBg),
-                    getString(R.string.RG_ScrollThrottleBg_Desc)
+                    getString(R.string.RG_ScrollThrottleBg)
                 )
                     .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
                     .slug("scrollThrottleBg")
@@ -314,8 +306,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     ftsIndexingRow,
-                    getString(R.string.RG_FtsIndexing),
-                    getString(R.string.RG_FtsIndexing_Desc)
+                    getString(R.string.RG_FtsIndexing)
                 )
                     .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
                     .slug("ftsIndexing")
@@ -323,8 +314,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     rustCryptoAccelRow,
-                    getString(R.string.RG_RustCryptoAccel),
-                    getString(R.string.RG_RustCryptoAccel_Desc)
+                    getString(R.string.RG_RustCryptoAccel)
                 )
                     .setChecked(CherrygramCoreConfig.rustCryptoAccel)
                     .slug("rustCryptoAccel")

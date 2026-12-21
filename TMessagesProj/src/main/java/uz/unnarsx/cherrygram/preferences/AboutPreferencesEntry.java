@@ -33,7 +33,6 @@ import org.telegram.ui.LauncherIconController;
 
 import java.util.ArrayList;
 
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.misc.Constants;
@@ -46,7 +45,6 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     private static final int ROW_GITHUB = 3;
     private static final int ROW_SUPPORT = 4;
     private static final int ROW_POLICY = 5;
-    private static final int ROW_CHERRYGRAM = 6;
 
     private LauncherIconController.LauncherIcon currentIcon;
     private LauncherIconDrawable appIcon;
@@ -54,7 +52,6 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("about_preferences_screen");
         return getString(R.string.CGP_Header_About);
     }
 
@@ -84,8 +81,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub"));
         items.add(UItem.asButton(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn)));
         items.add(UItem.asButton(ROW_POLICY, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy)));
-        items.add(UItem.asButton(ROW_CHERRYGRAM, R.drawable.github_cat, getString(R.string.RG_BasedOnCherrygram), "GitHub"));
-        items.add(UItem.asShadow(getString(R.string.CGP_About_Credits)));
+        items.add(UItem.asShadow(null));
     }
 
     private static String getVersion() {
@@ -109,8 +105,6 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
         } else if (item.id == ROW_POLICY) {
             Browser.openInTelegramBrowser(getContext(), Constants.CG_PRIVACY_URL, null);
-        } else if (item.id == ROW_CHERRYGRAM) {
-            Browser.openInTelegramBrowser(getContext(), "https://github.com/arsLan4k1390/Cherrygram", null);
         }
     }
 
@@ -128,7 +122,6 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         String link = item.id == ROW_GITHUB ? Constants.CG_GITHUB_URL
-                : item.id == ROW_CHERRYGRAM ? "https://github.com/arsLan4k1390/Cherrygram"
                 : item.id == ROW_POLICY ? Constants.CG_PRIVACY_URL
                 : item.id == ROW_UPDATES ? Constants.CG_APKS_CHANNEL_URL : null;
         if (link == null) return false;

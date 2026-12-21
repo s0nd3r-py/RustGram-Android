@@ -10,6 +10,7 @@ mod file_queue_stage;
 mod file_ranges_stage;
 mod formats_stage;
 mod image_fx;
+pub mod ios_theme;
 mod jni_buffers;
 mod jni_image;
 mod jni_intro;
@@ -22,6 +23,7 @@ mod media;
 mod media_algorithms_stage;
 mod mtproto;
 mod ndk_media;
+pub mod net_core;
 mod net_engine;
 mod pet_engine;
 mod pet_sprites;
@@ -970,18 +972,20 @@ pub unsafe extern "system" fn JNI_OnLoad(
     vm: *mut jni::sys::JavaVM,
     _reserved: *mut std::ffi::c_void,
 ) -> jni::sys::jint {
-    let jvm = match unsafe { jni::JavaVM::from_raw(vm) } {
-        Ok(v) => v,
-        Err(_) => return jni::sys::JNI_ERR,
-    };
-    let mut env = match jvm.get_env() {
-        Ok(e) => e,
-        Err(_) => return jni::sys::JNI_ERR,
-    };
-    if !crate::tgnet::jni_bridge::register_tgnet_natives(&jvm, &mut env) {
-        return jni::sys::JNI_ERR;
-    }
-    jni::sys::JNI_VERSION_1_6
+    crate::net_core::ffi_guard("JNI_OnLoad", jni::sys::JNI_ERR, || {
+        let jvm = match unsafe { jni::JavaVM::from_raw(vm) } {
+            Ok(v) => v,
+            Err(_) => return jni::sys::JNI_ERR,
+        };
+        let mut env = match jvm.get_env() {
+            Ok(e) => e,
+            Err(_) => return jni::sys::JNI_ERR,
+        };
+        if !crate::tgnet::jni_bridge::register_tgnet_natives(&jvm, &mut env) {
+            return jni::sys::JNI_ERR;
+        }
+        jni::sys::JNI_VERSION_1_6
+    })
 }
 
 #[cfg(test)]
