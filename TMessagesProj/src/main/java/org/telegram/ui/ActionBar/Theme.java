@@ -5522,6 +5522,8 @@ public class Theme {
                 previousTheme = null;
                 hasPreviousTheme = false;
                 isApplyingAccent = false;
+                // Disable any RustGram palette overlay so the applied .attheme/.tgios-theme keeps its real colors across restarts.
+                me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
 
                 ThemeInfo themeInfo = themesDict.get(key);
                 if (themeInfo == null) {
@@ -6031,10 +6033,13 @@ public class Theme {
         applyCalculatedTableColors(currentColorsNoAccent, colors, currentTheme.isDark());
         applyCalculatedArticleCodeColors(currentColorsNoAccent, colors, currentTheme.isDark());
         shouldDrawGradientIcons = gradientIcons;
-        final SparseIntArray styled = me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
-                || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()
+        final boolean isCustomThemeFile = hasPreviousTheme || (currentTheme != null && !TextUtils.isEmpty(currentTheme.pathToFile));
+        final SparseIntArray styled = !isCustomThemeFile && (me.s0nd3r.rustgram.design.InterfaceStyle.isModern()
+                || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme())
                 ? new StyleColors(colors) : colors;
-        me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(styled);
+        if (!isCustomThemeFile) {
+            me.s0nd3r.rustgram.core.RustThemeController.applyActiveColorSchemeToSparseArray(styled);
+        }
         currentColors = styled;
         if (!messages) {
             boolean async = !(LaunchActivity.getLastFragment() instanceof ChatActivity);

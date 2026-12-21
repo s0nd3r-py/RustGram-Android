@@ -872,7 +872,16 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     );
 
     // 6. Chat list
-    apply_color(&mut out, &kv, &["chatList.itemBg", "chatList.bg"], &["windowBackgroundWhite"]);
+    // Avoid letting translucent iOS row fills (e.g. `1ed6d6d6`) overwrite the opaque Android surface.
+    if let Some(c) = first_color(&kv, &["chatList.bg"]) {
+        if ((c as u32) >> 24) >= 0xE0 {
+            out.insert("windowBackgroundWhite", c);
+        }
+    } else if let Some(c) = first_color(&kv, &["chatList.itemBg"]) {
+        if ((c as u32) >> 24) >= 0xE0 {
+            out.insert("windowBackgroundWhite", c);
+        }
+    }
     apply_color(&mut out, &kv, &["chatList.pinnedItemBg"], &["chats_pinnedOverlay"]);
     apply_color(&mut out, &kv, &["chatList.title"], &["chats_name"]);
     apply_color(&mut out, &kv, &["chatList.secretTitle"], &["chats_secretName"]);
@@ -930,11 +939,14 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         }
     }
 
-    // 8. Incoming message bubbles
+    // 8. Incoming message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
     apply_color(
         &mut out,
         &kv,
         &[
+            "chat.message.incoming.bubble.withWp.bg",
+            "chat.message.incoming.bubble.withoutWp.bg",
+            "chat.message.incoming.bubble.withWp.bgList",
             "chat.message.incoming.bubble.withWallpaper.bg",
             "chat.message.incoming.bubble.withoutWallpaper.bg",
             "chat.message.incoming.bubble.withWallpaper.bgList",
@@ -945,6 +957,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &[
+            "chat.message.incoming.bubble.withWp.highlightedBg",
+            "chat.message.incoming.bubble.withoutWp.highlightedBg",
             "chat.message.incoming.bubble.withWallpaper.highlightedBg",
             "chat.message.incoming.bubble.withoutWallpaper.highlightedBg",
         ],
@@ -954,6 +968,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &[
+            "chat.message.incoming.bubble.withWp.shadow.color",
+            "chat.message.incoming.bubble.withoutWp.shadow.color",
             "chat.message.incoming.bubble.withWallpaper.shadow.color",
             "chat.message.incoming.bubble.withoutWallpaper.shadow.color",
         ],
@@ -984,11 +1000,14 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chat_inReplyNameText", "chat_inReplyLine"],
     );
 
-    // 9. Outgoing message bubbles
+    // 9. Outgoing message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
     apply_color(
         &mut out,
         &kv,
         &[
+            "chat.message.outgoing.bubble.withWp.bg",
+            "chat.message.outgoing.bubble.withoutWp.bg",
+            "chat.message.outgoing.bubble.withWp.bgList",
             "chat.message.outgoing.bubble.withWallpaper.bg",
             "chat.message.outgoing.bubble.withoutWallpaper.bg",
             "chat.message.outgoing.bubble.withWallpaper.bgList",
@@ -997,13 +1016,18 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     );
     // Support bubble gradient when present (`gradientBg` or 2nd item in `bgList`).
     if let Some(grad_raw) = kv
-        .get("chat.message.outgoing.bubble.withWallpaper.gradientBg")
+        .get("chat.message.outgoing.bubble.withWp.gradientBg")
+        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.gradientBg"))
+        .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.gradientBg"))
         .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWallpaper.gradientBg"))
     {
         if let Some(c) = parse_ios_color(grad_raw) {
             out.insert("chat_outBubbleGradient", c);
         }
-    } else if let Some(list_raw) = kv.get("chat.message.outgoing.bubble.withWallpaper.bgList") {
+    } else if let Some(list_raw) = kv
+        .get("chat.message.outgoing.bubble.withWp.bgList")
+        .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.bgList"))
+    {
         if let Some(second) = list_raw.split(',').nth(1) {
             if let Some(c) = parse_ios_color(second) {
                 out.insert("chat_outBubbleGradient", c);
@@ -1014,6 +1038,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &[
+            "chat.message.outgoing.bubble.withWp.highlightedBg",
+            "chat.message.outgoing.bubble.withoutWp.highlightedBg",
             "chat.message.outgoing.bubble.withWallpaper.highlightedBg",
             "chat.message.outgoing.bubble.withoutWallpaper.highlightedBg",
         ],
@@ -1023,6 +1049,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &[
+            "chat.message.outgoing.bubble.withWp.shadow.color",
+            "chat.message.outgoing.bubble.withoutWp.shadow.color",
             "chat.message.outgoing.bubble.withWallpaper.shadow.color",
             "chat.message.outgoing.bubble.withoutWallpaper.shadow.color",
         ],
@@ -1290,5 +1318,51 @@ list:
         let map = parse_attheme(&out);
         assert_eq!(map.get("chat_outBubble"), Some(&(0xFF22_4466u32 as i32)));
         assert_eq!(map.get("windowBackgroundWhiteBlackText"), Some(&(0xFFFF_FFFFu32 as i32)));
+    }
+
+    #[test]
+    fn converts_real_world_with_wp_and_translucent_item_bg() {
+        let input = r#"
+name: @kinkki_themes
+basedOn: day
+dark: true
+root:
+  navBar:
+    background: 000000
+    primaryText: 607080
+list:
+  accent: 7090A0
+  itemBlocksBg: 000000
+chatList:
+  bg: 000000
+  itemBg: 1ed6d6d6
+  title: 607080
+  unreadBadgeActiveBg: 7090A0
+chat:
+  defaultWallpaper: 000000
+  message:
+    incoming:
+      bubble:
+        withWp:
+          bg: 000000
+          highlightedBg: ccdadade
+      primaryText: 607080
+    outgoing:
+      bubble:
+        withWp:
+          bg: 000000
+          highlightedBg: ccdadade
+      primaryText: ffffff
+"#;
+        let out = convert_ios_theme_to_attheme(input).expect("should convert real-world theme");
+        let map = parse_attheme(&out);
+        // Translucent itemBg (0x1E alpha) must NOT overwrite opaque black windowBackgroundWhite.
+        assert_eq!(map.get("windowBackgroundWhite"), Some(&(0xFF00_0000u32 as i32)));
+        assert_eq!(map.get("chat_wallpaper"), Some(&(0xFF00_0000u32 as i32)));
+        assert_eq!(map.get("chat_inBubble"), Some(&(0xFF00_0000u32 as i32)));
+        assert_eq!(map.get("chat_outBubble"), Some(&(0xFF00_0000u32 as i32)));
+        assert_eq!(map.get("chat_messageTextIn"), Some(&(0xFF60_7080u32 as i32)));
+        assert_eq!(map.get("chat_messageTextOut"), Some(&(0xFFFF_FFFFu32 as i32)));
+        assert_eq!(map.get("windowBackgroundWhiteBlueText"), Some(&(0xFF70_90A0u32 as i32)));
     }
 }
