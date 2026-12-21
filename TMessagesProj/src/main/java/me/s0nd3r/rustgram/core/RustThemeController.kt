@@ -56,7 +56,6 @@ object RustThemeController {
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
-            UI_STYLE_MIUIX -> getString(R.string.RG_UiStyle_MIUIX)
             UI_STYLE_MATERIAL3 -> getString(R.string.RG_UiStyle_Material3)
             else -> getString(R.string.RG_UiStyle_AIOS)
         }

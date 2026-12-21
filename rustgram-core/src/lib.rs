@@ -10,6 +10,7 @@ mod file_queue_stage;
 mod file_ranges_stage;
 mod formats_stage;
 mod image_fx;
+pub mod ios_theme;
 mod jni_buffers;
 mod jni_image;
 mod jni_intro;

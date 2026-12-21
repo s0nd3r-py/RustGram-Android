@@ -126,7 +126,7 @@ object Controller {
 fun main() {
  val disk = mutableMapOf<String, Any>("RG_CustomFont_v2" to 4)
  fun restart(style: Int) { CherrygramAppearanceConfig = Settings(Store(disk), style) }
- for (style in 1..3) {
+ for (style in listOf(2, 3)) {
   restart(style)
   check(Controller.selectedPickerId() == "rust_auto")
   for (dark in listOf(false, true)) {
@@ -163,11 +163,11 @@ fun main() {
   Controller.applyColorScheme("rust_auto", null, null, false)
   check(Controller.hasCustomRustScheme() && !Controller.hasFixedRustScheme())
  }
- restart(1)
+ restart(3)
  CherrygramAppearanceConfig.savePalette("oled_black", 5)
  check(Controller.resolveStartupDarkOverride() == 1)
  Controller.clearCustomSchemeForStockTheme()
- restart(1)
+ restart(3)
  check(Controller.resolveStartupDarkOverride() == -1)
  check(CherrygramAppearanceConfig.colorSchemeId == "oled_black" && CherrygramAppearanceConfig.customAccentArgb == 5)
  println("PASS: production controller/preferences: styles × day/night × paired/Auto, theme identity, night policy, font, suspension/restart/restore and stock color bridge")

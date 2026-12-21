@@ -18401,8 +18401,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     petBubbleRight = shiftX + pb.right - dp(4);
                     // MessageDrawable reserves dp(2) internal top padding + ~0.5dp shadow inset
                     petBubbleTop = shiftY + pb.top + dp(2.5f);
-                    petBubbleBottom = shiftY + pb.bottom - dp(2);
-                    petBubbleValid = true;
+                    float commentBarOffset = drawCommentButton ? getCommentButtonHeight() : 0f;
+                    petBubbleBottom = shiftY + pb.bottom - dp(2) - commentBarOffset;
+                    petBubbleValid = petBubbleBottom > petBubbleTop + dp(12);
                 }
             }
             float alphaInternal = this.alphaInternal;
