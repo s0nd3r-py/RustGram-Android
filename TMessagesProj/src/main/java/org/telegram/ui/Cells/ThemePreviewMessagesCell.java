@@ -100,7 +100,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
         setWillNotDraw(false);
         setOrientation(LinearLayout.VERTICAL);
-        setPadding(0, AndroidUtilities.dp(type == TYPE_CLAWD_PREVIEW ? 10 : 11), 0, AndroidUtilities.dp(type == TYPE_CLAWD_PREVIEW ? 28 : 11));
+        setPadding(0, AndroidUtilities.dp(type == TYPE_CLAWD_PREVIEW ? 10 : 11), 0, AndroidUtilities.dp(type == TYPE_CLAWD_PREVIEW ? 14 : 11));
 
         shadowDrawable = Theme.getThemedDrawableByKey(context, R.drawable.greydivider_bottom, Theme.key_windowBackgroundGrayShadow, resourcesProvider);
 
@@ -237,16 +237,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             message1.overrideLinkEmoji = 0;
         } else if (type == TYPE_CLAWD_PREVIEW) {
             TLRPC.Message topMessage = new TLRPC.TL_message();
-            String waving = "\uD83D\uDC4B";
-            topMessage.message = "\u0417\u043d\u0430\u0435\u0448\u044c \u043a\u043e\u0442\u043e\u0440\u044b\u0439 \u0447\u0430\u0441? " + waving;
-            int topIdx = topMessage.message.indexOf(waving);
-            if (topIdx >= 0) {
-                TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
-                entity.offset = topIdx;
-                entity.length = waving.length();
-                entity.document_id = 5386654653003864312L;
-                topMessage.entities.add(entity);
-            }
+            topMessage.message = LocaleController.getString(R.string.FontSizePreviewLine1);
             topMessage.date = date + 60;
             topMessage.dialog_id = 1;
             topMessage.flags = 259;
@@ -262,16 +253,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             message2.resetLayout();
 
             TLRPC.Message botMessage = new TLRPC.TL_message();
-            String coolEmoji = "\uD83D\uDE0E";
-            botMessage.message = "\u0412\u0440\u0435\u043c\u044f \u0440\u0435\u043b\u0438\u0437\u0430 RustGram! " + coolEmoji;
-            int botIdx = botMessage.message.indexOf(coolEmoji);
-            if (botIdx >= 0) {
-                TLRPC.TL_messageEntityCustomEmoji entity = new TLRPC.TL_messageEntityCustomEmoji();
-                entity.offset = botIdx;
-                entity.length = coolEmoji.length();
-                entity.document_id = 5373141891321699086L;
-                botMessage.entities.add(entity);
-            }
+            botMessage.message = LocaleController.getString(R.string.FontSizePreviewLine2);
             botMessage.date = date + 120;
             botMessage.dialog_id = 1;
             botMessage.flags = 259;

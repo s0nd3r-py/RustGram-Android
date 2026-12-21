@@ -152,7 +152,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             cachedLauncherIconDrawable = new LauncherIconDrawable(getContext(), activeIcon, AndroidUtilities.dp(30));
         }
         final LauncherIconDrawable appIconDrawable = cachedLauncherIconDrawable;
-        items.add(UItem.asButton(appIconRow, getString(R.string.AppIcon))
+        items.add(UItem.asButton(appIconRow, R.drawable.msg_photo_settings, getString(R.string.AppIcon))
                 .onBind(view -> {
                     ImageView valueImageView = ((TextCell) view).getValueImageView();
                     valueImageView.setImageDrawable(appIconDrawable);
@@ -160,16 +160,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 })
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_App_Icon)
         );
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            items.add(
-                    SettingsHelper.asSwitchCG(
-                            iconBasedSplashRow,
-                            getString(R.string.AP_IconBasedSplash)
-                    )
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
-                    .slug("iconBasedSplash")
-            );
-        }
         items.add(UItem.asButton(iconPackRow, R.drawable.msg_colors, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
@@ -191,7 +181,17 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        // 3. Fonts, Emoji & Wallpaper
+        // 3. Switches grouped together so left edges align cleanly
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            items.add(
+                    SettingsHelper.asSwitchCG(
+                            iconBasedSplashRow,
+                            getString(R.string.AP_IconBasedSplash)
+                    )
+                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getIconBasedSplash())
+                    .slug("iconBasedSplash")
+            );
+        }
         items.add(SettingsHelper.asSwitchCG(useSystemFontsRow, getString(R.string.AP_SystemFonts))
                 .setChecked(CherrygramCoreConfig.INSTANCE.getSystemFonts())
                 .slug("systemFonts")
@@ -200,23 +200,26 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                 .setChecked(CherrygramCoreConfig.INSTANCE.getSystemEmoji())
                 .slug("systemEmoji")
         );
-        items.add(UItem.asButton(emojiPackRow, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
+        items.add(UItem.asShadow(null));
+
+        // 4. Custom Assets (consistent monochrome icons)
+        items.add(UItem.asButton(emojiPackRow, R.drawable.msg_reactions2, getString(R.string.RG_EmojiPack), RustEmojiManager.getActivePackTitle())
                 .slug("emojiPack")
         );
-        items.add(UItem.asButton(importEmojiRow, getString(R.string.RG_ImportEmoji), ".ttf")
+        items.add(UItem.asButton(importEmojiRow, R.drawable.msg_addfolder, getString(R.string.RG_ImportEmoji), ".ttf")
                 .slug("importEmoji")
         );
-        items.add(UItem.asButton(importFontRow, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
+        items.add(UItem.asButton(importFontRow, R.drawable.msg_edit, getString(R.string.RG_ImportFont), RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()))
                 .slug("importFont")
         );
-        items.add(UItem.asButton(animatedWallpaperRow, getString(R.string.RG_VideoWallpaper),
+        items.add(UItem.asButton(animatedWallpaperRow, R.drawable.msg_gallery, getString(R.string.RG_VideoWallpaper),
                         me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()
                                 ? getString(R.string.RG_StateOn)
                                 : getString(R.string.RG_StateOff))
                 .slug("animatedWallpaper")
         );
         if (me.s0nd3r.rustgram.core.RustAnimatedWallpaper.hasWallpaperFile()) {
-            items.add(UItem.asButton(editAnimatedWallpaperRow, getString(R.string.RG_WallpaperFraming))
+            items.add(UItem.asButton(editAnimatedWallpaperRow, R.drawable.msg_photo_cropfix, getString(R.string.RG_WallpaperFraming))
                     .slug("editAnimatedWallpaper")
             );
         }

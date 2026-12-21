@@ -178,7 +178,7 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(chatUiStyleRow, R.drawable.msg_theme, getString(R.string.RG_UiStyle), RustThemeController.getUiStyleTitle(CherrygramAppearanceConfig.INSTANCE.getUiStyle()))
                 .slug("chatUiStyle")
         );
-        items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers), getString(R.string.CP_CustomWallpapers_Desc))
+        items.add(SettingsHelper.asSwitchCG(customBackgroundInChatsRow, getString(R.string.CP_CustomWallpapers))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getCustomWallpapers())
                 .slug("customBackground")
         );
@@ -289,17 +289,17 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_Header_Record)));
-        items.add(SettingsHelper.asSwitchCG(multiMicRow, getString(R.string.CP_RecordMultiMic), getString(R.string.CP_RecordMultiMic_Desc))
+        items.add(SettingsHelper.asSwitchCG(multiMicRow, getString(R.string.CP_RecordMultiMic))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getRecordMultiMic())
                 .slug("multiMic")
         );
         if (CherrygramChatsConfig.INSTANCE.getRecordMultiMic()) {
-            items.add(SettingsHelper.asSwitchCG(recordInStereoRow, getString(R.string.CP_RecordInStereo), AndroidUtilities.replaceTags(getString(R.string.CP_RecordInStereo_Desc)))
+            items.add(SettingsHelper.asSwitchCG(recordInStereoRow, getString(R.string.CP_RecordInStereo))
                     .setChecked(CherrygramChatsConfig.INSTANCE.getRecordInStereo())
                     .slug("recordInStereo")
             );
         }
-        items.add(SettingsHelper.asSwitchCG(muteSystemSounds, getString(R.string.CP_MuteSystemSounds), getString(R.string.CP_MuteSystemSounds_Desc))
+        items.add(SettingsHelper.asSwitchCG(muteSystemSounds, getString(R.string.CP_MuteSystemSounds))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getMuteSystemSounds())
                 .slug("muteSystemSounds")
         );
@@ -309,15 +309,15 @@ public class ChatsPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(UItem.asShadow(null));
 
-        items.add(SettingsHelper.asSwitchCG(playVideoOnVolumeBtnRow, getString(R.string.CP_PlayVideo), getString(R.string.CP_PlayVideo_Desc))
+        items.add(SettingsHelper.asSwitchCG(playVideoOnVolumeBtnRow, getString(R.string.CP_PlayVideo))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getPlayVideoOnVolume())
                 .slug("playVideoOnVolumeClick")
         );
-        items.add(SettingsHelper.asSwitchCG(autoPauseVideoRow, getString(R.string.CP_AutoPauseVideo), getString(R.string.CP_AutoPauseVideo_Desc))
+        items.add(SettingsHelper.asSwitchCG(autoPauseVideoRow, getString(R.string.CP_AutoPauseVideo))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getAutoPauseVideo())
                 .slug("videoAutoPause")
         );
-        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, applyNewSpan(getString(R.string.CP_MaxVideoQuality)), getString(R.string.CP_MaxVideoQuality_Desc))
+        items.add(SettingsHelper.asSwitchCG(maxVideoQualityRow, applyNewSpan(getString(R.string.CP_MaxVideoQuality)))
                 .setChecked(CherrygramChatsConfig.INSTANCE.getMaxVideoQuality())
                 .slug("maxVideoQuality")
         );

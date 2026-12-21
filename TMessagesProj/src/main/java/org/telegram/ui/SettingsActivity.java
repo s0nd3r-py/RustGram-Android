@@ -267,23 +267,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-                if (child == listView && !InterfaceStyle.isModern()
-                        && simpleActionBar != null && simpleActionBar.getVisibility() == View.VISIBLE
-                        && simpleActionBar.getHeight() > 0) {
-                    final float toolbarBottom = (float) Math.floor(simpleActionBar.getY() + simpleActionBar.getHeight()
-                            - simpleActionBar.getExtraHeight());
-                    // Keep the expanded banner/header behind the glass. Once collapsed, mask
-                    // sharp rows only; the direct list capture and avatar siblings stay intact.
-                    if (toolbarBottom > 0 && top() + listView.getY() <= toolbarBottom) {
-                        final int saveCount = canvas.save();
-                        try {
-                            canvas.clipRect(0, toolbarBottom, getWidth(), getHeight());
-                            return super.drawChild(canvas, child, drawingTime);
-                        } finally {
-                            canvas.restoreToCount(saveCount);
-                        }
-                    }
-                }
                 return super.drawChild(canvas, child, drawingTime);
             }
 
@@ -529,15 +512,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         showAvatarProgress(false, false);
 
         cameraButton = new FrameLayout(context);
-        ThemeBind.fillBackground(cameraButton, Theme.createCircleDrawable(dp(32), getThemedColor(Theme.key_windowBackgroundGray)), ThemeBind.of(Theme.key_windowBackgroundGray), getResourceProvider());
+        cameraButton.setClipChildren(false);
+        cameraButton.setClipToPadding(false);
+        ThemeBind.fillBackground(cameraButton, Theme.createCircleDrawable(dp(34), getThemedColor(Theme.key_windowBackgroundGray)), ThemeBind.of(Theme.key_windowBackgroundGray), getResourceProvider());
         cameraButton.setPadding(dp(2), dp(2), dp(2), dp(2));
         cameraBackground = new FrameLayout(context);
+        cameraBackground.setClipChildren(false);
         ThemeBind.fillBackground(cameraBackground, Theme.createCircleDrawable(dp(30), getThemedColor(Theme.key_featuredStickers_addButton)), ThemeBind.of(Theme.key_featuredStickers_addButton), getResourceProvider());
         cameraImageView = new ImageView(context);
         cameraImageView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         cameraImageView.setImageResource(R.drawable.filled_premium_camera);
         cameraBackground.addView(cameraImageView, LayoutHelper.createFrame(22, 22, Gravity.CENTER));
-        cameraButton.addView(cameraBackground, LayoutHelper.createFrame(30, 30));
+        cameraButton.addView(cameraBackground, LayoutHelper.createFrame(30, 30, Gravity.CENTER));
         cameraBackground.setDuplicateParentStateEnabled(true);
         ScaleStateListAnimator.apply(cameraBackground);
         // over the avatar, so it scales and hides with it; its touches go to the place of the avatar in the list
@@ -545,7 +531,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         // (at its bottom right, past its edge), its touches go to the place of the avatar in the list
         cameraButton.setPivotX(0);
         cameraButton.setPivotY(0);
-        contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(34, 34, Gravity.LEFT | Gravity.TOP));
+        contentView.addView(cameraButton, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(36, 36, Gravity.LEFT | Gravity.TOP));
 
         titleView = new TextView(context);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);

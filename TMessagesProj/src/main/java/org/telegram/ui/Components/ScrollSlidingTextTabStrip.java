@@ -771,9 +771,9 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 //                height
 //            );
             selectorDrawable.setBounds(
-                getPaddingLeft() + (int) l + dp(4),
+                getPaddingLeft() + (int) l - dp(2),
                 getPaddingTop() + dp(4),
-                getPaddingLeft() + (int) r - dp(4),
+                getPaddingLeft() + (int) r + dp(2),
                 height - getPaddingBottom() - dp(4)
             );
             if (CherrygramAppearanceConfig.INSTANCE.getTabStyleStroke()) {

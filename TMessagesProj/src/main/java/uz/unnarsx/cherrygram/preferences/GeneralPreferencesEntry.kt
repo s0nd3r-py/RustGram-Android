@@ -172,8 +172,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     ignoreMentionsAutoReadRow,
-                    getString(R.string.CG_IgnoreMentionsAutoRead),
-                    getString(R.string.CG_IgnoreMentionsAutoReadDesc)
+                    getString(R.string.CG_IgnoreMentionsAutoRead)
                 )
                     .setChecked(CherrygramCoreConfig.ignoreMentionsMarkAsRead)
                     .slug("ignoreMentionsAutoRead")
@@ -184,7 +183,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
         items.add(UItem.asHeader(getString(R.string.FilterStories)))
         items.add(
-            SettingsHelper.asSwitchCG(hideStoriesRow, getString(R.string.CP_HideStories), getString(R.string.CP_HideStories_Desc))
+            SettingsHelper.asSwitchCG(hideStoriesRow, getString(R.string.CP_HideStories))
                 .setChecked(CherrygramCoreConfig.hideStories)
                 .slug("hideStories")
         )
@@ -228,7 +227,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 .slug("tabletMode")
         )
         items.add(
-            SettingsHelper.asSwitchCG(filterZalgoRow, getString(R.string.RG_FilterZalgo), getString(R.string.RG_FilterZalgo_Desc))
+            SettingsHelper.asSwitchCG(filterZalgoRow, getString(R.string.RG_FilterZalgo))
                 .setChecked(CherrygramCoreConfig.filterZalgo)
                 .slug("filterZalgo")
         )
@@ -238,7 +237,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
                 .slug("noRounding")
         )
         items.add(
-            SettingsHelper.asSwitchCG(archiveOnPullRow, getString(R.string.RG_ArchiveOnPull), getString(R.string.RG_ArchiveOnPull_Desc))
+            SettingsHelper.asSwitchCG(archiveOnPullRow, getString(R.string.RG_ArchiveOnPull))
                 .setChecked(CherrygramCoreConfig.archiveOnPull)
                 .slug("archiveOnPull")
         )
@@ -265,8 +264,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 autoUpdateComponentsRow,
-                getString(R.string.RG_AutoUpdateComponents),
-                getString(R.string.RG_AutoUpdateComponents_Desc)
+                getString(R.string.RG_AutoUpdateComponents)
             )
                 .setChecked(CherrygramCoreConfig.autoUpdateComponents)
                 .slug("autoUpdateComponents")
@@ -292,8 +290,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     rustPerfBoostRow,
-                    getString(R.string.RG_RustPerfBoost),
-                    getString(R.string.RG_RustPerfBoost_Desc)
+                    getString(R.string.RG_RustPerfBoost)
                 )
                     .setChecked(CherrygramCoreConfig.rustPerformanceBoost)
                     .slug("rustPerfBoost")
@@ -301,8 +298,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     scrollThrottleBgRow,
-                    getString(R.string.RG_ScrollThrottleBg),
-                    getString(R.string.RG_ScrollThrottleBg_Desc)
+                    getString(R.string.RG_ScrollThrottleBg)
                 )
                     .setChecked(CherrygramCoreConfig.scrollThrottleBackground)
                     .slug("scrollThrottleBg")
@@ -310,8 +306,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     ftsIndexingRow,
-                    getString(R.string.RG_FtsIndexing),
-                    getString(R.string.RG_FtsIndexing_Desc)
+                    getString(R.string.RG_FtsIndexing)
                 )
                     .setChecked(CherrygramCoreConfig.ftsSearchIndexing)
                     .slug("ftsIndexing")
@@ -319,8 +314,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
             items.add(
                 SettingsHelper.asSwitchCG(
                     rustCryptoAccelRow,
-                    getString(R.string.RG_RustCryptoAccel),
-                    getString(R.string.RG_RustCryptoAccel_Desc)
+                    getString(R.string.RG_RustCryptoAccel)
                 )
                     .setChecked(CherrygramCoreConfig.rustCryptoAccel)
                     .slug("rustCryptoAccel")
