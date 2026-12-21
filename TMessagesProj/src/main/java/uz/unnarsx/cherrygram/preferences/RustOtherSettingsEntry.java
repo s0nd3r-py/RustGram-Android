@@ -56,7 +56,7 @@ public class RustOtherSettingsEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(resetSettingsRow, R.drawable.msg_reset_solar, getString(R.string.CG_ResetSettings)).red());
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asButton(supportRow, R.drawable.msg_premium_liststar, getString(R.string.DP_Support)));
+        items.add(UItem.asButton(supportRow, R.drawable.filled_star_plus, getString(R.string.DP_Support)));
         items.add(UItem.asButton(aboutRow, R.drawable.msg_info, getString(R.string.CGP_Header_About))
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_About));
         items.add(UItem.asShadow(null));
