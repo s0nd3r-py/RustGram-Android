@@ -80,7 +80,6 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("privacy_preferences_screen");
         return getString(R.string.SettingsPrivacySecurity);
     }
 
@@ -160,7 +159,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramPrivacyConfig.INSTANCE.getAskPasscodeBeforeDelete())
                     .slug("askPasscodeToDelete")
             );
-            items.add(SettingsHelper.asSwitchCG(allowSystemPinRow, getString(R.string.SP_AllowUseSystemPasscode), getString(R.string.SP_AllowUseSystemPasscode_Desc))
+            items.add(SettingsHelper.asSwitchCG(allowSystemPinRow, getString(R.string.SP_AllowUseSystemPasscode))
                     .setChecked(CherrygramPrivacyConfig.INSTANCE.getAllowSystemPasscode())
                     .slug("useSystemPin")
             );
@@ -168,37 +167,34 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(testFingerprintRow, R.drawable.fingerprint, getString(R.string.SP_TestFingerprint))
                 .slug("testFingerprint")
         );
-        items.add(UItem.asShadow(getString(R.string.SP_TestFingerprint_Desc)));
+        items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_GhostAndVault_Header)));
-        items.add(SettingsHelper.asSwitchCG(ghostModeRow, getString(R.string.RG_GhostMode), getString(R.string.RG_GhostMode_Desc))
+        items.add(SettingsHelper.asSwitchCG(ghostModeRow, getString(R.string.RG_GhostMode))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled())
         );
-        items.add(SettingsHelper.asSwitchCG(ghostDontReadRow, getString(R.string.RG_GhostDontRead), getString(R.string.RG_GhostDontRead_Desc))
+        items.add(SettingsHelper.asSwitchCG(ghostDontReadRow, getString(R.string.RG_GhostDontRead))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontReadMessages())
         );
-        items.add(SettingsHelper.asSwitchCG(ghostDontTypingRow, getString(R.string.RG_GhostDontTyping), getString(R.string.RG_GhostDontTyping_Desc))
+        items.add(SettingsHelper.asSwitchCG(ghostDontTypingRow, getString(R.string.RG_GhostDontTyping))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendTyping())
         );
-        items.add(SettingsHelper.asSwitchCG(ghostDontOnlineRow, getString(R.string.RG_GhostDontOnline), getString(R.string.RG_GhostDontOnline_Desc))
+        items.add(SettingsHelper.asSwitchCG(ghostDontOnlineRow, getString(R.string.RG_GhostDontOnline))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getGhostDontSendOnline())
         );
-        items.add(SettingsHelper.asSwitchCG(saveDeletedMsgsRow, getString(R.string.RG_SaveDeletedMsgs), getString(R.string.RG_SaveDeletedMsgs_Desc))
+        items.add(SettingsHelper.asSwitchCG(saveDeletedMsgsRow, getString(R.string.RG_SaveDeletedMsgs))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveDeletedMessages())
         );
-        items.add(SettingsHelper.asSwitchCG(saveEditHistoryRow, getString(R.string.RG_SaveEditHistory), getString(R.string.RG_SaveEditHistory_Desc))
+        items.add(SettingsHelper.asSwitchCG(saveEditHistoryRow, getString(R.string.RG_SaveEditHistory))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getSaveEditHistory())
         );
-        items.add(SettingsHelper.asSwitchCG(stripUrlTrackersRow, getString(R.string.RG_StripTrackers), getString(R.string.RG_StripTrackers_Desc))
+        items.add(SettingsHelper.asSwitchCG(stripUrlTrackersRow, getString(R.string.RG_StripTrackers))
                 .setChecked(CherrygramPrivacyConfig.INSTANCE.getStripUrlTrackers())
         );
         items.add(UItem.asButton(openVaultRow, R.drawable.msg_archive, getString(R.string.RG_Vault_Title)));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.LocalMiscellaneousCache)));
-        /*items.add(SettingsHelper.asSwitchCG(googleAnalyticsRow, getString(R.string.SP_GoogleAnalytics), getString(R.string.SP_GoogleAnalytics_Desc))
-                .setChecked(CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics())
-        );*/
 
         UItem deleteAccountButton = UItem.asButton(
                 deleteAccountRow,

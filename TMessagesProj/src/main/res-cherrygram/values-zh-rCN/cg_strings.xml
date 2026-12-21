@@ -399,7 +399,7 @@
     <!--Updates Preferences-->
     <!--Donations-->
     <string name="DP_EnjoyingUs">喜欢使用 RustGram 吗？</string>
-    <string name="DP_RateUs">给 RustGram 评分</string>
+    <string name="DP_RateUs">GitHub</string>
     <string name="DP_DonatesMoreInfo">想帮助 RustGram 发展吗？欢迎加入 **RustGram Support** 聊天室。</string>
     <string name="DP_DonatesThanks">感谢您的支持！正是您让 RustGram 茁壮成长❤️</string>
     <string name="DP_DonateBadge">捐赠并解锁额外功能</string>

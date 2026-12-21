@@ -596,7 +596,7 @@
 
     <!--Donations-->
     <string name="DP_EnjoyingUs">Нравится RustGram?</string>
-    <string name="DP_RateUs">Оставьте отзыв в Google Play!</string>
+    <string name="DP_RateUs">Оцените на GitHub</string>
 
     <string name="DP_DonatesMoreInfo">Хотите помочь развитию RustGram? Загляните в чат **RustGram Support**.</string>
     <string name="DP_DonatesThanks">Спасибо за поддержку! RustGram счастлив благодаря вам ❤️️</string>

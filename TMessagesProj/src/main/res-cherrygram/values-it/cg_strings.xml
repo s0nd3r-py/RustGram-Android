@@ -418,7 +418,7 @@
     <!--Updates Preferences-->
     <!--Donations-->
     <string name="DP_EnjoyingUs">Ti piace RustGram?</string>
-    <string name="DP_RateUs">Lascia una (ottima) valutazione su Google Play!</string>
+    <string name="DP_RateUs">GitHub</string>
     <string name="DP_DonatesMoreInfo">Vuoi aiutare RustGram a migliorare? Partecipa alla chat **RustGram Support** e contribuisci con le tue segnalazioni.</string>
     <string name="DP_DonatesThanks">Grazie per il tuo supporto! Hai reso RustGram felice ❤️</string>
     <string name="DP_DonateBadge">Fai una donazione per sbloccare le funzionalità extra</string>

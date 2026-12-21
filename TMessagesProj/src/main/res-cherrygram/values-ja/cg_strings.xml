@@ -350,7 +350,7 @@
     <!--Updates Preferences-->
     <!--Donations-->
     <string name="DP_EnjoyingUs">RustGram にご満足いただけていますか?</string>
-    <string name="DP_RateUs">Google Play で評価してください!</string>
+    <string name="DP_RateUs">GitHub</string>
     <string name="DP_DonatesMoreInfo">Want to help RustGram grow? Check out **RustGram Support** chat.</string>
     <string name="DP_DonatesThanks">Thanks for your support! Thank you for supporting RustGram ❤️</string>
     <string name="DP_DonateBadge">寄付をしてボーナスを獲得</string>

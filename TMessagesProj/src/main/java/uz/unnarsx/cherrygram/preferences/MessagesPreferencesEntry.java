@@ -32,7 +32,6 @@ import java.util.Arrays;
 import java.util.List;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
 import uz.unnarsx.cherrygram.preferences.helpers.AlertDialogSwitchers;
@@ -51,7 +50,6 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("messages_preferences_screen");
         return getString(R.string.MessagesSettings);
     }
 
@@ -73,11 +71,7 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
                 .slug("directShare")
         );
         items.add(
-                SettingsHelper.asSwitchCG(
-                        wideMessagesLayout,
-                        getString(R.string.CP_WideMessagesLayout),
-                        getString(R.string.CP_WideMessagesLayout_Desc)
-                )
+                SettingsHelper.asSwitchCG(wideMessagesLayout, getString(R.string.CP_WideMessagesLayout))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getWideMessagesLayout())
                 .slug("wideLayout")
         );
@@ -105,9 +99,7 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
                 SettingsActivity.SettingCell.Factory.of(
                         messageFilterRow, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom,
                         R.drawable.settings_message_filrers_filled_solar,
-                        getString(R.string.CP_Message_Filtering),
-                        getString(R.string.CGP_MessagesFilter_Desc),
-                        true
+                        getString(R.string.CP_Message_Filtering)
                 )
                 .slug(DeeplinkHelper.DeepLinksRepo.CG_Message_Filters)
         );
@@ -120,26 +112,26 @@ public class MessagesPreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(slideActionRow, getString(R.string.CG_MsgSlideAction), getSlideActionValue())
                 .slug("slideAction")
         );
-        items.add(SettingsHelper.asSwitchCG(deleteForAllRow, getString(R.string.CP_DeleteForAll), getString(R.string.CP_DeleteForAll_Desc))
+        items.add(SettingsHelper.asSwitchCG(deleteForAllRow, getString(R.string.CP_DeleteForAll))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getDeleteForAll())
                 .slug("deleteForAll")
         );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.TelegramPremium)));
-        items.add(SettingsHelper.asSwitchCG(reactionsOverlayRow, getString(R.string.CP_DisableReactionsOverlay), getString(R.string.CP_DisableReactionsOverlay_Desc))
+        items.add(SettingsHelper.asSwitchCG(reactionsOverlayRow, getString(R.string.CP_DisableReactionsOverlay))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getDisableReactionsOverlay())
                 .slug("reactionsOverlay")
         );
-        items.add(SettingsHelper.asSwitchCG(reactionAnimationRow, getString(R.string.CP_DisableReactionAnim), getString(R.string.CP_DisableReactionAnim_Desc))
+        items.add(SettingsHelper.asSwitchCG(reactionAnimationRow, getString(R.string.CP_DisableReactionAnim))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getDisableReactionAnim())
                 .slug("reactionsAnimation")
         );
-        items.add(SettingsHelper.asSwitchCG(tapsOnPremiumStickersRow, getString(R.string.CP_DisablePremStickAnim), getString(R.string.CP_DisablePremStickAnim_Desc))
+        items.add(SettingsHelper.asSwitchCG(tapsOnPremiumStickersRow, getString(R.string.CP_DisablePremStickAnim))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getDisablePremStickAnim())
                 .slug("tapsOnPremStickers")
         );
-        items.add(SettingsHelper.asSwitchCG(premiumStickersAutoplayRow, getString(R.string.CP_DisablePremStickAutoPlay), getString(R.string.CP_DisablePremStickAutoPlay_Desc))
+        items.add(SettingsHelper.asSwitchCG(premiumStickersAutoplayRow, getString(R.string.CP_DisablePremStickAutoPlay))
                 .setChecked(CherrygramMessagesConfig.INSTANCE.getDisablePremStickAutoPlay())
                 .slug("premStickersAutoPlay")
         );

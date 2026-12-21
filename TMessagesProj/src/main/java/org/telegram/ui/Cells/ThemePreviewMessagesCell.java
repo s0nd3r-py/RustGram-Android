@@ -548,8 +548,13 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     @Override
     public void invalidate() {
         super.invalidate();
+        if (cells == null) {
+            return;
+        }
         for (int a = 0; a < cells.length; a++) {
-            cells[a].invalidate();
+            if (cells[a] != null) {
+                cells[a].invalidate();
+            }
         }
     }
 
@@ -632,7 +637,9 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             backgroundDrawable = newDrawable;
             overrideDrawableUpdate.set(0, true);
         }
-        float themeAnimationValue = customAnimation || compactAnimation ? overrideDrawableUpdate.set(1) : parentLayout.getThemeAnimationValue();
+        float themeAnimationValue = customAnimation || compactAnimation
+                ? overrideDrawableUpdate.set(1)
+                : (parentLayout != null ? parentLayout.getThemeAnimationValue() : 1f);
         for (int a = 0; a < 2; a++) {
             Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
             if (drawable == null) {

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="RG_BasedOnCherrygram">Based on Cherrygram</string>
     <!-- RustGram localization -->
     <string name="CG_AppName" translatable="false">RustGram</string>
     <string name="CG_FollowChannelTitle">Subscribe to the official channel</string>
@@ -604,7 +603,7 @@
 
     <!--Donations-->
     <string name="DP_EnjoyingUs">Enjoying RustGram?</string>
-    <string name="DP_RateUs">Rate us on Google Play!</string>
+    <string name="DP_RateUs">Star on GitHub</string>
 
     <string name="DP_DonatesMoreInfo">Want to help RustGram grow? Check out **RustGram Support** chat.</string>
     <string name="DP_DonatesThanks">Thanks for your support! Thank you for supporting RustGram ❤️</string>

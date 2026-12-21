@@ -25,7 +25,6 @@ import androidx.annotation.ColorInt
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
-import com.google.android.play.core.review.ReviewManagerFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +33,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.telegram.messenger.AccountInstance
 import org.telegram.messenger.AndroidUtilities
-import org.telegram.messenger.KotlinFragmentsManager
 import org.telegram.messenger.LocaleController.getString
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.MessagesStorage
@@ -49,7 +47,6 @@ import org.telegram.ui.ActionBar.AlertDialog
 import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.LaunchActivity
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
-import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -87,14 +84,6 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
         val updateChannel = messagesCollector.getUserOrChat(channelUsername)
 
         if (updateChannel is TLRPC.Chat) {
-            launch(Dispatchers.IO) {
-                if (updateChannel.id != Constants.RustGram_Channel) {
-                    KotlinFragmentsManager.nfweioufwehr117()
-                }
-                if (updateChannel.id == 1323680752L) {
-                    KotlinFragmentsManager.nfweioufwehr117()
-                }
-            }
             checkChannelFollow(activity, currentAccount, updateChannel)
         } else {
             connectionsManager.sendRequest(TLRPC.TL_contacts_resolveUsername().apply {
@@ -105,14 +94,6 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
                     val chat = res.chats.find { it.username == channelUsername } ?: return@sendRequest
                     messagesCollector.putChats(res.chats, false)
                     messagesStorage.putUsersAndChats(res.users, res.chats, false, true)
-                    launch(Dispatchers.IO) {
-                        if (chat.id != Constants.RustGram_Channel) {
-                            KotlinFragmentsManager.nfweioufwehr117()
-                        }
-                        if (chat.id == 1323680752L) {
-                            KotlinFragmentsManager.nfweioufwehr117()
-                        }
-                    }
                     checkChannelFollow(activity, currentAccount, chat)
                 }
             }
@@ -180,15 +161,6 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
 
     private fun checkChannelFollow(activity: Activity, currentAccount: Int, channel: TLRPC.Chat) {
 
-        launch(Dispatchers.IO) {
-            if (channel.id != Constants.RustGram_Channel) {
-                KotlinFragmentsManager.nfweioufwehr117()
-            }
-            if (channel.id == 1323680752L) {
-                KotlinFragmentsManager.nfweioufwehr117()
-            }
-        }
-
         if (!channel.left || channel.kicked) {
 //            MessagesController.getMainSettings(currentAccount).edit().putBoolean("update_channel_follow_skip", true).apply()
             return
@@ -223,41 +195,6 @@ object CherrygramExtras : CoroutineScope by CoroutineScope(
 
         }
 
-    }
-
-    fun requestReviewFlow(fragment: BaseFragment?) {
-        val activity = fragment?.parentActivity ?: return
-
-        val reviewManager = ReviewManagerFactory.create(activity)
-        val requestTask = reviewManager.requestReviewFlow()
-
-        requestTask.addOnCompleteListener { request ->
-            if (fragment.parentActivity == null) return@addOnCompleteListener
-
-            val settings = fragment.messagesController.mainSettings
-            if (!settings.getBoolean("is_rustgram_rated", false) && !settings.getBoolean("is_cherrygram_rated", false)) {
-                if (request.isSuccessful) {
-                    val reviewInfo = request.result
-
-                    val flow = reviewManager.launchReviewFlow(fragment.parentActivity, reviewInfo)
-                    flow.addOnCompleteListener {
-                        CGBulletinCreator.createDebugSuccessBulletin(fragment)
-                        settings.edit {
-                            putBoolean("is_rustgram_rated", true)
-                        }
-                    }
-                } else {
-                    openGooglePlayPage(fragment)
-                }
-            } else {
-                openGooglePlayPage(fragment)
-            }
-        }
-    }
-
-    fun openGooglePlayPage(fragment: BaseFragment) {
-        val context = fragment.context ?: return
-        Browser.openUrl(context, "market://details?id=${context.packageName}")
     }
 
     fun getTransparentColor(color: Int, opacity: Float): Int {

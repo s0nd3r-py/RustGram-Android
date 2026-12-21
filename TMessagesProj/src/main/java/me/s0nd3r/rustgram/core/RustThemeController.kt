@@ -335,9 +335,12 @@ object RustThemeController {
     @JvmStatic
     fun applyBubbleRadius(radiusDp: Int, rebuild: Boolean = true) {
         val clamped = radiusDp.coerceIn(4, 24)
+        val changed = SharedConfig.bubbleRadius != clamped
         SharedConfig.bubbleRadius = clamped
-        MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", clamped).commit()
-        if (rebuild) {
+        if (changed) {
+            MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", clamped).apply()
+        }
+        if (rebuild && changed) {
             Theme.applyCommonTheme()
         }
     }

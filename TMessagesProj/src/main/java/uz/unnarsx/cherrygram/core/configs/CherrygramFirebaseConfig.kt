@@ -17,20 +17,12 @@ package uz.unnarsx.cherrygram.core.configs
 import android.app.Activity
 import android.content.SharedPreferences
 import androidx.annotation.Keep
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.analytics.analytics
-import com.google.firebase.crashlytics.FirebaseCrashlytics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.messenger.MessagesController
-import org.telegram.messenger.UserConfig
 import uz.unnarsx.cherrygram.core.firebase.remoteConfig.RemoteConfigHelper
-import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper
 import uz.unnarsx.cherrygram.preferences.boolean
 import uz.unnarsx.cherrygram.preferences.int
 import uz.unnarsx.cherrygram.preferences.long
@@ -47,33 +39,25 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     var humoCardNumber by sharedPreferences.string("CP_Humo_Card_Number", "")
     var tbankCardNumber by sharedPreferences.string("CP_TBank_Card_Number", "")
 
-    /** SafeStars start */
-    var allowSafeStars by sharedPreferences.boolean("CG_AllowSafeStarsUI1", true)
-    var safe_stars_URL by sharedPreferences.string("CP_SafeStarsURL", "https://safe-stars.com/?partner=rustgram")
-    var safe_stars_URL_RU by sharedPreferences.string("CP_SafeStarsURL_RU", "https://safe-stars.com/ru/?partner=rustgram")
-    /** SafeStars finish */
+    /** Legacy partner flags kept disabled for RustGram builds. */
+    var allowSafeStars by sharedPreferences.boolean("CG_AllowSafeStarsUI1", false)
+    var safe_stars_URL by sharedPreferences.string("CP_SafeStarsURL", "")
+    var safe_stars_URL_RU by sharedPreferences.string("CP_SafeStarsURL_RU", "")
 
-    /** SafeSurf start */
-    var allowSafeSurf by sharedPreferences.boolean("CG_AllowSafeSurfUI", true)
-    var safe_surf_URL by sharedPreferences.string("CP_SafeSurfURL", "https://t.me/safe_surfbot?start=rustgram")
-    /** SafeSurf finish */
+    var allowSafeSurf by sharedPreferences.boolean("CG_AllowSafeSurfUI", false)
+    var safe_surf_URL by sharedPreferences.string("CP_SafeSurfURL", "")
 
-    /** SafePay start */
-    var allowSafePay by sharedPreferences.boolean("CG_AllowSafePayUI", true)
-    var safe_pay_URL by sharedPreferences.string("CP_SafePayURL", "https://t.me/safepaycard_bot?start=rustgram")
-    /** SafePay finish */
+    var allowSafePay by sharedPreferences.boolean("CG_AllowSafePayUI", false)
+    var safe_pay_URL by sharedPreferences.string("CP_SafePayURL", "")
 
-    /** Edify start */
-    var allowEdify by sharedPreferences.boolean("CG_AllowEdify", true)
-    var edify_URL by sharedPreferences.string("CP_EdifyURL", "https://t.me/edify_reels_bot?start=rustgram")
-    /** Edify finish */
+    var allowEdify by sharedPreferences.boolean("CG_AllowEdify", false)
+    var edify_URL by sharedPreferences.string("CP_EdifyURL", "")
 
-    /** AdsGram start */
+    /** Third-party ad flags kept disabled for RustGram builds. */
     var showAdsRandomly by sharedPreferences.boolean("CG_ShowAdsRandomly", false)
-    var showAdsScreenInSettings by sharedPreferences.boolean("CG_ShowAdsScreenInSettings", true)
-    var showAdsInPlayStoreBuilds by sharedPreferences.boolean("CG_ShowAdsInPlayStoreBuilds", true)
+    var showAdsScreenInSettings by sharedPreferences.boolean("CG_ShowAdsScreenInSettings", false)
+    var showAdsInPlayStoreBuilds by sharedPreferences.boolean("CG_ShowAdsInPlayStoreBuilds", false)
     var alwaysShowAdsGramInChats by sharedPreferences.boolean("CG_AlwaysShowAdsGramInChats", false)
-    /** AdsGram finish */
 
     /** Misc start */
     var useBrailleSpoiler by sharedPreferences.boolean("CG_UseBrailleSpoiler", false)
@@ -82,7 +66,7 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     var lastRemoteConfigCheckTime by sharedPreferences.long("CG_LastRemoteConfigCheckTime", 0)
 
     var showProxyInSettings by sharedPreferences.boolean("CG_ShowProxyInSettings", false)
-    var proxyURL by sharedPreferences.string("CP_ProxyURL", "https://t.me/proxy?server=78.17.39.137&port=443&secret=ee7ae12ad5e1268d51eccdc0d1acb595ea74656c6567612e6d65")
+    var proxyURL by sharedPreferences.string("CP_ProxyURL", "")
     /** Misc finish */
 
     /** Deleted Gifts start */
@@ -93,41 +77,17 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     /** Deleted Gifts finish */
 
     fun init() {
+        // Keep legacy remote-config keys off in GitHub builds.
+        allowSafeStars = false
+        allowSafeSurf = false
+        allowSafePay = false
+        allowEdify = false
+        showAdsRandomly = false
+        showAdsScreenInSettings = false
+        showAdsInPlayStoreBuilds = false
+        alwaysShowAdsGramInChats = false
         launch {
-            FirebaseApp.initializeApp(ApplicationLoader.applicationContext)
-            FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = true
-            Firebase.analytics.setUserProperty("rustgram_version", CGResourcesHelper.getCherryVersion())
-            Firebase.analytics.setUserProperty("code_version", CGResourcesHelper.getCodeVersion())
-            Firebase.analytics.setUserProperty("source_code_version", CGResourcesHelper.getSourceCodeVersion())
-            /*FirebaseRemoteConfigHelper_deprecated.init()
-            val success = FirebaseRemoteConfigHelper_deprecated.fetchAndActivate()
-            if (success) {
-                FirebaseRemoteConfigHelper_deprecated.applyConfig()
-            }*/
-
             RemoteConfigHelper.fetchAndActivate()
-
-            if (allowSafeStars) {
-                val messagesController = MessagesController.getInstance(UserConfig.selectedAccount)
-
-                val exceptions = messagesController.getWebBrowserExceptionsList(false)
-
-                delay(10000)
-                val inAppBrowserEnabled = messagesController.isWebBrowserInAppEnabled
-
-                val hasSafeStarsPro = exceptions.any { it.domain.equals("safestars.pro", ignoreCase = true) }
-                if (!hasSafeStarsPro) {
-                    messagesController.addWebBrowserException("safestars.pro", inAppBrowserEnabled)
-                }
-
-                delay(15000)
-
-                val hasSafeStarsCom = exceptions.any { it.domain.equals("safe-stars.com", ignoreCase = true) }
-                if (!hasSafeStarsCom) {
-                    messagesController.addWebBrowserException("safe-stars.com", inAppBrowserEnabled)
-                }
-            }
-
         }
     }
 

@@ -346,7 +346,7 @@ Si se encuentra una coincidencia dentro del enlace, el mensaje completo se ocult
     <!--Updates Preferences-->
     <!--Donations-->
     <string name="DP_EnjoyingUs">¿Disfrutando de RustGram?</string>
-    <string name="DP_RateUs">¡Califícanos en Google Play!</string>
+    <string name="DP_RateUs">GitHub</string>
     <string name="DP_DonatesMoreInfo">¿Quieres ayudar a que RustGram crezca? Echa un vistazo a **RustGram Support** chat.</string>
     <string name="DP_DonatesThanks">¡Gracias por tu apoyo! Hiciste RustGram feliz ❤️</string>
     <string name="DP_DonateBadge">Donar y desbloquear bonificaciones</string>

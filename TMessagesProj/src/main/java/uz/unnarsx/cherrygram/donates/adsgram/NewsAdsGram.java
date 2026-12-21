@@ -41,21 +41,7 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 public class NewsAdsGram {
 
     public static boolean isEnabled() {
-        if (RustChatEffectsConfig.localPremium()) return false;
-        if (TextUtils.isEmpty(AdsScreen.large_banner_in_news_id)) return false;
-        if (CherrygramCoreConfig.isStandalonePremiumBuild()) {
-            return false;
-        }
-
-        boolean showAds = CherrygramFirebaseConfig.INSTANCE.getShowAdsScreenInSettings();
-        if (CherrygramCoreConfig.isPlayStoreBuild()) {
-            showAds = showAds && CherrygramFirebaseConfig.INSTANCE.getShowAdsInPlayStoreBuilds();
-        }
-        if (!showAds) {
-            return false;
-        }
-
-        return CherrygramFirebaseConfig.INSTANCE.getAlwaysShowAdsGramInChats() || Utilities.random.nextBoolean();
+        return false;
     }
 
     public static void load(int account, Utilities.Callback<AdsGramResponse.BannerData> callback) {

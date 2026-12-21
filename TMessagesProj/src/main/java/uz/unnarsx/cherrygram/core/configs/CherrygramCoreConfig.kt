@@ -26,18 +26,12 @@ import kotlinx.coroutines.launch
 import me.s0nd3r.rustgram.design.InterfaceStyle
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.messenger.AutoBackupUserAgent
-import org.telegram.messenger.KotlinFragmentsManager
 import org.telegram.messenger.LocaleController.getString
-import org.telegram.messenger.MessageObject
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.R
 import org.telegram.messenger.UserConfig
-import uz.unnarsx.cherrygram.Extra
 import uz.unnarsx.cherrygram.camera.CameraXUtils
-import uz.unnarsx.cherrygram.core.CherrygramLogger
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper
-import uz.unnarsx.cherrygram.core.helpers.MessageLoader
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.misc.Constants
 import uz.unnarsx.cherrygram.preferences.boolean
@@ -233,7 +227,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     /** RustGram build types start */
     @JvmStatic
     fun isStandaloneStableBuild(): Boolean {
-        return !isPlayStoreBuild() && !isDevBuild() && !isStandalonePremiumBuild() && !isStandaloneBetaBuild()
+        return !isDevBuild() && !isStandalonePremiumBuild() && !isStandaloneBetaBuild()
     }
 
     @JvmStatic
@@ -253,7 +247,7 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
 
     @JvmStatic
     fun isPlayStoreBuild(): Boolean {
-        return !ApplicationLoader.isStandaloneBuild()
+        return false
     }
     /** RustGram build types finish */
 
@@ -291,24 +285,6 @@ object CherrygramCoreConfig: CoroutineScope by CoroutineScope(
     private suspend fun initAsync() {
         DonatesManager.startAutoRefresh(ApplicationLoader.applicationContext, force = false, fromIntegrityChecker = false)
         migratePreferences()
-    }
-
-    private fun loadMessages() {
-        val account = UserConfig.selectedAccount
-        if (!UserConfig.getInstance(account).isClientActivated) return
-
-        MessageLoader.loadMessageByLink(account, DonatesManager.decodeBase64Array(Extra.TG_BLOCKED_URL), object : MessageLoader.Callback {
-            override fun onLoaded(message: MessageObject?) {
-                if (message == null) return
-                launch(Dispatchers.IO) {
-                    AutoBackupUserAgent.woifwfwif4343(message)
-                }
-            }
-
-            override fun onError(error: String?) {
-                CherrygramLogger.e({ "MessageLoader: $error" }, true)
-            }
-        })
     }
 
 }

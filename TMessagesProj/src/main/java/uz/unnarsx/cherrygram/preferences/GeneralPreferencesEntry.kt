@@ -32,7 +32,6 @@ import org.telegram.ui.UsersSelectActivity
 import me.s0nd3r.rustgram.core.RustEventDispatcher
 import uz.unnarsx.cherrygram.core.CherrygramLogger
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper
 import uz.unnarsx.cherrygram.donates.DonatesManager
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper
@@ -86,7 +85,6 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
     private var expandedRustSection = false
 
     override fun getTitle(): CharSequence {
-        FirebaseAnalyticsHelper.trackEventWithEmptyBundle("general_preferences_screen")
         return getString(R.string.AP_Header_General)
     }
 
@@ -125,7 +123,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
 
         items.add(UItem.asHeader(getString(R.string.SettingsNotifications)))
         items.add(
-            SettingsHelper.asSwitchCG(silenceNonContactsRow, getString(R.string.CP_SilenceNonContacts), getString(R.string.CP_SilenceNonContacts_Desc))
+            SettingsHelper.asSwitchCG(silenceNonContactsRow, getString(R.string.CP_SilenceNonContacts))
                 .setChecked(CherrygramCoreConfig.silenceNonContacts)
                 .slug("silenceNonContacts")
         )
@@ -136,7 +134,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             items.add(
-                SettingsHelper.asSwitchCG(residentNotificationRow, getString(R.string.CG_ResidentNotification), getString(R.string.NotificationsService))
+                SettingsHelper.asSwitchCG(residentNotificationRow, getString(R.string.CG_ResidentNotification))
                     .setChecked(CherrygramCoreConfig.residentNotification)
                     .slug("residentNotification")
             )
@@ -144,8 +142,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 greetingNotificationRow,
-                getString(R.string.RG_QuietNotification),
-                getString(R.string.RG_QuietNotification_Desc)
+                getString(R.string.RG_QuietNotification)
             )
                 .setChecked(me.s0nd3r.rustgram.features.GreetingNotification.isEnabled(ApplicationLoader.applicationContext))
                 .slug("greetingNotification")
@@ -155,8 +152,7 @@ class GeneralPreferencesEntry : BaseCGPreferencesEntry() {
         items.add(
             SettingsHelper.asSwitchCG(
                 ignoreMentionsRow,
-                getString(R.string.CG_IgnoreMentions),
-                getString(R.string.CG_IgnoreMentionsDesc)
+                getString(R.string.CG_IgnoreMentions)
             )
                 .setChecked(CherrygramCoreConfig.ignoreMentions)
                 .slug("ignoreMentions")
