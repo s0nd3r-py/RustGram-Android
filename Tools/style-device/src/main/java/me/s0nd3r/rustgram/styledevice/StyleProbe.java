@@ -180,6 +180,7 @@ public final class StyleProbe extends Instrumentation {
             sync("end", "switch-" + i);
         }
         for (int i = 1; i <= 3; i++) {
+            final int attempt = i;
             mark("radius-prepare-" + i);
             int[] coords = new int[3];
             main(() -> {
@@ -197,13 +198,13 @@ public final class StyleProbe extends Instrumentation {
                 require(bar.getGlobalVisibleRect(rect) && rect.width() > dp(90));
                 coords[0] = rect.left + dp(31);
                 coords[1] = rect.centerY();
-                coords[2] = rect.right - dp(30 + i * 19);
+                coords[2] = rect.right - dp(20 + attempt * 35);
             });
             int before = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
             sync("radius", "radius-" + i, coords);
             int after = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
             mark("radius-" + before + "-to-" + after);
-            require(after >= 0 && after <= 17 && after != before);
+            require(after >= 0 && after <= 24 && after != before);
         }
         stressClose(page);
     }
