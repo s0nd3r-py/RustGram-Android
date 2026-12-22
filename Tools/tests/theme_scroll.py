@@ -40,9 +40,9 @@ accents = block(row, 'private class AccentsAdapter extends RecyclerListView.Sele
 presets = block(strip, 'private class ThemesListAdapter extends RecyclerListView.SelectionAdapter')
 palette = row[row.index('private static final int[] QUICK_ACCENTS'):row.index('private static final class PresetInfo')]
 strings = {s.get('name'): s.text for s in ElementTree.parse(JAVA.parent / 'res/values/strings.xml').findall('string')}
-resources = sorted(set(re.findall(r'R\.string\.(\w+)', palette + accents)))
 node = 'public void onInitializeAccessibilityNodeInfo('
 card_node = block(strip, node).replace('android.widget.RadioButton.class.getName()', 'RadioButton.class.getName()')
+resources = sorted(set(re.findall(r'R\.string\.(\w+)', palette + accents + card_node)))
 strip_gesture = block(strip, intercept).replace('android.view.ViewParent', 'View')
 click = block(strip, 'setOnItemClickListener((view1, position) ->') + ');'
 choice = block(row, 'public void selectTheme(')
@@ -60,9 +60,11 @@ class AccessibilityNodeInfo {
     static int ACTION_LONG_CLICK = 32;
     static class AccessibilityAction {
         static AccessibilityAction ACTION_CLICK;
-        AccessibilityAction(int id, String text) {}
+        final int id;
+        AccessibilityAction(int id, String text) { this.id = id; }
     }
-    void addAction(AccessibilityAction action) {}
+    boolean hasOptions;
+    void addAction(AccessibilityAction action) { if (action != null && action.id == ACTION_LONG_CLICK) hasOptions = true; }
     void setEnabled(boolean value) {}
     CharSequence text, role;
     boolean checkable, checked;
@@ -172,7 +174,7 @@ class Theme {
 }
 class ThemeScroll extends RecyclerListView.SelectionAdapter {
     static class R { static class string {
-''' + ''.join(f'    static final int {name} = {i};\n' for i, name in enumerate(resources + ['AccDescrMoreOptions'], 1)) + r'''
+''' + ''.join(f'    static final int {name} = {i};\n' for i, name in enumerate(resources, 1)) + r'''
     }}
     static class LocaleController {
         static String getString(int id) {
@@ -315,6 +317,8 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
     void checkNode(View item, String name, boolean checked) {
         AccessibilityNodeInfo info = new AccessibilityNodeInfo();
         item.onInitializeAccessibilityNodeInfo(info);
+        boolean expectOptions = item instanceof InnerThemeView && !(((InnerThemeView) item).themeInfo instanceof PresetInfo);
+        if (info.hasOptions != expectOptions) errors.append("wrong options action for ").append(name).append('\n');
         CharSequence label = info.text != null ? info.text : item.description;
         if (!name.equals(label) || !RadioButton.class.getName().equals(info.role)
                 || !info.checkable || info.checked != checked || item.click == null) {

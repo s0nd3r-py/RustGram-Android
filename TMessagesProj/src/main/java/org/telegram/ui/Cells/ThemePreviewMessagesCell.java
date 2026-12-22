@@ -237,6 +237,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             message1.resetLayout();
             message1.eventId = 1;
             if (type == TYPE_COSMETICS) {
+                message1.forceAvatar = true;
                 message1.customName = UserObject.getUserName(UserConfig.getInstance(currentAccount).getCurrentUser());
             } else {
                 message1.customName = LocaleController.getString(R.string.DoubleTapPreviewSenderName);

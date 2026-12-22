@@ -1,6 +1,9 @@
 //! RPC request lifecycle, typed wrapper chain, and proxy check metadata
 //! mirrored from `TMessagesProj/jni/tgnet/Request.cpp` & `ProxyCheckInfo.h`.
 
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
 use super::api_scheme::{
     TlAccountRegisterDevice, TlAuthExportAuthorization, TlAuthImportAuthorization,
     TlHelpGetCdnConfig, TlHelpGetConfig,
@@ -284,7 +287,58 @@ impl TlObject for RpcPayload {
     }
 }
 
+// Keep capacity for authentication even when offline work fills the backlog.
+// Internal control RPCs never enter through the Java admission path.
+const MAX_JAVA_REQUESTS: usize = 2_048;
+const LOGIN_RESERVED_REQUESTS: usize = 16;
+const MAX_JAVA_BYTES: usize = 64 * 1024 * 1024;
+const LOGIN_RESERVED_BYTES: usize = 1024 * 1024;
+
+#[derive(Default)]
+pub(super) struct JavaRequestUsage {
+    tokens: HashSet<i32>,
+    payload_bytes: usize,
+}
+
+/// Moves with a request from the command channel through login, retries and
+/// late-reply retention. Dropping the last owner releases its original charge.
+pub(super) struct JavaRequestLease {
+    usage: Arc<Mutex<JavaRequestUsage>>,
+    token: i32,
+    bytes: usize,
+}
+
+impl JavaRequestLease {
+    pub(super) fn reserve(
+        usage: &Arc<Mutex<JavaRequestUsage>>, token: i32, bytes: usize, flags: u32,
+    ) -> Option<Self> {
+        let (slots, capacity) = if flags & request_flag::WITHOUT_LOGIN != 0 {
+            (MAX_JAVA_REQUESTS, MAX_JAVA_BYTES)
+        } else {
+            (MAX_JAVA_REQUESTS - LOGIN_RESERVED_REQUESTS, MAX_JAVA_BYTES - LOGIN_RESERVED_BYTES)
+        };
+        let mut state = usage.lock().unwrap_or_else(|err| err.into_inner());
+        let total = state.payload_bytes.checked_add(bytes)?;
+        if state.tokens.len() >= slots || total > capacity || !state.tokens.insert(token) {
+            return None;
+        }
+        state.payload_bytes = total;
+        Some(Self { usage: Arc::clone(usage), token, bytes })
+    }
+}
+
+impl Drop for JavaRequestLease {
+    fn drop(&mut self) {
+        // Separate lock from command admission. A failed send can drop its
+        // command synchronously while that lock is still held by the caller.
+        let mut state = self.usage.lock().unwrap_or_else(|err| err.into_inner());
+        state.tokens.remove(&self.token);
+        state.payload_bytes -= self.bytes;
+    }
+}
+
 pub struct Request {
+    pub(super) java_lease: Option<JavaRequestLease>,
     pub instance_num: i32,
     pub message_id: i64,
     pub message_seq_no: i32,
@@ -342,6 +396,7 @@ impl Request {
         let is_api_request = matches!(payload, RpcPayload::ApiRaw(_));
         let internal_kind = payload.internal_kind();
         Self {
+            java_lease: None,
             instance_num,
             message_id: 0,
             message_seq_no: 0,
@@ -456,6 +511,45 @@ impl Request {
         let media = PFS_ENABLED && self.is_media_request() && has_media_address;
         (!media && last_init_version != current_version)
             || (media && last_init_media_version != current_version)
+    }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+
+    #[test]
+    fn offline_payloads_reserve_login_space_and_release_it_on_drop() {
+        let usage = Arc::new(Mutex::new(JavaRequestUsage::default()));
+        let normal = MAX_JAVA_BYTES - LOGIN_RESERVED_BYTES;
+        let media = JavaRequestLease::reserve(&usage, 11, normal, 0).unwrap();
+        assert!(JavaRequestLease::reserve(&usage, 12, 1, 0).is_none());
+        let login = JavaRequestLease::reserve(&usage, 12, LOGIN_RESERVED_BYTES, request_flag::WITHOUT_LOGIN).unwrap();
+        assert!(JavaRequestLease::reserve(&usage, 13, 1, request_flag::WITHOUT_LOGIN).is_none());
+        assert!(JavaRequestLease::reserve(&usage, 13, usize::MAX, 0).is_none());
+        drop(media);
+        drop(login);
+        let state = usage.lock().unwrap();
+        assert_eq!(state.payload_bytes, 0);
+        assert!(state.tokens.is_empty());
+    }
+
+    #[test]
+    fn tiny_offline_requests_are_bounded_by_count_and_retries_hold_their_lease() {
+        let usage = Arc::new(Mutex::new(JavaRequestUsage::default()));
+        let leases: Vec<_> = (1..=(MAX_JAVA_REQUESTS - LOGIN_RESERVED_REQUESTS) as i32)
+            .map(|token| JavaRequestLease::reserve(&usage, token, 4, 0).unwrap())
+            .collect();
+        let token = MAX_JAVA_REQUESTS as i32;
+        assert!(JavaRequestLease::reserve(&usage, token, 4, 0).is_none());
+        let mut req = Request::new(0, token, ConnectionType::Generic as u32, request_flag::WITHOUT_LOGIN,
+            2, 0, RpcPayload::ApiRaw(vec![0; 4]), RequestCallback::None);
+        req.java_lease = Some(JavaRequestLease::reserve(&usage, token, 4, request_flag::WITHOUT_LOGIN).unwrap());
+        drop(leases);
+        req.clear(true);
+        assert!(JavaRequestLease::reserve(&usage, token, 4, 0).is_none());
+        drop(req);
+        assert!(JavaRequestLease::reserve(&usage, token, 4, 0).is_some());
     }
 }
 

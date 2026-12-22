@@ -265,11 +265,9 @@ pub struct Connection {
     pub was_connected: bool,
     pub useful_data: bool,
     pub useful_data_receive_time_ms: i64,
-    pub force_next_port: bool,
     pub is_media_connection: bool,
-    pub wait_for_reconnect_timer: bool,
     pub reconnect_at_ms: Option<i64>,
-    pub last_reconnect_timeout_ms: u32,
+    next_reconnect_delay_ms: u32,
     pub current_timeout_secs: u64,
     pub received_data_amount: usize,
     pub override_proxy: Option<ProxyConfig>,
@@ -308,11 +306,9 @@ impl Connection {
             was_connected: false,
             useful_data: false,
             useful_data_receive_time_ms: 0,
-            force_next_port: false,
             is_media_connection: false,
-            wait_for_reconnect_timer: false,
             reconnect_at_ms: None,
-            last_reconnect_timeout_ms: 100,
+            next_reconnect_delay_ms: 0,
             current_timeout_secs: 4,
             received_data_amount: 0,
             override_proxy: None,
@@ -340,8 +336,21 @@ impl Connection {
         if !self.useful_data {
             self.useful_data_receive_time_ms = now_ms;
             self.useful_data = true;
-            self.last_reconnect_timeout_ms = 50;
+            self.reset_backoff();
         }
+    }
+
+    pub(super) fn reset_backoff(&mut self) {
+        self.next_reconnect_delay_ms = 0;
+        self.reconnect_at_ms = None;
+    }
+
+    pub(super) fn schedule_reconnect(&mut self, now_ms: i64, floor_ms: u32) {
+        // An isolated EOF can retry on the next queue drain. Repeated accepts
+        // followed by an immediate close must back off just like connect errors.
+        let delay = self.next_reconnect_delay_ms.max(floor_ms);
+        self.reconnect_at_ms = (delay > 0).then(|| now_ms.saturating_add(i64::from(delay)));
+        self.next_reconnect_delay_ms = delay.saturating_mul(2).clamp(100, 8_000);
     }
 
     pub fn allows_custom_padding(&self) -> bool {
@@ -415,7 +424,7 @@ impl Connection {
     }
 
     pub fn suspend(&mut self, idle: bool) {
-        self.wait_for_reconnect_timer = false;
+        self.useful_data = false;
         self.reconnect_at_ms = None;
         if self.state == TcpConnectionState::Idle || self.state == TcpConnectionState::Suspended {
             return;

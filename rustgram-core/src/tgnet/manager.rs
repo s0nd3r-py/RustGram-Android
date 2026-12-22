@@ -42,7 +42,7 @@ use super::mtproto_scheme::{
     JsonValue, ServerDhParams, SetClientDhParamsAnswer,
 };
 use super::request::{
-    InternalRequestKind, ProxyCheckInfo, Request, RequestCallback, RpcPayload,
+    InternalRequestKind, JavaRequestLease, JavaRequestUsage, ProxyCheckInfo, Request, RequestCallback, RpcPayload,
 };
 use super::TgNetError;
 
@@ -168,6 +168,7 @@ enum ManagerCmd {
     SetDelegate(Arc<dyn ConnectionsManagerDelegate>),
     Init(InitParams),
     SendJavaRequest {
+        lease: JavaRequestLease,
         request_generation: u64,
         object_bytes: Vec<u8>,
         flags: u32,
@@ -260,17 +261,13 @@ type TaggedSocketEvent = TaggedConnectionEvent;
 
 const ACTOR_CMD_CAPACITY: usize = 1024;
 const ACTOR_SOCK_CAPACITY: usize = 2048;
-// Only cap work waiting to reach the actor. Lifecycle commands such as
-// cancellation and cleanup must still be admitted when a producer outruns it.
-const MAX_PENDING_SENDS: usize = ACTOR_CMD_CAPACITY * 2;
-const MAX_PENDING_SEND_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
 struct CommandAdmission {
     overflow: VecDeque<ManagerCmd>,
     draining: bool,
     pending_sends: HashSet<i32>,
-    pending_send_bytes: usize,
+    request_usage: Arc<Mutex<JavaRequestUsage>>,
 }
 
 /// Public thread-safe handle to a per-account async `ConnectionsManager` actor.
@@ -371,7 +368,6 @@ impl ConnectionsManagerHandle {
                     let mut state = shared.lock().unwrap();
                     state.overflow.clear();
                     state.pending_sends.clear();
-                    state.pending_send_bytes = 0;
                     state.draining = false;
                     break;
                 }
@@ -442,14 +438,13 @@ impl ConnectionsManagerHandle {
             request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
         }
         let mut admission = self.admission.lock().unwrap();
-        let size = object_bytes.len();
-        if admission.pending_sends.len() >= MAX_PENDING_SENDS
-            || admission.pending_send_bytes.saturating_add(size) > MAX_PENDING_SEND_BYTES
-            || admission.pending_sends.contains(&request_token)
-        {
+        let Some(lease) = JavaRequestLease::reserve(
+            &admission.request_usage, request_token, object_bytes.len(), flags,
+        ) else {
             return 0;
-        }
+        };
         if !self.send_cmd_locked(ManagerCmd::SendJavaRequest {
+            lease,
             request_generation: self.request_generation.load(Ordering::Acquire),
             object_bytes,
             flags,
@@ -461,9 +456,8 @@ impl ConnectionsManagerHandle {
         }, &mut admission) {
             return 0;
         }
-        // The actor takes this same lock before it can consume the reservation.
+        // The actor takes this same lock before clearing the pending marker.
         admission.pending_sends.insert(request_token);
-        admission.pending_send_bytes += size;
         request_token
     }
 
@@ -991,6 +985,7 @@ impl ConnectionsManagerActor {
             ManagerCmd::SetDelegate(d) => self.delegate = Some(d),
             ManagerCmd::Init(p) => self.init(p),
             ManagerCmd::SendJavaRequest {
+                lease,
                 request_generation,
                 object_bytes,
                 flags,
@@ -1000,12 +995,7 @@ impl ConnectionsManagerActor {
                 request_token,
                 download_size,
             } => {
-                {
-                    let mut admission = self.admission.lock().unwrap();
-                    if admission.pending_sends.remove(&request_token) {
-                        admission.pending_send_bytes = admission.pending_send_bytes.saturating_sub(object_bytes.len());
-                    }
-                }
+                self.admission.lock().unwrap().pending_sends.remove(&request_token);
                 if self.tokens_to_be_cancelled.remove(&request_token) {
                     self.remove_request_from_guid(request_token);
                     if let Some(ref d) = self.delegate {
@@ -1038,7 +1028,7 @@ impl ConnectionsManagerActor {
                     immediate,
                     request_token,
                     download_size,
-                    None,
+                    Some(lease),
                 );
             }
             ManagerCmd::CancelRequest {
@@ -1589,19 +1579,24 @@ impl ConnectionsManagerActor {
             let mut to_connect = Vec::new();
             if let Some(dc) = self.datacenters.get_mut(&dc_id) {
                 for conn in dc.connections.iter_all_mut() {
-                    if conn.wait_for_reconnect_timer {
-                        if let Some(at) = conn.reconnect_at_ms {
-                            if now >= at {
-                                conn.wait_for_reconnect_timer = false;
-                                conn.reconnect_at_ms = None;
-                                to_connect.push((conn.connection_type, conn.connection_num));
-                            }
+                    if conn.reconnect_at_ms.is_some_and(|at| now >= at) {
+                        conn.reconnect_at_ms = None;
+                        // The request queue reopens secondary and media sockets on
+                        // demand. A cancelled transfer must not leave a retry loop.
+                        if matches!(conn.connection_type, ConnectionType::Generic | ConnectionType::GenericMedia) {
+                            to_connect.push((conn.connection_type, conn.connection_num));
                         }
                     }
                 }
             }
             for (ct, cn) in to_connect {
-                self.connect_slot(dc_id, ct, cn);
+                let primary = ct == ConnectionType::Generic
+                    && (dc_id == self.current_datacenter_id || dc_id == self.moving_to_datacenter_id);
+                let handshaking = self.datacenters.get(&dc_id)
+                    .is_some_and(|dc| dc.is_handshaking(ct == ConnectionType::GenericMedia));
+                if !self.network_paused && (primary || handshaking) {
+                    self.connect_slot(dc_id, ct, cn);
+                }
             }
         }
 
@@ -1787,7 +1782,7 @@ impl ConnectionsManagerActor {
         let Some(conn_ro) = dc.connections.get_or_create(dc_id, conn_type, conn_num) else {
             return;
         };
-        if conn_ro.wait_for_reconnect_timer {
+        if conn_ro.reconnect_at_ms.is_some() {
             return;
         }
         if !network_available {
@@ -1902,10 +1897,9 @@ impl ConnectionsManagerActor {
                 return;
             }
             // A rejected handshake packet has no RPC timeout to trigger a retry.
-            if self.network_available && !conn.wait_for_reconnect_timer {
+            if self.network_available && conn.reconnect_at_ms.is_none() {
                 conn.suspend(false);
-                conn.wait_for_reconnect_timer = true;
-                conn.reconnect_at_ms = Some(now + 1000);
+                conn.schedule_reconnect(now, 1_000);
             }
         }
         Self::mark_handshake_disconnected(dc, channel);
@@ -2153,7 +2147,6 @@ impl ConnectionsManagerActor {
             self.last_protocol_useful_data = false;
         }
         let now = self.now_monotonic_millis();
-        let mut should_reconnect_immediate = false;
         self.last_rpc_progress.remove(&(dc_id, conn_type, conn_num));
 
         if let Some(dc) = self.datacenters.get_mut(&dc_id) {
@@ -2161,11 +2154,10 @@ impl ConnectionsManagerActor {
                 .connections
                 .get(conn_type, conn_num)
                 .map_or(0, |c| c.current_address_flags as i32);
-            let switch_to_next_port = (reason == 2
+            let switch_to_next_port = reason == 2
                 && dc.connections.get(conn_type, conn_num).map_or(false, |c| {
                     c.was_connected && (!c.has_some_data_since_last_connect || dc.is_custom_port(cur_addr_flags))
-                }))
-                || dc.connections.get(conn_type, conn_num).map_or(false, |c| c.force_next_port);
+                });
 
             if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
                 conn.drop_socket();
@@ -2216,7 +2208,7 @@ impl ConnectionsManagerActor {
                 }
                 if conn.state == TcpConnectionState::Idle {
                     conn.state = TcpConnectionState::Reconnecting;
-                    conn.failed_connection_count += 1;
+                    conn.failed_connection_count = conn.failed_connection_count.saturating_add(1);
                     if conn.failed_connection_count == 1 {
                         conn.will_retry_connect_count = if conn.has_useful_data(now) { 3 } else { 1 };
                     }
@@ -2250,28 +2242,12 @@ impl ConnectionsManagerActor {
             Self::mark_handshake_disconnected(dc, conn_type);
 
             if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
-                if error == 0x68 || error == 0x71 {
-                    if conn_type != ConnectionType::Proxy {
-                        conn.wait_for_reconnect_timer = true;
-                        conn.reconnect_at_ms = Some(now + i64::from(conn.last_reconnect_timeout_ms));
-                        conn.last_reconnect_timeout_ms = (conn.last_reconnect_timeout_ms * 2).min(400);
-                    }
-                } else if matches!(conn_type, ConnectionType::Download | ConnectionType::Upload) && error != 0 {
-                    conn.wait_for_reconnect_timer = true;
-                    conn.reconnect_at_ms = Some(now + i64::from(conn.last_reconnect_timeout_ms.max(100)));
-                    conn.last_reconnect_timeout_ms = (conn.last_reconnect_timeout_ms * 2).clamp(100, 400);
-                } else if (conn_type == ConnectionType::GenericMedia && dc_hs)
-                    || (conn_type == ConnectionType::Generic
-                        && (dc_hs
-                            || dc_id == self.current_datacenter_id
-                            || dc_id == self.moving_to_datacenter_id))
-                {
-                    conn.wait_for_reconnect_timer = true;
-                    conn.reconnect_at_ms = Some(now + 1000);
-                }
-                if conn.force_next_port {
-                    conn.force_next_port = false;
-                    should_reconnect_immediate = true;
+                if !matches!(conn_type, ConnectionType::Proxy | ConnectionType::Push) {
+                    let proactive = (conn_type == ConnectionType::GenericMedia && dc_hs)
+                        || (conn_type == ConnectionType::Generic
+                            && (dc_hs || dc_id == self.current_datacenter_id || dc_id == self.moving_to_datacenter_id));
+                    let floor = if proactive { 1_000 } else if error != 0 { 100 } else { 0 };
+                    conn.schedule_reconnect(now, floor);
                 }
             }
         }
@@ -2286,10 +2262,6 @@ impl ConnectionsManagerActor {
         } else if conn_type == ConnectionType::Proxy {
             self.fail_proxy_slot(dc_id, conn_num);
             return;
-        }
-
-        if should_reconnect_immediate {
-            self.connect_slot(dc_id, conn_type, conn_num);
         }
     }
 
@@ -3841,7 +3813,7 @@ impl ConnectionsManagerActor {
         immediate: bool,
         request_token: i32,
         download_size: u32,
-        _on_cancel: Option<()>,
+        java_lease: Option<JavaRequestLease>,
     ) {
         if self.tokens_to_be_cancelled.remove(&request_token) {
             self.remove_request_from_guid(request_token);
@@ -3862,6 +3834,7 @@ impl ConnectionsManagerActor {
             raw_payload,
             callback,
         );
+        req.java_lease = java_lease;
         self.wrap_request_in_layer(&mut req);
         if self.current_user_id == 0 && (flags & request_flag::WITHOUT_LOGIN) == 0 {
             self.waiting_login_requests.push(req);
@@ -3978,6 +3951,30 @@ impl ConnectionsManagerActor {
         }
     }
 
+    fn fail_local_request(&mut self, req: Request, dc_id: u32, code: i32, text: &'static str) {
+        self.remove_request_from_guid(req.request_token);
+        if self.last_invoke_after_message_id == req.message_id {
+            self.last_invoke_after_message_id = 0;
+        }
+        if req.completed_sent {
+            return;
+        }
+        match req.callback {
+            RequestCallback::Java { on_complete: true, .. } => {
+                if let Some(ref delegate) = self.delegate {
+                    delegate.on_request_complete(
+                        self.instance_num, req.request_token, None, code, Some(text),
+                        self.current_network_type, 0, req.message_id, dc_id as i32,
+                    );
+                }
+            }
+            RequestCallback::Internal(Some(callback)) => {
+                callback(Err(TlError::new(code, text)), self.current_network_type, 0, req.message_id, dc_id);
+            }
+            _ => {}
+        }
+    }
+
     fn process_request_queue(
         &mut self,
         connection_types: u32,
@@ -3987,10 +3984,6 @@ impl ConnectionsManagerActor {
         let now_millis = self.now_monotonic_millis();
         let current_time = (now_millis / 1000) as i32;
 
-        let mut generic_running_count = 0usize;
-        let mut upload_running_count = 0usize;
-        let mut dl_running_count: HashMap<u32, usize> = HashMap::new();
-        let mut dl_cancel_count: HashMap<u32, usize> = HashMap::new();
         let mut has_invoke_after_message = false;
         let mut has_invoke_wait_message = false;
 
@@ -4006,9 +3999,14 @@ impl ConnectionsManagerActor {
         let mut needed_dcs: Vec<(u32, ConnectionType)> = Vec::new();
         let mut unauth_dcs: Vec<u32> = Vec::new();
 
-        // 1. Scan runningRequests for retries / timeouts / budget accounting.
-        let mut requeue_indices = Vec::new();
-        let mut drop_indices = Vec::new();
+        // A request can leave the running set only once per pass. Record the
+        // terminal result so GUID, invoke-after and callbacks are retired together.
+        enum RunningChange {
+            Requeue,
+            Cancelled,
+            Failed(u32, i32, &'static str),
+        }
+        let mut changes = Vec::new();
         for idx in 0..self.running_requests.len() {
             let (
                 cancelled,
@@ -4018,8 +4016,6 @@ impl ConnectionsManagerActor {
                 req_flags,
                 base_ct,
                 cnum,
-                failed_by_flood_wait,
-                is_cancel,
                 req_start_time,
                 req_internal_kind,
                 need_init_res,
@@ -4050,8 +4046,6 @@ impl ConnectionsManagerActor {
                     req.request_flags,
                     req.base_connection_type(),
                     req.connection_num(),
-                    req.failed_by_flood_wait,
-                    req.is_cancel_request(),
                     req.start_time,
                     req.internal_kind.clone(),
                     req.need_init_request(has_media, last_iv, last_imv, self.current_version),
@@ -4062,7 +4056,7 @@ impl ConnectionsManagerActor {
 
             if cancelled {
                 if do_not_clear_on_drop && current_time > clear_after {
-                    drop_indices.push(idx);
+                    changes.push((idx, RunningChange::Cancelled));
                 }
                 continue;
             }
@@ -4083,29 +4077,12 @@ impl ConnectionsManagerActor {
             if !has_invoke_after_message && (req_flags & request_flag::INVOKE_AFTER) != 0 {
                 has_invoke_after_message = true;
             }
-            match base_ct {
-                ConnectionType::Generic => {
-                    if failed_by_flood_wait == 0 {
-                        generic_running_count += 1;
-                    }
-                }
-                ConnectionType::Download => {
-                    let map = if is_cancel {
-                        &mut dl_cancel_count
-                    } else {
-                        &mut dl_running_count
-                    };
-                    *map.entry(dc_id).or_insert(0) += 1;
-                }
-                ConnectionType::Upload => upload_running_count += 1,
-                _ => {}
-            }
 
             if (req_flags & request_flag::TRY_DIFFERENT_DC) != 0
                 && req_internal_kind != Some(InternalRequestKind::HelpGetConfig)
                 && req_start_time != 0 && (current_time - req_start_time).abs() >= 30
             {
-                requeue_indices.push(idx);
+                changes.push((idx, RunningChange::Requeue));
                 continue;
             }
 
@@ -4133,7 +4110,7 @@ impl ConnectionsManagerActor {
             }
             let effective_flags = self.running_requests[idx].request_flags;
             if need_init_res && !has_init_flag && is_need_layer {
-                requeue_indices.push(idx);
+                changes.push((idx, RunningChange::Requeue));
                 continue;
             }
             if !has_key {
@@ -4219,22 +4196,7 @@ impl ConnectionsManagerActor {
                                 12
                             };
                             if req.retry_count >= retry_max && !req.premium_flood_wait {
-                                if let RequestCallback::Java { on_complete: true, .. } = req.callback {
-                                    if let Some(ref d) = self.delegate {
-                                        d.on_request_complete(
-                                            self.instance_num,
-                                            req.request_token,
-                                            None,
-                                            -123,
-                                            Some("RETRY_LIMIT"),
-                                            self.current_network_type,
-                                            0,
-                                            req.message_id,
-                                            dc_id as i32,
-                                        );
-                                    }
-                                }
-                                drop_indices.push(idx);
+                                changes.push((idx, RunningChange::Failed(dc_id, -123, "RETRY_LIMIT")));
                                 continue;
                             }
                         }
@@ -4304,36 +4266,52 @@ impl ConnectionsManagerActor {
                         }
                         _ => {}
                     }
+                } else {
+                    changes.push((idx, RunningChange::Failed(dc_id, -1003, "SERIALIZATION_FAILED")));
                 }
             }
         }
 
-        // Remove timed-out/dropped & move retry-requeued entries cleanly in reverse index order.
-        let mut to_remove: Vec<(usize, bool)> = drop_indices
-            .into_iter()
-            .map(|i| (i, false))
-            .chain(requeue_indices.into_iter().map(|i| (i, true)))
-            .collect();
-        to_remove.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        for (idx, do_requeue) in to_remove {
-            let item = self.running_requests.remove(idx);
-            if do_requeue {
-                self.requests_queue.push(item);
-            } else if item.cancelled {
-                self.clear_cancelled_request(item);
+        let requeued_start = self.requests_queue.len();
+        for (idx, change) in changes.into_iter().rev() {
+            let req = self.running_requests.remove(idx);
+            match change {
+                RunningChange::Requeue => self.requests_queue.push(req),
+                RunningChange::Cancelled => self.clear_cancelled_request(req),
+                RunningChange::Failed(dc, code, text) => self.fail_local_request(req, dc, code, text),
             }
         }
+        self.requests_queue[requeued_start..].reverse();
 
-        // Build fresh download byte budget across remaining running requests.
+        // Rebuild quotas after removals so retries never charge a slot twice.
+        // Sized chunks have byte budgets (large/small), legacy downloads use a
+        // count, and cancellation control messages have their own DC quota.
+        let mut generic_running_count = 0usize;
+        let mut upload_running_count = 0usize;
+        let mut dl_running_count: HashMap<u32, usize> = HashMap::new();
+        let mut dl_cancel_count: HashMap<u32, usize> = HashMap::new();
         let mut dl_budget = DownloadRequestBudget::new(self.current_user_premium);
         for req in &self.running_requests {
-            if !req.cancelled && req.base_connection_type() == ConnectionType::Download {
-                let dc_id = self.resolve_dc_id(req.datacenter_id);
-                dl_budget.account(
-                    dc_id,
-                    (req.request_flags & request_flag::SMALL_DOWNLOAD) != 0,
-                    req.download_size,
-                );
+            if req.cancelled {
+                continue;
+            }
+            match req.base_connection_type() {
+                ConnectionType::Generic | ConnectionType::GenericMedia if req.failed_by_flood_wait == 0 => {
+                    generic_running_count += 1;
+                }
+                ConnectionType::Upload => upload_running_count += 1,
+                ConnectionType::Download => {
+                    let dc_id = self.resolve_dc_id(req.datacenter_id);
+                    if req.is_cancel_request() {
+                        *dl_cancel_count.entry(dc_id).or_default() += 1;
+                    } else if req.download_size == 0 {
+                        *dl_running_count.entry(dc_id).or_default() += 1;
+                    } else {
+                        dl_budget.account(dc_id, (req.request_flags & request_flag::SMALL_DOWNLOAD) != 0,
+                            req.download_size);
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -4470,29 +4448,27 @@ impl ConnectionsManagerActor {
                         self.requests_queue.push(req);
                         continue;
                     }
-                    if req.download_size != 0 {
-                        if !dl_budget.acquire(
-                            dc_id,
-                            (req.request_flags & request_flag::SMALL_DOWNLOAD) != 0,
-                            req.download_size,
-                        ) {
+                    if !req.is_cancel_request() && req.download_size != 0 {
+                        if !dl_budget.acquire(dc_id, (req.request_flags & request_flag::SMALL_DOWNLOAD) != 0,
+                            req.download_size)
+                        {
                             self.requests_queue.push(req);
                             continue;
                         }
                     } else {
-                        let max = if req.is_cancel_request() {
-                            MAX_DOWNLOAD_REQUESTS_CANCELS
+                        let (counts, limit) = if req.is_cancel_request() {
+                            (&mut dl_cancel_count, MAX_DOWNLOAD_REQUESTS_CANCELS)
                         } else if self.current_user_premium {
-                            MAX_DOWNLOAD_REQUESTS_PREMIUM
+                            (&mut dl_running_count, MAX_DOWNLOAD_REQUESTS_PREMIUM)
                         } else {
-                            MAX_DOWNLOAD_REQUESTS
+                            (&mut dl_running_count, MAX_DOWNLOAD_REQUESTS)
                         };
-                        let cur = dl_running_count.get(&dc_id).copied().unwrap_or(0);
-                        if cur >= max {
+                        let used = counts.entry(dc_id).or_default();
+                        if *used >= limit {
                             self.requests_queue.push(req);
                             continue;
                         }
-                        dl_running_count.insert(dc_id, cur + 1);
+                        *used += 1;
                     }
                 }
                 ConnectionType::Proxy | ConnectionType::Temp => {
@@ -4540,12 +4516,13 @@ impl ConnectionsManagerActor {
             } else {
                 None
             };
+            let Ok(body_buf) = req.payload.serialize_with_invoke_after(after_id) else {
+                self.fail_local_request(req, dc_id, -1003, "SERIALIZATION_FAILED");
+                continue;
+            };
             if invoke_after && base_ct == ConnectionType::Generic {
                 self.last_invoke_after_message_id = req.message_id;
             }
-            let Ok(body_buf) = req.payload.serialize_with_invoke_after(after_id) else {
-                continue;
-            };
             if let Some(after) = after_id {
                 self.invoke_after_by_token.insert(req.request_token, (req.message_id, after));
             }
@@ -5352,6 +5329,11 @@ impl ConnectionsManagerActor {
         if let Some(pos) = self.running_requests.iter().position(|r| {
             (token != 0 && r.request_token == token) || (msg_id != 0 && r.responds_to_message_id(msg_id))
         }) {
+            if self.running_requests[pos].cancelled {
+                // LISTEN_AFTER_CANCEL keeps the request alive for a late reply.
+                // A second cancel must not enqueue another rpc_drop_answer.
+                return true;
+            }
             let listen_after = (self.running_requests[pos].request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0;
             let req_mid = self.running_requests[pos].message_id;
             let req_dc = self.running_requests[pos].datacenter_id;
@@ -5361,7 +5343,7 @@ impl ConnectionsManagerActor {
                 let request = self.running_requests.remove(pos);
                 self.clear_cancelled_request(request);
             }
-            if notify_server {
+            if notify_server && req_mid != 0 {
                 let tok = self.alloc_internal_token();
                 self.enqueue_request(
                     RpcPayload::RpcDropAnswer(TlRpcDropAnswer { req_msg_id: req_mid }),
@@ -5673,6 +5655,7 @@ impl ConnectionsManagerActor {
                     && (include_push || conn.connection_type != ConnectionType::Push)
                 {
                     conn.suspend(false);
+                    conn.reset_backoff();
                 }
             }
             Self::mark_handshake_disconnected(dc, ConnectionType::Generic);
@@ -5811,6 +5794,7 @@ impl ConnectionsManagerActor {
             }
             self.fail_proxy_slot(dc_id, conn_num);
         } else {
+            let now = self.now_monotonic_millis();
             let mut rotate_flags = None;
             if let Some(d) = self.datacenters.get_mut(&dc_id) {
                 Self::mark_handshake_disconnected(d, conn_type);
@@ -5820,9 +5804,11 @@ impl ConnectionsManagerActor {
                         c.host_address,
                         c.host_port
                     );
-                    c.force_next_port = false;
                     rotate_flags = Some(c.current_address_flags as i32);
                     c.suspend(true);
+                    if conn_type != ConnectionType::Push {
+                        c.schedule_reconnect(now, 0);
+                    }
                 }
                 if let Some(flags) = rotate_flags {
                     d.next_address_or_port(flags);
@@ -6487,6 +6473,74 @@ mod lifecycle_tests {
     }
 
     #[test]
+    fn download_cancel_and_legacy_quotas_are_independent_in_both_directions() {
+        let ct = ConnectionType::Download;
+        for (flags, limit) in [(0, MAX_DOWNLOAD_REQUESTS), (request_flag::IS_CANCEL, MAX_DOWNLOAD_REQUESTS_CANCELS)] {
+            let mut f = Fixture::new();
+            f.actor.network_available = true;
+            let mut writer = ready_dc(&mut f.actor, 2, ct);
+            for token in 1..=limit as i32 {
+                let mut req = running_request(token, flags, 2);
+                req.connection_type_raw = ct as u32;
+                f.actor.running_requests.push(req);
+            }
+            for (token, queued_flags) in [(101, flags), (102, flags ^ request_flag::IS_CANCEL)] {
+                let mut req = running_request(token, queued_flags, 2);
+                req.clear(true);
+                req.connection_type_raw = ct as u32;
+                f.actor.requests_queue.push(req);
+            }
+            f.actor.process_request_queue(0, 0, None);
+            assert_eq!(f.actor.requests_queue.len(), 1);
+            assert_eq!(f.actor.requests_queue[0].request_token, 101);
+            assert_eq!(f.actor.running_requests.last().unwrap().request_token, 102);
+            assert!(writer.try_recv().is_ok());
+            assert!(writer.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn retry_limit_releases_guid_and_download_slot_in_the_same_drain() {
+        let mut f = Fixture::new();
+        let ct = ConnectionType::Download;
+        f.actor.network_available = true;
+        let _writer = ready_dc(&mut f.actor, 2, ct);
+        let mut req = running_request(11, 0, 2);
+        req.connection_type_raw = ct as u32;
+        req.retry_count = 11;
+        req.download_size = 8 * 1024 * 1024;
+        f.actor.running_requests.push(req);
+        f.bind(11);
+        f.actor.invoke_after_by_token.insert(11, (101, 99));
+        let mut next = running_request(12, 0, 2);
+        next.connection_type_raw = ct as u32;
+        next.clear(true);
+        next.download_size = 128 * 1024;
+        f.actor.requests_queue.push(next);
+        f.actor.process_request_queue(ct as u32, 2, Some(0));
+        assert_eq!(f.completions(), [Completion { token: 11, code: -123, dc: 2, response: None }]);
+        assert!(f.actor.guids_by_requests.is_empty());
+        assert!(f.actor.requests_by_guids.is_empty());
+        assert!(f.actor.invoke_after_by_token.is_empty());
+        assert!(f.actor.requests_queue.is_empty());
+        assert_eq!(f.actor.running_requests.len(), 1);
+        assert_eq!(f.actor.running_requests[0].request_token, 12);
+    }
+
+    #[test]
+    fn repeated_cancel_for_late_listener_dispatches_only_one_drop_answer() {
+        let mut f = Fixture::new();
+        f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+        for _ in 0..2 {
+            f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: true });
+        }
+        assert_eq!(f.actor.requests_queue.len(), 1);
+        assert!(f.actor.requests_queue[0].is_cancel_request());
+        assert_eq!(f.actor.running_requests.len(), 1);
+        assert!(f.actor.running_requests[0].cancelled);
+    }
+
+    #[test]
     fn cancelled_late_listener_expires_without_a_server_answer() {
         let mut f = Fixture::new();
         f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
@@ -6560,6 +6614,43 @@ mod lifecycle_tests {
         assert!(f.actor.guids_by_requests.is_empty());
         assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
         assert!(f.completions().is_empty());
+    }
+
+    #[test]
+    fn repeated_early_disconnects_back_off_until_progress_or_network_change() {
+        let mut conn = super::super::connection::Connection::new(3, ConnectionType::Download, 0);
+        conn.schedule_reconnect(1_000, 0);
+        assert_eq!(conn.reconnect_at_ms, None);
+        for delay in [100, 200, 400, 800, 1_600, 3_200, 6_400, 8_000, 8_000] {
+            conn.schedule_reconnect(1_000, 0);
+            assert_eq!(conn.reconnect_at_ms, Some(1_000 + delay));
+        }
+        conn.set_has_useful_data(10_000);
+        conn.schedule_reconnect(11_000, 100);
+        assert_eq!(conn.reconnect_at_ms, Some(11_100));
+        conn.reset_backoff();
+        conn.schedule_reconnect(12_000, 1_000);
+        assert_eq!(conn.reconnect_at_ms, Some(13_000));
+        conn.schedule_reconnect(13_000, 1_000);
+        assert_eq!(conn.reconnect_at_ms, Some(15_000));
+    }
+
+    #[test]
+    fn expired_reconnect_does_not_reopen_a_transfer_without_work() {
+        let mut f = Fixture::new();
+        let ct = ConnectionType::Download;
+        let _writer = ready_dc(&mut f.actor, 3, ct);
+        f.actor.network_available = true;
+        f.actor.on_connection_disconnected(3, ct, 0, 1, 111, false);
+        let slot = f.actor.datacenters[&3].connections.get(ct, 0).unwrap();
+        assert!(slot.reconnect_at_ms.is_some());
+        let generation = slot.generation;
+        f.at_second(2);
+        f.actor.on_periodic_tick();
+        let slot = f.actor.datacenters[&3].connections.get(ct, 0).unwrap();
+        assert_eq!(slot.reconnect_at_ms, None);
+        assert_eq!(slot.generation, generation);
+        assert!(slot.is_disconnected());
     }
 
     #[test]
@@ -6672,7 +6763,6 @@ mod lifecycle_tests {
         f.actor.on_periodic_tick();
         let slot = f.actor.datacenters.get_mut(&3).unwrap().connections.generic.as_mut().unwrap();
         assert_eq!(slot.state, TcpConnectionState::Reconnecting);
-        slot.wait_for_reconnect_timer = true;
         slot.reconnect_at_ms = Some(i64::MAX);
         f.actor.set_network_available(true, NETWORK_TYPE_WIFI, false);
         f.actor.on_periodic_tick();
@@ -6733,19 +6823,16 @@ mod lifecycle_tests {
         };
         assert_eq!(send(&f.handle, 11), 11);
         assert_eq!(send(&f.handle, 11), 0);
-        assert_eq!(f.handle.admission.lock().unwrap().pending_send_bytes, 4);
         let cmd = f.commands.try_recv().unwrap();
         f.actor.handle_cmd(cmd);
+        assert!(f.handle.admission.lock().unwrap().pending_sends.is_empty());
+        // The actor has received the command but is still holding it for login.
+        assert_eq!(send(&f.handle, 11), 0);
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+        assert_eq!(send(&f.handle, 11), 11);
+        f.actor.handle_cmd(f.commands.try_recv().unwrap());
         {
             let mut state = f.handle.admission.lock().unwrap();
-            assert_eq!(state.pending_send_bytes, 0);
-            assert!(state.pending_sends.is_empty());
-            state.pending_send_bytes = MAX_PENDING_SEND_BYTES;
-        }
-        assert_eq!(send(&f.handle, 12), 0);
-        {
-            let mut state = f.handle.admission.lock().unwrap();
-            state.pending_send_bytes = 0;
             // Model a blocked drain without spawning a task.
             state.draining = true;
             state.overflow.extend((0..ACTOR_CMD_CAPACITY).map(|_| ManagerCmd::PauseNetwork));
@@ -6757,10 +6844,13 @@ mod lifecycle_tests {
         let state = f.handle.admission.lock().unwrap();
         assert!(matches!(state.overflow.back(), Some(ManagerCmd::CleanUp { .. })));
         assert!(state.pending_sends.is_empty());
-        assert_eq!(state.pending_send_bytes, 0);
+        let usage = Arc::clone(&state.request_usage);
         drop(state);
         f.commands.close();
         assert_eq!(send(&f.handle, 14), 0);
+        // Both the saturated and closed send paths must return capacity.
+        assert!(JavaRequestLease::reserve(&usage, 13, 4, 0).is_some());
+        assert!(JavaRequestLease::reserve(&usage, 14, 4, 0).is_some());
     }
 
     fn queue_proxy_check(f: &mut Fixture, id: u64) {
@@ -6947,7 +7037,7 @@ mod lifecycle_tests {
         assert!(writer.is_closed());
         let dc = &f.actor.datacenters[&2];
         assert!(dc.handshakes[0].need_resend_on_connect);
-        assert!(dc.connections.get(ConnectionType::Generic, 0).unwrap().wait_for_reconnect_timer);
+        assert!(dc.connections.get(ConnectionType::Generic, 0).unwrap().reconnect_at_ms.is_some());
     }
 
     #[test]
@@ -7021,7 +7111,6 @@ mod lifecycle_tests {
         f.actor.restart_channel_handshake(2, ConnectionType::Generic);
         let dc = f.actor.datacenters.get_mut(&2).unwrap();
         let slot = dc.connections.get_mut(ConnectionType::Generic, 0).unwrap();
-        assert!(slot.wait_for_reconnect_timer);
         assert!(slot.reconnect_at_ms.is_some());
         assert!(dc.handshakes[0].need_resend_on_connect);
         dc.handshakes[0].stage = HandshakeStage::BindingTempKey;
