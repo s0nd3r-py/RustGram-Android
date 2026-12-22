@@ -214,11 +214,11 @@ object RustPresenceSync {
             profileMemCache.evictAll()
             partialProfileCache.clear()
             bannerBitmapCache.evictAll()
-            lastProfileForceFetchMs.clear()
-            badgeCache.clear()
-            badgeFetchAtMs.clear()
-            ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
-                .edit().clear().apply()
+            lastProfileForceFetchMs.evictAll()
+            lastProfileFetchMs.evictAll()
+            badgeLoadScheduled = false
+            badgeCache.evictAll()
+            badgeFetchAtMs.evictAll()
         }
         notifyBadgeInterfacesChanged()
     }
@@ -557,8 +557,22 @@ object RustPresenceSync {
         }
     }
 
-    @JvmStatic
-    fun parseProfileJson(userId: Long, rawJson: String?): RemoteProfileData? {
+    private fun parsePresence(obj: JSONObject?): RemotePresenceInfo? {
+        val kind = obj?.optString("kind", "none") ?: return null
+        if (kind != "voice" && kind != "game" && kind != "music") return null
+        return RemotePresenceInfo(
+            kind = kind,
+            title = obj.optString("title", "").take(256),
+            subtitle = obj.optString("subtitle", "").take(256),
+            extraId = obj.optString("extra_id", "").take(256),
+            username = obj.optString("username", "").take(64),
+            iconKey = obj.optString("icon_key", "").take(128),
+            startedAtSec = obj.optLong("started_at", 0L).coerceAtLeast(0L),
+            artB64 = obj.optString("art_b64", "").takeIf { it.length <= 16_384 }.orEmpty()
+        )
+    }
+
+    private fun parseProfileJson(userId: Long, rawJson: String?, origin: String): RemoteProfileData? {
         if (rawJson.isNullOrEmpty()) return null
         return try {
             val root = JSONObject(rawJson)
@@ -567,7 +581,7 @@ object RustPresenceSync {
             val banner = if (bObj != null) {
                 val docIdStr = bObj.optString("tg_doc_id", "")
                 val hashStr = bObj.optString("access_hash", "")
-                val refB64 = bObj.optString("file_ref_b64", "")
+                val refB64 = bObj.optString("file_ref_b64", "").takeIf { it.length <= 4096 }.orEmpty()
                 val refBytes = if (refB64.isNotEmpty()) {
                     try {
                         Base64.decode(refB64, Base64.NO_WRAP or Base64.URL_SAFE)
@@ -577,42 +591,28 @@ object RustPresenceSync {
                 } else null
                 RemoteBannerInfo(
                     userId = userId,
-                    bannerType = bObj.optString("banner_type", "auto"),
+                    bannerType = bObj.optString("banner_type", "auto").takeIf {
+                        it == "auto" || it == "custom" || it == "off"
+                    } ?: "off",
                     imageVersion = bObj.optString("image_version", "").takeIf(::validBannerVersion).orEmpty(),
                     tgDocId = docIdStr.toLongOrNull() ?: 0L,
                     accessHash = hashStr.toLongOrNull() ?: 0L,
                     fileRef = refBytes,
                     dcId = bObj.optInt("dc_id", 0),
                     docSize = bObj.optLong("doc_size", 0L),
-                    previewB64 = bObj.optString("preview_b64", ""),
-                    gradientHex1 = bObj.optString("gradient_hex_1", "#2C6FB8"),
-                    gradientHex2 = bObj.optString("gradient_hex_2", "#163B66"),
+                    previewB64 = bObj.optString("preview_b64", "").takeIf { it.length <= 65_536 }.orEmpty(),
+                    gradientHex1 = bObj.optString("gradient_hex_1", "").takeIf { it.length == 7 } ?: "#2C6FB8",
+                    gradientHex2 = bObj.optString("gradient_hex_2", "").takeIf { it.length == 7 } ?: "#163B66",
                     scale = bObj.optDouble("scale", 1.0).toFloat().coerceIn(0.5f, 2.5f),
                     offsetX = bObj.optDouble("offset_x", 0.0).toFloat().coerceIn(-1.0f, 1.0f),
                     offsetY = bObj.optDouble("offset_y", 0.0).toFloat().coerceIn(-1.0f, 1.0f)
                 )
             } else null
 
-            val pObj = root.optJSONObject("presence")
-            val presence = if (pObj != null) {
-                val kind = pObj.optString("kind", "none")
-                if (kind == "voice" || kind == "game" || kind == "music") {
-                    RemotePresenceInfo(
-                        kind = kind,
-                        title = pObj.optString("title", ""),
-                        subtitle = pObj.optString("subtitle", ""),
-                        extraId = pObj.optString("extra_id", ""),
-                        username = pObj.optString("username", ""),
-                        iconKey = pObj.optString("icon_key", ""),
-                        startedAtSec = pObj.optLong("started_at", 0L),
-                        artB64 = pObj.optString("art_b64", "")
-                    )
-                } else null
-            } else null
-
+            val presence = parsePresence(root.optJSONObject("presence"))
             val badgeObj = root.optJSONObject("badge")
             val badge = parseBadgeJson(badgeObj)
-            updateBadgeCacheEntry(userId, badge, hasBadgeField = root.has("badge"))
+            updateBadgeCacheEntry(userId, badge, origin, hasBadgeField = root.has("badge"))
 
             RemoteProfileData(userId, banner, presence, badge)
         } catch (_: Throwable) {
@@ -622,27 +622,53 @@ object RustPresenceSync {
 
     private const val BADGES_PREFS = "rustgram_badges_cache"
     private const val BADGE_TTL_MS = 180_000L
-    private val badgeCache = ConcurrentHashMap<Long, RemoteBadgeInfo>()
-    private val badgeFetchAtMs = ConcurrentHashMap<Long, Long>()
-    @Volatile
-    private var badgePrefsLoaded = false
+    private val badgeFetchAtMs = LruCache<Long, Long>(512)
+    @Volatile private var badgeLoadScheduled = false
+    private val badgeCache = object : LruCache<Long, RemoteBadgeInfo>(256) {
+        override fun entryRemoved(evicted: Boolean, key: Long, oldValue: RemoteBadgeInfo, newValue: RemoteBadgeInfo?) {
+            if (evicted && badgeLoadScheduled) {
+                badgeFetchAtMs.remove(key)
+                persistBadge(key, null)
+            }
+        }
+    }
 
+    // A cell can read a badge while being bound. Do not open preferences or
+    // parse a whole file of JSON on that path. This task runs before HTTP on
+    // the same serial transport queue, so it cannot overwrite a newer reply.
     private fun ensureBadgePrefsLoaded() {
-        if (badgePrefsLoaded) return
-        synchronized(badgeCache) {
-            if (badgePrefsLoaded) return
-            badgePrefsLoaded = true
-            try {
-                val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
-                val all = prefs.all
-                for ((k, v) in all) {
-                    val uid = k.removePrefix("b_").toLongOrNull() ?: continue
-                    val jsonStr = v as? String ?: continue
-                    val obj = try { JSONObject(jsonStr) } catch (_: Throwable) { null } ?: continue
-                    val parsed = parseBadgeJson(obj) ?: continue
-                    badgeCache[uid] = parsed
+        if (badgeLoadScheduled) return
+        synchronized(lock) {
+            if (badgeLoadScheduled) return
+            badgeLoadScheduled = true
+            val origin = getWorkerUrl()
+            if (origin.isEmpty()) return
+            transportQueue.postRunnable {
+                try {
+                    val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
+                    if (prefs.getString("origin", null) != origin) {
+                        synchronized(lock) {
+                            if (origin == getWorkerUrl()) prefs.edit().clear().putString("origin", origin).apply()
+                        }
+                        return@postRunnable
+                    }
+                    val restored = mutableMapOf<Long, RemoteBadgeInfo>()
+                    for ((k, v) in prefs.all) {
+                        if (!k.startsWith("b_") || v !is String || v.length > 4096) continue
+                        val uid = k.substring(2).toLongOrNull()?.takeIf { it > 0L } ?: continue
+                        val obj = try { JSONObject(v) } catch (_: Exception) { continue }
+                        restored[uid] = parseBadgeJson(obj) ?: continue
+                        if (restored.size == 256) break
+                    }
+                    if (restored.isEmpty()) return@postRunnable
+                    synchronized(lock) {
+                        if (origin != getWorkerUrl()) return@postRunnable
+                        for ((uid, badge) in restored) badgeCache.put(uid, badge)
+                    }
+                    notifyBadgeInterfacesChanged()
+                } catch (_: Exception) {
+                    // A damaged cache is rebuilt during the next server refresh.
                 }
-            } catch (_: Throwable) {
             }
         }
     }
@@ -651,12 +677,14 @@ object RustPresenceSync {
         if (obj == null) return null
         val tier = obj.optString("tier", "").trim()
         val method = obj.optString("method", "").trim()
-        if (tier.isEmpty()) return null
+        if (tier.isEmpty() || tier.length > 32 || method.length > 32) return null
         return RemoteBadgeInfo(
             tier = tier,
             method = method.ifEmpty { "manual" },
-            note = obj.optString("note", ""),
-            ref = obj.optString("ref", ""),
+            note = obj.optString("note", "").take(256),
+            ref = obj.optString("ref", "").takeIf { ref ->
+                ref.length <= 256 && (ref.startsWith("https://t.me/nft/", true) || ref.startsWith("t.me/nft/", true))
+            }.orEmpty(),
             grantedAtSec = obj.optLong("granted_at", 0L)
         )
     }
@@ -664,7 +692,7 @@ object RustPresenceSync {
     private fun persistBadge(userId: Long, badge: RemoteBadgeInfo?) {
         try {
             val prefs = ApplicationLoader.applicationContext.getSharedPreferences(BADGES_PREFS, android.content.Context.MODE_PRIVATE)
-            val editor = prefs.edit()
+            val editor = prefs.edit().putString("origin", getWorkerUrl())
             if (badge == null) {
                 editor.remove("b_$userId")
             } else {
@@ -681,21 +709,15 @@ object RustPresenceSync {
         }
     }
 
-    private fun updateBadgeCacheEntry(userId: Long, badge: RemoteBadgeInfo?, hasBadgeField: Boolean = true): Boolean {
-        if (userId <= 0L || !hasBadgeField) return false
-        ensureBadgePrefsLoaded()
-        badgeFetchAtMs[userId] = System.currentTimeMillis()
-        val prev = badgeCache[userId]
-        val changed = prev != badge
-        if (badge == null) {
-            badgeCache.remove(userId)
-        } else {
-            badgeCache[userId] = badge
-        }
-        if (changed) {
-            persistBadge(userId, badge)
-        }
-        return changed
+    private fun updateBadgeCacheEntry(
+        userId: Long, badge: RemoteBadgeInfo?, origin: String, hasBadgeField: Boolean = true
+    ): Boolean = synchronized(lock) {
+        if (userId <= 0L || !hasBadgeField || origin != getWorkerUrl()) return@synchronized false
+        badgeFetchAtMs.put(userId, System.currentTimeMillis())
+        if (badgeCache.get(userId) == badge) return@synchronized false
+        if (badge == null) badgeCache.remove(userId) else badgeCache.put(userId, badge)
+        persistBadge(userId, badge)
+        true
     }
 
     private fun notifyBadgeInterfacesChanged() {
@@ -718,7 +740,7 @@ object RustPresenceSync {
     fun getCachedBadge(userId: Long): RemoteBadgeInfo? {
         if (userId <= 0L) return null
         ensureBadgePrefsLoaded()
-        return badgeCache[userId]
+        return badgeCache.get(userId)
     }
 
     @JvmStatic
@@ -759,18 +781,19 @@ object RustPresenceSync {
         if (userIds.isEmpty()) return
         ensureBadgePrefsLoaded()
         val now = System.currentTimeMillis()
-        val stale = userIds.filter { uid ->
-            uid > 0L && (now - (badgeFetchAtMs[uid] ?: 0L) > BADGE_TTL_MS)
-        }.distinct().take(50)
+        val stale = userIds.asSequence().filter { uid ->
+            uid > 0L && now - (badgeFetchAtMs.get(uid) ?: 0L) !in 0L until BADGE_TTL_MS
+        }.distinct().take(50).toList()
         if (stale.isEmpty()) return
         for (uid in stale) {
-            badgeFetchAtMs[uid] = now
+            badgeFetchAtMs.put(uid, now)
         }
         fetchPresenceBatchAsync(stale) {}
     }
 
     private val inFlightProfileCallbacks = HashMap<Pair<String, Long>, MutableList<(RemoteProfileData?) -> Unit>>()
-    private val lastProfileForceFetchMs = HashMap<Long, Long>()
+    private val lastProfileForceFetchMs = LruCache<Long, Long>(256)
+    private val lastProfileFetchMs = LruCache<Long, Long>(256)
     private val profileMemCache = LruCache<Long, RemoteProfileData>(256)
     private val partialProfileCache = ConcurrentHashMap.newKeySet<Long>()
 
@@ -783,6 +806,7 @@ object RustPresenceSync {
     fun invalidateProfileCache(userId: Long) {
         if (userId > 0L) {
             profileMemCache.remove(userId)
+            lastProfileFetchMs.remove(userId)
             partialProfileCache.remove(userId)
         }
     }
@@ -799,11 +823,12 @@ object RustPresenceSync {
             if (!forceRefresh) {
                 false
             } else {
-                val lastMs = lastProfileForceFetchMs[userId] ?: 0L
-                nowMs - lastMs >= 12_000L
+                val lastMs = lastProfileForceFetchMs.get(userId) ?: 0L
+                nowMs - lastMs !in 0L until 12_000L
             }
         }
-        if (!effectiveForce && !partialProfileCache.contains(userId)) {
+        val fresh = nowMs - (lastProfileFetchMs.get(userId) ?: 0L) in 0L until 120_000L
+        if (!effectiveForce && fresh && !partialProfileCache.contains(userId)) {
             getCachedProfileFast(userId)?.let {
                 callback(it)
                 return
@@ -817,13 +842,13 @@ object RustPresenceSync {
             } else {
                 inFlightProfileCallbacks[url to userId] = mutableListOf(callback)
                 if (effectiveForce) {
-                    lastProfileForceFetchMs[userId] = nowMs
+                    lastProfileForceFetchMs.put(userId, nowMs)
                 }
                 true
             }
         }
         if (!shouldStartNetwork) return
-
+        ensureBadgePrefsLoaded()
         transportQueue.postRunnable {
             var raw = try {
                 RustNativeBridge.nativeProfileFetchCached(url, userId, effectiveForce)
@@ -833,10 +858,11 @@ object RustPresenceSync {
             if (raw.isNullOrEmpty()) {
                 raw = httpFallback("GET", "/v1/profile/$userId", origin = url)
             }
-            val parsed = if (url == getWorkerUrl()) parseProfileJson(userId, raw) else null
+            val parsed = if (url == getWorkerUrl()) parseProfileJson(userId, raw, url) else null
             val callbacks = synchronized(lock) {
                 if (url == getWorkerUrl() && parsed != null) {
                     profileMemCache.put(userId, parsed)
+                    lastProfileFetchMs.put(userId, System.currentTimeMillis())
                     partialProfileCache.remove(userId)
                 }
                 inFlightProfileCallbacks.remove(url to userId) ?: emptyList()
@@ -857,13 +883,20 @@ object RustPresenceSync {
             callback(emptyMap())
             return
         }
+        ensureBadgePrefsLoaded()
         transportQueue.postRunnable {
             val outMap = HashMap<Long, RemotePresenceInfo?>()
             try {
                 val arr = JSONArray()
                 requested.forEach { arr.put(it.toString()) }
                 val body = JSONObject().put("user_ids", arr).toString()
-                var raw = RustNativeBridge.nativePresenceFetchBatch(url, body)
+                var raw = try {
+                    RustNativeBridge.nativePresenceFetchBatch(url, body)
+                } catch (_: LinkageError) {
+                    null
+                } catch (_: Exception) {
+                    null
+                }
                 if (raw.isNullOrEmpty()) {
                     raw = httpFallback("POST", "/v1/presence/batch", body, origin = url)
                 }
@@ -875,26 +908,7 @@ object RustPresenceSync {
                         while (keys.hasNext()) {
                             val k = keys.next()
                             val uid = k.toLongOrNull()?.takeIf { it in requested } ?: continue
-                            val pObj = items.optJSONObject(k)
-                            if (pObj == null) {
-                                outMap[uid] = null
-                            } else {
-                                val kind = pObj.optString("kind", "none")
-                                if (kind == "voice" || kind == "game" || kind == "music") {
-                                    outMap[uid] = RemotePresenceInfo(
-                                        kind = kind,
-                                        title = pObj.optString("title", ""),
-                                        subtitle = pObj.optString("subtitle", ""),
-                                        extraId = pObj.optString("extra_id", ""),
-                                        username = pObj.optString("username", ""),
-                                        iconKey = pObj.optString("icon_key", ""),
-                                        startedAtSec = pObj.optLong("started_at", 0L),
-                                        artB64 = pObj.optString("art_b64", "")
-                                    )
-                                } else {
-                                    outMap[uid] = null
-                                }
-                            }
+                            outMap[uid] = parsePresence(items.optJSONObject(k))
                         }
                     }
                     val badgesObj = rootObj.optJSONObject("badges")
@@ -905,7 +919,7 @@ object RustPresenceSync {
                             val k = bKeys.next()
                             val uid = k.toLongOrNull()?.takeIf { it in requested } ?: continue
                             val parsedBadge = parseBadgeJson(badgesObj.optJSONObject(k))
-                            if (updateBadgeCacheEntry(uid, parsedBadge, hasBadgeField = true)) {
+                            if (updateBadgeCacheEntry(uid, parsedBadge, url)) {
                                 anyBadgeChanged = true
                             }
                         }
@@ -916,7 +930,7 @@ object RustPresenceSync {
                 }
             } catch (_: Throwable) {
             }
-            AndroidUtilities.runOnUIThread { callback(outMap) }
+            AndroidUtilities.runOnUIThread { callback(if (getWorkerUrl() == url) outMap else emptyMap()) }
         }
     }
 
@@ -963,15 +977,15 @@ object RustPresenceSync {
                 val presence = if (kind == "none") null else RemotePresenceInfo(
                     kind, title, subtitle, extraId, username, iconKey, startedAtSec, artB64
                 )
-                onPresencePublished(account, myUid, presence)
+                onPresencePublished(account, myUid, presence, url)
             }
         }
     }
 
-    private fun onPresencePublished(account: Int, ownerUid: Long, presence: RemotePresenceInfo?) {
+    private fun onPresencePublished(account: Int, ownerUid: Long, presence: RemotePresenceInfo?, origin: String) {
         AndroidUtilities.runOnUIThread {
             // An account slot may have been logged out/reused while publishing.
-            if (UserConfig.getInstance(account).clientUserId != ownerUid) return@runOnUIThread
+            if (UserConfig.getInstance(account).clientUserId != ownerUid || getWorkerUrl() != origin) return@runOnUIThread
             // HTTP publication also works when the native library is unavailable.
             val previous = runCatching { getCachedProfileFast(ownerUid) }.getOrNull()
             val updated = previous?.copy(presence = presence)

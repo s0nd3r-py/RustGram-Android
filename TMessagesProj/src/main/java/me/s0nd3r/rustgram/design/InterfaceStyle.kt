@@ -260,7 +260,7 @@ object InterfaceStyle {
         val accentText = Color(primary).readableOn(Color(surface)).toArgb()
         val outgoingAccent = when {
             roles == null || custom != null -> Color(primary).readableOn(Color(outgoing)).toArgb()
-            ColorUtils.calculateContrast(primary, outgoing) >= 4.5 -> primary
+            ColorUtils.calculateContrast(primary, ColorUtils.setAlphaComponent(outgoing, 255)) >= 4.5 -> primary
             else -> roles.onOutgoing
         }
         val divider = roles?.outlineVariant ?: (scheme?.outlineVariant ?: mi.dividerLine).toArgb()

@@ -36,7 +36,8 @@ object RustPresenceSync {
  val lock = Any()
  val profileMemCache = LruCache<Long, RemoteProfileData>()
  val partialProfileCache = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
- val lastProfileForceFetchMs = HashMap<Long, Long>()
+ val lastProfileForceFetchMs = LruCache<Long, Long>()
+ val lastProfileFetchMs = LruCache<Long, Long>()
  val inFlightProfileCallbacks = HashMap<Pair<String, Long>, MutableList<(RemoteProfileData?) -> Unit>>()
  val transportQueue = Utilities.globalQueue
  var origin = "https://offline.invalid"
@@ -47,7 +48,8 @@ object RustPresenceSync {
  fun httpFallback(method: String, path: String, json: String? = null, token: String? = null,
                   origin: String = "", retryOn401OwnerUid: Long = 0L): String? =
   if (fallbackSuccess) "ok" else null
- fun parseProfileJson(uid: Long, raw: String?): RemoteProfileData? =
+ fun ensureBadgePrefsLoaded() = Unit
+ fun parseProfileJson(uid: Long, raw: String?, origin: String): RemoteProfileData? =
   if (raw == "full") RemoteProfileData(uid, RemoteBannerInfo(userId = uid, bannerType = "custom"), null) else null
  fun getCachedBadge(uid: Long) = RemoteBadgeInfo("gift", "test")
 ''' + '\n'.join(function(sync, name) for name in [
@@ -293,6 +295,10 @@ fun main() {
  sync.fetchProfileAsync(202) { full = it }
  drain()
  check(RustNativeBridge.fetches == 1) { "complete profile stopped using cache" }
+ sync.lastProfileFetchMs.put(202, System.currentTimeMillis() - 121_000L)
+ sync.fetchProfileAsync(202) { full = it }
+ drain()
+ check(RustNativeBridge.fetches == 2) { "stale full profile was never refreshed" }
  // Changing Worker while a fetch is in flight must not join a stale wait list.
  var discarded = false
  var latest: RemoteProfileData? = null

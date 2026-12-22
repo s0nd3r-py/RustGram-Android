@@ -203,6 +203,9 @@ assert 'position == appearanceHeaderRow || position == textSizeHeaderRow' in the
 assert 'RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()), false)' in theme
 assert 'private static final int endRadius = 24;' in theme
 radius = theme[theme.index('private boolean radiusPending;'):theme.index('private boolean setFontSize(')]
+message = (java / 'org/telegram/ui/ActionBar/MessageDrawable.java').read_text()
+outline = message[message.index('private int outlineBubble,'):message.index('public Path makePath()')]
+assert 'ThemeHairline.onWallpaper(' in outline and 'calculateContrast(' not in outline
 row_test = '''
 import me.s0nd3r.rustgram.design.StylePalettes;
 import me.s0nd3r.rustgram.design.ThemeHairline;
@@ -210,6 +213,8 @@ class PickerRows {
  int FIELDS, rowCount, editThemeRow = -1, themeAccentListRow = -1;
  boolean hasThemeAccents;
  static class Theme {
+  static final int key_chat_wallpaper = 0, key_chat_wallpaper_gradient_to1 = 1,
+    key_chat_wallpaper_gradient_to2 = 2, key_chat_wallpaper_gradient_to3 = 3;
   static class ThemeAccent { int id = 120; }
   static class ThemeInfo {
    boolean hasAccentColors() { return accent != null; }
@@ -283,6 +288,25 @@ class PickerRows {
   flushBubbleRadius(); flushBubbleRadius();
   if (MessagesController.writes != 2 || MessagesController.stored != 0) throw new AssertionError("pause flush");
  }
+ final int[] wallpaperColors = new int[4];
+ int getColor(int key) { return wallpaperColors[key]; }
+ OUTLINE
+ void checkAnimatedWallpaper() {
+  // AVD regression: one frame before the transition completes, the background is #fef5efef.
+  for (int alpha = 0; alpha <= 255; alpha++) {
+   wallpaperColors[0] = (alpha << 24) | 0xf5efef;
+   int expected = alpha < 48 ? 0 : 0x15000000;
+   if (resolveLiquidGlassHairlineColor(0xfff5efef) != expected ||
+       resolveLiquidGlassHairlineColor(0xfff5efef) != expected ||
+       resolveLiquidGlassHairlineColor(0xff000000) != 0)
+    throw new AssertionError("wallpaper alpha " + alpha);
+  }
+  wallpaperColors[1] = 0xfe000000;
+  if (resolveLiquidGlassHairlineColor(0xff000000) != 0x1effffff)
+   throw new AssertionError("gradient transition did not update bubble outline");
+  wallpaperColors[1] = 0;
+  if (resolveLiquidGlassHairlineColor(0xff000000) != 0) throw new AssertionError("stale gradient");
+ }
  static void checkContrast() {
   int count = 0;
   for (int style = 1; style <= 3; style++) {
@@ -305,11 +329,12 @@ class PickerRows {
   for (boolean rust : new boolean[]{true, false}) for (boolean accent : new boolean[]{true, false})
    new PickerRows().checkRows(rust, accent);
   new PickerRows().checkRadius();
+  new PickerRows().checkAnimatedWallpaper();
   checkContrast();
-  System.out.println("PASS: unified rows, coalesced radius writes and 84 palette variants");
+  System.out.println("PASS: unified rows, coalesced radius writes, 256 wallpaper alpha values and 84 palette variants");
  }
 }
-'''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius)
+'''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius).replace('OUTLINE', outline)
 
 with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     root = Path(directory)

@@ -1048,8 +1048,10 @@ public class ConnectionsManager extends BaseController {
         try {
             final long storageGeneration = me.s0nd3r.rustgram.core.RustEventDispatcher.captureStorageGeneration(currentAccount);
             final TLRPC.Updates message;
+            final int constructor;
             try (NativeByteBuffer.Borrowed buff = NativeByteBuffer.borrow(address)) {
-                message = TLRPC.Updates.TLdeserialize(buff, buff.readInt32(true), true);
+                constructor = buff.readInt32(true);
+                message = TLRPC.Updates.TLdeserialize(buff, constructor, true);
             }
             FileLog.dumpUnparsedMessage(message, messageId, currentAccount);
             if (message != null) {

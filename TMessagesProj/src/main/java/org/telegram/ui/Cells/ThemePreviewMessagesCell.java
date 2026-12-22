@@ -387,7 +387,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             cells[a] = new ChatMessageCell(context, currentAccount, false, null, resourcesProvider) {
                 @Override
                 protected me.s0nd3r.rustgram.cosmetics.UserCosmetics getPreviewNameStyle() {
-                    return nameStyle;
+                    return ThemePreviewMessagesCell.this.nameStyle;
                 }
 
                 private GestureDetector gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
