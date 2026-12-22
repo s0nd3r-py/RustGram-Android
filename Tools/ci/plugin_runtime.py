@@ -113,8 +113,15 @@ def main():
         apks = list(args.verify.rglob('*.apk'))
         if not apks:
             parser.error('missing APK')
+        covered = set()
         for apk in apks:
-            verify(apk, abis)
+            split = [abi for abi in abis if apk.stem.endswith('-' + abi)]
+            if not split and not apk.stem.endswith('-universal'):
+                parser.error(f'unknown APK architecture in {apk.name}')
+            verify(apk, split or abis)
+            covered.update(split or abis)
+        if covered != set(abis):
+            parser.error(f'missing runtime split for {set(abis) - covered}')
         return
     if not args.ndk:
         parser.error('missing --ndk')
