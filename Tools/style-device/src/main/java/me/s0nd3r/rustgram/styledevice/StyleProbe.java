@@ -196,12 +196,14 @@ public final class StyleProbe extends Instrumentation {
                 View bar = (View) field(row, "sizeBar");
                 Rect rect = new Rect();
                 require(bar.getGlobalVisibleRect(rect) && rect.width() > dp(90));
-                coords[0] = rect.left + dp(31);
+                coords[0] = rect.left + dp(32);
                 coords[1] = rect.centerY();
-                coords[2] = rect.right - dp(20 + attempt * 35);
+                coords[2] = rect.right - dp(attempt == 2 ? 155 : 40);
             });
             int before = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
+            mark("slider-" + coords[0] + "-" + coords[1] + "-" + coords[2]);
             sync("radius", "radius-" + i, coords);
+            settle();
             int after = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
             mark("radius-" + before + "-to-" + after);
             require(after >= 0 && after <= 24 && after != before);

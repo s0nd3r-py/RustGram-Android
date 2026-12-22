@@ -140,7 +140,10 @@ def drive(event, width, height):
     elif op == 'radius':
         a, y, b = map(int, coords)
         require(0 < a < b < width and 0 < y < height, event)
-        sh(' && '.join(f'input swipe {x} {y} {z} {y} 370' for x, z in [(a, b), (b, a)] * 3 + [(a, b)]))
+        sh(' && '.join(f'input swipe {x} {y} {z} {y} 410' for x, z in [(a, b), (b, a)] * 3 + [(a, b)]))
+        # Let the final layout settle before selecting a distinct, measured endpoint.
+        time.sleep(.65)
+        sh(f'input tap {b} {y}')
     elif op in ('offline', 'online'):
         network(op == 'online')
         time.sleep(2)
