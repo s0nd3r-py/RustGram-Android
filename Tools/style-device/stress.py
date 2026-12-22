@@ -52,6 +52,9 @@ def setup():
         if sh('id -u', check=False) == '0':
             break
     require(sh('id -u') == '0', 'Need a fresh Google APIs image with root')
+    # Preserve the Pixel 4 layout in dp. The headless runner rasterizes every pixel on CPU.
+    sh('wm size 540x1140; wm density 220')
+    sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard')
     network(False)
     for setting in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
         sh(f'settings put global {setting} 1')
@@ -70,6 +73,10 @@ def setup():
         args = f'! -o lo -m owner --uid-owner {uid} -j REJECT'
         sh(f'{tool} -I OUTPUT 1 {args}')
         sh(f'{tool} -C OUTPUT {args}')
+    # Keep boot and cold dex optimisation out of the measured gestures.
+    sh(f'cmd package compile -m speed -f {PACKAGE}', timeout=225)
+    time.sleep(12)
+    save('startup-window.txt', sh('dumpsys window displays', check=False))
     adb('logcat', '-c')
     return [int(x) for x in re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1]]
 
@@ -191,6 +198,8 @@ def run():
                 proc.wait(timeout=15)
             print(out.read_text()[-3500:])
             if 'probe=stress-passed' not in out.read_text():
+                save('failure-focus.txt', sh('dumpsys window displays; dumpsys cpuinfo', check=False))
+                save('last-anr.txt', sh('dumpsys activity lastanr', check=False))
                 screenshot('failure')
             failures = logs(uid)
             totals = summarize()
