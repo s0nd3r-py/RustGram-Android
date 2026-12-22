@@ -123,7 +123,8 @@ class RustBannerHeaderRenderer {
         }
 
         val now = SystemClock.elapsedRealtime()
-        val mode = CherrygramAppearanceConfig.profileBannerMode
+        val owner = CherrygramAppearanceConfig.forOwnerUid(uid)
+        val mode = owner.profileBannerMode
         if (boundMode != mode) {
             bindingGeneration++
             boundMode = mode
@@ -131,6 +132,8 @@ class RustBannerHeaderRenderer {
             loadedLocalPath = ""
             setMedia(null, null, null, account)
         }
+        // Keep an already fetched remote image until the cache is due for refresh.
+        if (mode == CherrygramAppearanceConfig.BANNER_MODE_AUTO && !force && lastFetchMs != 0L && now - lastFetchMs < 15_000L) return
         val generation = bindingGeneration
         if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
             bindingGeneration++
@@ -140,11 +143,11 @@ class RustBannerHeaderRenderer {
             return
         }
 
-        gradColor1 = parseHexColor(CherrygramAppearanceConfig.bannerGradientHex1, 0xFF2C6FB8.toInt())
-        gradColor2 = parseHexColor(CherrygramAppearanceConfig.bannerGradientHex2, 0xFF163B66.toInt())
-        bannerScale = CherrygramAppearanceConfig.bannerScale
-        bannerOffsetX = CherrygramAppearanceConfig.bannerOffsetX
-        bannerOffsetY = CherrygramAppearanceConfig.bannerOffsetY
+        gradColor1 = parseHexColor(owner.bannerGradientHex1, 0xFF2C6FB8.toInt())
+        gradColor2 = parseHexColor(owner.bannerGradientHex2, 0xFF163B66.toInt())
+        bannerScale = owner.bannerScale
+        bannerOffsetX = owner.bannerOffsetX
+        bannerOffsetY = owner.bannerOffsetY
         // Never display a fallback blue gradient when the user has no banner configured.
         bannerVisible = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && hasUsableLocalCustomBanner()
         // The first bind can happen before the RecyclerView has laid out its
@@ -158,7 +161,7 @@ class RustBannerHeaderRenderer {
         }
 
         if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-            val localPath = CherrygramAppearanceConfig.bannerLocalCachePath
+            val localPath = owner.bannerLocalCachePath
             if (localPath.isNotEmpty() && (localPath != loadedLocalPath || (bannerBitmap == null && bannerMovie == null && bannerVideoDrawable == null))) {
                 remoteMediaGeneration++
                 loadedLocalPath = localPath
@@ -170,7 +173,7 @@ class RustBannerHeaderRenderer {
                     val bmp = if (isVid) null else decodeBannerPreview(localPath)
                     AndroidUtilities.runOnUIThread {
                         if (bindingGeneration == generation && hostView === host && boundUid == uid &&
-                            loadedLocalPath == localPath && CherrygramAppearanceConfig.profileBannerMode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+                            loadedLocalPath == localPath && owner.profileBannerMode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
                             setMedia(bmp, if (isGif) f else null, if (isVid) f else null, account)
                             host.invalidate()
                             onUpdated?.run()
@@ -207,8 +210,10 @@ class RustBannerHeaderRenderer {
             onUpdated?.run()
             return
         }
+        if (data.userId != boundUid) return
         val banner = data.banner
         if (banner == null) {
+            remoteMediaGeneration++
             bannerVisible = false
             setMedia(null, null, null, account)
             host.invalidate()
@@ -592,10 +597,12 @@ class RustBannerHeaderRenderer {
     }
 
     private fun hasUsableLocalCustomBanner(): Boolean {
-        if (CherrygramAppearanceConfig.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+        if (boundUid <= 0) return false
+        val owner = CherrygramAppearanceConfig.forOwnerUid(boundUid)
+        if (owner.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
             return false
         }
-        val path = CherrygramAppearanceConfig.bannerLocalCachePath
+        val path = owner.bannerLocalCachePath
         return path.isNotEmpty() && File(path).isFile
     }
 

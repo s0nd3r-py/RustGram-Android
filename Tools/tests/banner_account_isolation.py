@@ -34,6 +34,8 @@ def function(source, name):
     return source[match.start():end]
 
 
+models = (JAVA / "me/s0nd3r/rustgram/cosmetics/RustCosmeticsModels.kt").read_text()
+cosmetics = models[models.index("data class UserCosmetics("):models.index("object CosmeticsDefaults")]
 config = CONFIG.read_text()
 sync = SYNC.read_text()
 ownership = config[config.index("    private fun activeAccountUid"):config.index("    /** Header start */")]
@@ -54,7 +56,10 @@ prepared = prepared[:prepared.index("\n    )") + len("\n    )")]
 production = """
 import java.io.*
 import java.net.*
+""" + cosmetics + """
+object RustAvatarShapeHelper { fun shapeKeyFromId(id: Int) = if (id == 2) "squircle" else "circle" }
 object CherrygramAppearanceConfig {
+ val avatarShape = 2
  val sharedPreferences = FakePrefs()
  const val BANNER_MODE_AUTO = 0
  const val BANNER_MODE_CUSTOM = 1
@@ -86,13 +91,13 @@ class FakePrefs {
  fun getBoolean(k: String, d: Boolean) = all[k] as Boolean? ?: d
  fun edit() = Editor()
  inner class Editor {
-  val pending = linkedMapOf<String, Any>()
-  fun putString(k: String, v: String) = apply { pending[k] = v }
+  val pending = linkedMapOf<String, Any?>()
+  fun putString(k: String, v: String?) = apply { pending[k] = v }
   fun putInt(k: String, v: Int) = apply { pending[k] = v }
   fun putLong(k: String, v: Long) = apply { pending[k] = v }
   fun putFloat(k: String, v: Float) = apply { pending[k] = v }
   fun putBoolean(k: String, v: Boolean) = apply { pending[k] = v }
-  fun apply() { all.putAll(pending) }
+  fun apply() { pending.forEach { (key, value) -> if (value == null) all.remove(key) else all[key] = value } }
  }
 }
 class UserConfig(@get:JvmName("clientUid") var clientUserId: Long) {
@@ -179,6 +184,14 @@ fun main(args: Array<String>) {
  val a = CherrygramAppearanceConfig.forOwnerUid(101)
  check(a.bannerGradientHex1 == "explicit-A" && a.bannerGradientHex2 == "legacy-two")
  check(raw.getBoolean("RG_AcctScopedMigrated_v1_u101", false))
+ val draft = UserCosmetics(uid = 101, avatarShape = "heart", color = "#123ABC", font = "lora", bannerEffect = "snow")
+ a.saveLocalCosmetics(draft)
+ check(a.localCosmetics() == draft && b.localCosmetics() == null)
+ check(runCatching { b.saveLocalCosmetics(draft) }.exceptionOrNull() is IllegalArgumentException)
+ b.saveLocalCosmetics(draft.copy(uid = 202, avatarShape = "circle"))
+ a.saveLocalCosmetics(null)
+ check(a.localCosmetics() == null && b.localCosmetics()?.avatarShape == "circle")
+ println("PASS local cosmetic drafts: separate owners, rejected cross-owner writes, publication clears only A")
  b.bannerImageVersion = "B-version"; b.bannerScale = 1.7f
  b.cachedWorkerTokenUid = "202"; b.cachedWorkerSessionToken = "B-token"
  val bBefore = raw.all.filterKeys { it.endsWith("_u202") }

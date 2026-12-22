@@ -6,9 +6,7 @@ package me.s0nd3r.rustgram.cosmetics
 data class FontAsset(
     val id: String,
     val name: String,
-    val tier: String,
-    val key: String = "",
-    val url: String = ""
+    val tier: String
 ) {
     val isPro: Boolean get() = tier == "pro"
 }
@@ -42,10 +40,8 @@ data class EffectAsset(
 
 data class PricingConfig(
     val minUahEquivalent: Int = 100,
-    val starToUahNet: Double = 0.55,
     val reactionStarsMin: Int = 200,
     val giftStarsMin: Int = 250,
-    val giftConvertFeeRatio: Double = 0.15,
     val nftFloorStarsMin: Int = 200
 )
 
@@ -68,28 +64,6 @@ data class UserCosmetics(
     val updatedAt: Long = 0L
 )
 
-data class EntitlementStatus(
-    val tier: String = "free",
-    val source: String = "",
-    val verifiedAt: Long = 0L,
-    val txRef: String = ""
-) {
-    val isPro: Boolean get() = tier == "pro"
-}
-
-sealed class SaveCosmeticsResult {
-    data class Success(val cosmetics: UserCosmetics, val isPro: Boolean) : SaveCosmeticsResult()
-    data class Locked(val lockedItems: List<String>) : SaveCosmeticsResult()
-    data class Error(val code: Int, val message: String) : SaveCosmeticsResult()
-}
-
-data class VerifySupportResult(
-    val ok: Boolean,
-    val statusCode: Int,
-    val error: String = "",
-    val entitlement: EntitlementStatus? = null
-)
-
 object CosmeticsDefaults {
     val pricing = PricingConfig()
 
@@ -99,14 +73,14 @@ object CosmeticsDefaults {
             FontAsset("default", "Default", "free"),
             FontAsset("geologica", "Geologica", "free"),
             FontAsset("comfortaa", "Comfortaa", "free"),
-            FontAsset("console", "Monospace", "free"),
+            FontAsset("console", "JetBrains Mono", "free"),
             FontAsset("google_sans", "Google Sans", "free"),
             FontAsset("unbounded", "Unbounded", "pro"),
             FontAsset("minecraft", "Minecraft", "pro"),
-            FontAsset("lora", "Lora Serif", "pro"),
-            FontAsset("handwriting", "Handwriting", "pro"),
-            FontAsset("gg_sans", "Discord Sans", "pro"),
-            FontAsset("syne", "Syne Display", "pro")
+            FontAsset("lora", "Lora", "pro"),
+            FontAsset("handwriting", "Caveat", "pro"),
+            FontAsset("gg_sans", "Gilroy ExtraBold", "pro"),
+            FontAsset("syne", "Roboto ExtraBold", "pro")
         ),
         colors = listOf(
             ColorAsset("none", "Default", "", tier = "free"),

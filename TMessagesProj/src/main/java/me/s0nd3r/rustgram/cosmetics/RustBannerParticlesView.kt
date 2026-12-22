@@ -52,6 +52,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
     private var initialized = false
     private var visibleToUser = false
     private var externallyPaused = false
+    private var bannerHeight = Int.MAX_VALUE
     private var observingPower = false
     private var powerSave = false
     private val powerReceiver = object : BroadcastReceiver() {
@@ -82,6 +83,23 @@ class RustBannerParticlesView(context: Context) : View(context) {
     }
 
     fun getEffect(): String = effectId
+
+    /** The header collapses independently of the full-screen host. No layout or binder calls here. */
+    fun setBannerHeight(value: Int) {
+        val next = value.coerceAtLeast(0)
+        if (next == bannerHeight) return
+        val previous = minOf(bannerHeight, height)
+        bannerHeight = next
+        if (effectId == EFFECT_NONE) return
+        if (previous <= 0 || next == 0) {
+            initialized = false
+            lastFrameMs = 0L
+        } else if (initialized) {
+            val scale = minOf(next, height).toFloat() / previous
+            for (i in 0 until activeCount()) py[i] *= scale
+        }
+        invalidate()
+    }
 
     fun setPaused(paused: Boolean) {
         if (externallyPaused == paused) return
@@ -129,8 +147,8 @@ class RustBannerParticlesView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0 && effectId != EFFECT_NONE) {
-            seedParticles(w.toFloat(), h.toFloat(), true)
+        if (w > 0 && h > 0 && bannerHeight > 0 && effectId != EFFECT_NONE) {
+            seedParticles(w.toFloat(), minOf(h, bannerHeight).toFloat(), true)
         }
     }
 
@@ -195,8 +213,10 @@ class RustBannerParticlesView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (effectId == EFFECT_NONE) return
         val w = width.toFloat()
-        val h = height.toFloat()
+        val h = minOf(height, bannerHeight).toFloat()
         if (w <= 0f || h <= 0f) return
+        val checkpoint = canvas.save()
+        canvas.clipRect(0f, 0f, w, h)
         if (!initialized) seedParticles(w, h, true)
 
         val now = SystemClock.uptimeMillis()
@@ -262,6 +282,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
             }
         }
 
+        canvas.restoreToCount(checkpoint)
         if (animate) {
             postInvalidateOnAnimation()
         }

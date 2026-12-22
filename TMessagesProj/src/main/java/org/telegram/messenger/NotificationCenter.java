@@ -1302,6 +1302,7 @@ public class NotificationCenter {
     public static final int cgUnreadCounterChanged = totalEvents++;
     public static final int localPremiumChanged = totalEvents++;
     public static final int cgUpdateCenterTitle = totalEvents++;
+    public static final int rustGramCosmeticsUpdated = totalEvents++;
     /** RustGram finish */
 
 }

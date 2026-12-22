@@ -16342,7 +16342,16 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (adminString != null) {
                 nameWidth -= dp(8);
             }
-            nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, nameWidth + additionalWidth - (viaBot ? viaWidth : 0), TextUtils.TruncateAt.END);
+            final int authorWidth = nameWidth + additionalWidth - (viaBot ? viaWidth : 0);
+            if (needAuthorName && !viaGuestBot && !messageObject.isSponsored()) {
+                me.s0nd3r.rustgram.cosmetics.UserCosmetics style = messageObject.customName != null ? getPreviewNameStyle() :
+                        currentUser == null ? null : me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(currentUser.id);
+                if (style != null) {
+                    nameStringFinal = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
+                            nameStringFinal, style, Theme.chat_namePaint, authorWidth);
+                }
+            }
+            nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, authorWidth, TextUtils.TruncateAt.END);
 
             if (viaGuestBot) {
                 int colorKey;
@@ -16368,7 +16377,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 nameStringFinal = stringBuilder;
                 nameStringFinal = TextUtils.ellipsize(nameStringFinal, Theme.chat_namePaint, nameWidth + additionalWidth, TextUtils.TruncateAt.END);
             } else if (viaBot) {
-                viaNameWidth = (int) Math.ceil(Theme.chat_namePaint.measureText(nameStringFinal, 0, nameStringFinal.length()));
+                viaNameWidth = (int) Math.ceil(Layout.getDesiredWidth(nameStringFinal, Theme.chat_namePaint));
                 if (viaNameWidth != 0) {
                     viaNameWidth += dp(4);
                 }
@@ -17332,6 +17341,11 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
         }
         return name;
+    }
+
+    /** A detached sample cell can preview a draft without modifying the account or shared cache. */
+    protected me.s0nd3r.rustgram.cosmetics.UserCosmetics getPreviewNameStyle() {
+        return null;
     }
 
     protected boolean isNeedAuthorName() {

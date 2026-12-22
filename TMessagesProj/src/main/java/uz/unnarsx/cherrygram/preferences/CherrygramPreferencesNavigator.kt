@@ -72,7 +72,7 @@ object CherrygramPreferencesNavigator {
         RustEnginePreferencesEntry().also(fragment::presentFragment)
 
     fun createBannerAndActivity(fragment: BaseFragment): BaseFragment =
-        BannerAndActivityPreferencesEntry().also(fragment::presentFragment)
+        createProfileCustomization(fragment)
 
     fun createProfileCustomization(fragment: BaseFragment): BaseFragment =
         me.s0nd3r.rustgram.cosmetics.ProfileCustomizationActivity().also(fragment::presentFragment)

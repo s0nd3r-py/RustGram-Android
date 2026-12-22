@@ -44,6 +44,7 @@ public class BuildVars {
     // works only on official app ids, disable on your forks
     public static boolean SUPPORTS_PASSKEYS = Build.VERSION.SDK_INT >= 34;
     public static boolean SUPPORTS_FPNV = true;
+    public static final String RUSTGRAM_COSMETICS_URL = BuildConfig.RUSTGRAM_COSMETICS_URL;
     public static final String RUSTGRAM_WORKER_URL = "https://rustgram-sync.sonderdaniil824-878.workers.dev";
 
     static {

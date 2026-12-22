@@ -15,6 +15,8 @@
 package uz.unnarsx.cherrygram.core.configs
 
 import android.app.Activity
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics
+import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import android.content.SharedPreferences
 import org.telegram.messenger.AccountInstance
 import me.s0nd3r.rustgram.design.InterfaceStyle
@@ -63,6 +65,62 @@ object CherrygramAppearanceConfig {
 
     class OwnerPreferences internal constructor(val ownerUid: Long) {
         private fun scopedKey(base: String) = "${base}_u$ownerUid"
+
+        fun localCosmetics(): UserCosmetics? {
+            val font = sharedPreferences.getString(scopedKey("RG_NickFont_v1"), null)
+            val effect = sharedPreferences.getString(scopedKey("RG_BannerEffect_v1"), null)
+            val color = sharedPreferences.getString(scopedKey("RG_NickColor1_v1"), null)
+            val shape = sharedPreferences.getString(scopedKey("RG_MyAvatarShape_v1"), null)
+            if (font == null && effect == null && color == null && shape == null) return null
+            return UserCosmetics(
+                uid = ownerUid,
+                font = font ?: "default",
+                color = color.orEmpty(),
+                color2 = sharedPreferences.getString(scopedKey("RG_NickColor2_v1"), null).orEmpty(),
+                avatarShape = shape ?: RustAvatarShapeHelper.shapeKeyFromId(avatarShape),
+                bannerEffect = effect ?: "none"
+            )
+        }
+
+        fun saveLocalCosmetics(value: UserCosmetics?) {
+            require(value == null || value.uid == ownerUid)
+            // A null value clears the draft once the server has confirmed publication.
+            sharedPreferences.edit()
+                .putString(scopedKey("RG_NickFont_v1"), value?.font)
+                .putString(scopedKey("RG_NickColor1_v1"), value?.color)
+                .putString(scopedKey("RG_NickColor2_v1"), value?.color2)
+                .putString(scopedKey("RG_MyAvatarShape_v1"), value?.avatarShape)
+                .putString(scopedKey("RG_BannerEffect_v1"), value?.bannerEffect)
+                .apply()
+        }
+
+        var sharePresenceEnabled: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_SharePresence_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_SharePresence_v1"), v).apply()
+
+        var showOtherBannersEnabled: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_ShowOtherBanners_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_ShowOtherBanners_v1"), v).apply()
+
+        var presenceShareVoice: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceVoice_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceVoice_v1"), v).apply()
+
+        var presenceShareGames: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceGames_v1"), v).apply()
+
+        var presenceShareMusic: Boolean
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), true)
+            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceMusic_v1"), v).apply()
+
+        var presenceExcludedGames: String
+            get() = sharedPreferences.getString(scopedKey("RG_PresenceExcludedGames_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_PresenceExcludedGames_v1"), v).apply()
+
+        var presenceExcludedMusic: String
+            get() = sharedPreferences.getString(scopedKey("RG_PresenceExcludedMusic_v1"), "") ?: ""
+            set(v) = sharedPreferences.edit().putString(scopedKey("RG_PresenceExcludedMusic_v1"), v).apply()
 
         var cachedWorkerTokenUid: String
             get() = sharedPreferences.getString(scopedKey("RG_WorkerTokUid_v1"), "") ?: ""
@@ -320,8 +378,6 @@ object CherrygramAppearanceConfig {
     const val BANNER_MODE_OFF = 2
 
     var rustgramWorkerUrl by sharedPreferences.string("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL)
-
-    var cosmeticsWorkerUrl by sharedPreferences.string("RG_CosmeticsWorkerUrl_v1", "")
 
     var nicknameFontId: String
         get() = sharedPreferences.getString(scopedKey("RG_NickFont_v1"), "default") ?: "default"

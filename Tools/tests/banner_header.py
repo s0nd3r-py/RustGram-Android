@@ -67,6 +67,8 @@ public final class RemoteBannerTest {
         static final CherrygramAppearanceConfig INSTANCE = new CherrygramAppearanceConfig();
         static final int BANNER_MODE_CUSTOM = 2, BANNER_MODE_OFF = 0;
         boolean getShowOtherBannersEnabled() { return true; }
+        static class OwnerPreferences extends CherrygramAppearanceConfig {}
+        OwnerPreferences forOwnerUid(long uid) { throw new AssertionError("Read private preferences for another user"); }
         int getProfileBannerMode() { throw new AssertionError("Read local banner mode for another user"); }
         String getBannerLocalCachePath() { throw new AssertionError(); }
         float getBannerScale() { throw new AssertionError(); }

@@ -4,141 +4,108 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
 import android.widget.TextView
-import me.s0nd3r.rustgram.core.RustFontController
+import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
-import org.telegram.ui.ActionBar.Theme
+import org.telegram.messenger.Utilities
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Zero-Unicode, Cyrillic-safe Discord-style nickname fonts & gradient/solid color helper.
- * Caches Typefaces and LinearGradients so draw/bind never allocate per frame.
- */
+/** Only assets bundled with this APK can affect a name. No downloadable code or Unicode lookalikes. */
 object RustNameStyleHelper {
+    private val typefaces = ConcurrentHashMap<String, Typeface>()
+    private val hex = Regex("#[0-9a-fA-F]{6}")
 
-    private val typefaceCache = ConcurrentHashMap<String, Typeface>()
-    private val HEX_RE = Regex("^#[0-9A-Fa-f]{6}$")
-
-    @JvmStatic
     fun parseHexOrNull(raw: String?): Int? {
         if (raw.isNullOrBlank()) return null
-        val trimmed = raw.trim()
-        val norm = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
-        if (!HEX_RE.matches(norm)) return null
-        return try {
-            Color.parseColor(norm)
-        } catch (_: Throwable) {
-            null
+        val value = raw.trim().let { if (it.startsWith('#')) it else "#$it" }
+        return if (hex.matches(value)) Color.parseColor(value) else null
+    }
+
+    fun normalizeHex(raw: String?) = parseHexOrNull(raw)?.let { "#%06X".format(0xFFFFFF and it) }.orEmpty()
+
+    private fun asset(id: String): String? = when (id) {
+        "geologica", "comfortaa", "console", "google_sans", "unbounded", "lora", "handwriting" -> "fonts/$id.ttf"
+        "minecraft" -> "fonts/minecraft_bold.ttf"
+        // Retain wire IDs for existing profiles.
+        "gg_sans" -> "fonts/gilroy_extrabold.ttf"
+        "syne" -> "fonts/rextrabold.ttf"
+        else -> null
+    }
+
+    /** Called by the picker or a background preloader. Cell layout uses only existing entries. */
+    fun resolveTypeface(id: String): Typeface? {
+        val path = asset(id) ?: return null
+        typefaces[id]?.let { return it }
+        val value = try {
+            Typeface.createFromAsset(ApplicationLoader.applicationContext.assets, path)
+        } catch (_: RuntimeException) {
+            Typeface.DEFAULT_BOLD
+        }
+        return typefaces.putIfAbsent(id, value) ?: value
+    }
+
+    internal fun cachedTypeface(id: String) = typefaces[id]
+
+    internal fun preload(ids: Set<String>, ready: (Set<String>) -> Unit) {
+        val needed = ids.filterTo(mutableSetOf()) { asset(it) != null && !typefaces.containsKey(it) }
+        if (needed.isEmpty()) return
+        // The serial queue deduplicates the actual asset reads via the cache. Every
+        // consumer still gets its callback, even if another screen queued the same font.
+        Utilities.globalQueue.postRunnable {
+            for (id in needed) resolveTypeface(id)
+            AndroidUtilities.runOnUIThread { ready(needed) }
+        }
+    }
+
+    private class NameSpan(private val face: Typeface?, private val color: Int?, private val gradient: Shader?) : MetricAffectingSpan() {
+        override fun updateMeasureState(paint: TextPaint) {
+            if (face != null) paint.typeface = face
+        }
+
+        override fun updateDrawState(paint: TextPaint) {
+            updateMeasureState(paint)
+            if (color != null) {
+                val alpha = paint.alpha
+                paint.color = color
+                paint.shader = gradient
+                paint.alpha = alpha
+            }
+        }
+    }
+
+    /** A span isolates the sender's style from bot attribution, badges, other cells and shared Theme paints. */
+    @JvmStatic
+    fun styledName(text: CharSequence, cosmetics: UserCosmetics?, paint: TextPaint, maxWidth: Int): CharSequence {
+        if (cosmetics == null || text.isEmpty() || cosmetics.font == "default" && cosmetics.color.isEmpty()) return text
+        val face = typefaces[cosmetics.font]
+        val color = parseHexOrNull(cosmetics.color)
+        val end = parseHexOrNull(cosmetics.color2)
+        if (face == null && color == null) return text
+        val gradient = if (color != null && end != null && color != end) {
+            val metrics = TextPaint(paint).also { if (face != null) it.typeface = face }
+            val width = minOf(Layout.getDesiredWidth(text, metrics), maxWidth.toFloat()).coerceAtLeast(1f)
+            LinearGradient(0f, 0f, width, 0f, color, end, Shader.TileMode.CLAMP)
+        } else null
+        return SpannableString(text).apply {
+            setSpan(NameSpan(face, color, gradient), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
     @JvmStatic
-    fun normalizeHex(raw: String?): String {
-        val color = parseHexOrNull(raw) ?: return ""
-        return String.format("#%06X", 0xFFFFFF and color)
+    fun applyToTextView(view: TextView, data: UserCosmetics, fallbackColor: Int, fallbackTypeface: Typeface) {
+        view.typeface = fallbackTypeface
+        view.setTextColor(fallbackColor)
+        val source = view.text
+        val name = if (source is Spanned && source.getSpans(0, source.length, NameSpan::class.java).isNotEmpty()) {
+            SpannableString(source).apply {
+                for (span in getSpans(0, length, NameSpan::class.java)) removeSpan(span)
+            }
+        } else source
+        view.text = styledName(name, data, view.paint, Int.MAX_VALUE)
     }
-
-    /**
-     * Resolves a Cyrillic-supporting Typeface from bundled app assets.
-     * Never uses Unicode math-alphanumeric replacements.
-     */
-    @JvmStatic
-    fun resolveTypeface(fontId: String?): Typeface? {
-        val key = fontId?.trim().orEmpty()
-        if (key.isEmpty() || key == "default") return null
-        typefaceCache[key]?.let { return it }
-
-        val ctx = ApplicationLoader.applicationContext ?: return null
-        val assetPath = when (key) {
-            "geologica" -> "fonts/geologica.ttf"
-            "comfortaa" -> "fonts/comfortaa.ttf"
-            "console" -> "fonts/console.ttf"
-            "google_sans" -> "fonts/google_sans.ttf"
-            "unbounded" -> "fonts/unbounded.ttf"
-            "minecraft" -> "fonts/minecraft_bold.ttf"
-            "lora" -> "fonts/lora.ttf"
-            "handwriting" -> "fonts/handwriting.ttf"
-            // Close Cyrillic-safe bundled matches for Discord-style display fonts until hot-loaded.
-            "gg_sans" -> "fonts/gilroy_extrabold.ttf"
-            "syne" -> "fonts/rextrabold.ttf"
-            else -> return null
-        }
-
-        val built = try {
-            Typeface.createFromAsset(ctx.assets, assetPath)
-        } catch (_: Throwable) {
-            RustFontController.getBoldTypefaceOrNull()
-        }
-        if (built != null) {
-            typefaceCache[key] = built
-        }
-        return built
-    }
-
-    @JvmStatic
-    fun applyToTextView(
-        tv: TextView?,
-        fontId: String?,
-        color1Hex: String?,
-        color2Hex: String?,
-        fallbackColor: Int,
-        fallbackTypeface: Typeface? = null
-    ) {
-        if (tv == null) return
-        val tf = resolveTypeface(fontId) ?: fallbackTypeface
-        if (tf != null && tv.typeface !== tf) {
-            tv.typeface = tf
-        }
-        val c1 = parseHexOrNull(color1Hex)
-        val c2 = parseHexOrNull(color2Hex)
-        val paint = tv.paint
-        if (c1 != null && c2 != null && c1 != c2) {
-            val width = maxOf(tv.width.toFloat(), paint.measureText(tv.text?.toString().orEmpty()), 1f)
-            paint.shader = LinearGradient(
-                0f, 0f, width, 0f,
-                intArrayOf(c1, c2),
-                null,
-                Shader.TileMode.CLAMP
-            )
-            tv.setTextColor(c1)
-        } else if (c1 != null) {
-            paint.shader = null
-            tv.setTextColor(c1)
-        } else {
-            paint.shader = null
-            tv.setTextColor(fallbackColor)
-        }
-        tv.invalidate()
-    }
-
-    @JvmStatic
-    fun applyToTextPaint(paint: TextPaint, cosmetics: UserCosmetics?, width: Float, fallbackColor: Int) {
-        if (cosmetics == null) {
-            paint.shader = null
-            paint.color = fallbackColor
-            return
-        }
-        resolveTypeface(cosmetics.font)?.let { paint.typeface = it }
-        val c1 = parseHexOrNull(cosmetics.color)
-        val c2 = parseHexOrNull(cosmetics.color2)
-        if (c1 != null && c2 != null && c1 != c2) {
-            paint.shader = LinearGradient(
-                0f, 0f, maxOf(width, 1f), 0f,
-                intArrayOf(c1, c2),
-                null,
-                Shader.TileMode.CLAMP
-            )
-            paint.color = c1
-        } else if (c1 != null) {
-            paint.shader = null
-            paint.color = c1
-        } else {
-            paint.shader = null
-            paint.color = fallbackColor
-        }
-    }
-
-    @JvmStatic
-    fun isDarkTheme(): Boolean = Theme.isCurrentThemeDark()
 }

@@ -224,6 +224,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public boolean onFragmentCreate() {
+        me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.prepareAccount(currentAccount);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -392,6 +394,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 final boolean visible = headerHeight > 0 && bannerH > 0 && rustBannerRenderer.getBannerVisible()
                         && !searchItem.isSearchFieldVisible2();
                 rustBannerRenderer.setDrawingVisible(visible);
+                if (bannerParticlesView != null) bannerParticlesView.setBannerHeight(visible ? bannerH : 0);
                 if (visible) {
                     // The list extends above the viewport to provide overscan for the glass effect.
                     final View first = getChildCount() > 0 ? getChildAt(0) : null;
@@ -565,6 +568,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
         ));
         bannerParticlesView = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
+        bannerParticlesView.setBannerHeight(0);
         topView.addView(bannerParticlesView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 196, Gravity.TOP | Gravity.FILL_HORIZONTAL));
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
@@ -647,6 +651,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         super.onFragmentDestroy();
         if (rustBannerRenderer != null) {
             rustBannerRenderer.release();
@@ -662,6 +667,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.rustGramCosmeticsUpdated) {
+            if (((java.util.Set<?>) args[0]).contains(getUserConfig().getClientUserId())) {
+                setInfo();
+                if (avatarView != null) avatarView.invalidate();
+            }
+            return;
+        }
         if (id == NotificationCenter.starBalanceUpdated) {
             setInfo();
             if (listView != null) {
@@ -698,9 +710,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.applyToTextView(
                 titleView,
-                selfCosmetics.getFont(),
-                selfCosmetics.getColor(),
-                selfCosmetics.getColor2(),
+                selfCosmetics,
                 getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
                 InterfaceStyle.isMaterial() ? SettingsTypography.title() : AndroidUtilities.bold()
         );
@@ -734,9 +744,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         me.s0nd3r.rustgram.cosmetics.UserCosmetics selfCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getSelfCosmetics(currentAccount);
         me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.applyToTextView(
                 titleView,
-                selfCosmetics.getFont(),
-                selfCosmetics.getColor(),
-                selfCosmetics.getColor2(),
+                selfCosmetics,
                 getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
                 InterfaceStyle.isMaterial() ? SettingsTypography.title() : AndroidUtilities.bold()
         );

@@ -711,6 +711,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private org.telegram.ui.Components.AnimatedFileDrawable rustBannerVideoDrawable;
     private me.s0nd3r.rustgram.presence.RustBannerPlayback rustBannerPlayback;
     private String rustBannerVideoPath = "";
+    private me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView rustBannerParticles;
     private float rustBannerScale = 1.0f;
     private float rustBannerOffsetX = 0.0f;
     private float rustBannerOffsetY = 0.0f;
@@ -1143,10 +1144,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (r > 0) {
                 clipPath.rewind();
                 AndroidUtilities.rectTmp.set(inset, inset, thisWidth - inset, thisHeight - inset);
-                if (!isMetaballWorking && me.s0nd3r.rustgram.core.RustAvatarShapeHelper.isCustomShapeActive()
+                final int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(userId);
+                if (!isMetaballWorking && shape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE
                         && r >= Math.min(thisWidth, thisHeight) * 0.32f) {
                     clipPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
-                            uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig.INSTANCE.getAvatarShape(),
+                            shape,
                             AndroidUtilities.rectTmp.width(),
                             AndroidUtilities.rectTmp.height()
                     ));
@@ -1850,6 +1852,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             int y1 = (int) (v * (1.0f - mediaHeaderAnimationProgress));
             if (!capturing) {
+                if (rustBannerParticles != null) {
+                    final boolean show = rustBannerActive && rustBannerVisible && extraHeight + searchTransitionOffset > dp(1)
+                            && headerBlurFactor < 0.99f && mediaHeaderAnimationProgress < 0.99f;
+                    rustBannerParticles.setBannerHeight(show ? y1 : 0);
+                }
                 final boolean bannerAnimating = (rustBannerVideoDrawable != null && rustBannerActive)
                         || (rustBannerMovie != null && rustBannerActive);
                 final boolean glassDirty = bannerAnimating
@@ -2942,6 +2949,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         additionNavigationBarHeight = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
         additionFloatingButtonOffset = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
 
+        if (userId > 0) {
+            me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.prepareAccount(currentAccount);
+            NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
+        }
         return true;
     }
 
@@ -2998,6 +3009,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
+        if (rustBannerParticles != null) rustBannerParticles.setPaused(true);
         ++rustBannerMediaGeneration;
         rustBannerActive = false;
         setRustBannerMedia(null, null, null);
@@ -5990,6 +6003,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         topView = new TopView(context);
         topView.setBackgroundColorId(peerColor, false);
         topView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundGray));
+        if (userId > 0) {
+            rustBannerParticles = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
+            rustBannerParticles.setBannerHeight(0);
+            rustBannerParticles.setPaused(!rustBannerActive);
+            topView.addView(rustBannerParticles, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            updateRustProfileCosmetics();
+        }
         frameLayout.addView(topView);
 
         animatedStatusView = new AnimatedStatusView(context, 20, 60);
@@ -10361,6 +10381,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @SuppressWarnings("unchecked")
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
+        if (id == NotificationCenter.rustGramCosmeticsUpdated) {
+            if (((java.util.Set<?>) args[0]).contains(userId)) {
+                updateRustProfileCosmetics();
+                if (nameTextView != null) updateProfileData(false);
+            }
+            return;
+        }
         if (id == NotificationCenter.uploadStoryEnd || id == NotificationCenter.chatWasBoostedByUser) {
             checkCanSendStoryForPosting();
         } else if (id == NotificationCenter.updateInterfaces) {
@@ -10890,7 +10917,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             me.s0nd3r.rustgram.presence.RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, bmp);
         }
         if (CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled() && rustBannerBitmap == null) {
-            int mode = isSelf ? CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() : CherrygramAppearanceConfig.BANNER_MODE_AUTO;
+            int mode = isSelf ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId).getProfileBannerMode() : CherrygramAppearanceConfig.BANNER_MODE_AUTO;
             boolean hasRemoteOff = rustRemoteProfile != null && rustRemoteProfile.getBanner() != null && "off".equals(rustRemoteProfile.getBanner().getBannerType());
             if (!hasRemoteOff && mode != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
                 String gradRaw = me.s0nd3r.rustgram.core.RustNativeBridge.nativeExtractBannerGradient(bmp);
@@ -10973,11 +11000,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         boolean hasPresence = newPresence != null;
 
         me.s0nd3r.rustgram.presence.RemoteBannerInfo b = data != null ? data.getBanner() : null;
-        boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
+        final CherrygramAppearanceConfig.OwnerPreferences ownerPrefs = isSelf ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId) : null;
+        boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled()
+                && (!isSelf || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF);
         boolean keepSelfLocalCustom = isSelf
-                && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())
-                && new java.io.File(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath()).isFile();
+                && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                && !TextUtils.isEmpty(ownerPrefs.getBannerLocalCachePath())
+                && new java.io.File(ownerPrefs.getBannerLocalCachePath()).isFile();
 
         if (!showBanners || (b != null && "off".equals(b.getBannerType()) && !keepSelfLocalCustom)) {
             rustBannerVisible = false;
@@ -10987,9 +11016,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else if (b != null) {
             rustBannerVisible = true;
             if (isSelf) {
-                rustBannerScale = CherrygramAppearanceConfig.INSTANCE.getBannerScale();
-                rustBannerOffsetX = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
-                rustBannerOffsetY = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
+                rustBannerScale = ownerPrefs.getBannerScale();
+                rustBannerOffsetX = ownerPrefs.getBannerOffsetX();
+                rustBannerOffsetY = ownerPrefs.getBannerOffsetY();
             }
             try {
                 rustBannerGradColor1 = Color.parseColor(b.getGradientHex1());
@@ -11008,18 +11037,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 rustLoadedBannerKey = "";
                 setRustBannerMedia(null, null, null);
             }
-        } else if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
+        } else if (isSelf && ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
             rustBannerVisible = true;
-            rustBannerScale = CherrygramAppearanceConfig.INSTANCE.getBannerScale();
-            rustBannerOffsetX = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
-            rustBannerOffsetY = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
+            rustBannerScale = ownerPrefs.getBannerScale();
+            rustBannerOffsetX = ownerPrefs.getBannerOffsetX();
+            rustBannerOffsetY = ownerPrefs.getBannerOffsetY();
             try {
-                rustBannerGradColor1 = Color.parseColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1());
+                rustBannerGradColor1 = Color.parseColor(ownerPrefs.getBannerGradientHex1());
             } catch (Throwable ignored) {
                 rustBannerGradColor1 = 0xFF2C6FB8;
             }
             try {
-                rustBannerGradColor2 = Color.parseColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2());
+                rustBannerGradColor2 = Color.parseColor(ownerPrefs.getBannerGradientHex2());
             } catch (Throwable ignored) {
                 rustBannerGradColor2 = 0xFF163B66;
             }
@@ -11228,6 +11257,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private void updateRustProfileCosmetics() {
+        if (avatarImage != null) avatarImage.invalidate();
+        if (rustBannerParticles == null || userId <= 0) return;
+        final me.s0nd3r.rustgram.cosmetics.UserCosmetics style = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId);
+        final boolean enabled = style != null && CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled()
+                && (userId != getUserConfig().getClientUserId() || CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId).getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF);
+        rustBannerParticles.setEffect(enabled ? style.getBannerEffect() : null);
+    }
+
     private void updateRustBannerPlayback() {
         if (rustBannerPlayback != null) {
             rustBannerPlayback.setVisible(rustBannerActive && rustBannerVisible
@@ -11246,7 +11284,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (topView != null) topView.invalidate();
             return;
         }
-        final boolean isSelf = userId == getUserConfig().getClientUserId();
+        final long accountUid = getUserConfig().getClientUserId();
+        final boolean isSelf = userId == accountUid;
+        final CherrygramAppearanceConfig.OwnerPreferences ownerPrefs = isSelf ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(accountUid) : null;
         final long nowMs = android.os.SystemClock.elapsedRealtime();
         if (!force && lastRustFetchMs > 0L && nowMs - lastRustFetchMs < 15_000L && rustRemoteProfile != null) {
             return;
@@ -11259,12 +11299,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 me.s0nd3r.rustgram.presence.RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, bmp);
             }
         }
-        if (isSelf && CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-            rustBannerScale = CherrygramAppearanceConfig.INSTANCE.getBannerScale();
-            rustBannerOffsetX = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
-            rustBannerOffsetY = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
+        if (isSelf && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+            rustBannerScale = ownerPrefs.getBannerScale();
+            rustBannerOffsetX = ownerPrefs.getBannerOffsetX();
+            rustBannerOffsetY = ownerPrefs.getBannerOffsetY();
             if (topView != null) topView.invalidate();
-            String localPath = CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
+            String localPath = ownerPrefs.getBannerLocalCachePath();
             if (!TextUtils.isEmpty(localPath) && (!TextUtils.equals(localPath, rustSelfLocalPathLoaded)
                     || (rustBannerBitmap == null && rustBannerMovie == null && rustBannerVideoDrawable == null))) {
                 rustSelfLocalPathLoaded = localPath;
@@ -11277,8 +11317,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     android.graphics.Bitmap localBmp = isVid ? null : decodeRustProfileBanner(localPath);
                     AndroidUtilities.runOnUIThread(() -> {
                         if (getParentActivity() == null || generation != rustBannerMediaGeneration
-                                || !localPath.equals(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())
-                                || CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) return;
+                                || accountUid != getUserConfig().getClientUserId() || accountUid != userId
+                                || !localPath.equals(ownerPrefs.getBannerLocalCachePath())
+                                || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) return;
                         if (localBmp != null || gifFile != null || videoFile != null) {
                             setRustBannerMedia(localBmp, gifFile, videoFile);
                             rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
@@ -11301,7 +11342,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         final long targetUid = userId;
         me.s0nd3r.rustgram.presence.RustPresenceSync.fetchProfileAsync(targetUid, force, data -> {
-            if (getParentActivity() == null || targetUid != userId) {
+            if (getParentActivity() == null || targetUid != userId || accountUid != getUserConfig().getClientUserId()) {
                 return kotlin.Unit.INSTANCE;
             }
             applyRustRemoteProfile(data, isSelf);
@@ -11342,6 +11383,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         updateProfileData(true);
         rustBannerActive = true;
+        if (userId > 0 && currentEncryptedChat == null && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+            TLRPC.User peer = getMessagesController().getUser(userId);
+            if (peer != null && !peer.bot && !peer.deleted) {
+                me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.requestUsersBatch(java.util.Collections.singletonList(userId));
+            }
+        }
+        updateRustProfileCosmetics();
+        if (rustBannerParticles != null) rustBannerParticles.setPaused(false);
         fetchRustProfileBannerAndPresence(false);
         if (topView != null) topView.invalidate();
         updateRustBannerPlayback();
@@ -11386,6 +11435,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.onPause();
         if (giftsView != null) giftsView.setRenderingPaused(true);
         rustBannerActive = false;
+        if (rustBannerParticles != null) rustBannerParticles.setPaused(true);
         updateRustBannerPlayback();
         if (undoView != null) {
             undoView.hide(true, 0);
@@ -13469,7 +13519,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 avatarImage.setAnimateFromImageReceiver(fromAvatarImage.getImageReceiver());
             }
             {
-                nameTextView.setText(newString);
+                nameTextView.setText(me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(newString,
+                        me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(user.id), nameTextView.getPaint(), Integer.MAX_VALUE), true);
                 if (simpleActionBar != null) {
                     simpleActionBar.setTitle(newString);
                 }

@@ -377,6 +377,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     public class ViewPage extends FrameLayout {
+        private final me.s0nd3r.rustgram.cosmetics.CosmeticsViewport cosmeticsViewport = new me.s0nd3r.rustgram.cosmetics.CosmeticsViewport();
         public int pageAdditionalOffset;
         public DialogsRecyclerView listView;
         public RecyclerListViewScroller scroller;
@@ -7300,7 +7301,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (!userIds.isEmpty()) {
             lastPresenceBatchAtMs = now;
             me.s0nd3r.rustgram.presence.RustPresenceSync.fetchPresenceBatchAsync(userIds, map -> kotlin.Unit.INSTANCE);
-            me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.requestUsersBatch(userIds);
         }
     }
 
@@ -7340,6 +7340,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void endListViews() {
+        if (viewPages != null) {
+            for (ViewPage page : viewPages) if (page != null) page.cosmeticsViewport.stop();
+        }
         AndroidUtilities.cancelRunOnUIThread(listViewTick);
         listViews.moved();
     }
@@ -7349,6 +7352,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         super.onResume();
         updateGhostButton();
         listViewTick();
+        if (viewPages != null) {
+            for (ViewPage page : viewPages) if (page != null) page.cosmeticsViewport.start(currentAccount, page.listView, true);
+        }
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }

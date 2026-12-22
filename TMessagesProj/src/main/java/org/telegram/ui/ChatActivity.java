@@ -513,6 +513,7 @@ public class ChatActivity extends BaseFragment implements
     private ThanosEffect chatListThanosEffect;
     private ChatListViewPaddingsAnimator chatListViewPaddingsAnimator;
     private ChatListRecyclerView chatListView;
+    private final me.s0nd3r.rustgram.cosmetics.CosmeticsViewport cosmeticsViewport = new me.s0nd3r.rustgram.cosmetics.CosmeticsViewport();
     private ChatListItemAnimator chatListItemAnimator;
     private GridLayoutManagerFixed chatLayoutManager;
     public ChatActivityAdapter chatAdapter;
@@ -3560,6 +3561,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        cosmeticsViewport.stop();
         interactionAnchorPopupWindow = null;
         interactionAnchorPopupMessage = null;
         releaseInteractionAnchor();
@@ -32603,6 +32605,7 @@ public class ChatActivity extends BaseFragment implements
             petOverlayView.setHostActive(true);
         }
         super.onResume();
+        cosmeticsViewport.start(currentAccount, chatListView, currentEncryptedChat == null);
         clearDisabledAds();
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
@@ -32836,6 +32839,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onPause() {
+        cosmeticsViewport.stop();
         petHostResumed = false;
         if (petOverlayView != null) {
             petOverlayView.setHostActive(false);

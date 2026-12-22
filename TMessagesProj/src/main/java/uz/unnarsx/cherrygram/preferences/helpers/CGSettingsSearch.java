@@ -254,7 +254,13 @@ public class CGSettingsSearch {
         screen("rg_plugins", R.string.RG_Plugins_Title, R.drawable.settings_customize_filled_solar);
         screen("rg_bot_studio", R.string.RG_BotStudio_Title, R.drawable.msg_bot);
         screen("rg_chat_effects", R.string.RG_ChatEffects, R.drawable.msg_premium_liststar);
-        screen("rg_banner_and_activity", R.string.RG_BannerAndActivity, R.drawable.msg_openprofile);
+        screen("rg_banner_and_activity", R.string.RG_CosmeticsProfile, R.drawable.msg_openprofile);
+        row("editProfile", R.string.RG_CosmeticsEdit, null);
+        row("profileColors", R.string.RG_CosmeticsColors, null);
+        row("myAvatarShape", R.string.RG_AvatarShape, null);
+        row("displayName", R.string.RG_CosmeticsName, null);
+        row("bannerParticles", R.string.RG_CosmeticsParticles, null);
+        row("sharePresence", R.string.RG_Presence_Share, null);
         row("bannerMode", R.string.RG_BannerAndActivity, null);
     }
 

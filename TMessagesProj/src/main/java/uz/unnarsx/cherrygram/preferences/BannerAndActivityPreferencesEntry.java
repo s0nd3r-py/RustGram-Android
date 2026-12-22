@@ -68,13 +68,18 @@ import java.util.List;
 import java.util.Locale;
 
 import kotlin.Pair;
+import me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView;
+import me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager;
+import me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper;
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics;
+import me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer;
 import me.s0nd3r.rustgram.presence.RustPresenceManager;
 import me.s0nd3r.rustgram.presence.RustPresenceSync;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
 import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
-public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
+public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
 
     private static final int REQ_PICK_BANNER = 9411;
 
@@ -91,12 +96,27 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     private final int excludedMusicRow = 12;
     private final int customizeLayoutRow = 13;
 
-    private BannerPreviewCard previewCard;
+    private BannerPreview previewCard;
+    private CherrygramAppearanceConfig.OwnerPreferences owner;
+    private boolean resumed;
     private String lastPingText = "";
 
     @Override
-    protected CharSequence getTitle() {
-        return getString(R.string.RG_BannerAndActivity);
+    public boolean onFragmentCreate() {
+        long uid = getUserConfig().getClientUserId();
+        if (uid <= 0 || !super.onFragmentCreate()) return false;
+        owner = CherrygramAppearanceConfig.INSTANCE.forOwnerUid(uid);
+        return true;
+    }
+
+    private boolean ownsScreen() {
+        return !isFinished && owner != null && getUserConfig().getClientUserId() == owner.getOwnerUid();
+    }
+
+    protected abstract void fillProfileRows(ArrayList<UItem> items);
+
+    protected void reloadProfilePreview() {
+        if (previewCard != null) previewCard.reload(false);
     }
 
     @Override
@@ -106,36 +126,40 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(getString(R.string.RG_Banner_Header)));
-        if (previewCard == null) {
-            previewCard = new BannerPreviewCard(getContext());
+        if (!ownsScreen()) return;
+        if (previewCard == null || previewCard.getContext() != getContext()) {
+            if (previewCard != null) previewCard.release();
+            previewCard = new BannerPreview(getContext());
+            previewCard.setActive(resumed);
         }
         previewCard.refresh();
         items.add(UItem.asCustom(previewCard, LayoutHelper.WRAP_CONTENT));
+        fillProfileRows(items);
+        items.add(UItem.asHeader(getString(R.string.RG_Banner_Header)));
 
         items.add(UItem.asButton(bannerModeRow, R.drawable.msg_gallery, getString(R.string.RG_Banner_Mode), getBannerModeLabel())
                 .slug("bannerMode"));
-        if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                && !TextUtils.isEmpty(CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath())) {
-            int pct = Math.round(CherrygramAppearanceConfig.INSTANCE.getBannerScale() * 100f);
+        if (owner.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                && !TextUtils.isEmpty(owner.getBannerLocalCachePath())) {
+            int pct = Math.round(owner.getBannerScale() * 100f);
             items.add(UItem.asButton(customizeLayoutRow, R.drawable.msg_photo_cropfix, getString(R.string.RG_Banner_CustomizeLayout), pct + "%")
                     .slug("customizeLayout"));
         }
         items.add(SettingsHelper.asSwitchCG(showOtherBannersRow, getString(R.string.RG_Banner_ShowOthers))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled())
+                .setChecked(owner.getShowOtherBannersEnabled())
                 .slug("showOtherBanners"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.RG_Presence_Header)));
         items.add(SettingsHelper.asSwitchCG(sharePresenceRow, getString(R.string.RG_Presence_Share))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getSharePresenceEnabled())
+                .setChecked(owner.getSharePresenceEnabled())
                 .slug("sharePresence"));
         items.add(UItem.asShadow(null));
 
         // These source preferences remain saved when sharing is switched off.
-        if (CherrygramAppearanceConfig.INSTANCE.getSharePresenceEnabled()) {
+        if (owner.getSharePresenceEnabled()) {
             items.add(SettingsHelper.asSwitchCG(shareVoiceRow, getString(R.string.RG_Presence_ShareVoice), getString(R.string.RG_Presence_ShareVoice_Desc))
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareVoice())
+                    .setChecked(owner.getPresenceShareVoice())
                     .slug("shareVoice"));
             items.add(UItem.asShadow(null));
 
@@ -143,9 +167,9 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                     ? null
                     : getString(R.string.RG_Presence_ShareGames_NeedPerm);
             items.add(SettingsHelper.asSwitchCG(shareGamesRow, getString(R.string.RG_Presence_ShareGames), gameDesc)
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareGames())
+                    .setChecked(owner.getPresenceShareGames())
                     .slug("shareGames"));
-            if (CherrygramAppearanceConfig.INSTANCE.getPresenceShareGames()) {
+            if (owner.getPresenceShareGames()) {
                 items.add(UItem.asButton(excludedGamesRow, R.drawable.msg_block, getString(R.string.RG_Presence_GameExclusions))
                         .slug("excludedGames"));
             }
@@ -155,9 +179,9 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                     ? null
                     : getString(R.string.RG_Presence_ShareMusic_NeedPerm);
             items.add(SettingsHelper.asSwitchCG(shareMusicRow, getString(R.string.RG_Presence_ShareMusic), musicDesc)
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic())
+                    .setChecked(owner.getPresenceShareMusic())
                     .slug("shareMusic"));
-            if (CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic()) {
+            if (owner.getPresenceShareMusic()) {
                 items.add(UItem.asButton(excludedMusicRow, R.drawable.msg_block, getString(R.string.RG_Presence_MusicExclusions))
                         .slug("excludedMusic"));
             }
@@ -185,29 +209,29 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == customizeLayoutRow) {
             openBannerLayoutEditor(null);
         } else if (item.id == showOtherBannersRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
-            CherrygramAppearanceConfig.INSTANCE.setShowOtherBannersEnabled(next);
+            boolean next = !owner.getShowOtherBannersEnabled();
+            owner.setShowOtherBannersEnabled(next);
             SettingsHelper.updateCheckState(view, next);
         } else if (item.id == sharePresenceRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getSharePresenceEnabled();
-            CherrygramAppearanceConfig.INSTANCE.setSharePresenceEnabled(next);
+            boolean next = !owner.getSharePresenceEnabled();
+            owner.setSharePresenceEnabled(next);
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
             updateRows(true);
         } else if (item.id == shareVoiceRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPresenceShareVoice();
-            CherrygramAppearanceConfig.INSTANCE.setPresenceShareVoice(next);
+            boolean next = !owner.getPresenceShareVoice();
+            owner.setPresenceShareVoice(next);
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
         } else if (item.id == shareGamesRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPresenceShareGames();
+            boolean next = !owner.getPresenceShareGames();
             if (next && !RustPresenceManager.hasUsageStatsPermission(getContext())) {
                 try {
                     startActivityForResult(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), 0);
                 } catch (Throwable ignored) {
                 }
             }
-            CherrygramAppearanceConfig.INSTANCE.setPresenceShareGames(next);
+            owner.setPresenceShareGames(next);
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
             updateRows(true);
@@ -216,14 +240,14 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == excludedMusicRow) {
             showExcludedAppsDialog(false);
         } else if (item.id == shareMusicRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPresenceShareMusic();
+            boolean next = !owner.getPresenceShareMusic();
             if (next && !RustPresenceManager.hasMediaListenerPermission(getContext())) {
                 try {
                     startActivityForResult(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), 0);
                 } catch (Throwable ignored) {
                 }
             }
-            CherrygramAppearanceConfig.INSTANCE.setPresenceShareMusic(next);
+            owner.setPresenceShareMusic(next);
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
             updateRows(true);
@@ -254,14 +278,14 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         titles.add(getString(R.string.RG_Banner_Mode_Auto));
         titles.add(getString(R.string.RG_Banner_Mode_Custom));
         titles.add(getString(R.string.RG_Banner_Mode_Off));
-        PopupHelper.show(titles, getString(R.string.RG_Banner_Mode), CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode(), getContext(), idx -> {
+        PopupHelper.show(titles, getString(R.string.RG_Banner_Mode), owner.getProfileBannerMode(), getContext(), idx -> {
             if (idx == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
                 openGalleryPicker();
             } else {
-                CherrygramAppearanceConfig.INSTANCE.setProfileBannerMode(idx);
+                owner.setProfileBannerMode(idx);
                 RustPresenceSync.pushCurrentBannerConfigAsync(currentAccount);
                 SettingsHelper.updateButtonValue(view, getBannerModeLabel());
-                if (previewCard != null) previewCard.refresh();
+                if (previewCard != null) previewCard.reload(true);
                 updateRows(true);
             }
         });
@@ -270,9 +294,22 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     public void onResume() {
         super.onResume();
+        if (!ownsScreen()) return;
+        resumed = true;
         // Usage access and notification-listener grants return from system settings.
         RustPresenceManager.detectAndSyncNow(currentAccount);
         updateRows(true);
+        if (previewCard != null) {
+            previewCard.setActive(true);
+            previewCard.reload(false);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        resumed = false;
+        if (previewCard != null) previewCard.setActive(false);
+        super.onPause();
     }
 
     @Override
@@ -506,15 +543,15 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     private void openBannerLayoutEditor(RustPresenceSync.PreparedBanner draft) {
         Activity act = getParentActivity();
         if (act == null) return;
-        String previewPath = draft != null ? draft.getFullFile().getAbsolutePath() : CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
+        String previewPath = draft != null ? draft.getFullFile().getAbsolutePath() : owner.getBannerLocalCachePath();
         if (TextUtils.isEmpty(previewPath) || !new File(previewPath).exists()) {
             BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
             return;
         }
 
-        final float[] editScale = new float[]{draft != null ? 1.0f : CherrygramAppearanceConfig.INSTANCE.getBannerScale()};
-        final float[] editOx = new float[]{draft != null ? 0.0f : CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX()};
-        final float[] editOy = new float[]{draft != null ? 0.0f : CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY()};
+        final float[] editScale = new float[]{draft != null ? 1.0f : owner.getBannerScale()};
+        final float[] editOx = new float[]{draft != null ? 0.0f : owner.getBannerOffsetX()};
+        final float[] editOy = new float[]{draft != null ? 0.0f : owner.getBannerOffsetY()};
 
         BottomSheet sheet = new BottomSheet(act, false, getResourceProvider());
 
@@ -605,12 +642,12 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         saveBtn.setOnClickListener(v -> {
             saveBtn.setEnabled(false);
             if (draft == null) {
-                CherrygramAppearanceConfig.INSTANCE.setBannerScale(editScale[0]);
-                CherrygramAppearanceConfig.INSTANCE.setBannerOffsetX(editOx[0]);
-                CherrygramAppearanceConfig.INSTANCE.setBannerOffsetY(editOy[0]);
+                owner.setBannerScale(editScale[0]);
+                owner.setBannerOffsetX(editOx[0]);
+                owner.setBannerOffsetY(editOy[0]);
                 RustPresenceSync.pushCurrentBannerConfigAsync(currentAccount);
                 sheet.dismiss();
-                if (previewCard != null) previewCard.refresh();
+                if (previewCard != null) previewCard.reload(true);
                 updateRows(true);
                 BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
             } else {
@@ -621,7 +658,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
                         if (getContext() == null) return;
                         if (ok) {
                             BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
-                            if (previewCard != null) previewCard.refresh();
+                            if (previewCard != null) previewCard.reload(true);
                             updateRows(true);
                         } else {
                             BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
@@ -633,9 +670,8 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
         });
         root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
 
-        sheet.setOnDismissListener(d -> editorPreview.release());
         sheet.setCustomView(root);
-        showDialog(sheet);
+        if (showDialog(sheet, d -> editorPreview.release()) == null) editorPreview.release();
         sheet.setAllowNestedScroll(false);
     }
 
@@ -789,8 +825,8 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             float r = dp(16);
             int bgTarget = Theme.getColor(Theme.key_windowBackgroundWhite, getResourceProvider());
             if (cachedW != w || cachedH != h || gradShader == null) {
-                int c1 = parseHex(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
-                int c2 = parseHex(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
+                int c1 = parseHex(owner.getBannerGradientHex1(), 0xFF2C6FB8);
+                int c2 = parseHex(owner.getBannerGradientHex2(), 0xFF163B66);
                 gradShader = new LinearGradient(0, 0, w * 0.5f, h, c1, c2, Shader.TileMode.CLAMP);
                 bottomScrimShader = new LinearGradient(
                         0, h * 0.42f, 0, h,
@@ -926,7 +962,7 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
             String v = edit.getText() != null ? edit.getText().toString().trim() : "";
             if (!TextUtils.isEmpty(v)) {
                 CherrygramAppearanceConfig.INSTANCE.setRustgramWorkerUrl(v);
-                CherrygramAppearanceConfig.INSTANCE.setCachedWorkerSessionToken("");
+                owner.setCachedWorkerSessionToken("");
                 SettingsHelper.updateButtonValue(rowView, v);
             }
         });
@@ -935,375 +971,122 @@ public class BannerAndActivityPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private String getBannerModeLabel() {
-        return switch (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode()) {
+        return switch (owner.getProfileBannerMode()) {
             case CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> getString(R.string.RG_Banner_Mode_Custom);
             case CherrygramAppearanceConfig.BANNER_MODE_OFF -> getString(R.string.RG_Banner_Mode_Off);
             default -> getString(R.string.RG_Banner_Mode_Auto);
         };
     }
 
-    private class BannerPreviewCard extends FrameLayout {
-        private final BackupImageView avatarView;
-        private final TextView nameView;
-        private final Paint bannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF bannerRect = new RectF();
-        private final RectF cardRect = new RectF();
-        private final android.graphics.Path cardClipPath = new android.graphics.Path();
-        private LinearGradient gradShader;
-        private android.graphics.RadialGradient autoGlowShader;
-        private LinearGradient scrimShader;
-        private int cachedW, cachedH, cachedC1, cachedC2, cachedBg;
-        private boolean cachedDark, cachedHasBmp;
-        private Bitmap customBmp;
-        private AnimatedFileDrawable customVideoDrawable;
-        private ImageReceiver customVideoParent;
-        private android.graphics.Movie customMovie;
-        private Bitmap customMovieBmp;
-        private Canvas customMovieCanvas;
-        private long customMovieStartMs;
-        private String cachedPath = "";
-        private int loadGeneration = 0;
+    /** Uses the same crop, playback and palette as the Settings header. */
+    private final class BannerPreview extends FrameLayout {
+        private final RustBannerHeaderRenderer renderer = new RustBannerHeaderRenderer();
+        private final RustBannerParticlesView particles;
+        private final BackupImageView avatar;
+        private final TextView name;
+        private boolean active;
+        private boolean released;
 
-        BannerPreviewCard(Context context) {
+        BannerPreview(Context context) {
             super(context);
             setWillNotDraw(false);
-            setMinimumHeight(dp(136));
-            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-            rimPaint.setStyle(Paint.Style.STROKE);
-            rimPaint.setStrokeWidth(dp(1));
-            avatarView = new BackupImageView(context);
-            avatarView.setRoundRadius(dp(30));
-            avatarView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-
-            LinearLayout col = new LinearLayout(context);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setGravity(Gravity.CENTER_HORIZONTAL);
-            col.addView(avatarView, LayoutHelper.createLinear(60, 60));
-
-            nameView = new TextView(context);
-            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-            nameView.setTypeface(AndroidUtilities.bold());
-            nameView.setTextColor(Color.WHITE);
-            nameView.setSingleLine(true);
-            nameView.setEllipsize(TextUtils.TruncateAt.END);
-            nameView.setGravity(Gravity.CENTER);
-            nameView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            col.addView(nameView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
-
-            addView(col, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 32, 12, 32, 12));
-            refresh();
-        }
-
-        void release() {
-            loadGeneration++;
-            if (customVideoDrawable != null) {
-                try {
-                    if (customVideoParent != null) customVideoDrawable.removeParent(customVideoParent);
-                    customVideoDrawable.stop();
-                    customVideoDrawable.recycle();
-                } catch (Throwable ignored) {
-                }
-                customVideoDrawable = null;
-            }
-            customMovie = null;
-            customMovieCanvas = null;
-            if (customMovieBmp != null) {
-                if (!customMovieBmp.isRecycled()) customMovieBmp.recycle();
-                customMovieBmp = null;
-            }
-            if (customBmp != null) {
-                if (!customBmp.isRecycled()) customBmp.recycle();
-                customBmp = null;
-            }
-            cachedPath = "";
-        }
-
-        private Bitmap decodeScaledBitmap(String path, int maxDim) {
-            try {
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inJustDecodeBounds = true;
-                BitmapFactory.decodeFile(path, opts);
-                if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
-                int sample = 1;
-                while (opts.outWidth / sample > maxDim || opts.outHeight / sample > maxDim) {
-                    sample *= 2;
-                }
-                opts.inJustDecodeBounds = false;
-                opts.inSampleSize = sample;
-                return BitmapFactory.decodeFile(path, opts);
-            } catch (Throwable ignored) {
-                return null;
-            }
+            setMinimumHeight(dp(152));
+            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite, getResourceProvider()));
+            renderer.setActive(false);
+            particles = new RustBannerParticlesView(context);
+            particles.setPaused(true);
+            addView(particles, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            LinearLayout column = new LinearLayout(context);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setGravity(Gravity.CENTER_HORIZONTAL);
+            avatar = new BackupImageView(context);
+            avatar.setRoundRadius(dp(34));
+            avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            column.addView(avatar, LayoutHelper.createLinear(68, 68));
+            name = new TextView(context);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setGravity(Gravity.CENTER);
+            column.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8, 0, 0));
+            addView(column, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                    Gravity.CENTER, 24, 16, 24, 16));
         }
 
         void refresh() {
-            setContentDescription(getString(R.string.RG_Banner_Header) + ", " + getBannerModeLabel());
+            if (released || !ownsScreen()) return;
             TLRPC.User me = getUserConfig().getCurrentUser();
-            if (me != null) {
-                nameView.setText(UserObject.getUserName(me));
-                AvatarDrawable ad = new AvatarDrawable(me);
-                avatarView.setImage(ImageLocation.getForUser(me, ImageLocation.TYPE_SMALL), "60_60", ad, me);
-            }
-            final String p = CherrygramAppearanceConfig.INSTANCE.getBannerLocalCachePath();
-            if (CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && !TextUtils.isEmpty(p)) {
-                if (!p.equals(cachedPath)) {
-                    release();
-                    cachedPath = p;
-                    final int gen = loadGeneration;
-                    final int acc = currentAccount;
-                    Utilities.globalQueue.postRunnable(() -> {
-                        File f = new File(p);
-                        if (!f.isFile()) return;
-                        boolean isGif = isGifPath(p);
-                        boolean isVid = !isGif && RustPresenceSync.isVideoFile(f);
-                        AnimatedFileDrawable decodedVid = null;
-                        android.graphics.Movie decodedMovie = null;
-                        Bitmap decodedMovieBmp = null;
-                        Bitmap decodedBmp = null;
-                        if (isGif || isVid) {
-                            try {
-                                AnimatedFileDrawable d = new AnimatedFileDrawable(
-                                        f, true, 0, 0, null, null, null, 0, acc, true, 0, 0, null, 0, true
-                                );
-                                if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
-                                    decodedVid = d;
-                                } else {
-                                    d.recycle();
-                                }
-                            } catch (Throwable ignored) {
-                            }
-                        }
-                        if (decodedVid == null && isGif) {
-                            try {
-                                android.graphics.Movie m = android.graphics.Movie.decodeFile(p);
-                                if (m != null && m.width() > 0 && m.height() > 0) {
-                                    int mw = Math.min(720, m.width());
-                                    int mh = Math.max(1, (int) (m.height() * (mw / (float) m.width())));
-                                    decodedMovie = m;
-                                    decodedMovieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888);
-                                }
-                            } catch (Throwable ignored) {
-                                decodedMovie = null;
-                            }
-                        }
-                        if (decodedVid == null && decodedMovieBmp == null && !isVid) {
-                            decodedBmp = decodeScaledBitmap(p, 1080);
-                        }
-                        final AnimatedFileDrawable finalVid = decodedVid;
-                        final android.graphics.Movie finalMovie = decodedMovie;
-                        final Bitmap finalMovieBmp = decodedMovieBmp;
-                        final Bitmap finalBmp = decodedBmp;
-                        AndroidUtilities.runOnUIThread(() -> {
-                            if (gen != loadGeneration || !p.equals(cachedPath)) {
-                                if (finalVid != null) {
-                                    try { finalVid.recycle(); } catch (Throwable ignored) {}
-                                }
-                                if (finalMovieBmp != null && !finalMovieBmp.isRecycled()) finalMovieBmp.recycle();
-                                if (finalBmp != null && !finalBmp.isRecycled()) finalBmp.recycle();
-                                return;
-                            }
-                            if (finalVid != null) {
-                                if (customVideoParent == null) customVideoParent = new ImageReceiver(BannerPreviewCard.this);
-                                finalVid.setParentView(BannerPreviewCard.this);
-                                finalVid.addParent(customVideoParent);
-                                finalVid.setAllowDecodeSingleFrame(true);
-                                finalVid.start();
-                                customVideoDrawable = finalVid;
-                            } else if (finalMovie != null && finalMovieBmp != null) {
-                                customMovie = finalMovie;
-                                customMovieBmp = finalMovieBmp;
-                                customMovieCanvas = new Canvas(finalMovieBmp);
-                                customMovieStartMs = 0L;
-                            } else {
-                                customBmp = finalBmp;
-                            }
-                            boolean hasMedia = (customVideoDrawable != null && customVideoDrawable.getIntrinsicWidth() > 0)
-                                    || (customBmp != null && !customBmp.isRecycled())
-                                    || (customMovieBmp != null && !customMovieBmp.isRecycled());
-                            nameView.setTextColor((hasMedia || Theme.isCurrentThemeDark()) ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
-                            invalidate();
-                        });
-                    });
-                }
-            } else {
-                release();
-            }
-            boolean hasBmp = CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                    && ((customVideoDrawable != null && customVideoDrawable.getIntrinsicWidth() > 0)
-                        || (customBmp != null && !customBmp.isRecycled())
-                        || (customMovieBmp != null && !customMovieBmp.isRecycled()));
-            boolean whiteName = hasBmp || Theme.isCurrentThemeDark();
-            nameView.setTextColor(whiteName ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            if (me == null) return;
+            UserCosmetics style = RustCosmeticsManager.getSelfCosmetics(currentAccount);
+            name.setText(UserObject.getUserName(me));
+            RustNameStyleHelper.applyToTextView(name, style,
+                    Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()), AndroidUtilities.bold());
+            particles.setEffect(style.getBannerEffect());
+            particles.setBannerHeight(renderer.getBannerVisible() ? getHeight() : 0);
+            avatar.invalidate();
             invalidate();
         }
 
-        @Override
-        protected void onDraw(Canvas canvas) {
-            int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            float padX = dp(16);
-            float padY = dp(6);
-            cardRect.set(padX, padY, w - padX, h - padY);
-            float r = dp(16);
-            int bgColor = getThemedColor(Theme.key_windowBackgroundWhite);
-            boolean isDark = Theme.isCurrentThemeDark();
-            int mode = CherrygramAppearanceConfig.INSTANCE.getProfileBannerMode();
-            boolean hasVid = customVideoDrawable != null && customVideoDrawable.getIntrinsicWidth() > 0;
-            boolean hasMovie = customMovie != null && customMovieBmp != null && customMovieCanvas != null;
-            boolean hasBmp = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && (hasVid || hasMovie || (customBmp != null && !customBmp.isRecycled()));
-            int c1 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex1(), 0xFF2C6FB8);
-            int c2 = parseHexColor(CherrygramAppearanceConfig.INSTANCE.getBannerGradientHex2(), 0xFF163B66);
-            if (gradShader == null || autoGlowShader == null || cachedW != w || cachedH != h || cachedC1 != c1 || cachedC2 != c2 || cachedDark != isDark) {
-                gradShader = new LinearGradient(cardRect.left, cardRect.top, cardRect.left + cardRect.width() * 0.45f, cardRect.bottom, c1, c2, Shader.TileMode.CLAMP);
-                autoGlowShader = new android.graphics.RadialGradient(
-                        cardRect.centerX(), cardRect.top + cardRect.height() * 0.42f, Math.max(cardRect.width() * 0.65f, cardRect.height()),
-                        new int[]{
-                                ColorUtils.setAlphaComponent(c1, isDark ? 210 : 104),
-                                ColorUtils.setAlphaComponent(c2, isDark ? 128 : 44),
-                                0x00000000
-                        },
-                        new float[]{0f, 0.58f, 1f},
-                        Shader.TileMode.CLAMP
-                );
-                cardClipPath.rewind();
-                cardClipPath.addRoundRect(cardRect, r, r, android.graphics.Path.Direction.CW);
-                cachedC1 = c1;
-                cachedC2 = c2;
-                cachedDark = isDark;
-            }
-            if (scrimShader == null || cachedW != w || cachedH != h || cachedBg != bgColor || cachedHasBmp != hasBmp) {
-                scrimShader = hasBmp
-                        ? new LinearGradient(
-                                0, cardRect.top, 0, cardRect.bottom,
-                                new int[]{
-                                        0x42000000,
-                                        0x00000000,
-                                        0x00000000,
-                                        ColorUtils.setAlphaComponent(bgColor, 12),
-                                        ColorUtils.setAlphaComponent(bgColor, 54),
-                                        ColorUtils.setAlphaComponent(bgColor, 130),
-                                        ColorUtils.setAlphaComponent(bgColor, 206),
-                                        bgColor
-                                },
-                                new float[]{0f, 0.24f, 0.44f, 0.56f, 0.68f, 0.80f, 0.91f, 1f},
-                                Shader.TileMode.CLAMP
-                        )
-                        : new LinearGradient(
-                                0, cardRect.top + cardRect.height() * 0.72f, 0, cardRect.bottom,
-                                new int[]{ColorUtils.setAlphaComponent(bgColor, 0), bgColor},
-                                new float[]{0f, 1f},
-                                Shader.TileMode.CLAMP
-                        );
-                cachedBg = bgColor;
-                cachedHasBmp = hasBmp;
-            }
-            cachedW = w;
-            cachedH = h;
-
-            canvas.save();
-            canvas.clipPath(cardClipPath);
-            bannerPaint.setShader(null);
-            bannerPaint.setColor(bgColor);
-            canvas.drawRect(cardRect, bannerPaint);
-            if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-                // Keep clean card base
-            } else if (hasBmp) {
-                bannerPaint.setShader(gradShader);
-                canvas.drawRect(cardRect, bannerPaint);
-                bannerPaint.setShader(null);
-                float uScale = CherrygramAppearanceConfig.INSTANCE.getBannerScale();
-                float uOx = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetX();
-                float uOy = CherrygramAppearanceConfig.INSTANCE.getBannerOffsetY();
-                if (hasVid) {
-                    try {
-                        RustPresenceSync.computeBannerDrawRect(
-                                cardRect.width(), cardRect.height(),
-                                customVideoDrawable.getIntrinsicWidth(), customVideoDrawable.getIntrinsicHeight(),
-                                uScale, uOx, uOy, 0f, bannerRect
-                        );
-                        bannerRect.offset(cardRect.left, cardRect.top);
-                        customVideoDrawable.setBounds(
-                                Math.round(bannerRect.left),
-                                Math.round(bannerRect.top),
-                                Math.round(bannerRect.right),
-                                Math.round(bannerRect.bottom)
-                        );
-                        customVideoDrawable.draw(canvas);
-                    } catch (Throwable ignored) {
-                    }
-                } else {
-                    Bitmap drawBmp = customBmp;
-                    if (hasMovie && customMovieBmp != null && !customMovieBmp.isRecycled()) {
-                        try {
-                            int dur = customMovie.duration();
-                            if (dur <= 0) dur = 1000;
-                            long now = android.os.SystemClock.uptimeMillis();
-                            if (customMovieStartMs == 0L) customMovieStartMs = now;
-                            customMovie.setTime((int) ((now - customMovieStartMs) % dur));
-                            customMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
-                            customMovieCanvas.save();
-                            customMovieCanvas.scale(customMovieBmp.getWidth() / (float) Math.max(1, customMovie.width()), customMovieBmp.getHeight() / (float) Math.max(1, customMovie.height()));
-                            customMovie.draw(customMovieCanvas, 0f, 0f);
-                            customMovieCanvas.restore();
-                            drawBmp = customMovieBmp;
-                            postInvalidateOnAnimation();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                    if (drawBmp != null && !drawBmp.isRecycled()) {
-                        RustPresenceSync.computeBannerDrawRect(
-                                cardRect.width(), cardRect.height(),
-                                drawBmp.getWidth(), drawBmp.getHeight(),
-                                uScale, uOx, uOy, 0f, bannerRect
-                        );
-                        bannerRect.offset(cardRect.left, cardRect.top);
-                        bannerPaint.setShader(null);
-                        bannerPaint.setFilterBitmap(true);
-                        canvas.drawBitmap(drawBmp, null, bannerRect, bannerPaint);
-                    }
-                }
-                scrimPaint.setShader(scrimShader);
-                canvas.drawRect(cardRect, scrimPaint);
-                scrimPaint.setShader(null);
-            } else {
-                if (isDark) {
-                    bannerPaint.setShader(gradShader);
-                    bannerPaint.setAlpha(155);
-                    canvas.drawRect(cardRect, bannerPaint);
-                    bannerPaint.setAlpha(255);
-                }
-                bannerPaint.setShader(autoGlowShader);
-                canvas.drawRect(cardRect, bannerPaint);
-                bannerPaint.setShader(null);
-                scrimPaint.setShader(scrimShader);
-                canvas.drawRect(cardRect.left, cardRect.top + cardRect.height() * 0.72f, cardRect.right, cardRect.bottom, scrimPaint);
-                scrimPaint.setShader(null);
-            }
-            canvas.restore();
-
-            rimPaint.setColor(isDark ? 0x1FFFFFFF : 0x16000000);
-            canvas.drawRoundRect(cardRect, r, r, rimPaint);
+        void reload(boolean force) {
+            if (released || !ownsScreen()) return;
+            TLRPC.User me = getUserConfig().getCurrentUser();
+            if (me != null) avatar.setForUserOrChat(me, new AvatarDrawable(me));
+            renderer.bindSelf(currentAccount, this, force, this::refresh);
+            refresh();
         }
 
-        private int parseHexColor(String hex, int fallback) {
-            try {
-                return Color.parseColor(hex);
-            } catch (Throwable ignored) {
-                return fallback;
+        void setActive(boolean value) {
+            active = value && !released;
+            renderer.setActive(active);
+            updateVisibility();
+        }
+
+        private void updateVisibility() {
+            boolean visible = active && isAttachedToWindow() && isShown() && hasWindowFocus() && getWindowVisibility() == VISIBLE;
+            renderer.setDrawingVisible(visible);
+            particles.setPaused(!visible);
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            updateVisibility();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            particles.setPaused(true);
+            renderer.setDrawingVisible(false);
+            super.onDetachedFromWindow();
+        }
+
+        @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+            super.onWindowFocusChanged(hasWindowFocus);
+            updateVisibility();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (renderer != null && particles != null) updateVisibility();
+        }
+
+        @Override protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (renderer != null && particles != null) updateVisibility();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            boolean visible = renderer.getBannerVisible();
+            particles.setBannerHeight(visible ? getHeight() : 0);
+            if (visible) {
+                renderer.draw(canvas, getWidth(), getHeight(), Theme.getColor(Theme.key_windowBackgroundWhite, getResourceProvider()), 1f);
+                if (renderer.getNeedsAnimationFrame()) postInvalidateOnAnimation();
             }
         }
 
-        private boolean isGifPath(String path) {
-            try (java.io.FileInputStream fis = new java.io.FileInputStream(path)) {
-                byte[] h = new byte[6];
-                if (fis.read(h) < 6) return false;
-                return h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8' && (h[4] == '7' || h[4] == '9') && h[5] == 'a';
-            } catch (Throwable ignored) {
-                return false;
-            }
+        void release() {
+            released = true;
+            setActive(false);
+            renderer.release();
         }
     }
 }

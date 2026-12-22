@@ -256,6 +256,11 @@ android {
         def cherryVersion = project.getProperty("APP_VERSION_NAME_CHERRY")
         def sourceCodeVersion = project.getProperty("APP_VERSION_CODE_SOURCE")
         def currentCodeVersion = project.getProperty("APP_VERSION_CODE")
+        def cosmeticsOrigin = (System.getenv("RUSTGRAM_COSMETICS_URL") ?: project.findProperty("RUSTGRAM_COSMETICS_URL") ?: "").toString().trim()
+        if (cosmeticsOrigin && !(cosmeticsOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(:443)?\/?/)) {
+            throw new GradleException("RUSTGRAM_COSMETICS_URL must be an HTTPS origin")
+        }
+        buildConfigField "String", "RUSTGRAM_COSMETICS_URL", "\"${cosmeticsOrigin}\""
         def rustBuildNumber = project.hasProperty("RUSTGRAM_BUILD_NUMBER") ? Integer.parseInt(project.property("RUSTGRAM_BUILD_NUMBER").toString()) : 0
         def tgAppId = (System.getenv("TELEGRAM_APP_ID") ?: (project.hasProperty("TELEGRAM_APP_ID") ? project.property("TELEGRAM_APP_ID") : "4")).toString().trim()
         def tgAppHash = (System.getenv("TELEGRAM_APP_HASH") ?: (project.hasProperty("TELEGRAM_APP_HASH") ? project.property("TELEGRAM_APP_HASH") : "014b35b6184100b085b0d0572f9b5103")).toString().trim()

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_CosmeticsProfile">Профиль</string>
+    <string name="RG_CosmeticsEdit">Изменить профиль</string>
+    <string name="RG_CosmeticsColors">Цвета профиля</string>
+    <string name="RG_CosmeticsStyle">Оформление</string>
+    <string name="RG_CosmeticsName">Стиль имени</string>
+    <string name="RG_CosmeticsParticles">Эффекты баннера</string>
+    <string name="RG_CosmeticsDefaultShape">Форма аватаров по умолчанию</string>
+    <string name="RG_CosmeticsPublish">Опубликовать стиль</string>
+    <string name="RG_CosmeticsDraft">Черновик</string>
+    <string name="RG_CosmeticsSupport">Проверить поддержку</string>
+    <string name="RG_CosmeticsActive">Подтверждена</string>
+    <string name="RG_CosmeticsVisibility">До публикации изменения видны только вам. Опубликовать стиль можно после поддержки RustGram.</string>
+    <string name="RG_CosmeticsLocal">Изменения видны только на этом устройстве.</string>
+    <string name="RG_CosmeticsExample">До завтра!</string>
+    <string name="RG_CosmeticsSnow">Снег</string>
+    <string name="RG_CosmeticsSparks">Искры</string>
+    <string name="RG_CosmeticsStars">Звёзды</string>
+    <string name="RG_CosmeticsAsh">Пепел</string>
+    <string name="RG_CosmeticsPetals">Лепестки</string>
+    <string name="RG_CosmeticsNone">Без эффекта</string>
+    <string name="RG_CosmeticsFont">Шрифт</string>
+    <string name="RG_CosmeticsGradient">Цвет и градиент</string>
+    <string name="RG_CosmeticsHex">Свой цвет</string>
+    <string name="RG_CosmeticsSecond">Второй цвет (необязательно)</string>
+    <string name="RG_CosmeticsInvalidHex">Введите цвет в формате #3390EC.</string>
+    <string name="RG_CosmeticsSignIn">Вход через Telegram</string>
+    <string name="RG_CosmeticsConsent">Разрешить @%1$s подтвердить ваш аккаунт Telegram и передать ваш ID и открытые данные профиля сервису %2$s?</string>
+    <string name="RG_CosmeticsSignInFailed">Не удалось подтвердить аккаунт Telegram. Войдите ещё раз.</string>
+    <string name="RG_CosmeticsPublishConfirm">Другие пользователи RustGram увидят форму аватара, стиль имени и эффект баннера.</string>
+    <string name="RG_CosmeticsPublished">Стиль опубликован.</string>
+    <string name="RG_CosmeticsVerified">Поддержка подтверждена. Теперь можно опубликовать стиль.</string>
+    <string name="RG_CosmeticsReaction">Реакция от %1$d ⭐</string>
+    <string name="RG_CosmeticsGift">Подарок от %1$d ⭐</string>
+    <string name="RG_CosmeticsNft">NFT-подарок от %1$d ⭐</string>
+    <string name="RG_CosmeticsReceipt">ID операции (необязательно)</string>
+    <string name="RG_CosmeticsInvalidReceipt">Проверьте ID операции.</string>
+    <string name="RG_CosmeticsThreshold">Выберите, как вы поддержали RustGram. После комиссий должно поступить не менее %1$d грн. При необходимости проверим платёж через Telegram.</string>
+    <string name="RG_CosmeticsVerify">Проверить</string>
+    <string name="RG_CosmeticsNotFound">Платёж пока не найден. Проверьте аккаунт и способ поддержки и повторите позже.</string>
+    <string name="RG_CosmeticsBelow">Сумма после комиссий или стоимость подарка ниже порога.</string>
+    <string name="RG_CosmeticsUsed">Эта операция уже учтена.</string>
+    <string name="RG_CosmeticsWait">Подождите немного и попробуйте ещё раз.</string>
+    <string name="RG_CosmeticsUnavailable">Сервис недоступен. Локальные изменения сохранены.</string>
+</resources>
