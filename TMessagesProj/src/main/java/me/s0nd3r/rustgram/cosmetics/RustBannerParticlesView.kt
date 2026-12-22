@@ -200,7 +200,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
                 px[i] += (vx[i] + sin(tSec * 1.4f + phase[i]) * dp(9f)) * dt
                 py[i] += vy[i] * dt
                 if (px[i] < -dp(8f)) px[i] = w + dp(6f)
-                if (px[i] > w + dp(8f)) px[i] = -dp(6f)
+                if (px[i] > w + dp(8f)) px[i] = -dp(6f).toFloat()
                 if (effectId == EFFECT_SPARKS) {
                     if (py[i] < -dp(8f)) respawn(i, w, h, false)
                 } else {

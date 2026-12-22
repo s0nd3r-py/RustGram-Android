@@ -199,7 +199,7 @@ object RustCosmeticsSheets {
                 }
             }
         }
-        root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0, 14, 0, 4))
+        root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 0f, 14f, 0f, 4f))
 
         val scroll = ScrollView(context).apply { addView(root) }
         sheet.setCustomView(scroll)
@@ -237,7 +237,7 @@ object RustCosmeticsSheets {
             user.id,
             fragment.resourceProvider
         )
-        previewContainer.addView(messagesPreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT))
+        previewContainer.addView(messagesPreview, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT.toFloat()))
 
         val nameBadge = TextView(context).apply {
             text = displayName
@@ -251,8 +251,8 @@ object RustCosmeticsSheets {
                 setStroke(dp(0.75f), Theme.multAlpha(Theme.getColor(Theme.key_divider, fragment.resourceProvider), 0.65f))
             }
         }
-        previewContainer.addView(nameBadge, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 16, 10, 16, 0))
-        root.addView(previewContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10))
+        previewContainer.addView(nameBadge, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT.toFloat(), Gravity.TOP or Gravity.CENTER_HORIZONTAL, 16f, 10f, 16f, 0f))
+        root.addView(previewContainer, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 10f))
 
         val defaultTextColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, fragment.resourceProvider)
         fun refreshPreview() {
@@ -315,7 +315,7 @@ object RustCosmeticsSheets {
         }
         updateFontChips()
         fontScroll.addView(fontRow)
-        root.addView(fontScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+        root.addView(fontScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         // Color & gradient selector row
         root.addView(createSectionLabel(context, "Цвет и градиент", fragment.resourceProvider),
@@ -364,7 +364,7 @@ object RustCosmeticsSheets {
         }
         updateColorSwatches()
         colorScroll.addView(colorRow)
-        root.addView(colorScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 14))
+        root.addView(colorScroll, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 14f))
 
         val saveBtn = createPrimaryButton(context, "Сохранить", fragment.resourceProvider)
         saveBtn.setOnClickListener {
@@ -405,7 +405,7 @@ object RustCosmeticsSheets {
                 }
             }
         }
-        root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 16, 4, 16, 4))
+        root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48, 16f, 4f, 16f, 4f))
 
         val scroll = ScrollView(context).apply { addView(root) }
         sheet.setCustomView(scroll)
@@ -435,7 +435,7 @@ object RustCosmeticsSheets {
             setLineSpacing(dp(2f).toFloat(), 1.0f)
             setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, fragment.resourceProvider))
         }
-        root.addView(info, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12))
+        root.addView(info, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 12f))
 
         val methodTitles = arrayOf("Реакция (${pricing.reactionStarsMin} ⭐)", "Подарок (${pricing.giftStarsMin} ⭐)", "NFT-подарок")
         val methodKeys = arrayOf("reaction", "gift", "nft")
@@ -471,7 +471,7 @@ object RustCosmeticsSheets {
             methodRow.addView(btn, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 3, 0, 3, 0))
         }
         updateMethods()
-        root.addView(methodRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 10))
+        root.addView(methodRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0f, 0f, 0f, 10f))
 
         val txInput = EditTextBoldCursor(context).apply {
             hint = "ID транзакции или ссылка (tx_ref)"
@@ -480,7 +480,7 @@ object RustCosmeticsSheets {
             setHintTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteHintText, fragment.resourceProvider))
             setSingleLine(true)
         }
-        root.addView(txInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0, 0, 0, 14))
+        root.addView(txInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 46, 0f, 0f, 0f, 14f))
 
         val verifyBtn = createPrimaryButton(context, "Проверить оплату", fragment.resourceProvider)
         verifyBtn.setOnClickListener {
@@ -549,7 +549,7 @@ object RustCosmeticsSheets {
             setTextColor(Theme.getColor(Theme.key_dialogTextBlack, rp))
         }
         box.addView(ed1, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44))
-        box.addView(ed2, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0, 8, 0, 0))
+        box.addView(ed2, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 44, 0f, 8f, 0f, 0f))
 
         AlertDialog.Builder(context, rp)
             .setTitle("Свой цвет (HEX)")

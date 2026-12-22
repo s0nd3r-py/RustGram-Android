@@ -1325,7 +1325,7 @@ jobs:
       - name: Checkout release notes
         uses: actions/checkout@v4
         with:
-          clean: false
+          path: release-notes-repo
           sparse-checkout: |
             .github/release_notes.md
           sparse-checkout-cone-mode: false
@@ -1335,7 +1335,7 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: RustGram 0.1.1 (Build ${{ github.run_number }})
-          body_path: .github/release_notes.md
+          body_path: release-notes-repo/.github/release_notes.md
           files: release-apks/**/*.apk
           fail_on_unmatched_files: true
           target_commitish: ${{ github.sha }}
