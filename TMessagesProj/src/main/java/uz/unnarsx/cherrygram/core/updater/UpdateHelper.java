@@ -257,7 +257,7 @@ public class UpdateHelper extends BaseRemoteHelper {
             androidx.core.app.NotificationCompat.Builder builder = new androidx.core.app.NotificationCompat.Builder(context, "rustgram_app_updates")
                     .setSmallIcon(CGResourcesHelper.getProperNotificationIcon())
                     .setContentTitle("RustGram " + update.version)
-                    .setContentText(!TextUtils.isEmpty(update.text) ? update.text : "Доступно обновление RustGram")
+                    .setContentText(!TextUtils.isEmpty(update.text) ? ChangelogRichFormatter.toPlainText(update.text) : "Доступно обновление RustGram")
                     .setContentIntent(pi)
                     .setAutoCancel(true);
             nm.notify(4901, builder.build());

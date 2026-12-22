@@ -1322,12 +1322,21 @@ jobs:
           files: bot-python-payloads/*.rgm
           fail_on_unmatched_files: true
 
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+        with:
+          clean: false
+          sparse-checkout: |
+            .github/release_notes.md
+          sparse-checkout-cone-mode: false
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: RustGram 0.1.1 (Build ${{ github.run_number }})
+          body_path: .github/release_notes.md
           files: release-apks/**/*.apk
           fail_on_unmatched_files: true
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          generate_release_notes: false

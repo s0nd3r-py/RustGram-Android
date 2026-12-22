@@ -245,7 +245,10 @@ object RustFontController {
             org.telegram.ui.ActionBar.Theme.createDialogsResources(ctx)
         }
         org.telegram.messenger.NotificationCenter.getGlobalInstance()
-            .postNotificationName(org.telegram.messenger.NotificationCenter.didSetNewTheme)
+            .postNotificationName(
+                org.telegram.messenger.NotificationCenter.didSetNewTheme,
+                org.telegram.ui.ActionBar.Theme.isCurrentThemeNight()
+            )
     }
 
     private const val FONT_LISTENER_TAG = 0x5247464E

@@ -1616,6 +1616,20 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chat_goDownButtonCounter"],
     );
 
+    // 12. Liquid Glass hairline & outline keys (ThemeColors.java:1249-1253).
+    if is_dark {
+        out.insert("chat_compact_glassOutline", 0x2EFF_FFFFu32 as i32);
+        out.insert("chat_compact_glassHairline", 0x1CFF_FFFFu32 as i32);
+        out.insert("chat_compact_inputGlassOutline", 0x26FF_FFFFu32 as i32);
+    } else {
+        out.insert("chat_compact_glassOutline", 0x1F00_0000u32 as i32);
+        out.insert("chat_compact_glassHairline", 0x1200_0000u32 as i32);
+        out.insert("chat_compact_inputGlassOutline", 0x1F00_0000u32 as i32);
+    }
+
+    // 13. General readability guard & hairline bubble separation for all .tgios-theme files.
+    enforce_readable_contrast(&mut out, is_dark, wallpaper_link.is_none());
+
     let mut result = String::with_capacity(out.len() * 34 + 128);
     for (k, v) in out {
         result.push_str(k);
@@ -1629,6 +1643,156 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         result.push('\n');
     }
     Ok(result)
+}
+
+#[inline]
+fn srgb_channel_to_linear(c: u8) -> f32 {
+    let v = (c as f32) / 255.0;
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(argb: i32) -> f32 {
+    let u = argb as u32;
+    let r = srgb_channel_to_linear(((u >> 16) & 0xFF) as u8);
+    let g = srgb_channel_to_linear(((u >> 8) & 0xFF) as u8);
+    let b = srgb_channel_to_linear((u & 0xFF) as u8);
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn contrast_ratio(c1: i32, c2: i32) -> f32 {
+    let l1 = relative_luminance(c1);
+    let l2 = relative_luminance(c2);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+fn alpha_blend(fg: i32, bg: i32) -> i32 {
+    let f = fg as u32;
+    let b = bg as u32;
+    let a = ((f >> 24) & 0xFF) as f32 / 255.0;
+    let blend = |shift: u32| -> u32 {
+        let fc = ((f >> shift) & 0xFF) as f32;
+        let bc = ((b >> shift) & 0xFF) as f32;
+        (fc * a + bc * (1.0 - a)).round().clamp(0.0, 255.0) as u32
+    };
+    (0xFF00_0000 | (blend(16) << 16) | (blend(8) << 8) | blend(0)) as i32
+}
+
+fn mix_rgb(fg: i32, target: i32, t: f32, out_alpha: u32) -> i32 {
+    let f = fg as u32;
+    let tg = target as u32;
+    let lerp = |shift: u32| -> u32 {
+        let fc = ((f >> shift) & 0xFF) as f32;
+        let tc = ((tg >> shift) & 0xFF) as f32;
+        (fc + (tc - fc) * t).round().clamp(0.0, 255.0) as u32
+    };
+    ((out_alpha << 24) | (lerp(16) << 16) | (lerp(8) << 8) | lerp(0)) as i32
+}
+
+fn ensure_contrast_key(
+    out: &mut BTreeMap<&'static str, i32>,
+    fg_key: &'static str,
+    bg_key: &'static str,
+    min_ratio: f32,
+    min_alpha: u32,
+) {
+    let (Some(&fg), Some(&bg)) = (out.get(fg_key), out.get(bg_key)) else {
+        return;
+    };
+    let effective_bg = if ((bg as u32) >> 24) < 0xE0 {
+        // Composite translucent surfaces onto the theme base before measuring.
+        let fallback_base = out.get("windowBackgroundWhite").copied().unwrap_or(0xFF00_0000u32 as i32);
+        alpha_blend(bg, fallback_base)
+    } else {
+        bg
+    };
+    let cur_alpha = (fg as u32) >> 24;
+    let composed = alpha_blend(fg, effective_bg);
+    if contrast_ratio(composed, effective_bg) >= min_ratio && cur_alpha >= min_alpha {
+        return;
+    }
+    let target = if relative_luminance(effective_bg) < 0.4 {
+        0xFFFF_FFFFu32 as i32
+    } else {
+        0xFF00_0000u32 as i32
+    };
+    let out_alpha = cur_alpha.max(min_alpha);
+    // Walk subtly toward light/dark target while preserving the original hue as much as possible.
+    let mut fixed = mix_rgb(fg, target, 0.0, out_alpha);
+    for step in 1..=20 {
+        let t = (step as f32) / 20.0;
+        let candidate = mix_rgb(fg, target, t, out_alpha);
+        fixed = candidate;
+        if contrast_ratio(alpha_blend(candidate, effective_bg), effective_bg) >= min_ratio {
+            break;
+        }
+    }
+    out.insert(fg_key, fixed);
+}
+
+fn enforce_readable_contrast(
+    out: &mut BTreeMap<&'static str, i32>,
+    is_dark: bool,
+    has_solid_or_gradient_wallpaper: bool,
+) {
+    let text_pairs: &[(&'static str, &'static str, f32, u32)] = &[
+        ("actionBarDefaultTitle", "actionBarDefault", 4.5, 0xFF),
+        ("actionBarDefaultSubtitle", "actionBarDefault", 3.2, 0xC8),
+        ("profile_title", "actionBarDefault", 4.5, 0xFF),
+        ("profile_status", "actionBarDefault", 3.2, 0xC8),
+        ("windowBackgroundWhiteBlackText", "windowBackgroundWhite", 4.5, 0xFF),
+        ("windowBackgroundWhiteGrayText", "windowBackgroundWhite", 3.2, 0xC8),
+        ("windowBackgroundWhiteGrayText2", "windowBackgroundWhite", 3.2, 0xC8),
+        ("chats_name", "windowBackgroundWhite", 4.5, 0xFF),
+        ("chats_message", "windowBackgroundWhite", 3.2, 0xC8),
+        ("chats_nameMessage", "windowBackgroundWhite", 3.2, 0xD0),
+        ("chats_date", "windowBackgroundWhite", 3.2, 0xC0),
+        ("chat_messageTextIn", "chat_inBubble", 4.0, 0xFF),
+        ("chat_messageTextOut", "chat_outBubble", 4.0, 0xFF),
+        ("chat_inTimeText", "chat_inBubble", 3.2, 0xC0),
+        ("chat_inViews", "chat_inBubble", 3.2, 0xC0),
+        ("chat_outTimeText", "chat_outBubble", 3.2, 0xC0),
+        ("chat_outViews", "chat_outBubble", 3.2, 0xC0),
+        ("chat_messageLinkIn", "chat_inBubble", 3.5, 0xFF),
+        ("chat_messageLinkOut", "chat_outBubble", 3.5, 0xFF),
+        ("chat_messagePanelText", "chat_messagePanelBackground", 4.5, 0xFF),
+        ("chat_messagePanelHint", "chat_messagePanelBackground", 3.2, 0xC0),
+        ("chat_messagePanelIcons", "chat_messagePanelBackground", 3.2, 0xC8),
+        ("dialogTextBlack", "dialogBackground", 4.5, 0xFF),
+        ("dialogTextGray2", "dialogBackground", 3.2, 0xC8),
+    ];
+    for &(fg_k, bg_k, min_r, min_a) in text_pairs {
+        ensure_contrast_key(out, fg_k, bg_k, min_r, min_a);
+    }
+
+    if has_solid_or_gradient_wallpaper {
+        if let Some(&wp) = out.get("chat_wallpaper") {
+            let subtle_stroke = if is_dark {
+                0x2EFF_FFFFu32 as i32
+            } else {
+                0x1F00_0000u32 as i32
+            };
+            if let Some(&in_b) = out.get("chat_inBubble") {
+                if contrast_ratio(alpha_blend(in_b, wp), wp) < 1.15 {
+                    out.insert("chat_inBubbleShadow", subtle_stroke);
+                }
+            }
+            if let Some(&out_b) = out.get("chat_outBubble") {
+                if contrast_ratio(alpha_blend(out_b, wp), wp) < 1.15 {
+                    out.insert("chat_outBubbleShadow", subtle_stroke);
+                }
+            }
+            if let Some(&panel_bg) = out.get("chat_messagePanelBackground") {
+                if contrast_ratio(alpha_blend(panel_bg, wp), wp) < 1.15 {
+                    out.insert("chat_messagePanelShadow", subtle_stroke);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -1902,5 +2066,53 @@ chat:
         assert_eq!(map.get("chat_messageTextIn"), Some(&(0xFF60_7080u32 as i32)));
         assert_eq!(map.get("chat_messageTextOut"), Some(&(0xFFFF_FFFFu32 as i32)));
         assert_eq!(map.get("windowBackgroundWhiteBlueText"), Some(&(0xFF70_90A0u32 as i32)));
+        assert_eq!(map.get("chat_compact_glassOutline"), Some(&(0x2EFF_FFFFu32 as i32)));
+        // Blending black bubbles on black wallpaper must gain subtle Liquid Glass shadow separation.
+        assert_eq!(map.get("chat_inBubbleShadow"), Some(&(0x2EFF_FFFFu32 as i32)));
+        assert_eq!(map.get("chat_outBubbleShadow"), Some(&(0x2EFF_FFFFu32 as i32)));
+    }
+
+    #[test]
+    fn rescues_unreadable_low_contrast_dark_ios_theme_text_and_hints() {
+        let input = r#"
+name: Dim Dark
+basedOn: day
+dark: true
+root:
+  navBar:
+    background: 000000
+    secondaryText: 262D33
+chatList:
+  bg: 000000
+  messageText: 262D33
+chat:
+  defaultWallpaper: 000000
+  message:
+    incoming:
+      bubble:
+        withWp:
+          bg: 000000
+      secondaryText: 262D33
+  inputPanel:
+    panelBg: 000000
+    inputPlaceholder: 33262D33
+    panelControl: 262D33
+"#;
+        let out = convert_ios_theme_to_attheme(input).expect("should convert dim dark theme");
+        let map = parse_attheme(&out);
+        let bg = 0xFF00_0000u32 as i32;
+        for key in [
+            "actionBarDefaultSubtitle",
+            "chats_message",
+            "chat_inTimeText",
+            "chat_messagePanelHint",
+            "chat_messagePanelIcons",
+        ] {
+            let fg = *map.get(key).expect(key);
+            assert!(
+                contrast_ratio(alpha_blend(fg, bg), bg) >= 3.1,
+                "{key} contrast too low: {fg:#010x}"
+            );
+        }
     }
 }

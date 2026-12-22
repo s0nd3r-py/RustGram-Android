@@ -339,8 +339,17 @@ object InterfaceStyle {
         put(ColorUtils.blendARGB(outgoing, outgoingText, .78f), Theme.key_chat_outTimeText, Theme.key_chat_compact_outTimeText)
         put(ColorUtils.blendARGB(surface, primary, .16f), Theme.key_chat_inBubbleSelected)
         put(ColorUtils.blendARGB(outgoing, primary, .16f), Theme.key_chat_outBubbleSelected)
+        val glassOutline = if (dark) 0x2EFFFFFF else 0x1F000000
+        val glassHairline = if (dark) 0x1EFFFFFF else 0x14000000
+        val wpBg = colors.get(Theme.key_chat_wallpaper, canvas)
+        val inShadow = if (ColorUtils.calculateContrast(surface, wpBg) < 1.35) glassOutline else 0
+        val outShadow = if (ColorUtils.calculateContrast(outgoing, wpBg) < 1.35) glassOutline else 0
+        put(glassOutline, Theme.key_chat_compact_glassOutline, Theme.key_chat_compact_inputGlassOutline)
+        put(glassHairline, Theme.key_chat_compact_glassHairline)
         put(0, Theme.key_chat_outBubbleGradient1, Theme.key_chat_outBubbleGradient2, Theme.key_chat_outBubbleGradient3,
-            Theme.key_chat_inBubbleShadow, Theme.key_chat_outBubbleShadow, Theme.key_chat_compact_backgroundGradient)
+            Theme.key_chat_compact_backgroundGradient)
+        put(inShadow, Theme.key_chat_inBubbleShadow)
+        put(outShadow, Theme.key_chat_outBubbleShadow)
         if (scheme != null) {
             applyMaterialRoles(colors, scheme, dark, roles?.incoming ?: surface)
         } else if (roles != null) {

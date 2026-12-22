@@ -425,10 +425,14 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
         if (TextUtils.isEmpty(part.text)) {
             changelogTextView.setText(AndroidUtilities.replaceTags(LocaleController.getString(R.string.AppUpdateChangelogEmpty)));
         } else {
-            SpannableStringBuilder builder = new SpannableStringBuilder(part.text);
-            MessageObject.addEntitiesToText(builder, part.entities, false, true, false, false);
-            MessageObject.replaceAnimatedEmoji(builder, part.entities, changelogTextView.getPaint().getFontMetricsInt());
-            changelogTextView.setText(builder);
+            if (part.entities != null && !part.entities.isEmpty()) {
+                SpannableStringBuilder builder = new SpannableStringBuilder(part.text);
+                MessageObject.addEntitiesToText(builder, part.entities, false, true, false, false);
+                MessageObject.replaceAnimatedEmoji(builder, part.entities, changelogTextView.getPaint().getFontMetricsInt());
+                changelogTextView.setText(builder);
+            } else {
+                changelogTextView.setText(ChangelogRichFormatter.format(part.text, getContext(), resourcesProvider));
+            }
         }
         return changelogTextView;
     }

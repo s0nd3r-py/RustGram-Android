@@ -179,15 +179,17 @@ appearance = (java / 'uz/unnarsx/cherrygram/preferences/AppearancePreferencesEnt
 theme = (java / 'org/telegram/ui/ThemeActivity.java').read_text()
 picker = (java / 'me/s0nd3r/rustgram/core/RustThemePickerActivity.java').read_text()
 assert 'new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC)' in appearance
-assert 'new RustThemePickerActivity(true)' in theme
+assert 'new RustThemePresetsRowCell(' in theme
+assert 'rustPresetsRow = rowCount++' in theme
 assert 'currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()' in theme
 assert 'if (listAdapter != null && autoNightRow >= 0)' in picker
 assert 'uiStyleRow = subsection ? -1 : rowCount++' in picker
 assert 'autoNightRow = subsection ? -1 : rowCount++' in picker
 assert 'showCustomFontDialog' not in appearance
 basic = theme[theme.index('} else if (currentType == THEME_TYPE_BASIC) {', theme.index('void updateRows')):]
-ordered = ('appearanceHeaderRow', 'uiStyleRow', 'colorSchemeRow', 'customFontRow', 'textSizeHeaderRow',
-           'textSizeRow', 'backgroundRow', 'changeUserColor', 'newThemeInfoRow')
+ordered = ('textSizeHeaderRow', 'textSizeRow', 'backgroundRow', 'changeUserColor', 'newThemeInfoRow',
+           'themeHeaderRow', 'rustPresetsRow', 'themeListRow2', 'themeInfoRow',
+           'appearanceHeaderRow', 'uiStyleRow', 'customFontRow')
 positions = [basic.index(f'{row} = rowCount++') for row in ordered]
 assert positions == sorted(positions)
 assert 'appearanceHeaderRow = -1' in theme
