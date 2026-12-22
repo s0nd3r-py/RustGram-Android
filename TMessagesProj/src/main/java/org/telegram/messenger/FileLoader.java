@@ -444,7 +444,6 @@ public class FileLoader extends BaseController {
     }
 
     public void onNetworkChanged(final boolean slow) {
-        me.s0nd3r.rustgram.core.RustEventDispatcher.notifyNetworkChanged(currentAccount, ApplicationLoader.isNetworkOnline());
         fileLoaderQueue.postRunnable(() -> {
             for (ConcurrentHashMap.Entry<String, FileUploadOperation> entry : uploadOperationPaths.entrySet()) {
                 entry.getValue().onNetworkChanged(slow);

@@ -290,6 +290,9 @@ pub struct Request {
     pub message_seq_no: i32,
     pub datacenter_id: u32,
     pub connection_token: u32,
+    // QuickAck belongs to one accepted packet on one socket. Keeping it here
+    // also drops missing acknowledgements on normal completion and cleanup.
+    pub pending_quick_ack: Option<(u32, u32, i32)>, // (DC, socket generation, ack id)
     pub request_token: i32,
     pub retry_count: u32,
     pub failed_by_salt: bool,
@@ -344,6 +347,7 @@ impl Request {
             message_seq_no: 0,
             datacenter_id,
             connection_token: 0,
+            pending_quick_ack: None,
             request_token: token,
             retry_count: 0,
             failed_by_salt: false,
@@ -407,6 +411,7 @@ impl Request {
             return;
         }
         self.cancelled = true;
+        self.pending_quick_ack = None;
         if (self.request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0 {
             // A missing rpc_drop_answer response must not retain the listener
             // forever. The existing response path can renew its 25-second grace.
@@ -419,6 +424,7 @@ impl Request {
         self.message_id = 0;
         self.message_seq_no = 0;
         self.connection_token = 0;
+        self.pending_quick_ack = None;
         if reset_time {
             self.start_time = 0;
             self.min_start_time = 0;
@@ -484,6 +490,8 @@ mod cancellation_tests {
 
 #[derive(Clone, Debug)]
 pub struct ProxyCheckInfo {
+    pub dc_id: u32,
+    pub deadline_ms: i64,
     pub connection_num: usize,
     pub request_token: i32,
     pub address: String,

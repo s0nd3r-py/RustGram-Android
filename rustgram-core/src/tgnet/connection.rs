@@ -113,10 +113,12 @@ pub enum ConnectionEvent {
         ack_id: i32,
     },
     BytesSent {
+        generation: u32,
         amount: i32,
         network_type: i32,
     },
     BytesReceived {
+        generation: u32,
         amount: i32,
         network_type: i32,
     },
@@ -257,6 +259,7 @@ pub struct Connection {
     pub failed_connection_count: u16,
     pub will_retry_connect_count: u32,
     pub first_packet_sent: bool,
+    pub handshake_sent_at_ms: Option<i64>,
     pub has_some_data_since_last_connect: bool,
     pub is_trying_next_port: bool,
     pub was_connected: bool,
@@ -299,6 +302,7 @@ impl Connection {
             failed_connection_count: 0,
             will_retry_connect_count: 5,
             first_packet_sent: false,
+            handshake_sent_at_ms: None,
             has_some_data_since_last_connect: false,
             is_trying_next_port: false,
             was_connected: false,
@@ -403,6 +407,7 @@ impl Connection {
     }
 
     pub fn drop_socket(&mut self) {
+        self.handshake_sent_at_ms = None;
         if let Some(tx) = self.cancel_tx.take() {
             let _ = tx.send(true);
         }
@@ -438,7 +443,11 @@ async fn run_connection_task(
     let dc_id = params.dc_id;
     let conn_type = params.connection_type;
     let conn_num = params.connection_num;
+    // DNS (including its system fallback), TCP and proxy setup share one
+    // connection budget. Restarting the full timer at each step stalls retries.
     let connect_timeout = Duration::from_secs(params.timeout_secs.max(4));
+    let connect_deadline = tokio::time::Instant::now() + connect_timeout;
+    let resolver_budget = (connect_timeout / 3).min(Duration::from_secs(10));
 
     let effective_secret: Option<&[u8]> = params
         .proxy
@@ -456,9 +465,16 @@ async fn run_connection_task(
     let protocol = effective_secret.map_or(ProtocolType::Ef, ProtocolType::from_secret);
     let mut tls_setup = effective_secret.and_then(FakeTlsFramer::from_secret);
 
-    let connect_addr = match resolve_endpoint(&params, &event_tx, &mut cancel_rx).await {
-        Ok(addr) => addr,
+    let connect_addr = match tokio::time::timeout_at(
+        connect_deadline,
+        resolve_endpoint(&params, &event_tx, &mut cancel_rx, resolver_budget),
+    ).await {
+        Ok(Ok(addr)) => addr,
         Err(_) => {
+            emit_disconnect(&event_tx, &params, 2, 0, false, &mut cancel_rx).await;
+            return;
+        }
+        Ok(Err(_)) => {
             emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
@@ -466,7 +482,7 @@ async fn run_connection_task(
 
     let is_media = is_media_connection_type(conn_type);
     let mut stream = match tokio::select! {
-        res = tokio::time::timeout(connect_timeout, connect_tuned_tcp(connect_addr, is_media)) => res,
+        res = tokio::time::timeout_at(connect_deadline, connect_tuned_tcp(connect_addr, is_media)) => res,
         _ = cancel_rx.changed() => return,
     } {
         Ok(Ok(s)) => s,
@@ -497,7 +513,7 @@ async fn run_connection_task(
                     proxy,
                     &params.target_ip,
                     params.target_port,
-                    connect_timeout,
+                    connect_deadline.saturating_duration_since(tokio::time::Instant::now()),
                 ) => result,
                 _ = cancel_rx.changed() => return,
             };
@@ -513,17 +529,16 @@ async fn run_connection_task(
     if let Some((ref mut framer, ref domain)) = tls_setup {
         let hello = framer.build_client_hello(domain, params.current_time_sec);
         if tokio::select! {
-            result = tokio::time::timeout(connect_timeout, stream.write_all(&hello)) => !matches!(result, Ok(Ok(()))),
+            result = tokio::time::timeout_at(connect_deadline, stream.write_all(&hello)) => !matches!(result, Ok(Ok(()))),
             _ = cancel_rx.changed() => return,
         } {
             emit_disconnect(&event_tx, &params, 1, -1, false, &mut cancel_rx).await;
             return;
         }
-        let hello_deadline = tokio::time::Instant::now() + connect_timeout;
         let mut tmp = [0u8; 4096];
         loop {
             let n = match tokio::select! {
-                res = tokio::time::timeout_at(hello_deadline, stream.read(&mut tmp)) => res,
+                res = tokio::time::timeout_at(connect_deadline, stream.read(&mut tmp)) => res,
                 _ = cancel_rx.changed() => return,
             } {
                 Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {
@@ -637,8 +652,9 @@ async fn drive_connection<R, W>(
     let mut tls_read_buf = Vec::with_capacity(if tls_framer.is_some() { 16 * 1024 } else { 0 });
     let mut write_pos = 0;
     // Reads can repeatedly cancel the write future in select!. Only forward
-    // write progress should extend the deadline for an unsent media batch.
-    let mut write_deadline = None;
+    // write progress should extend the deadline for an unsent batch, including
+    // handshake packets and control traffic on the generic connection.
+    let mut write_deadline = tokio::time::Instant::now();
 
     loop {
         if *cancel_rx.borrow() {
@@ -689,17 +705,12 @@ async fn drive_connection<R, W>(
                 // Keep partially written bytes until the socket becomes writable.
                 // The select loop can still receive replies and cancellation.
                 write_pos = 0;
-                if matches!(conn_type, ConnectionType::Download | ConnectionType::Upload) {
-                    write_deadline = Some(tokio::time::Instant::now() + write_timeout);
-                }
+                write_deadline = tokio::time::Instant::now() + write_timeout;
             }
             write_res = async {
                 let pending = if tls_framer.is_some() { &tls_write_buf } else { &write_buf };
                 let write = writer.write(&pending[write_pos..]);
-                match write_deadline {
-                    Some(deadline) => tokio::time::timeout_at(deadline, write).await,
-                    None => Ok(write.await),
-                }
+                tokio::time::timeout_at(write_deadline, write).await
             }, if write_pos < write_len => {
                 match write_res {
                     Err(_) => {
@@ -712,11 +723,11 @@ async fn drive_connection<R, W>(
                     }
                     Ok(Ok(n)) => {
                         write_pos += n;
-                        if write_deadline.is_some() {
-                            write_deadline = (write_pos < write_len)
-                                .then(|| tokio::time::Instant::now() + write_timeout);
+                        if write_pos < write_len {
+                            write_deadline = tokio::time::Instant::now() + write_timeout;
                         }
                         event_tx.try_emit(dc_id, conn_type, conn_num, ConnectionEvent::BytesSent {
+                            generation: params.generation,
                             amount: n as i32,
                             network_type: net_type,
                         });
@@ -735,6 +746,7 @@ async fn drive_connection<R, W>(
                             conn_type,
                             conn_num,
                             ConnectionEvent::BytesReceived {
+                                generation: params.generation,
                                 amount: n as i32,
                                 network_type: net_type,
                             },
@@ -825,6 +837,7 @@ async fn resolve_endpoint(
     params: &ConnectParams,
     event_tx: &ConnectionEventSink,
     cancel_rx: &mut watch::Receiver<bool>,
+    resolver_budget: Duration,
 ) -> Result<SocketAddr, TgNetError> {
     if let Some(ref proxy) = params.proxy {
         if proxy.is_active() {
@@ -849,7 +862,7 @@ async fn resolve_endpoint(
                 .await
             {
                 let resolved = tokio::select! {
-                    result = tokio::time::timeout(Duration::from_secs(10), rx) => result,
+                    result = tokio::time::timeout(resolver_budget, rx) => result,
                     _ = cancel_rx.changed() => return Err(TgNetError::Io("connection cancelled".into())),
                 };
                 if let Ok(Ok(Some(resolved))) = resolved {
@@ -865,7 +878,7 @@ async fn resolve_endpoint(
             // Fallback to OS async resolver if delegate did not answer.
             let resolved = tokio::select! {
                 result = tokio::time::timeout(
-                    Duration::from_secs(10),
+                    resolver_budget,
                     tokio::net::lookup_host((proxy.address.as_str(), proxy.port)),
                 ) => result,
                 _ = cancel_rx.changed() => return Err(TgNetError::Io("connection cancelled".into())),
@@ -1068,6 +1081,11 @@ mod regression_tests {
     }
 
     #[tokio::test]
+    async fn generic_times_out_on_blocked_write_despite_incoming_data() {
+        stalled_write_with_incoming_data(ConnectionType::Generic).await;
+    }
+
+    #[tokio::test]
     async fn download_times_out_on_blocked_write_despite_incoming_data() {
         stalled_write_with_incoming_data(ConnectionType::Download).await;
     }
@@ -1217,7 +1235,7 @@ mod regression_tests {
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         for cancel in [false, true] {
             sink.try_emit(2, ConnectionType::Generic, 0,
-                ConnectionEvent::BytesReceived { amount: 1, network_type: 1 });
+                ConnectionEvent::BytesReceived { generation: 7, amount: 1, network_type: 1 });
             let pending = emit_disconnect(&sink, &params, 1, -1, false, &mut cancel_rx);
             tokio::pin!(pending);
             // Lifecycle events must wait beyond the previous 200 ms cutoff.

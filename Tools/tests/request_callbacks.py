@@ -93,7 +93,11 @@ public class CallbackTest {
   static class NativeByteBuffer {
    static int allocations,releases,detaches,borrowedReleases;static Runnable wrapHook;long address;boolean reused,borrowed;
    NativeByteBuffer(int size){address=++allocations;}
-   static NativeByteBuffer wrap(long address){if(wrapHook!=null)wrapHook.run();NativeByteBuffer b=new NativeByteBuffer(0);allocations--;b.address=address;b.borrowed=true;return b;}
+   static class Borrowed extends NativeByteBuffer implements AutoCloseable {
+    Borrowed(long address){super(0);allocations--;this.address=address;borrowed=true;reused=true;}
+    public void close(){address=0;}
+   }
+   static Borrowed borrow(long address){if(wrapHook!=null)wrapHook.run();return new Borrowed(address);}
    void setDataSourceType(int type){} int limit(){return 4;}int readInt32(boolean strict){return 0;}
    long detach(){long result=address;if(result!=0){address=0;detaches++;}return result;}
    void reuse(){if(address!=0){address=0;if(borrowed)borrowedReleases++;else releases++;}}
@@ -136,7 +140,11 @@ public class CallbackTest {
    ConnectionsManager(int account){currentAccount=account;}
    UserConfig getUserConfig(){return new UserConfig();}
    long native_getCurrentPingTime(int account){return 0;}
-   void native_sendRequest(int account,long pointer,int flags,int dc,int type,boolean immediate,int token,int size){check(pointer!=0,"detached pointer missing");submissions++;}
+   boolean rejectSubmission;
+   void native_sendRequest(int account,long pointer,int flags,int dc,int type,boolean immediate,int token,int size){
+    check(pointer!=0,"detached pointer missing");submissions++;
+    if(rejectSubmission)throw new IllegalStateException("native queue rejected request");
+   }
    int notifiedCancels;
    void native_cancelRequest(int account,int token,boolean notify){cancels++;if(notify)notifiedCancels++;}
    void native_cleanUp(int account,boolean reset){cleanups++;}
@@ -404,6 +412,15 @@ public class CallbackTest {
     manager.listenCancel(rejectedToken,rejectedWaiter::incrementAndGet);Utilities.stageQueue.rejectNext=!throwsPost;Utilities.stageQueue.throwNext=throwsPost;response(rejectedToken);
     check(rejected.answer.frees==1 && rejectedWaiter.get()==1 && manager.requestCallbacks.isEmpty(),"post failure leaked response/waiter");
    }
+
+   manager=fresh();manager.rejectSubmission=true;TLObject refused=request();List<String> refusal=new ArrayList<>();
+   int refusedToken=sync(manager,refused,(r,e)->{
+    check(r==null && e!=null && e.code==-1002 && "REQUEST_SUBMISSION_FAILED".equals(e.text),"wrong submission failure");
+    refusal.add("error");
+   });
+   manager.listenCancel(refusedToken,()->refusal.add("waiter"));response(refusedToken);
+   check(refusal.isEmpty(),"submission failure bypassed stage queue");Utilities.stageQueue.all();
+   check(refusal.equals(Arrays.asList("error","waiter")) && refused.frees==1 && refused.decoded==0 && manager.requestCallbacks.isEmpty(),"native rejection lost completion, waiter or request");
 
    manager=fresh();TLObject broken=request();broken.serializeThrows=true;AtomicInteger failedWaiter=new AtomicInteger();int beforeRelease=NativeByteBuffer.releases;
    int brokenToken=send(manager,broken,0,(r,e)->{throw new AssertionError("serialization failure delivered");});manager.listenCancel(brokenToken,failedWaiter::incrementAndGet);Utilities.stageQueue.all();

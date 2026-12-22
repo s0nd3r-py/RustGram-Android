@@ -54,6 +54,10 @@ const MAX_DOWNLOAD_REQUESTS_PREMIUM: usize = 32 * 4;
 const MAX_DOWNLOAD_REQUESTS: usize = 16 * 4;
 const MAX_UPLOAD_REQUESTS: usize = 10 * 4;
 const RPC_SLOT_IDLE_MS: i64 = 60_000;
+const HANDSHAKE_RESPONSE_TIMEOUT_MS: i64 = 30_000;
+const MAX_QUEUED_PROXY_CHECKS: usize = 256;
+const PROXY_QUEUE_TIMEOUT_MS: i64 = 60_000;
+const PROXY_CHECK_TIMEOUT_MS: i64 = 15_000;
 
 /// Delegate interface bridging `ConnectionsManager` events out to Android JNI (or test mocks).
 pub trait ConnectionsManagerDelegate: Send + Sync {
@@ -256,12 +260,17 @@ type TaggedSocketEvent = TaggedConnectionEvent;
 
 const ACTOR_CMD_CAPACITY: usize = 1024;
 const ACTOR_SOCK_CAPACITY: usize = 2048;
+// Only cap work waiting to reach the actor. Lifecycle commands such as
+// cancellation and cleanup must still be admitted when a producer outruns it.
+const MAX_PENDING_SENDS: usize = ACTOR_CMD_CAPACITY * 2;
+const MAX_PENDING_SEND_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Default)]
 struct CommandAdmission {
     overflow: VecDeque<ManagerCmd>,
     draining: bool,
     pending_sends: HashSet<i32>,
+    pending_send_bytes: usize,
 }
 
 /// Public thread-safe handle to a per-account async `ConnectionsManager` actor.
@@ -318,29 +327,29 @@ impl ConnectionsManagerHandle {
     }
 
     #[inline]
-    fn send_cmd(&self, cmd: ManagerCmd) {
+    fn send_cmd(&self, cmd: ManagerCmd) -> bool {
         let mut admission = self.admission.lock().unwrap();
-        self.send_cmd_locked(cmd, &mut admission);
+        self.send_cmd_locked(cmd, &mut admission)
     }
 
-    fn send_cmd_locked(&self, cmd: ManagerCmd, admission: &mut CommandAdmission) {
+    fn send_cmd_locked(&self, cmd: ManagerCmd, admission: &mut CommandAdmission) -> bool {
+        if self.cmd_tx.is_closed() || (admission.overflow.len() >= ACTOR_CMD_CAPACITY
+            && matches!(cmd, ManagerCmd::CheckProxy { .. } | ManagerCmd::SendJavaRequest { .. }))
+        {
+            return false;
+        }
         let cmd = if admission.draining {
             cmd
         } else {
             match self.cmd_tx.try_send(cmd) {
-                Ok(()) => return,
+                Ok(()) => return true,
                 Err(mpsc::error::TrySendError::Full(cmd)) => cmd,
-                Err(mpsc::error::TrySendError::Closed(cmd)) => {
-                    if let ManagerCmd::SendJavaRequest { request_token, .. } = cmd {
-                        admission.pending_sends.remove(&request_token);
-                    }
-                    return;
-                }
+                Err(mpsc::error::TrySendError::Closed(_)) => return false,
             }
         };
         admission.overflow.push_back(cmd);
         if admission.draining {
-            return;
+            return true;
         }
         admission.draining = true;
         let tx = self.cmd_tx.clone();
@@ -362,11 +371,13 @@ impl ConnectionsManagerHandle {
                     let mut state = shared.lock().unwrap();
                     state.overflow.clear();
                     state.pending_sends.clear();
+                    state.pending_send_bytes = 0;
                     state.draining = false;
                     break;
                 }
             }
         });
+        true
     }
 
     pub fn current_time_millis(&self) -> i64 {
@@ -431,8 +442,14 @@ impl ConnectionsManagerHandle {
             request_token = self.last_request_token.fetch_add(1, Ordering::Relaxed);
         }
         let mut admission = self.admission.lock().unwrap();
-        admission.pending_sends.insert(request_token);
-        self.send_cmd_locked(ManagerCmd::SendJavaRequest {
+        let size = object_bytes.len();
+        if admission.pending_sends.len() >= MAX_PENDING_SENDS
+            || admission.pending_send_bytes.saturating_add(size) > MAX_PENDING_SEND_BYTES
+            || admission.pending_sends.contains(&request_token)
+        {
+            return 0;
+        }
+        if !self.send_cmd_locked(ManagerCmd::SendJavaRequest {
             request_generation: self.request_generation.load(Ordering::Acquire),
             object_bytes,
             flags,
@@ -441,7 +458,12 @@ impl ConnectionsManagerHandle {
             immediate,
             request_token,
             download_size,
-        }, &mut admission);
+        }, &mut admission) {
+            return 0;
+        }
+        // The actor takes this same lock before it can consume the reservation.
+        admission.pending_sends.insert(request_token);
+        admission.pending_send_bytes += size;
         request_token
     }
 
@@ -576,7 +598,7 @@ impl ConnectionsManagerHandle {
         callback_id: u64,
     ) -> i64 {
         let ping_id = i64::from(self.last_ping_proxy_id.fetch_add(1, Ordering::Relaxed) + 1);
-        self.send_cmd(ManagerCmd::CheckProxy {
+        if !self.send_cmd(ManagerCmd::CheckProxy {
             address,
             port,
             username,
@@ -584,7 +606,9 @@ impl ConnectionsManagerHandle {
             secret,
             ping_id,
             callback_id,
-        });
+        }) {
+            return 0;
+        }
         ping_id
     }
 
@@ -641,7 +665,8 @@ struct ConnectionsManagerActor {
     cdn_keys: CdnKeyStore,
     datacenters: BTreeMap<u32, Datacenter>,
     last_rpc_progress: HashMap<(u32, ConnectionType, u8), i64>,
-    quick_ack_to_req_ids: HashMap<i32, Vec<i32>>,
+    rpc_recovery_barrier: Option<usize>,
+    socket_generation: u32,
 
     ping_time: i32,
     ping_time_ms: i64,
@@ -657,9 +682,9 @@ struct ConnectionsManagerActor {
     registering_for_push: bool,
     last_push_ping_time: i64,
     next_ping_time_offset: i64,
-    sending_push_ping_time: i64,
-    sending_push_ping: bool,
-    sending_ping: bool,
+    pending_push_ping: Option<i64>,
+    // Latest generic ping ID and time of the first unanswered ping.
+    pending_ping: Option<(i64, i64)>,
     updating_dc_settings: bool,
     updating_dc_settings_again: bool,
     updating_dc_settings_workaround: bool,
@@ -756,7 +781,8 @@ impl ConnectionsManagerActor {
             cdn_keys: CdnKeyStore::default(),
             datacenters: BTreeMap::new(),
             last_rpc_progress: HashMap::new(),
-            quick_ack_to_req_ids: HashMap::new(),
+            rpc_recovery_barrier: None,
+            socket_generation: 0,
             ping_time: 0,
             ping_time_ms: 0,
             test_backend: false,
@@ -771,9 +797,8 @@ impl ConnectionsManagerActor {
             registering_for_push: false,
             last_push_ping_time: 0,
             next_ping_time_offset: 60_000 * 3,
-            sending_push_ping_time: 0,
-            sending_push_ping: false,
-            sending_ping: false,
+            pending_push_ping: None,
+            pending_ping: None,
             updating_dc_settings: false,
             updating_dc_settings_again: false,
             updating_dc_settings_workaround: false,
@@ -975,7 +1000,12 @@ impl ConnectionsManagerActor {
                 request_token,
                 download_size,
             } => {
-                self.admission.lock().unwrap().pending_sends.remove(&request_token);
+                {
+                    let mut admission = self.admission.lock().unwrap();
+                    if admission.pending_sends.remove(&request_token) {
+                        admission.pending_send_bytes = admission.pending_send_bytes.saturating_sub(object_bytes.len());
+                    }
+                }
                 if self.tokens_to_be_cancelled.remove(&request_token) {
                     self.remove_request_from_guid(request_token);
                     if let Some(ref d) = self.delegate {
@@ -1065,6 +1095,8 @@ impl ConnectionsManagerActor {
             ManagerCmd::SetUserId(user_id) => self.set_user_id(user_id),
             ManagerCmd::SetUserPremium(premium) => self.current_user_premium = premium,
             ManagerCmd::SwitchBackend(restart) => {
+                self.abort_proxy_checks();
+                self.pending_host_resolves.clear();
                 self.current_datacenter_id = 1;
                 self.test_backend = !self.test_backend;
                 self.datacenters.clear();
@@ -1101,6 +1133,7 @@ impl ConnectionsManagerActor {
             ManagerCmd::SetPushConnectionEnabled(enabled) => {
                 self.push_connection_enabled = enabled;
                 if !enabled {
+                    self.pending_push_ping = None;
                     if let Some(dc) = self.datacenters.get_mut(&self.current_datacenter_id) {
                         if let Some(c) = dc.connections.push.as_mut() {
                             c.suspend(false);
@@ -1159,6 +1192,8 @@ impl ConnectionsManagerActor {
                 callback_id,
             } => {
                 let info = ProxyCheckInfo {
+                    dc_id: self.current_datacenter_id,
+                    deadline_ms: self.now_monotonic_millis() + PROXY_QUEUE_TIMEOUT_MS,
                     connection_num: 0,
                     request_token: 0,
                     address,
@@ -1170,11 +1205,16 @@ impl ConnectionsManagerActor {
                     instance_num: self.instance_num,
                     callback_id,
                 };
-                self.check_proxy_internal(info);
+                if self.proxy_check_queue.len() >= MAX_QUEUED_PROXY_CHECKS {
+                    self.report_proxy_result(callback_id, -1);
+                } else {
+                    self.proxy_check_queue.push_back(info);
+                    self.service_proxy_checks(self.now_monotonic_millis());
+                }
             }
             ManagerCmd::OnHostNameResolved { host, token, ip } => {
-                if let Some((expected_host, reply)) = self.pending_host_resolves.remove(&token) {
-                    if expected_host == host {
+                if self.pending_host_resolves.get(&token).is_some_and(|(name, _)| name == &host) {
+                    if let Some((_, reply)) = self.pending_host_resolves.remove(&token) {
                         let _ = reply.send(if ip.is_empty() { None } else { Some(ip) });
                     }
                 }
@@ -1188,6 +1228,10 @@ impl ConnectionsManagerActor {
                         let num = ((connection_type >> 16) & 0xff) as u8;
                         if let Some(c) = dc.connections.get_mut(base, num) {
                             c.suspend(true);
+                        }
+                        Self::mark_handshake_disconnected(dc, base);
+                        if base == ConnectionType::Proxy {
+                            self.fail_proxy_slot(dc_id, num);
                         }
                     }
                 }
@@ -1271,6 +1315,7 @@ impl ConnectionsManagerActor {
         self.push_connection_enabled = params.enable_push_connection;
         self.current_network_type = params.network_type;
         self.network_available = params.has_network;
+        self.notify_reconnecting();
         self.current_performance_class = params.performance_class;
         if params.is_paused {
             self.last_pause_time = self.now_monotonic_millis();
@@ -1461,16 +1506,46 @@ impl ConnectionsManagerActor {
     }
 
     fn recover_stalled_rpc_slots(&mut self, now: i64) {
-        // Give queued replies and EOF priority over inferring an idle socket.
-        if !self.network_available || self.sock_tx.capacity() < self.sock_tx.max_capacity() {
+        if !self.network_available {
             return;
         }
+        // Let replies already queued at this tick arrive before inferring an idle
+        // socket. Later traffic on other sockets must not defer recovery forever.
+        let pending = self.sock_tx.max_capacity() - self.sock_tx.capacity();
+        if pending != 0 && *self.rpc_recovery_barrier.get_or_insert(pending) > 0 {
+            return;
+        }
+        self.rpc_recovery_barrier = None;
         let mut stalled = Vec::new();
+        // The initial handshake and idle keepalives have no Java RPC waiter.
+        // A silent peer can leave either socket open without ever replying.
+        for (&id, dc) in &self.datacenters {
+            for hs in &dc.handshakes {
+                let ct = Self::handshake_channel(hs);
+                if dc.connections.get(ct, 0).is_some_and(|c| {
+                    c.state == TcpConnectionState::Connected
+                        && c.handshake_sent_at_ms.is_some_and(|sent| now - sent >= HANDSHAKE_RESPONSE_TIMEOUT_MS)
+                }) {
+                    stalled.push((id, ct, 0));
+                }
+            }
+        }
+        let primary = (self.current_datacenter_id, ConnectionType::Generic, 0);
+        if self.pending_ping.is_some_and(|(_, first)| now - first >= RPC_SLOT_IDLE_MS)
+            && self.last_rpc_progress.get(&primary).is_none_or(|last| now - *last >= RPC_SLOT_IDLE_MS)
+            && self.datacenters.get(&primary.0).is_some_and(|dc| {
+                !dc.is_handshaking(false) && dc.connections.get(primary.1, 0)
+                    .is_some_and(|c| c.state == TcpConnectionState::Connected)
+            })
+        {
+            stalled.push(primary);
+        }
         for req in &self.running_requests {
             let ct = req.base_connection_type();
-            if !matches!(ct, ConnectionType::Generic | ConnectionType::Download | ConnectionType::Upload)
+            let is_bind = req.internal_kind == Some(InternalRequestKind::AuthBindTempAuthKey);
+            if !matches!(ct, ConnectionType::Generic | ConnectionType::GenericMedia | ConnectionType::Download | ConnectionType::Upload)
                 || req.cancelled || req.completed || req.awaiting_integrity_check || req.awaiting_captcha_check
-                || !matches!(req.callback, RequestCallback::Java { .. })
+                || (!is_bind && !matches!(req.callback, RequestCallback::Java { .. }))
             {
                 continue;
             }
@@ -1478,7 +1553,8 @@ impl ConnectionsManagerActor {
             let num = req.connection_num();
             let Some(dc) = self.datacenters.get(&id) else { continue; };
             let Some(c) = dc.connections.get(ct, num) else { continue; };
-            if c.state != TcpConnectionState::Connected || dc.is_handshaking_any() {
+            let media = ct.is_media() && dc.has_media_address(self.ip_strategy);
+            if c.state != TcpConnectionState::Connected || (!is_bind && dc.is_handshaking(media)) {
                 continue;
             }
             let slot = (id, ct, num);
@@ -1501,6 +1577,11 @@ impl ConnectionsManagerActor {
         // Retention ends even while paused or without a usable current-DC key,
         // when the normal request-queue drain is skipped below.
         self.expire_cancelled_requests((now / 1000) as i32);
+        self.service_proxy_checks(now);
+
+        // The socket can be cancelled, time out or use the system resolver
+        // without ever receiving its asynchronous Android DNS callback.
+        self.pending_host_resolves.retain(|_, (_, reply)| !reply.is_closed());
 
         // Check reconnect timers & handshake resends across DCs.
         let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
@@ -1524,23 +1605,11 @@ impl ConnectionsManagerActor {
             }
         }
 
-        if self.push_connection_enabled {
-            if (self.sending_push_ping && (now - self.last_push_ping_time).abs() >= 30_000)
-                || (now - self.last_push_ping_time).abs() >= self.next_ping_time_offset + 10_000
-            {
-                self.last_push_ping_time = 0;
-                self.sending_push_ping = false;
-                if let Some(dc) = self.datacenters.get_mut(&self.current_datacenter_id) {
-                    if let Some(c) = dc.connections.push.as_mut() {
-                        c.suspend(false);
-                    }
-                }
+        if self.network_available && self.push_connection_enabled {
+            if self.pending_push_ping.is_some() && now - self.last_push_ping_time >= 30_000 {
+                self.on_connection_disconnected(self.current_datacenter_id, ConnectionType::Push, 0, 2, 0, false);
             }
-            if (now - self.last_push_ping_time).abs() >= self.next_ping_time_offset {
-                self.last_push_ping_time = now;
-                let mut offset = [0u8; 1];
-                rand::thread_rng().fill_bytes(&mut offset);
-                self.next_ping_time_offset = 60_000 * 3 + i64::from(offset[0] % 40) - 20;
+            if self.pending_push_ping.is_none() && now - self.last_push_ping_time >= self.next_ping_time_offset {
                 self.send_ping(self.current_datacenter_id, true);
             }
         }
@@ -1561,13 +1630,7 @@ impl ConnectionsManagerActor {
                 });
             if !dont_sleep {
                 if !self.network_paused {
-                    for dc in self.datacenters.values_mut() {
-                        dc.connections.generic.iter_mut().for_each(|c| c.suspend(false));
-                        dc.connections.generic_media.iter_mut().for_each(|c| c.suspend(false));
-                        dc.connections.temp.iter_mut().for_each(|c| c.suspend(false));
-                        dc.connections.upload.iter_mut().flatten().for_each(|c| c.suspend(false));
-                        dc.connections.download.iter_mut().flatten().for_each(|c| c.suspend(false));
-                    }
+                    self.suspend_transports(false);
                 }
                 self.network_paused = true;
                 return;
@@ -1578,11 +1641,15 @@ impl ConnectionsManagerActor {
 
         if self.network_paused {
             self.network_paused = false;
-            self.connect_handshaking_datacenters();
+            self.restore_transports();
         }
 
         if let Some(ref d) = self.delegate {
             d.on_update(self.instance_num);
+        }
+
+        if !self.network_available {
+            return;
         }
 
         let cur_dc_id = self.current_datacenter_id;
@@ -1590,13 +1657,13 @@ impl ConnectionsManagerActor {
             .datacenters
             .get(&cur_dc_id)
             .map_or(false, |dc| dc.has_auth_key(ConnectionType::Generic, 1, self.ip_strategy));
-        let is_hs_any = self
+        let handshaking = self
             .datacenters
             .get(&cur_dc_id)
-            .map_or(false, |dc| dc.is_handshaking_any());
+            .is_some_and(|dc| dc.is_handshaking(false));
 
+        self.recover_stalled_rpc_slots(now);
         if has_key {
-            self.recover_stalled_rpc_slots(now);
             // Rotate an unanswered config RPC only from the timer. Applying a
             // config response can itself drain the queue before its RPC is removed.
             let now_sec = (now / 1000) as i32;
@@ -1616,14 +1683,13 @@ impl ConnectionsManagerActor {
             }
             let ping_interval = if self.test_backend { 2000 } else { 19000 };
             if (now - self.last_ping_time).abs() >= ping_interval {
-                self.last_ping_time = now;
                 self.send_ping(cur_dc_id, false);
             }
             if ((now / 1000) as i32 - self.last_dc_update_time).abs() >= DC_UPDATE_TIME {
                 self.update_dc_settings(0, false, false);
             }
             self.process_request_queue(0, 0, None);
-        } else if !is_hs_any && self.datacenters.contains_key(&cur_dc_id) {
+        } else if !handshaking && self.datacenters.contains_key(&cur_dc_id) {
             self.begin_handshake(cur_dc_id, HandshakeType::All, true);
         }
     }
@@ -1649,22 +1715,59 @@ impl ConnectionsManagerActor {
         })
     }
 
+    fn handshake_channel(hs: &HandshakeStateMachine) -> ConnectionType {
+        if hs.handshake_type == HandshakeType::MediaTemp {
+            ConnectionType::GenericMedia
+        } else {
+            ConnectionType::Generic
+        }
+    }
+
+    fn mark_handshake_disconnected(dc: &mut Datacenter, channel: ConnectionType) {
+        for hs in &mut dc.handshakes {
+            // The bind is already owned by the RPC queue. Beginning it again here
+            // would detach the queued request from its pending key and message ID.
+            if Self::handshake_channel(hs) == channel
+                && !matches!(hs.stage, HandshakeStage::Idle | HandshakeStage::BindingTempKey)
+            {
+                hs.need_resend_on_connect = true;
+            }
+        }
+    }
+
     fn connect_handshaking_datacenters(&mut self) {
-        let targets: Vec<(u32, ConnectionType)> = self
-            .datacenters
-            .iter()
-            .filter_map(|(&dc_id, dc)| {
-                if dc.is_handshaking(false) {
-                    Some((dc_id, ConnectionType::Generic))
-                } else if dc.is_handshaking(true) {
-                    Some((dc_id, ConnectionType::GenericMedia))
-                } else {
-                    None
-                }
-            })
-            .collect();
+        let targets: Vec<_> = self.datacenters.iter().flat_map(|(&dc_id, dc)| {
+            dc.handshakes.iter().map(move |hs| (dc_id, Self::handshake_channel(hs)))
+        }).collect();
         for (dc_id, ct) in targets {
             self.connect_slot(dc_id, ct, 0);
+        }
+    }
+
+    fn select_endpoint(
+        dc: &mut Datacenter,
+        conn_type: ConnectionType,
+        ipv6: i32,
+        is_static: i32,
+    ) -> (i32, Option<TcpAddress>) {
+        if conn_type == ConnectionType::Temp {
+            return (tcp_address_flag::TEMP, dc.get_current_address(tcp_address_flag::TEMP));
+        }
+        // Keep host, port and the next retry cursor on the same address list.
+        // Fall back to IPv4 only if there is no suitable IPv6 endpoint.
+        let mut flags = is_static | ipv6;
+        loop {
+            if conn_type.is_media() {
+                let download = flags | tcp_address_flag::DOWNLOAD;
+                if let Some(addr) = dc.get_current_address(download) {
+                    return (download, Some(addr));
+                }
+            }
+            let addr = dc.get_current_address(flags);
+            if addr.is_some() || flags == is_static {
+                return (flags, addr);
+            }
+            flags = is_static;
         }
     }
 
@@ -1681,9 +1784,8 @@ impl ConnectionsManagerActor {
             return;
         };
 
-        let Some(conn_ro) = dc.connections.get(conn_type, conn_num) else {
-            dc.connections.get_or_create(dc_id, conn_type, conn_num);
-            return self.connect_slot(dc_id, conn_type, conn_num);
+        let Some(conn_ro) = dc.connections.get_or_create(dc_id, conn_type, conn_num) else {
+            return;
         };
         if conn_ro.wait_for_reconnect_timer {
             return;
@@ -1730,47 +1832,15 @@ impl ConnectionsManagerActor {
         } else {
             0
         };
-
-        let mut is_media_conn = false;
-        let mut cur_flags;
-        let mut tcp_addr = if matches!(conn_type, ConnectionType::GenericMedia | ConnectionType::Download) {
-            cur_flags = tcp_address_flag::DOWNLOAD | is_static;
-            let mut a = dc.get_current_address(cur_flags | ipv6);
-            if a.is_none() {
-                cur_flags = is_static;
-                a = dc.get_current_address(cur_flags | ipv6);
-            } else {
-                is_media_conn = true;
-            }
-            if a.is_none() && ipv6 != 0 {
-                cur_flags = tcp_address_flag::DOWNLOAD | is_static;
-                a = dc.get_current_address(cur_flags);
-                if a.is_none() {
-                    cur_flags = is_static;
-                    a = dc.get_current_address(cur_flags);
-                } else {
-                    is_media_conn = true;
-                }
-            }
-            a
-        } else if conn_type == ConnectionType::Temp {
-            cur_flags = tcp_address_flag::TEMP;
-            dc.get_current_address(cur_flags)
-        } else {
-            cur_flags = is_static;
-            let mut a = dc.get_current_address(cur_flags | ipv6);
-            if a.is_none() && ipv6 != 0 {
-                a = dc.get_current_address(cur_flags);
-            }
-            a
-        };
+        let (cur_flags, tcp_addr) = Self::select_endpoint(dc, conn_type, ipv6, is_static);
+        let is_media_conn = (cur_flags & tcp_address_flag::DOWNLOAD) != 0;
 
         let target_port = if is_static != 0 {
             tcp_addr.as_ref().map_or(443, |a| a.port) as u16
         } else {
             dc.get_current_port(cur_flags) as u16
         };
-        let (target_ip, dc_secret) = match tcp_addr.take() {
+        let (target_ip, dc_secret) = match tcp_addr {
             Some(a) => (a.address, a.secret.into_bytes()),
             None => (String::new(), Vec::new()),
         };
@@ -1782,7 +1852,10 @@ impl ConnectionsManagerActor {
         conn.host_address = target_ip.clone();
         conn.host_port = target_port;
         conn.secret = dc_secret.clone();
-        conn.generation = conn.generation.wrapping_add(1);
+        // A backend switch can recreate the whole datacenter while the old
+        // socket still has events queued. Do not reuse its generation.
+        self.socket_generation = self.socket_generation.wrapping_add(1).max(1);
+        conn.generation = self.socket_generation;
         conn.first_packet_sent = false;
         conn.was_connected = false;
         conn.has_some_data_since_last_connect = false;
@@ -1818,6 +1891,36 @@ impl ConnectionsManagerActor {
         conn.spawn_socket(params, ConnectionEventSink::Tagged(self.sock_tx.clone()));
     }
 
+    fn send_handshake_packet(&mut self, dc_id: u32, channel: ConnectionType, packet: PooledBuffer) {
+        let now = self.now_monotonic_millis();
+        let Some(dc) = self.datacenters.get_mut(&dc_id) else {
+            return;
+        };
+        if let Some(conn) = dc.connections.get_mut(channel, 0) {
+            if conn.send_packet(packet, false, false) {
+                conn.handshake_sent_at_ms = Some(now);
+                return;
+            }
+            // A rejected handshake packet has no RPC timeout to trigger a retry.
+            if self.network_available && !conn.wait_for_reconnect_timer {
+                conn.suspend(false);
+                conn.wait_for_reconnect_timer = true;
+                conn.reconnect_at_ms = Some(now + 1000);
+            }
+        }
+        Self::mark_handshake_disconnected(dc, channel);
+    }
+
+    fn restart_channel_handshake(&mut self, dc_id: u32, channel: ConnectionType) {
+        let msg_id = self.generate_message_id();
+        let packet = self.datacenters.get_mut(&dc_id)
+            .and_then(|dc| dc.handshakes.iter_mut().find(|hs| Self::handshake_channel(hs) == channel))
+            .and_then(|hs| hs.begin(msg_id).ok());
+        if let Some(packet) = packet {
+            self.send_handshake_packet(dc_id, channel, packet);
+        }
+    }
+
     fn begin_handshake(&mut self, dc_id: u32, htype: HandshakeType, reconnect: bool) {
         let test_backend = self.test_backend;
         let msg_id = self.generate_message_id();
@@ -1831,12 +1934,7 @@ impl ConnectionsManagerActor {
         if htype == HandshakeType::Current {
             for hs in &mut dc.handshakes {
                 if let Ok(pkt) = hs.begin(msg_id) {
-                    let ct = if hs.handshake_type == HandshakeType::MediaTemp {
-                        ConnectionType::GenericMedia
-                    } else {
-                        ConnectionType::Generic
-                    };
-                    packets_to_send.push((ct, pkt));
+                    packets_to_send.push((Self::handshake_channel(hs), pkt));
                 }
             }
         } else if dc.auth_key_perm.is_none() {
@@ -1887,15 +1985,14 @@ impl ConnectionsManagerActor {
                     self.connect_slot(dc_id, ct, 0);
                 }
             }
-            if let Some(dc) = self.datacenters.get_mut(&dc_id) {
-                if let Some(c) = dc.connections.get_mut(ct, 0) {
-                    c.send_packet(pkt, false, false);
-                }
-            }
+            self.send_handshake_packet(dc_id, ct, pkt);
         }
     }
 
     fn handle_socket_event(&mut self, tagged: TaggedSocketEvent) {
+        if let Some(remaining) = self.rpc_recovery_barrier.as_mut() {
+            *remaining = remaining.saturating_sub(1);
+        }
         let TaggedSocketEvent {
             dc_id,
             conn_type,
@@ -1915,8 +2012,9 @@ impl ConnectionsManagerActor {
         // Byte counters also cover partial frames. A periodic generic ping
         // going out proves nothing about progress from the peer.
         let progress = match &event {
-            ConnectionEvent::BytesReceived { .. } => true,
-            ConnectionEvent::BytesSent { .. } => matches!(conn_type, ConnectionType::Upload | ConnectionType::Download),
+            ConnectionEvent::BytesReceived { generation, .. } => *generation == cur_gen,
+            ConnectionEvent::BytesSent { generation, .. } => *generation == cur_gen
+                && matches!(conn_type, ConnectionType::Upload | ConnectionType::Download),
             ConnectionEvent::Packet { generation, .. } | ConnectionEvent::QuickAck { generation, .. } => *generation == cur_gen,
             _ => false,
         };
@@ -1925,18 +2023,12 @@ impl ConnectionsManagerActor {
         }
 
         match event {
-            ConnectionEvent::BytesSent {
-                amount,
-                network_type,
-            } => {
+            ConnectionEvent::BytesSent { amount, network_type, .. } => {
                 if let Some(ref d) = self.delegate {
                     d.on_bytes_sent(amount, network_type, self.instance_num);
                 }
             }
-            ConnectionEvent::BytesReceived {
-                amount,
-                network_type,
-            } => {
+            ConnectionEvent::BytesReceived { amount, network_type, .. } => {
                 if let Some(ref d) = self.delegate {
                     d.on_bytes_received(amount, network_type, self.instance_num);
                 }
@@ -1946,15 +2038,14 @@ impl ConnectionsManagerActor {
                 host,
                 reply,
             } => {
-                if generation != cur_gen {
+                if generation != cur_gen || reply.is_closed() {
                     return;
                 }
+                let Some(d) = &self.delegate else { return; };
                 let token = self.next_host_resolve_token;
                 self.next_host_resolve_token += 1;
                 self.pending_host_resolves.insert(token, (host.clone(), reply));
-                if let Some(ref d) = self.delegate {
-                    d.get_host_by_name(&host, self.instance_num, token);
-                }
+                d.get_host_by_name(&host, self.instance_num, token);
             }
             ConnectionEvent::Connected { generation, token } => {
                 if generation != cur_gen {
@@ -1966,7 +2057,7 @@ impl ConnectionsManagerActor {
                 if generation != cur_gen {
                     return;
                 }
-                self.on_connection_quick_ack_received(ack_id);
+                self.on_connection_quick_ack_received(dc_id, conn_type, conn_num, ack_id);
             }
             ConnectionEvent::Packet { generation, buffer } => {
                 if generation != cur_gen {
@@ -2008,35 +2099,25 @@ impl ConnectionsManagerActor {
         token: u32,
     ) {
         let mut notify_hs = false;
-        let mut is_media = false;
+        let now = self.now_monotonic_millis();
         self.last_rpc_progress.remove(&(dc_id, conn_type, conn_num));
         if let Some(dc) = self.datacenters.get_mut(&dc_id) {
             if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
                 conn.state = TcpConnectionState::Connected;
                 conn.connection_token = token;
                 conn.was_connected = true;
-                is_media = conn.is_media_connection;
-            }
-            if matches!(conn_type, ConnectionType::Generic | ConnectionType::GenericMedia)
-                && dc.is_handshaking_any()
-            {
-                for hs in &mut dc.handshakes {
-                    if (is_media && hs.handshake_type == HandshakeType::MediaTemp)
-                        || (!is_media && hs.handshake_type != HandshakeType::MediaTemp)
-                    {
-                        if hs.stage != HandshakeStage::Idle && hs.need_resend_on_connect {
-                            notify_hs = true;
-                        }
-                    }
+                if conn.handshake_sent_at_ms.is_some() {
+                    conn.handshake_sent_at_ms = Some(now);
                 }
             }
+            // GenericMedia may use a generic endpoint as a fallback. Match the
+            // logical channel so a reconnect never resets its sibling handshake.
+            notify_hs = dc.handshakes.iter().any(|hs| {
+                hs.need_resend_on_connect && Self::handshake_channel(hs) == conn_type
+            });
         }
         if notify_hs {
-            self.begin_handshake(
-                dc_id,
-                if is_media { HandshakeType::MediaTemp } else { HandshakeType::Current },
-                false,
-            );
+            self.restart_channel_handshake(dc_id, conn_type);
             return;
         }
         let has_key = self
@@ -2045,25 +2126,16 @@ impl ConnectionsManagerActor {
             .map_or(false, |dc| dc.has_auth_key(conn_type, 1, self.ip_strategy));
         if has_key {
             if conn_type == ConnectionType::Push {
-                self.sending_push_ping = false;
-                self.last_push_ping_time = self.now_monotonic_millis();
+                self.pending_push_ping = None;
                 self.send_ping(dc_id, true);
             } else {
                 if conn_type == ConnectionType::Generic && dc_id == self.current_datacenter_id {
-                    self.sending_ping = false;
+                    self.pending_ping = None;
                 }
                 if self.network_paused && self.last_pause_time != 0 {
                     self.last_pause_time = self.now_monotonic_millis();
                 }
-                self.process_request_queue(
-                    conn_type as u32,
-                    dc_id,
-                    if matches!(conn_type, ConnectionType::Download | ConnectionType::Upload) {
-                        Some(conn_num)
-                    } else {
-                        None
-                    },
-                );
+                self.process_request_queue(conn_type as u32, dc_id, Some(conn_num));
             }
         }
     }
@@ -2081,7 +2153,6 @@ impl ConnectionsManagerActor {
             self.last_protocol_useful_data = false;
         }
         let now = self.now_monotonic_millis();
-        let mut conn_token = 0u32;
         let mut should_reconnect_immediate = false;
         self.last_rpc_progress.remove(&(dc_id, conn_type, conn_num));
 
@@ -2097,7 +2168,6 @@ impl ConnectionsManagerActor {
                 || dc.connections.get(conn_type, conn_num).map_or(false, |c| c.force_next_port);
 
             if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
-                conn_token = conn.connection_token;
                 conn.drop_socket();
                 conn.generation = conn.generation.wrapping_add(1);
                 conn.first_packet_sent = false;
@@ -2177,17 +2247,7 @@ impl ConnectionsManagerActor {
 
             let media_conn = conn_type == ConnectionType::GenericMedia;
             let dc_hs = dc.is_handshaking(media_conn);
-            if matches!(conn_type, ConnectionType::Generic | ConnectionType::GenericMedia) && dc.is_handshaking_any() {
-                for hs in &mut dc.handshakes {
-                    if (media_conn && hs.handshake_type == HandshakeType::MediaTemp)
-                        || (!media_conn && hs.handshake_type != HandshakeType::MediaTemp)
-                    {
-                        if hs.stage != HandshakeStage::Idle {
-                            hs.need_resend_on_connect = true;
-                        }
-                    }
-                }
-            }
+            Self::mark_handshake_disconnected(dc, conn_type);
 
             if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
                 if error == 0x68 || error == 0x71 {
@@ -2217,42 +2277,15 @@ impl ConnectionsManagerActor {
         }
 
         if conn_type == ConnectionType::Generic && dc_id == self.current_datacenter_id {
-            self.sending_ping = false;
-            let new_state = if !self.network_available {
-                ConnectionState::WaitingForNetwork
-            } else if self.proxy_address.is_empty() {
-                ConnectionState::Connecting
-            } else {
-                ConnectionState::ConnectingViaProxy
-            };
-            if self.connection_state != new_state {
-                self.connection_state = new_state;
-                if let Some(ref d) = self.delegate {
-                    d.on_connection_state_changed(new_state, self.instance_num);
-                }
-            }
+            self.pending_ping = None;
+            self.last_ping_time = now - 19_000;
+            self.notify_reconnecting();
         } else if conn_type == ConnectionType::Push {
-            self.sending_push_ping = false;
+            self.pending_push_ping = None;
             self.last_push_ping_time = now - self.next_ping_time_offset + 4000;
         } else if conn_type == ConnectionType::Proxy {
-            if let Some(pos) = self
-                .proxy_active_checks
-                .iter()
-                .position(|p| p.connection_num == usize::from(conn_num))
-            {
-                let info = self.proxy_active_checks.remove(pos);
-                self.running_requests.retain(|r| {
-                    !(r.connection_token == conn_token
-                        && r.request_token == info.request_token
-                        && r.base_connection_type() == ConnectionType::Proxy)
-                });
-                if let Some(ref d) = self.delegate {
-                    d.on_proxy_check_result(info.callback_id, -1);
-                }
-                if let Some(next_info) = self.proxy_check_queue.pop_front() {
-                    self.check_proxy_internal(next_info);
-                }
-            }
+            self.fail_proxy_slot(dc_id, conn_num);
+            return;
         }
 
         if should_reconnect_immediate {
@@ -2260,16 +2293,26 @@ impl ConnectionsManagerActor {
         }
     }
 
-    fn on_connection_quick_ack_received(&mut self, ack: i32) {
-        let Some(tokens) = self.quick_ack_to_req_ids.remove(&ack) else {
+    fn on_connection_quick_ack_received(&mut self, dc_id: u32, ct: ConnectionType, num: u8, ack: i32) {
+        // Only generic batches request a QuickAck. An identical id from a
+        // different DC or a new socket cannot confirm an earlier write.
+        if ct != ConnectionType::Generic || num != 0 {
+            return;
+        }
+        let Some(conn) = self.datacenters.get(&dc_id).and_then(|dc| dc.connections.get(ct, num)) else {
             return;
         };
-        for req in &self.running_requests {
-            if tokens.contains(&req.request_token) {
-                if let RequestCallback::Java { on_quick_ack: true, .. } = req.callback {
-                    if let Some(ref d) = self.delegate {
-                        d.on_request_quick_ack(self.instance_num, req.request_token);
-                    }
+        let expected = Some((dc_id, conn.generation, ack));
+        for req in &mut self.running_requests {
+            if req.pending_quick_ack != expected {
+                continue;
+            }
+            req.pending_quick_ack = None;
+            // A later resend must not notify Java twice for the same RPC.
+            req.request_flags &= !request_flag::NEED_QUICK_ACK;
+            if !req.cancelled && matches!(req.callback, RequestCallback::Java { on_quick_ack: true, .. }) {
+                if let Some(ref d) = self.delegate {
+                    d.on_request_quick_ack(self.instance_num, req.request_token);
                 }
             }
         }
@@ -2321,7 +2364,7 @@ impl ConnectionsManagerActor {
                 return;
             } else if code == -1 {
                 if let Ok(ack_id) = buffer.read_int32() {
-                    self.on_connection_quick_ack_received(ack_id & !(1 << 31));
+                    self.on_connection_quick_ack_received(dc_id, conn_type, conn_num, ack_id & !(1 << 31));
                 }
                 return;
             }
@@ -2609,6 +2652,9 @@ impl ConnectionsManagerActor {
             let Ok(act) = res else { return; };
             if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
                 conn.set_has_useful_data(now_mono);
+                if !matches!(&act, HandshakeStepAction::None) {
+                    conn.handshake_sent_at_ms = None;
+                }
             }
             act
         };
@@ -2618,11 +2664,8 @@ impl ConnectionsManagerActor {
             HandshakeStepAction::None => {}
             HandshakeStepAction::Restart => {
                 log::warn!("tgnet dc={dc_id} ct={conn_type:?} handshake restart (media={is_media})");
-                self.begin_handshake(
-                    dc_id,
-                    if is_media { HandshakeType::MediaTemp } else { HandshakeType::Current },
-                    false,
-                );
+                let channel = if is_media { ConnectionType::GenericMedia } else { ConnectionType::Generic };
+                self.restart_channel_handshake(dc_id, channel);
             }
             HandshakeStepAction::NeedCdnConfig => self.load_cdn_config(dc_id),
             HandshakeStepAction::SendUnencrypted { ack_msg_id, packet } => {
@@ -2639,11 +2682,8 @@ impl ConnectionsManagerActor {
                         }
                     }
                 }
-                if let Some(dc) = self.datacenters.get_mut(&dc_id) {
-                    if let Some(conn) = dc.connections.get_mut(conn_type, conn_num) {
-                        conn.send_packet(packet, false, false);
-                    }
-                }
+                let channel = if is_media { ConnectionType::GenericMedia } else { ConnectionType::Generic };
+                self.send_handshake_packet(dc_id, channel, packet);
             }
             HandshakeStepAction::Completed { ack_msg_id, completed } => {
                 let ack_msg_id_gen = self.generate_message_id();
@@ -2730,9 +2770,7 @@ impl ConnectionsManagerActor {
         }
         self.process_request_queue(ConnectionType::ALL_CONNECTION_TYPES, dc_id, None);
         if hs_type == HandshakeType::Temp {
-            if let Some(info) = self.proxy_check_queue.pop_front() {
-                self.check_proxy_internal(info);
-            }
+            self.service_proxy_checks(self.now_monotonic_millis());
         }
     }
 
@@ -2874,27 +2912,26 @@ impl ConnectionsManagerActor {
             }
             ParsedMtprotoObject::Pong(pong) => {
                 if conn_type == ConnectionType::Push {
+                    if dc_id != self.current_datacenter_id || self.pending_push_ping != Some(pong.ping_id) {
+                        return;
+                    }
                     if !self.registered_for_internal_push {
                         self.register_for_internal_push_updates();
                     }
-                    let diff = (self.now_monotonic_millis() - self.sending_push_ping_time) as i32;
+                    let diff = (self.now_monotonic_millis() - self.last_push_ping_time) as i32;
                     self.current_ping_time_live = (diff + self.current_ping_time_live) / 2;
-                    self.sending_push_ping = false;
-                } else if pong.ping_id >= 2_000_000 {
-                    if let Some(pos) = self.proxy_active_checks.iter().position(|p| p.ping_id == pong.ping_id) {
-                        let info = self.proxy_active_checks.remove(pos);
-                        if let Some(rpos) = self.running_requests.iter().position(|r| r.request_token == info.request_token) {
-                            let req = self.running_requests.remove(rpos);
-                            let ping = (self.now_monotonic_millis() - req.start_time_millis).abs();
-                            if let Some(ref d) = self.delegate {
-                                d.on_proxy_check_result(info.callback_id, ping);
-                            }
-                        }
-                        if let Some(next_info) = self.proxy_check_queue.pop_front() {
-                            self.check_proxy_internal(next_info);
-                        }
+                    self.pending_push_ping = None;
+                } else if conn_type == ConnectionType::Proxy {
+                    if let Some(pos) = self.proxy_active_checks.iter().position(|p| {
+                        p.dc_id == dc_id && p.connection_num == usize::from(conn_num) && p.ping_id == pong.ping_id
+                    }) {
+                        let now = self.now_monotonic_millis();
+                        self.finish_proxy_check(pos, Some(now));
+                        self.service_proxy_checks(now);
                     }
-                } else if pong.ping_id == self.last_ping_id {
+                } else if conn_type == ConnectionType::Generic && dc_id == self.current_datacenter_id
+                    && self.pending_ping.is_some_and(|(id, _)| id == pong.ping_id)
+                {
                     let now_mono = self.now_monotonic_millis();
                     let diff = (now_mono / 1000) as i32 - self.ping_time;
                     self.current_ping_time_live =
@@ -2907,7 +2944,7 @@ impl ConnectionsManagerActor {
                             self.set_time_difference_checked(cand);
                         }
                     }
-                    self.sending_ping = false;
+                    self.pending_ping = None;
                 }
             }
             ParsedMtprotoObject::FutureSalts(salts) => {
@@ -3561,9 +3598,7 @@ impl ConnectionsManagerActor {
             self.remove_request_from_guid(token_done);
         } else {
             let req_mut = &mut self.running_requests[pos];
-            req_mut.message_id = 0;
-            req_mut.message_seq_no = 0;
-            req_mut.connection_token = 0;
+            req_mut.clear(false);
         }
 
         if need_logout {
@@ -3947,7 +3982,7 @@ impl ConnectionsManagerActor {
         &mut self,
         connection_types: u32,
         target_dc: u32,
-        connected_download_num: Option<u8>,
+        connected_num: Option<u8>,
     ) {
         let now_millis = self.now_monotonic_millis();
         let current_time = (now_millis / 1000) as i32;
@@ -4131,7 +4166,7 @@ impl ConnectionsManagerActor {
 
             let force_this = (connection_types & (base_ct as u32)) != 0
                 && dc_id == target_dc
-                && connected_download_num.map_or(true, |n| n == cnum);
+                && connected_num.map_or(true, |n| n == cnum);
             let (timed_out, retry_allowed) = {
                 let req = &self.running_requests[idx];
                 let max_timeout = if base_ct == ConnectionType::Generic { 8 } else { 30 };
@@ -4229,6 +4264,7 @@ impl ConnectionsManagerActor {
                 req.start_time = current_time;
                 req.start_time_millis = now_millis;
                 req.connection_token = conn_tok;
+                req.pending_quick_ack = None;
                 let after_id = self.invoke_after_by_token.get(&req.request_token)
                     .filter(|(mid, _)| *mid == req.message_id)
                     .map(|&(_, after)| after);
@@ -4414,11 +4450,9 @@ impl ConnectionsManagerActor {
                 .and_then(|d| d.connections.get(base_ct, cnum))
                 .map_or(0, |c| c.connection_token);
 
-            if ((req.connection_type_raw & ConnectionType::Generic as u32) != 0
-                || base_ct == ConnectionType::Upload
-                || base_ct == ConnectionType::Download)
-                && conn_tok == 0
-            {
+            // Connecting sockets already have a writer, but no token. Sending
+            // there would dispatch the same RPC again on the Connected event.
+            if conn_tok == 0 {
                 self.requests_queue.push(req);
                 continue;
             }
@@ -4495,6 +4529,7 @@ impl ConnectionsManagerActor {
             req.start_time = current_time;
             req.start_time_millis = now_millis;
             req.connection_token = conn_tok;
+            req.pending_quick_ack = None;
 
             let invoke_after = (req.request_flags & request_flag::INVOKE_AFTER) != 0
                 && (req.request_flags & request_flag::RESEND_AFTER) == 0;
@@ -4600,8 +4635,7 @@ impl ConnectionsManagerActor {
         }
 
         for (did, msgs) in generic_batches {
-            let need_qack = msgs.iter().any(|m| m.4);
-            self.send_batch_to_connection(did, ConnectionType::Generic, 0, msgs, need_qack, true);
+            self.send_batch_to_connection(did, ConnectionType::Generic, 0, msgs, true, true);
         }
         for (did, msgs) in temp_batches {
             self.send_batch_to_connection(did, ConnectionType::Temp, 0, msgs, false, true);
@@ -4722,6 +4756,7 @@ impl ConnectionsManagerActor {
         // Chunk messages (~3 KB per MTProto frame/container).
         let mut chunk = Vec::new();
         let mut chunk_size = 0usize;
+        let mut req_ids = Vec::new();
         let total = messages.len();
         let mut message_iter = messages.into_iter().enumerate();
         let mut unsent_request_ids = Vec::new();
@@ -4729,7 +4764,9 @@ impl ConnectionsManagerActor {
             chunk_size += item.6.limit();
             chunk.push(item);
             if chunk_size >= 3 * 1024 || idx == total - 1 {
-                let req_ids: Vec<i32> = chunk.iter().filter(|m| m.2 != 0).map(|m| m.2).collect();
+                req_ids.clear();
+                req_ids.extend(chunk.iter().filter(|m| m.2 != 0).map(|m| m.2));
+                let request_ack = report_ack && chunk.iter().any(|m| m.4);
                 let contains_ack = chunk.iter().any(|m| Some(m.0) == ack_message_id);
                 let encrypted_res = (|| {
                     let container_mid = self.generate_message_id();
@@ -4772,17 +4809,23 @@ impl ConnectionsManagerActor {
                 })();
                 let mut sent = false;
                 if let Some((pkt, quick_ack_id)) = encrypted_res {
-                    sent = self.datacenters.get_mut(&dc_id)
+                    if let Some(conn) = self.datacenters.get_mut(&dc_id)
                         .and_then(|dc| dc.connections.get_mut(conn_type, conn_num))
-                        .is_some_and(|conn| conn.send_packet(pkt, report_ack, true));
-                    if sent && contains_ack {
-                        pending_ack_ids.clear();
-                    }
-                    if sent && report_ack && quick_ack_id != 0 && !req_ids.is_empty() {
-                        self.quick_ack_to_req_ids
-                            .entry(quick_ack_id)
-                            .or_default()
-                            .extend(req_ids.iter().copied());
+                    {
+                        sent = conn.send_packet(pkt, request_ack, true);
+                        if sent && contains_ack {
+                            pending_ack_ids.clear();
+                        }
+                        if sent && request_ack {
+                            req_ids.sort_unstable();
+                            for req in &mut self.running_requests {
+                                if req.request_flags & request_flag::NEED_QUICK_ACK != 0
+                                    && req_ids.binary_search(&req.request_token).is_ok()
+                                {
+                                    req.pending_quick_ack = Some((dc_id, conn.generation, quick_ack_id));
+                                }
+                            }
+                        }
                     }
                 }
                 if !sent {
@@ -4802,6 +4845,7 @@ impl ConnectionsManagerActor {
             for request in &mut self.running_requests {
                 if unsent_request_ids.binary_search(&request.request_token).is_ok() {
                     request.connection_token = 0;
+                    request.pending_quick_ack = None;
                     request.start_time = 0;
                     request.start_time_millis = 0;
                 }
@@ -4828,7 +4872,7 @@ impl ConnectionsManagerActor {
         conn_num: u8,
         msg_id: i64,
         body: &[u8],
-    ) {
+    ) -> bool {
         let now_sec = self.current_time();
         let ip_strategy = self.ip_strategy;
         let (seq, sid, is_media) = match self.datacenters.get_mut(&dc_id) {
@@ -4838,18 +4882,19 @@ impl ConnectionsManagerActor {
                     c.session.get_session_id(),
                     c.is_media_connection,
                 ),
-                None => return,
+                None => return false,
             },
-            None => return,
+            None => return false,
         };
-        let Some(dc) = self.datacenters.get_mut(&dc_id) else { return; };
+        let Some(dc) = self.datacenters.get_mut(&dc_id) else { return false; };
         let salt = dc.get_server_salt(is_media, now_sec);
-        let Some((ak, ak_id)) = dc.get_auth_key(conn_type, false, 1, ip_strategy) else { return; };
+        let Some((ak, ak_id)) = dc.get_auth_key(conn_type, false, 1, ip_strategy) else { return false; };
         if let Ok((pkt, _)) = dc.encrypt_packet(ak, ak_id, salt, sid, msg_id, seq, body, false) {
             if let Some(c) = dc.connections.get_mut(conn_type, conn_num) {
-                c.send_packet(pkt, false, true);
+                return c.send_packet(pkt, false, true);
             }
         }
+        false
     }
 
     fn send_ack_only_if_needed(&mut self, dc_id: u32, conn_type: ConnectionType, conn_num: u8) {
@@ -4857,7 +4902,7 @@ impl ConnectionsManagerActor {
     }
 
     fn send_ping(&mut self, dc_id: u32, use_push: bool) {
-        if use_push && self.current_user_id == 0 {
+        if !self.network_available || (use_push && self.current_user_id == 0) {
             return;
         }
         let conn_type = if use_push { ConnectionType::Push } else { ConnectionType::Generic };
@@ -4881,32 +4926,40 @@ impl ConnectionsManagerActor {
             .get(&dc_id)
             .and_then(|d| d.connections.get(conn_type, 0))
             .map_or(0, |c| c.connection_token);
-        if !use_push && tok == 0 {
+        if tok == 0 {
             return;
         }
-        self.last_ping_id += 1;
-        let ping_id = self.last_ping_id;
-        let delay = if use_push {
-            self.sending_push_ping_time = self.now_monotonic_millis();
-            self.sending_push_ping = true;
-            60 * 7
-        } else {
-            self.ping_time_ms = self.now_monotonic_millis();
-            self.ping_time = (self.ping_time_ms / 1000) as i32;
-            self.sending_ping = true;
-            if self.test_backend { 10 } else { 35 }
-        };
+        let ping_id = self.last_ping_id.wrapping_add(1);
         let ping = TlPingDelayDisconnect {
             ping_id,
-            disconnect_delay: delay,
+            disconnect_delay: if use_push { 60 * 7 } else if self.test_backend { 10 } else { 35 },
         };
-        if let Ok(len) = ping.get_object_size() {
-            let mut b = BuffersStorage::global().get_free_buffer(len);
-            if ping.serialize_to_stream(&mut b).is_ok() {
-                b.flip();
-                let mid = self.generate_message_id();
-                self.send_raw_single_control_message(dc_id, conn_type, 0, mid, b.as_bytes());
-            }
+        let Ok(len) = ping.get_object_size() else { return; };
+        let mut b = BuffersStorage::global().get_free_buffer(len);
+        if ping.serialize_to_stream(&mut b).is_err() {
+            return;
+        }
+        b.flip();
+        let mid = self.generate_message_id();
+        if !self.send_raw_single_control_message(dc_id, conn_type, 0, mid, b.as_bytes()) {
+            return;
+        }
+        // A connecting or backpressured writer has not sent a ping. Only start
+        // timing once it accepts the packet, independently on each channel.
+        self.last_ping_id = ping_id;
+        let now = self.now_monotonic_millis();
+        if use_push {
+            self.last_push_ping_time = now;
+            self.pending_push_ping = Some(ping_id);
+            let mut offset = [0u8; 1];
+            rand::thread_rng().fill_bytes(&mut offset);
+            self.next_ping_time_offset = 60_000 * 3 + i64::from(offset[0] % 40) - 20;
+        } else {
+            self.last_ping_time = now;
+            self.ping_time_ms = now;
+            self.ping_time = (now / 1000) as i32;
+            let first = self.pending_ping.map_or(now, |(_, first)| first);
+            self.pending_ping = Some((ping_id, first));
         }
     }
 
@@ -5137,63 +5190,118 @@ impl ConnectionsManagerActor {
         );
     }
 
-    fn check_proxy_internal(&mut self, mut info: ProxyCheckInfo) {
-        let mut free_slot = None;
-        if self.proxy_active_checks.len() < PROXY_CONNECTIONS_COUNT {
-            for a in 0..PROXY_CONNECTIONS_COUNT {
-                if !self.proxy_active_checks.iter().any(|p| p.connection_num == a) {
-                    free_slot = Some(a);
-                    break;
-                }
-            }
+    fn report_proxy_result(&self, callback_id: u64, result: i64) {
+        if let Some(ref d) = self.delegate {
+            d.on_proxy_check_result(callback_id, result);
         }
-        let Some(slot) = free_slot else {
-            self.proxy_check_queue.push_back(info);
-            return;
-        };
-        let cur_dc = self.current_datacenter_id;
-        let has_dc = self.datacenters.contains_key(&cur_dc);
-        let has_key = self
-            .datacenters
-            .get(&cur_dc)
-            .map_or(false, |d| d.has_auth_key(ConnectionType::Proxy, 1, self.ip_strategy));
-        if !has_dc || !has_key {
-            if self.datacenters.get(&cur_dc).map_or(false, |d| !d.is_handshaking(false)) {
-                self.begin_handshake(cur_dc, HandshakeType::Temp, false);
-            }
-            self.proxy_check_queue.push_back(info);
-            return;
-        }
+    }
 
-        if let Some(d) = self.datacenters.get_mut(&cur_dc) {
-            if let Some(c) = d.connections.get_or_create(cur_dc, ConnectionType::Proxy, slot as u8) {
-                c.override_proxy = Some(ProxyConfig {
-                    address: info.address.clone(),
-                    port: info.port,
-                    username: info.username.clone(),
-                    password: info.password.clone(),
-                    secret: info.secret.clone(),
-                });
-                c.suspend(false);
+    fn finish_proxy_check(&mut self, index: usize, pong_at: Option<i64>) {
+        let info = self.proxy_active_checks.swap_remove(index);
+        let mut elapsed = -1;
+        // A failed connect may leave the ping waiting for a token. Remove it
+        // from both queues before the numbered slot can be used by another host.
+        for queue in [&mut self.requests_queue, &mut self.running_requests] {
+            queue.retain(|req| {
+                if req.request_token != info.request_token || req.base_connection_type() != ConnectionType::Proxy {
+                    return true;
+                }
+                if let Some(now) = pong_at {
+                    if req.connection_token != 0 && now < info.deadline_ms {
+                        elapsed = (now - req.start_time_millis).max(0);
+                    }
+                }
+                false
+            });
+        }
+        if let Some(conn) = self.datacenters.get_mut(&info.dc_id)
+            .and_then(|dc| dc.connections.get_mut(ConnectionType::Proxy, info.connection_num as u8))
+        {
+            conn.suspend(false);
+            conn.override_proxy = None;
+        }
+        self.report_proxy_result(info.callback_id, elapsed);
+    }
+
+    fn fail_proxy_slot(&mut self, dc_id: u32, conn_num: u8) {
+        if let Some(pos) = self.proxy_active_checks.iter().position(|p| {
+            p.dc_id == dc_id && p.connection_num == usize::from(conn_num)
+        }) {
+            self.finish_proxy_check(pos, None);
+            self.service_proxy_checks(self.now_monotonic_millis());
+        }
+    }
+
+    fn abort_proxy_checks(&mut self) {
+        while let Some(info) = self.proxy_check_queue.pop_front() {
+            self.report_proxy_result(info.callback_id, -1);
+        }
+        while !self.proxy_active_checks.is_empty() {
+            self.finish_proxy_check(0, None);
+        }
+    }
+
+    fn service_proxy_checks(&mut self, now: i64) {
+        for i in (0..self.proxy_active_checks.len()).rev() {
+            if self.proxy_active_checks[i].deadline_ms <= now {
+                self.finish_proxy_check(i, None);
             }
         }
-        info.connection_num = slot;
-        let tok = self.alloc_internal_token();
-        info.request_token = tok;
-        let ct_raw = (ConnectionType::Proxy as u32) | ((slot as u32) << 16);
-        let ping_id = info.ping_id;
-        self.proxy_active_checks.push(info);
-        self.enqueue_request(
-            RpcPayload::Ping(TlPing { ping_id }),
-            RequestCallback::None,
-            request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN,
-            DEFAULT_DATACENTER_ID,
-            ct_raw,
-            true,
-            tok,
-            0,
-            None,
-        );
+        while self.proxy_check_queue.front().is_some_and(|p| p.deadline_ms <= now) {
+            if let Some(info) = self.proxy_check_queue.pop_front() {
+                self.report_proxy_result(info.callback_id, -1);
+            }
+        }
+        if self.proxy_check_queue.is_empty() || !self.network_available || self.network_paused {
+            return;
+        }
+        let dc_id = self.current_datacenter_id;
+        let Some(dc) = self.datacenters.get(&dc_id) else { return; };
+        if !dc.has_auth_key(ConnectionType::Proxy, 0, self.ip_strategy) {
+            if !dc.is_handshaking(false) {
+                self.begin_handshake(dc_id, HandshakeType::Temp, false);
+            }
+            return;
+        }
+        for slot in 0..PROXY_CONNECTIONS_COUNT {
+            if self.proxy_active_checks.iter().any(|p| p.connection_num == slot) {
+                continue;
+            }
+            let Some(mut info) = self.proxy_check_queue.pop_front() else { break; };
+            let Some(conn) = self.datacenters.get_mut(&dc_id)
+                .and_then(|dc| dc.connections.get_or_create(dc_id, ConnectionType::Proxy, slot as u8))
+            else {
+                self.report_proxy_result(info.callback_id, -1);
+                continue;
+            };
+            conn.suspend(false);
+            conn.override_proxy = Some(ProxyConfig {
+                address: std::mem::take(&mut info.address),
+                port: info.port,
+                username: std::mem::take(&mut info.username),
+                password: std::mem::take(&mut info.password),
+                secret: std::mem::take(&mut info.secret),
+            });
+            let tok = self.alloc_internal_token();
+            info.dc_id = dc_id;
+            info.connection_num = slot;
+            info.request_token = tok;
+            info.deadline_ms = info.deadline_ms.min(now + PROXY_CHECK_TIMEOUT_MS);
+            let ct_raw = (ConnectionType::Proxy as u32) | ((slot as u32) << 16);
+            let ping_id = info.ping_id;
+            self.proxy_active_checks.push(info);
+            self.enqueue_request(
+                RpcPayload::Ping(TlPing { ping_id }),
+                RequestCallback::None,
+                request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN,
+                dc_id,
+                ct_raw,
+                true,
+                tok,
+                0,
+                None,
+            );
+        }
     }
 
     fn cancel_requests_for_guid(&mut self, guid: i32) {
@@ -5286,10 +5394,6 @@ impl ConnectionsManagerActor {
     fn clear_cancelled_request(&mut self, mut request: Request) {
         let token = request.request_token;
         self.remove_request_from_guid(token);
-        self.quick_ack_to_req_ids.retain(|_, tokens| {
-            tokens.retain(|&pending| pending != token);
-            !tokens.is_empty()
-        });
         if !request.completed_sent && !request.disable_clear_callback
             && matches!(&request.callback, RequestCallback::Java { .. })
         {
@@ -5390,7 +5494,6 @@ impl ConnectionsManagerActor {
                 }
             }
         }
-        self.quick_ack_to_req_ids.clear();
         let dc_ids: Vec<u32> = self.datacenters.keys().copied().collect();
         let mut stale_bind_handshakes: Vec<(u32, HandshakeType)> = Vec::new();
         for id in dc_ids {
@@ -5498,20 +5601,6 @@ impl ConnectionsManagerActor {
         self.proxy_password = password;
         self.proxy_secret = new_secret;
 
-        if !self.proxy_address.is_empty() && self.connection_state == ConnectionState::Connecting {
-            self.connection_state = ConnectionState::ConnectingViaProxy;
-            if let Some(ref d) = self.delegate {
-                d.on_connection_state_changed(self.connection_state, self.instance_num);
-            }
-        } else if self.proxy_address.is_empty()
-            && self.connection_state == ConnectionState::ConnectingViaProxy
-        {
-            self.connection_state = ConnectionState::Connecting;
-            if let Some(ref d) = self.delegate {
-                d.on_connection_state_changed(self.connection_state, self.instance_num);
-            }
-        }
-
         if secret_changed {
             if let Some(d) = self.datacenters.get_mut(&self.current_datacenter_id) {
                 d.last_init_version = 0;
@@ -5519,18 +5608,14 @@ impl ConnectionsManagerActor {
             }
         }
         if reconnect {
-            for d in self.datacenters.values_mut() {
-                d.connections.iter_all_mut().for_each(|c| c.suspend(false));
-            }
-            let cur_dc = self.current_datacenter_id;
-            if self.datacenters.get(&cur_dc).map_or(false, |d| d.is_handshaking_any()) {
-                self.begin_handshake(cur_dc, HandshakeType::Current, true);
-            }
-            self.process_request_queue(0, 0, None);
+            self.suspend_transports(true);
+            self.notify_reconnecting();
+            self.restore_transports();
         }
     }
 
     fn resume_network(&mut self, partial: bool) {
+        let was_paused = self.network_paused;
         if self.last_monotonic_pause_time != 0 {
             let diff = (self.now_monotonic_millis() - self.last_monotonic_pause_time) / 1000;
             let sys_diff = i64::from(self.current_time() - self.last_system_pause_time);
@@ -5553,22 +5638,96 @@ impl ConnectionsManagerActor {
             self.last_system_pause_time = 0;
             self.network_paused = false;
         }
-        if !self.network_paused {
-            self.connect_handshaking_datacenters();
+        if was_paused && !self.network_paused {
+            self.restore_transports();
         }
     }
 
+    fn notify_reconnecting(&mut self) {
+        let state = if !self.network_available {
+            ConnectionState::WaitingForNetwork
+        } else if self.proxy_address.is_empty() {
+            ConnectionState::Connecting
+        } else {
+            ConnectionState::ConnectingViaProxy
+        };
+        if self.connection_state != state {
+            self.connection_state = state;
+            if let Some(ref d) = self.delegate {
+                d.on_connection_state_changed(state, self.instance_num);
+            }
+        }
+    }
+
+    fn suspend_transports(&mut self, include_push: bool) {
+        self.last_rpc_progress.clear();
+        self.rpc_recovery_barrier = None;
+        self.pending_ping = None;
+        if include_push {
+            self.pending_push_ping = None;
+        }
+        for dc in self.datacenters.values_mut() {
+            for conn in dc.connections.iter_all_mut() {
+                // Probe sockets have a per-check proxy and their own deadline.
+                if conn.connection_type != ConnectionType::Proxy
+                    && (include_push || conn.connection_type != ConnectionType::Push)
+                {
+                    conn.suspend(false);
+                }
+            }
+            Self::mark_handshake_disconnected(dc, ConnectionType::Generic);
+            Self::mark_handshake_disconnected(dc, ConnectionType::GenericMedia);
+        }
+    }
+
+    fn restore_transports(&mut self) {
+        if !self.network_available {
+            return;
+        }
+        let dc_id = self.current_datacenter_id;
+        if self.push_connection_enabled && self.current_user_id != 0
+            && self.datacenters.get(&dc_id).is_some_and(|dc| {
+                dc.connections.push.as_ref().is_none_or(|c| c.is_disconnected())
+            })
+        {
+            self.send_ping(dc_id, true);
+        }
+        if self.network_paused {
+            return;
+        }
+        self.connect_handshaking_datacenters();
+        if let Some(dc) = self.datacenters.get(&dc_id) {
+            if dc.has_auth_key(ConnectionType::Generic, 1, self.ip_strategy) {
+                if dc.connections.generic.as_ref().is_none_or(|c| c.is_disconnected()) {
+                    self.connect_slot(dc_id, ConnectionType::Generic, 0);
+                    self.last_ping_time = self.now_monotonic_millis() - 19_000;
+                }
+            } else if !dc.is_handshaking(false) {
+                self.begin_handshake(dc_id, HandshakeType::All, false);
+            }
+        }
+        // Keep the original RPC IDs, cancellation flags and FLOOD_WAIT deadlines.
+        self.process_request_queue(0, 0, None);
+    }
+
     fn set_network_available(&mut self, available: bool, network_type: i32, slow: bool) {
+        let retire = self.network_available && (!available || self.current_network_type != network_type);
+        let reconnect = available && (!self.network_available || retire);
         self.network_available = available;
         self.current_network_type = network_type;
         self.network_slow = slow;
-        if !available {
-            self.connection_state = ConnectionState::WaitingForNetwork;
-        } else {
-            self.connect_handshaking_datacenters();
+        if retire {
+            self.abort_proxy_checks();
+            self.suspend_transports(true);
+            self.pending_host_resolves.clear();
+            self.last_protocol_useful_data = false;
         }
-        if let Some(ref d) = self.delegate {
-            d.on_connection_state_changed(self.connection_state, self.instance_num);
+        if !available || reconnect {
+            self.notify_reconnecting();
+        }
+        if reconnect {
+            self.restore_transports();
+            self.service_proxy_checks(self.now_monotonic_millis());
         }
     }
 
@@ -5650,9 +5809,11 @@ impl ConnectionsManagerActor {
                     c.suspend(false);
                 }
             }
+            self.fail_proxy_slot(dc_id, conn_num);
         } else {
             let mut rotate_flags = None;
             if let Some(d) = self.datacenters.get_mut(&dc_id) {
+                Self::mark_handshake_disconnected(d, conn_type);
                 if let Some(c) = d.connections.get_mut(conn_type, conn_num) {
                     log::warn!(
                         "tgnet reconnect_slot dc={dc_id} ct={conn_type:?} addr={}:{}",
@@ -5899,7 +6060,7 @@ mod container_tests {
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
-    use super::super::connection::OutboundPacket;
+    use super::super::connection::{make_packet_buffer, OutboundPacket};
     use super::super::mtproto_scheme::TlRpcError;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -5915,13 +6076,18 @@ mod lifecycle_tests {
         completions: Mutex<Vec<Completion>>,
         clears: Mutex<Vec<(i32, bool)>>,
         writes: Mutex<Vec<i32>>,
+        quick_acks: Mutex<Vec<i32>>,
+        states: Mutex<Vec<ConnectionState>>,
+        proxy_results: Mutex<Vec<(u64, i64)>>,
         logouts: AtomicI32,
     }
 
     impl ConnectionsManagerDelegate for RecordingDelegate {
         fn on_update(&self, _: i32) {}
         fn on_session_created(&self, _: i32) {}
-        fn on_connection_state_changed(&self, _: ConnectionState, _: i32) {}
+        fn on_connection_state_changed(&self, state: ConnectionState, _: i32) {
+            self.states.lock().unwrap().push(state);
+        }
         fn on_unparsed_message_received(&self, _: i64, _: PooledBuffer, _: u32, _: i32) {}
         fn on_logout(&self, _: i32) { self.logouts.fetch_add(1, Ordering::Relaxed); }
         fn on_update_config(&self, _: &TlConfig, _: i32) {}
@@ -5941,14 +6107,18 @@ mod lifecycle_tests {
                 token, code, dc, response: response.map(|b| b.as_bytes().to_vec()),
             });
         }
-        fn on_request_quick_ack(&self, _: i32, _: i32) {}
+        fn on_request_quick_ack(&self, _: i32, token: i32) {
+            self.quick_acks.lock().unwrap().push(token);
+        }
         fn on_request_write_to_socket(&self, _: i32, token: i32) {
             self.writes.lock().unwrap().push(token);
         }
         fn on_request_clear(&self, _: i32, token: i32, cancelled: bool) {
             self.clears.lock().unwrap().push((token, cancelled));
         }
-        fn on_proxy_check_result(&self, _: u64, _: i64) {}
+        fn on_proxy_check_result(&self, id: u64, time: i64) {
+            self.proxy_results.lock().unwrap().push((id, time));
+        }
     }
 
     struct Fixture {
@@ -6216,13 +6386,50 @@ mod lifecycle_tests {
     }
 
     #[test]
+    fn quick_ack_is_scoped_to_the_accepted_frame_dc_and_socket() {
+        let mut f = Fixture::new();
+        let mut writer = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        let _other_dc = ready_dc(&mut f.actor, 3, ConnectionType::Generic);
+        let mut messages = Vec::new();
+        for (token, wants_ack, len) in [(11, false, 4), (12, true, 4096), (13, false, 8)] {
+            let flags = if wants_ack { request_flag::NEED_QUICK_ACK } else { 0 };
+            let mut req = running_request(token, flags, 2);
+            req.callback = RequestCallback::Java {
+                on_complete: true, on_quick_ack: wants_ack, on_write_to_socket: false,
+            };
+            f.actor.running_requests.push(req);
+            messages.push((f.actor.generate_message_id(), 1, token, false, wants_ack, false,
+                make_packet_buffer(&vec![0x44; len])));
+        }
+        assert!(f.actor.send_batch_to_connection(2, ConnectionType::Generic, 0, messages, true, true));
+        assert!(writer.try_recv().unwrap().report_ack);
+        assert!(!writer.try_recv().unwrap().report_ack);
+        assert!(f.actor.running_requests[0].pending_quick_ack.is_none());
+        assert!(f.actor.running_requests[2].pending_quick_ack.is_none());
+        let (dc_id, generation, ack_id) = f.actor.running_requests[1].pending_quick_ack.unwrap();
+        assert_eq!(dc_id, 2);
+        let ack = |dc_id, generation| TaggedSocketEvent {
+            dc_id, conn_type: ConnectionType::Generic, conn_num: 0,
+            event: ConnectionEvent::QuickAck { generation, ack_id },
+        };
+        f.actor.handle_socket_event(ack(3, generation));
+        f.actor.handle_socket_event(ack(2, generation + 1));
+        assert!(f.delegate.quick_acks.lock().unwrap().is_empty());
+        f.actor.handle_socket_event(ack(2, generation));
+        f.actor.handle_socket_event(ack(2, generation));
+        assert_eq!(*f.delegate.quick_acks.lock().unwrap(), [12]);
+        assert!(f.actor.running_requests[1].pending_quick_ack.is_none());
+        assert_eq!(f.actor.running_requests[1].request_flags & request_flag::NEED_QUICK_ACK, 0);
+    }
+
+    #[test]
     fn cancellation_clears_prelogin_queued_running_and_guid_requests_once() {
         let mut f = Fixture::new();
         f.admit(11, 0, 2);
         f.actor.requests_queue.push(running_request(12, 0, 2));
         f.actor.running_requests.push(running_request(13, 0, 2));
         f.admit(14, 0, 2);
-        f.actor.quick_ack_to_req_ids.insert(101, vec![11, 12, 13, 14]);
+        f.actor.running_requests[0].pending_quick_ack = Some((2, 1, 101));
         for token in [11, 12, 13, 14] { f.bind(token); }
         for token in [11, 12, 13] {
             f.actor.handle_cmd(ManagerCmd::CancelRequest { token, notify_server: false });
@@ -6236,7 +6443,7 @@ mod lifecycle_tests {
         assert!(f.actor.running_requests.is_empty());
         assert!(f.actor.guids_by_requests.is_empty());
         assert!(f.actor.requests_by_guids.is_empty());
-        assert!(f.actor.quick_ack_to_req_ids.is_empty());
+        assert!(f.delegate.quick_acks.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -6519,6 +6726,373 @@ mod lifecycle_tests {
     }
 
     #[test]
+    fn saturated_admission_rejects_sends_without_starving_cleanup_or_leaking_reservations() {
+        let mut f = Fixture::new();
+        let send = |handle: &ConnectionsManagerHandle, token| {
+            handle.send_java_request(vec![1, 2, 3, 4], 0, 2, ConnectionType::Generic as u32, false, token, 0)
+        };
+        assert_eq!(send(&f.handle, 11), 11);
+        assert_eq!(send(&f.handle, 11), 0);
+        assert_eq!(f.handle.admission.lock().unwrap().pending_send_bytes, 4);
+        let cmd = f.commands.try_recv().unwrap();
+        f.actor.handle_cmd(cmd);
+        {
+            let mut state = f.handle.admission.lock().unwrap();
+            assert_eq!(state.pending_send_bytes, 0);
+            assert!(state.pending_sends.is_empty());
+            state.pending_send_bytes = MAX_PENDING_SEND_BYTES;
+        }
+        assert_eq!(send(&f.handle, 12), 0);
+        {
+            let mut state = f.handle.admission.lock().unwrap();
+            state.pending_send_bytes = 0;
+            // Model a blocked drain without spawning a task.
+            state.draining = true;
+            state.overflow.extend((0..ACTOR_CMD_CAPACITY).map(|_| ManagerCmd::PauseNetwork));
+        }
+        assert_eq!(send(&f.handle, 13), 0);
+        assert_eq!(f.handle.check_proxy("proxy.invalid".into(), 1080, String::new(),
+            String::new(), String::new(), 4), 0);
+        f.handle.clean_up(false, -1);
+        let state = f.handle.admission.lock().unwrap();
+        assert!(matches!(state.overflow.back(), Some(ManagerCmd::CleanUp { .. })));
+        assert!(state.pending_sends.is_empty());
+        assert_eq!(state.pending_send_bytes, 0);
+        drop(state);
+        f.commands.close();
+        assert_eq!(send(&f.handle, 14), 0);
+    }
+
+    fn queue_proxy_check(f: &mut Fixture, id: u64) {
+        f.actor.handle_cmd(ManagerCmd::CheckProxy {
+            address: "proxy.invalid".into(),
+            port: 1080,
+            username: String::new(),
+            password: String::new(),
+            secret: String::new(),
+            ping_id: 2_000_000 + id as i64,
+            callback_id: id,
+        });
+    }
+
+    fn arm_test_proxy(f: &mut Fixture) -> mpsc::Receiver<OutboundPacket> {
+        queue_proxy_check(f, 17);
+        let mut info = f.actor.proxy_check_queue.pop_front().unwrap();
+        info.request_token = 123;
+        let writer = ready_dc(&mut f.actor, 2, ConnectionType::Proxy);
+        let conn = f.actor.datacenters.get_mut(&2).unwrap()
+            .connections.get_mut(ConnectionType::Proxy, 0).unwrap();
+        conn.state = TcpConnectionState::Connecting;
+        conn.connection_token = 0;
+        conn.override_proxy = Some(ProxyConfig {
+            address: info.address.clone(), port: info.port, username: String::new(),
+            password: String::new(), secret: Vec::new(),
+        });
+        f.actor.requests_queue.push(Request::new(
+            0, info.request_token, ConnectionType::Proxy as u32,
+            request_flag::ENABLE_UNAUTHORIZED | request_flag::WITHOUT_LOGIN, 2, 0,
+            RpcPayload::Ping(TlPing { ping_id: info.ping_id }), RequestCallback::None,
+        ));
+        f.actor.proxy_active_checks.push(info);
+        writer
+    }
+
+    #[test]
+    fn expired_and_disconnected_proxy_checks_release_the_callback_and_unsent_ping_once() {
+        let mut f = Fixture::new();
+        queue_proxy_check(&mut f, 15);
+        f.actor.proxy_check_queue[0].deadline_ms = 0;
+        f.actor.on_periodic_tick();
+        f.actor.on_periodic_tick();
+        assert_eq!(*f.delegate.proxy_results.lock().unwrap(), [(15, -1)]);
+        for expire in [false, true] {
+            let mut f = Fixture::new();
+            let writer = arm_test_proxy(&mut f);
+            if expire {
+                f.actor.proxy_active_checks[0].deadline_ms = 0;
+                f.actor.on_periodic_tick();
+            } else {
+                f.actor.on_connection_disconnected(2, ConnectionType::Proxy, 0, 1, 0, false);
+            }
+            f.actor.on_periodic_tick();
+            assert!(f.actor.requests_queue.is_empty());
+            assert!(f.actor.running_requests.is_empty());
+            assert!(f.actor.proxy_active_checks.is_empty());
+            assert!(writer.is_closed());
+            let conn = f.actor.datacenters[&2].connections.get(ConnectionType::Proxy, 0).unwrap();
+            assert!(conn.override_proxy.is_none());
+            assert_eq!(*f.delegate.proxy_results.lock().unwrap(), [(17, -1)]);
+        }
+    }
+
+    #[test]
+    fn proxy_ping_waits_for_a_live_token_and_only_its_own_pong_completes_it_once() {
+        let mut f = Fixture::new();
+        let mut writer = arm_test_proxy(&mut f);
+        f.actor.network_available = true;
+        f.actor.process_request_queue(0, 0, None);
+        assert!(writer.try_recv().is_err());
+        assert_eq!(f.actor.requests_queue.len(), 1);
+        f.actor.on_connection_connected(2, ConnectionType::Proxy, 0, 71);
+        assert!(writer.try_recv().is_ok());
+        assert!(writer.try_recv().is_err());
+        let pong = super::super::mtproto_scheme::TlPong { msg_id: 101, ping_id: 2_000_017 };
+        for num in [1, 0, 0] {
+            f.actor.process_parsed_server_object(ParsedMtprotoObject::Pong(pong),
+                2, ConnectionType::Proxy, num, 0, 0, 0, 0, 0);
+            if num == 1 {
+                assert!(f.delegate.proxy_results.lock().unwrap().is_empty());
+            }
+        }
+        let results = f.delegate.proxy_results.lock().unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].0, 17);
+        assert!(results[0].1 >= 0);
+        assert!(writer.is_closed());
+        assert!(f.actor.running_requests.is_empty());
+    }
+
+    #[test]
+    fn repeated_network_notifications_preserve_writers_but_offline_retires_them_once() {
+        let mut f = Fixture::new();
+        let mut old = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        f.actor.network_available = true;
+        f.actor.current_network_type = NETWORK_TYPE_WIFI;
+        f.actor.connection_state = ConnectionState::Connected;
+        f.actor.set_network_available(true, NETWORK_TYPE_WIFI, true);
+        assert!(f.actor.network_slow);
+        assert!(!old.is_closed());
+        assert!(f.delegate.states.lock().unwrap().is_empty());
+        f.actor.set_network_available(false, NETWORK_TYPE_WIFI, false);
+        f.actor.set_network_available(false, NETWORK_TYPE_WIFI, false);
+        assert!(old.is_closed());
+        assert!(old.try_recv().is_err());
+        let slot = f.actor.datacenters[&2].connections.generic.as_ref().unwrap();
+        assert_eq!(slot.generation, 1);
+        assert_eq!(slot.connection_token, 0);
+        assert!(slot.is_suspended());
+        f.actor.network_paused = true;
+        f.actor.set_network_available(true, NETWORK_TYPE_WIFI, false);
+        f.actor.set_network_available(true, NETWORK_TYPE_WIFI, false);
+        assert!(f.actor.datacenters[&2].connections.generic.as_ref().unwrap().is_suspended());
+        assert_eq!(*f.delegate.states.lock().unwrap(), [
+            ConnectionState::WaitingForNetwork, ConnectionState::Connecting,
+        ]);
+    }
+
+    #[test]
+    fn online_network_switch_invalidates_old_media_and_rearms_handshake_while_paused() {
+        let mut f = Fixture::new();
+        let old = ready_dc(&mut f.actor, 2, ConnectionType::GenericMedia);
+        f.actor.network_available = true;
+        f.actor.current_network_type = NETWORK_TYPE_WIFI;
+        f.actor.network_paused = true;
+        f.actor.proxy_address = "proxy.invalid".to_string();
+        f.actor.connection_state = ConnectionState::Connected;
+        let mut hs = HandshakeStateMachine::new(2, HandshakeType::MediaTemp, false, false);
+        hs.stage = HandshakeStage::SentReqPq;
+        f.actor.datacenters.get_mut(&2).unwrap().handshakes.push(hs);
+        let (reply, mut rx) = tokio::sync::oneshot::channel();
+        f.actor.pending_host_resolves.insert(17, ("test.invalid".into(), reply));
+        f.actor.set_network_available(true, NETWORK_TYPE_WIFI + 1, false);
+        assert!(old.is_closed());
+        assert!(rx.try_recv().is_err());
+        assert!(f.actor.pending_host_resolves.is_empty());
+        assert!(f.actor.datacenters[&2].handshakes[0].need_resend_on_connect);
+        assert_eq!(f.actor.connection_state, ConnectionState::ConnectingViaProxy);
+    }
+
+    #[test]
+    fn reconnect_retries_only_the_affected_handshake_even_on_a_fallback_endpoint() {
+        let mut f = Fixture::new();
+        let mut generic = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        let dc = f.actor.datacenters.get_mut(&2).unwrap();
+        let slot = dc.connections.get_or_create(2, ConnectionType::GenericMedia, 0).unwrap();
+        slot.is_media_connection = false;
+        let mut media = slot.test_outbound_queue(2);
+        for ty in [HandshakeType::Temp, HandshakeType::MediaTemp] {
+            let mut hs = HandshakeStateMachine::new(2, ty, false, false);
+            hs.stage = HandshakeStage::SentReqPq;
+            hs.need_resend_on_connect = true;
+            dc.handshakes.push(hs);
+        }
+
+        f.actor.on_connection_connected(2, ConnectionType::GenericMedia, 0, 52);
+        assert!(media.try_recv().is_ok());
+        assert!(generic.try_recv().is_err());
+        assert!(f.actor.datacenters[&2].handshakes[0].need_resend_on_connect);
+        assert!(!f.actor.datacenters[&2].handshakes[1].need_resend_on_connect);
+        f.actor.on_connection_connected(2, ConnectionType::Generic, 0, 53);
+        assert!(generic.try_recv().is_ok());
+        assert!(media.try_recv().is_err());
+    }
+
+    #[test]
+    fn silent_first_handshake_retries_before_any_key_is_available() {
+        let mut f = Fixture::new();
+        let mut writer = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        f.actor.network_available = true;
+        let dc = f.actor.datacenters.get_mut(&2).unwrap();
+        dc.auth_key_temp = None;
+        let mut hs = HandshakeStateMachine::new(2, HandshakeType::Perm, false, false);
+        hs.stage = HandshakeStage::SentReqPq;
+        dc.handshakes.push(hs);
+        f.actor.send_handshake_packet(2, ConnectionType::Generic, make_packet_buffer(b"TEST"));
+        assert!(writer.try_recv().is_ok());
+        f.at_second(5);
+        f.actor.on_periodic_tick();
+        assert!(!writer.is_closed());
+        f.at_second(35);
+        f.actor.on_periodic_tick();
+        assert!(writer.is_closed());
+        let dc = &f.actor.datacenters[&2];
+        assert!(dc.handshakes[0].need_resend_on_connect);
+        assert!(dc.connections.get(ConnectionType::Generic, 0).unwrap().wait_for_reconnect_timer);
+    }
+
+    #[test]
+    fn generic_and_push_pongs_complete_only_their_own_ping() {
+        let mut f = Fixture::new();
+        let _writer = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        f.actor.network_available = true;
+        f.actor.current_user_id = 7;
+        f.actor.registered_for_internal_push = true;
+        let dc = f.actor.datacenters.get_mut(&2).unwrap();
+        let push = dc.connections.get_or_create(2, ConnectionType::Push, 0).unwrap();
+        push.state = TcpConnectionState::Connected;
+        push.connection_token = 43;
+        let _push_writer = push.test_outbound_queue(2);
+        f.actor.send_ping(2, false);
+        f.actor.send_ping(2, true);
+        let generic_id = f.actor.pending_ping.unwrap().0;
+        let push_id = f.actor.pending_push_ping.unwrap();
+        assert_ne!(generic_id, push_id);
+        let pong = |actor: &mut ConnectionsManagerActor, ct, ping_id| {
+            let payload = super::super::mtproto_scheme::TlPong { msg_id: 101, ping_id };
+            actor.process_parsed_server_object(ParsedMtprotoObject::Pong(payload), 2, ct, 0, 0, 0, 0, 0, 0);
+        };
+        pong(&mut f.actor, ConnectionType::Push, generic_id);
+        pong(&mut f.actor, ConnectionType::Generic, push_id);
+        assert_eq!(f.actor.pending_push_ping, Some(push_id));
+        assert_eq!(f.actor.pending_ping.unwrap().0, generic_id);
+        pong(&mut f.actor, ConnectionType::Generic, generic_id);
+        assert!(f.actor.pending_ping.is_none());
+        assert_eq!(f.actor.pending_push_ping, Some(push_id));
+        pong(&mut f.actor, ConnectionType::Push, push_id);
+        assert!(f.actor.pending_push_ping.is_none());
+    }
+
+    #[test]
+    fn rejected_ping_never_arms_timeout_and_repeated_pings_cannot_hide_a_silent_peer() {
+        let mut f = Fixture::new();
+        drop(ready_dc(&mut f.actor, 2, ConnectionType::Generic));
+        f.actor.network_available = true;
+        f.actor.last_ping_time = -19_000;
+        let dc = f.actor.datacenters.get_mut(&2).unwrap();
+        let conn = dc.connections.get_mut(ConnectionType::Generic, 0).unwrap();
+        let mut writer = conn.test_outbound_queue(1);
+        assert!(conn.send_packet(make_packet_buffer(b"FULL"), false, false));
+        f.actor.send_ping(2, false);
+        assert!(f.actor.pending_ping.is_none());
+        assert_eq!(f.actor.last_ping_time, -19_000);
+        assert!(writer.try_recv().is_ok());
+        f.actor.send_ping(2, false);
+        let (old_id, first) = f.actor.pending_ping.unwrap();
+        assert!(writer.try_recv().is_ok());
+        f.at_second(90);
+        f.actor.send_ping(2, false);
+        let (new_id, since) = f.actor.pending_ping.unwrap();
+        assert_ne!(new_id, old_id);
+        assert_eq!(first, since);
+        f.actor.recover_stalled_rpc_slots(90_000);
+        assert!(writer.is_closed());
+        assert!(f.actor.pending_ping.is_none());
+    }
+
+    #[test]
+    fn closed_handshake_writer_schedules_retry_and_preserves_pending_bind() {
+        let mut f = Fixture::new();
+        drop(ready_dc(&mut f.actor, 2, ConnectionType::Generic));
+        f.actor.network_available = true;
+        let dc = f.actor.datacenters.get_mut(&2).unwrap();
+        let mut hs = HandshakeStateMachine::new(2, HandshakeType::Temp, false, false);
+        hs.stage = HandshakeStage::SentReqPq;
+        dc.handshakes.push(hs);
+        f.actor.restart_channel_handshake(2, ConnectionType::Generic);
+        let dc = f.actor.datacenters.get_mut(&2).unwrap();
+        let slot = dc.connections.get_mut(ConnectionType::Generic, 0).unwrap();
+        assert!(slot.wait_for_reconnect_timer);
+        assert!(slot.reconnect_at_ms.is_some());
+        assert!(dc.handshakes[0].need_resend_on_connect);
+        dc.handshakes[0].stage = HandshakeStage::BindingTempKey;
+        dc.handshakes[0].need_resend_on_connect = false;
+        ConnectionsManagerActor::mark_handshake_disconnected(dc, ConnectionType::Generic);
+        assert!(!dc.handshakes[0].need_resend_on_connect);
+    }
+
+    #[test]
+    fn old_io_events_cannot_extend_the_deadline_of_a_replacement_writer() {
+        let mut f = Fixture::new();
+        let ct = ConnectionType::Upload;
+        let _writer = ready_dc(&mut f.actor, 2, ct);
+        let slot = (2, ct, 0);
+        f.actor.datacenters.get_mut(&2).unwrap().connections.get_mut(ct, 0).unwrap().generation = 9;
+        for event in [
+            ConnectionEvent::BytesSent { generation: 8, amount: 64, network_type: NETWORK_TYPE_WIFI },
+            ConnectionEvent::BytesReceived { generation: 8, amount: 128, network_type: NETWORK_TYPE_WIFI },
+        ] {
+            f.actor.handle_socket_event(TaggedSocketEvent { dc_id: 2, conn_type: ct, conn_num: 0, event });
+        }
+        assert!(!f.actor.last_rpc_progress.contains_key(&slot));
+        f.actor.handle_socket_event(TaggedSocketEvent {
+            dc_id: 2, conn_type: ct, conn_num: 0,
+            event: ConnectionEvent::BytesSent { generation: 9, amount: 64, network_type: NETWORK_TYPE_WIFI },
+        });
+        assert!(f.actor.last_rpc_progress.contains_key(&slot));
+    }
+
+    #[test]
+    fn dns_waiters_survive_mismatched_replies_and_expire_after_cancellation() {
+        let mut f = Fixture::new();
+        let ct = ConnectionType::Proxy;
+        let _writer = ready_dc(&mut f.actor, 2, ct);
+        let lookup = |reply| TaggedSocketEvent {
+            dc_id: 2, conn_type: ct, conn_num: 0,
+            event: ConnectionEvent::NeedHostResolve { generation: 0, host: "proxy.example".into(), reply },
+        };
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        f.actor.handle_socket_event(lookup(tx));
+        let token = *f.actor.pending_host_resolves.keys().next().unwrap();
+        let answer = |host: &str| ManagerCmd::OnHostNameResolved {
+            token, host: host.to_string(), ip: "192.0.2.1".into(),
+        };
+        f.actor.handle_cmd(answer("other.example"));
+        assert!(f.actor.pending_host_resolves.contains_key(&token));
+        f.actor.handle_cmd(answer("proxy.example"));
+        assert_eq!(rx.try_recv().unwrap().as_deref(), Some("192.0.2.1"));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        f.actor.handle_socket_event(lookup(tx));
+        assert_eq!(f.actor.pending_host_resolves.len(), 1);
+        drop(rx);
+        f.actor.on_periodic_tick();
+        assert!(f.actor.pending_host_resolves.is_empty());
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        f.actor.delegate = None;
+        f.actor.handle_socket_event(lookup(tx));
+        assert!(rx.try_recv().is_err());
+        assert!(f.actor.pending_host_resolves.is_empty());
+    }
+
+    #[test]
+    fn out_of_range_media_slot_never_recurses_or_replaces_a_valid_connection() {
+        let mut f = Fixture::new();
+        let ct = ConnectionType::Upload;
+        let _writer = ready_dc(&mut f.actor, 2, ct);
+        f.actor.connect_slot(2, ct, u8::MAX);
+        assert_eq!(f.actor.datacenters[&2].connections.get(ct, 0).unwrap().connection_token, 42);
+    }
+
+    #[test]
     fn stalled_rpc_retires_only_a_silent_writer_after_the_last_progress() {
         for ct in [ConnectionType::Generic, ConnectionType::Upload, ConnectionType::Download] {
             let mut f = Fixture::new();
@@ -6534,7 +7108,7 @@ mod lifecycle_tests {
             f.at_second(55);
             f.actor.handle_socket_event(TaggedSocketEvent {
                 dc_id: 3, conn_type: ct, conn_num: 0,
-                event: ConnectionEvent::BytesReceived { amount: 16, network_type: NETWORK_TYPE_WIFI },
+                event: ConnectionEvent::BytesReceived { generation: 0, amount: 16, network_type: NETWORK_TYPE_WIFI },
             });
             f.at_second(75);
             f.actor.on_periodic_tick();
@@ -6556,6 +7130,74 @@ mod lifecycle_tests {
     }
 
     #[test]
+    fn busy_sibling_cannot_starve_recovery_of_a_silent_download() {
+        let mut f = Fixture::new();
+        let _primary = ready_dc(&mut f.actor, 2, ConnectionType::Generic);
+        let ct = ConnectionType::Download;
+        let writer = ready_dc(&mut f.actor, 3, ct);
+        let mut req = running_request(11, 0, 3);
+        req.connection_type_raw = ct as u32;
+        f.actor.running_requests.push(req);
+        f.actor.network_available = true;
+        let (tx, mut rx) = mpsc::channel(1);
+        f.actor.sock_tx = tx;
+        let traffic = || TaggedSocketEvent {
+            dc_id: 2, conn_type: ConnectionType::Generic, conn_num: 0,
+            event: ConnectionEvent::BytesReceived { generation: 0, amount: 4, network_type: NETWORK_TYPE_WIFI },
+        };
+        f.actor.sock_tx.try_send(traffic()).unwrap();
+        f.at_second(90);
+        f.actor.recover_stalled_rpc_slots(90_000);
+        assert!(!writer.is_closed());
+        f.actor.handle_socket_event(rx.try_recv().unwrap());
+        f.actor.sock_tx.try_send(traffic()).unwrap();
+        f.actor.recover_stalled_rpc_slots(91_000);
+        assert!(writer.is_closed());
+        assert_eq!(f.actor.datacenters[&2].connections.get(ConnectionType::Generic, 0).unwrap().connection_token, 42);
+    }
+
+    #[test]
+    fn a_recreated_datacenter_rejects_the_old_socket_generation() {
+        let mut f = Fixture::new();
+        let ct = ConnectionType::Download;
+        f.actor.network_available = true;
+        f.actor.datacenters.insert(2, Datacenter::new(0, 2, ""));
+        f.actor.connect_slot(2, ct, 0);
+        let old = f.actor.datacenters[&2].connections.get(ct, 0).unwrap().generation;
+        f.actor.datacenters.insert(2, Datacenter::new(0, 2, ""));
+        f.actor.connect_slot(2, ct, 0);
+        f.actor.handle_socket_event(TaggedSocketEvent {
+            dc_id: 2, conn_type: ct, conn_num: 0,
+            event: ConnectionEvent::Connected { generation: old, token: 44 },
+        });
+        let replacement = f.actor.datacenters[&2].connections.get(ct, 0).unwrap();
+        assert_ne!(old, replacement.generation);
+        assert_eq!(replacement.state, TcpConnectionState::Connecting);
+        assert_eq!(replacement.connection_token, 0);
+    }
+
+    #[test]
+    fn ipv6_connect_and_retry_use_the_selected_address_family() {
+        let v6 = tcp_address_flag::IPV6;
+        for ct in [ConnectionType::Generic, ConnectionType::Download] {
+            let mut dc = Datacenter::new(0, 2, "");
+            let class = if ct.is_media() { tcp_address_flag::DOWNLOAD } else { 0 };
+            dc.add_address_and_port("192.0.2.1", 444, class, "");
+            let (fallback, addr) = ConnectionsManagerActor::select_endpoint(&mut dc, ct, v6, 0);
+            assert_eq!(fallback, class);
+            assert_eq!(addr.unwrap().address, "192.0.2.1");
+            dc.add_address_and_port("2001:db8::1", 8443, class | v6, "");
+            let (flags, addr) = ConnectionsManagerActor::select_endpoint(&mut dc, ct, v6, 0);
+            assert_eq!(flags, class | v6);
+            assert_eq!(addr.unwrap().address, "2001:db8::1");
+            assert_eq!(dc.get_current_port(flags), 8443);
+            dc.next_address_or_port(flags);
+            assert_eq!(dc.get_current_port(flags), 443);
+            assert_eq!(dc.get_current_port(class), 444);
+        }
+    }
+
+    #[test]
     fn pending_reply_precedes_idle_recovery_and_completed_slot_stays_open() {
         let mut f = Fixture::new();
         let ct = ConnectionType::Download;
@@ -6568,7 +7210,7 @@ mod lifecycle_tests {
         f.actor.sock_tx = tx;
         f.actor.sock_tx.try_send(TaggedSocketEvent {
             dc_id: 2, conn_type: ct, conn_num: 0,
-            event: ConnectionEvent::BytesReceived { amount: 4, network_type: NETWORK_TYPE_WIFI },
+            event: ConnectionEvent::BytesReceived { generation: 0, amount: 4, network_type: NETWORK_TYPE_WIFI },
         }).unwrap();
         f.at_second(90);
         f.actor.on_periodic_tick();
@@ -6915,7 +7557,7 @@ mod acknowledgement_tests {
         actor.process_request_queue(0, 0, None);
         assert_eq!(actor.running_requests.len(), 2);
         assert!(actor.running_requests.iter().all(|r| r.connection_token == 0));
-        assert!(actor.quick_ack_to_req_ids.is_empty());
+        assert!(actor.running_requests.iter().all(|r| r.pending_quick_ack.is_none()));
         let message_ids: Vec<_> = actor.running_requests.iter().map(|r| r.message_id).collect();
         assert_eq!(rx.try_recv().unwrap().data.as_bytes(), b"FULL");
 
@@ -6994,12 +7636,14 @@ mod acknowledgement_tests {
         let mut rx = conn.test_outbound_queue(1);
         assert!(conn.send_packet(make_packet_buffer(b"FULL"), false, false));
 
+        actor.running_requests.push(Request::new(0, 77, ConnectionType::Generic as u32,
+            request_flag::NEED_QUICK_ACK, 2, 0, RpcPayload::ApiRaw(vec![0x44; 32]), RequestCallback::None));
         let body = make_packet_buffer(&[0x44; 32]);
         let mid = actor.generate_message_id();
         actor.send_batch_to_connection(2, ConnectionType::Generic, 0,
             vec![(mid, 1, 77, false, true, false, body)], true, true);
         assert!(has_acks(&actor));
-        assert!(actor.quick_ack_to_req_ids.is_empty(), "unsent packets cannot receive quick ACKs");
+        assert!(actor.running_requests.iter().all(|r| r.pending_quick_ack.is_none()));
 
         assert_eq!(rx.try_recv().unwrap().data.as_bytes(), b"FULL");
         actor.send_ack_only_if_needed(2, ConnectionType::Generic, 0);

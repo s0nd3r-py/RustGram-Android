@@ -5,7 +5,8 @@ import java.util.Arrays;
 public final class NativeBufferOwnershipTest {
     private static native boolean register();
     private static native int releases();
-    private static native void send(long address);
+    private static native void send(int account, long address);
+    private static native void applyDns(long address);
     private static native byte[] request();
 
     private static void check(boolean condition, String message) {
@@ -72,7 +73,7 @@ public final class NativeBufferOwnershipTest {
         independentLiveBuffers(8, 0);
     }
 
-    private static void consume() throws Throwable {
+    private static void consume(boolean dns) throws Throwable {
         NativeByteBuffer buffer = new NativeByteBuffer(8);
         byte[] expected = {1, 2, 0, 4, 5, 6, 7, 8};
         buffer.writeBytes(expected);
@@ -80,12 +81,32 @@ public final class NativeBufferOwnershipTest {
         check(address != 0, "detach lost the native owner");
         detached(buffer);
         check(buffer.detach() == 0, "second detach returned an owner");
-        send(address); // Actual cm_send_request body, with only the queued sink replaced.
+        // Both JNI handlers are real, with only the queued sink replaced.
+        if (dns) applyDns(address);
+        else send(0, address);
         buffer.reuse();
         buffer.finalize();
-        check(releases() == 0, "Java reclaimed an address consumed by native_sendRequest");
+        check(releases() == 0, "Java reclaimed an address consumed by JNI");
         independentLiveBuffers(8, address);
         check(Arrays.equals(expected, request()), "request payload did not survive pool reuse");
+    }
+
+    private static void reject(int account) throws Throwable {
+        NativeByteBuffer buffer = new NativeByteBuffer(8);
+        long address = buffer.detach();
+        try {
+            send(account, address);
+            throw new AssertionError("failed native handoff appeared successful");
+        } catch (IllegalStateException expected) {
+            detached(buffer);
+        }
+        check(releases() == 0, "rejected address was released by Java");
+        independentLiveBuffers(8, address);
+        // A bad submission cannot poison the JNI thread or enqueue a payload.
+        NativeByteBuffer valid = new NativeByteBuffer(8);
+        valid.writeInt64(42);
+        send(0, valid.detach());
+        check(request().length == 8, "replacement request did not reach the actor");
     }
 
     public static void main(String[] args) throws Throwable {
@@ -95,7 +116,10 @@ public final class NativeBufferOwnershipTest {
             case "pooled": releaseTwice(8); break;
             case "unpooled": releaseTwice(160001); break;
             case "concurrent-release": concurrentRelease(); break;
-            case "consume": consume(); break;
+            case "consume": consume(false); break;
+            case "dns": consume(true); break;
+            case "rejected": reject(-1); break;
+            case "panic": reject(1); break;
             case "finalizer": {
                 NativeByteBuffer owned = NativeByteBuffer.wrap(NativeByteBuffer.native_getFreeBuffer(8));
                 owned.finalize();
@@ -107,11 +131,16 @@ public final class NativeBufferOwnershipTest {
             }
             case "borrowed": {
                 long address = NativeByteBuffer.native_getFreeBuffer(8);
-                NativeByteBuffer borrowed = NativeByteBuffer.wrap(address);
-                borrowed.reused = true; // Same convention as all three production callbacks.
-                borrowed.finalize();
-                check(releases() == 0 && borrowed.getAddress() == address,
-                    "callback wrapper finalizer reclaimed its native owner's borrow");
+                NativeByteBuffer.Borrowed borrowed = NativeByteBuffer.borrow(address);
+                try (NativeByteBuffer.Borrowed scope = borrowed) {
+                    scope.finalize();
+                    scope.reuse();
+                    check(scope.detach() == 0, "borrower transferred native ownership");
+                    check(releases() == 0 && scope.getAddress() == address,
+                        "callback wrapper reclaimed its native owner's borrow");
+                    check(scope.getDataSourceType() == TLDataSourceType.NETWORK, "wrong source type");
+                }
+                detached(borrowed);
                 NativeByteBuffer.native_reuse(address); // Native owner ends the synchronous callback.
                 borrowed.finalize();
                 check(releases() == 1, "borrowed callback wrapper reclaimed native ownership twice");

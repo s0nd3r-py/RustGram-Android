@@ -97,6 +97,14 @@ STUBS = {
 }
 
 
+def guarded_buffer_functions(bridge):
+    core = (RUST / "net_core.rs").read_text(encoding="utf-8")
+    guard = section(core, "pub fn ffi_guard", "#[cfg(test)]")
+    functions = section(bridge, 'extern "system" fn nb_get_free_buffer(',
+                        '// ConnectionsManager JNI natives')
+    return "use std::panic::{catch_unwind, AssertUnwindSafe};\n" + guard + functions
+
+
 def build(root, test_java):
     """Compile unchanged production modules and small JNI registration adapters."""
     root.mkdir(parents=True, exist_ok=True)
@@ -109,6 +117,7 @@ def build(root, test_java):
         crate-type = ["cdylib"]
         [dependencies]
         jni = { version = "=0.21.1", default-features = false }
+        log = "0.4"
         rusqlite = { version = "=0.44.0", features = ["bundled", "blob", "backup"] }
     """)
     for name in ("jni_sqlite.rs", "tgnet/buffers.rs"):
@@ -118,10 +127,15 @@ def build(root, test_java):
     write(root, "src/tgnet/mod.rs", "pub mod buffers;\n" + error_type)
 
     bridge = (RUST / "tgnet/jni_bridge.rs").read_text(encoding="utf-8")
-    buffer_functions = section(bridge, 'extern "system" fn nb_get_free_buffer(',
-                               '// ConnectionsManager JNI natives')
+    buffer_functions = guarded_buffer_functions(bridge)
+    defines = (RUST / "tgnet/defines.rs").read_text(encoding="utf-8")
+    buffer_functions += section(defines, "pub const MAX_ACCOUNT_COUNT:", ";") + ";\n"
+    buffer_functions += section(bridge, "fn valid_account(", "fn account_ffi_guard")
     consume = section(bridge, 'extern "system" fn cm_send_request(',
                       'extern "system" fn cm_cancel_request(')
+    consume += section(bridge, 'extern "system" fn cm_apply_dns_config(',
+                       'extern "system" fn cm_check_proxy(')
+    consume += section(bridge, 'fn read_jstring(', '// ====')
     registrations = section(bridge, "let nb_methods = [", "    if env")
     # Count Java releases outside the production function, without altering its body.
     registrations = registrations.replace("fn_ptr: nb_reuse as", "fn_ptr: counted_reuse as")
@@ -130,16 +144,23 @@ def build(root, test_java):
         mod tgnet;
         mod jni_sqlite;
         use std::{os::raw::c_void, ptr::{self, NonNull}, sync::{Mutex, atomic::{AtomicI32, Ordering}}};
-        use jni::{JNIEnv, NativeMethod, objects::JClass, sys::{jboolean, jbyteArray, jint, jlong, jobject}};
+        use jni::{JNIEnv, NativeMethod, objects::{JClass, JString}, sys::{jboolean, jbyteArray, jint, jlong, jobject}};
         use tgnet::buffers::{BuffersStorage, NativeByteBuffer, PooledBuffer};
         static RELEASES: AtomicI32 = AtomicI32::new(0);
         static REQUESTS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
         struct RequestSink;
-        fn get_instance(_account: jint) -> RequestSink { RequestSink }
+        fn get_instance(account: jint) -> RequestSink {
+            if account == 1 { panic!("injected actor failure"); }
+            RequestSink
+        }
         impl RequestSink {
-            fn send_java_request(&self, bytes: Vec<u8>, _flags: u32, _dc: u32,
-                _connection: u32, _immediate: bool, _token: jint, _size: u32) {
+            fn apply_dns_config(&self, bytes: Vec<u8>, _phone: String, _date: i32) {
                 REQUESTS.lock().unwrap().push(bytes);
+            }
+            fn send_java_request(&self, bytes: Vec<u8>, _flags: u32, _dc: u32,
+                _connection: u32, _immediate: bool, _token: jint, _size: u32) -> i32 {
+                REQUESTS.lock().unwrap().push(bytes);
+                1
             }
         }
         extern "system" fn counted_reuse(env: JNIEnv<'_>, cls: JClass<'_>, address: jlong) {
@@ -158,8 +179,13 @@ def build(root, test_java):
             _env: JNIEnv<'_>, _cls: JClass<'_>) -> jint { RELEASES.load(Ordering::SeqCst) }
         #[no_mangle]
         pub extern "system" fn Java_org_telegram_tgnet_NativeBufferOwnershipTest_send(
+            env: JNIEnv<'_>, cls: JClass<'_>, account: jint, address: jlong) {
+            cm_send_request(env, cls, account, address, 0, 0, 1, 0, 1, 0);
+        }
+        #[no_mangle]
+        pub extern "system" fn Java_org_telegram_tgnet_NativeBufferOwnershipTest_applyDns(
             env: JNIEnv<'_>, cls: JClass<'_>, address: jlong) {
-            cm_send_request(env, cls, 0, address, 0, 0, 1, 0, 1, 0);
+            cm_apply_dns_config(env, cls, 0, address, JString::default(), 0);
         }
         #[no_mangle]
         pub extern "system" fn Java_org_telegram_tgnet_NativeBufferOwnershipTest_request(
@@ -206,7 +232,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="rustgram-buffer-ownership-") as temp:
         root = Path(temp)
         classes, library = build(root, [Path(__file__).with_suffix("") / "NativeBufferOwnershipTest.java"])
-        for case in ("pooled", "unpooled", "concurrent-release", "consume", "finalizer", "borrowed", "calculator"):
+        for case in ("pooled", "unpooled", "concurrent-release", "consume", "dns", "rejected", "panic", "finalizer", "borrowed", "calculator"):
             child(root, classes, library, "org.telegram.tgnet.NativeBufferOwnershipTest", case)
     print("Production NativeByteBuffer and native ownership regressions passed.")
 

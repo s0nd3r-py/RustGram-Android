@@ -12,7 +12,7 @@ import os
 import sys
 import tempfile
 
-from native_buffer_ownership import JAVA, RUST, STUBS, child, run, section, write
+from native_buffer_ownership import JAVA, RUST, STUBS, child, guarded_buffer_functions, run, section, write
 
 
 def build_native(root, test_dir):
@@ -27,6 +27,7 @@ def build_native(root, test_dir):
         crate-type = ["cdylib"]
         [dependencies]
         jni = { version = "=0.21.1", default-features = false }
+        log = "0.4"
         rusqlite = { version = "=0.44.0", features = ["bundled", "blob", "backup"] }
     """)
     for name in ("jni_sqlite.rs", "tgnet/buffers.rs"):
@@ -36,8 +37,7 @@ def build_native(root, test_dir):
         tgnet, "#[derive(Debug, Clone, PartialEq, Eq)]", "#[cfg(test)]"))
     write(root, "src/transaction_faults.rs", (test_dir / "transaction_faults.rs").read_text(encoding="utf-8"))
     bridge = (RUST / "tgnet/jni_bridge.rs").read_text(encoding="utf-8")
-    buffer_functions = section(bridge, 'extern "system" fn nb_get_free_buffer(',
-                               '// ConnectionsManager JNI natives')
+    buffer_functions = guarded_buffer_functions(bridge)
     registrations = section(bridge, "let nb_methods = [", "    if env")
     write(root, "src/lib.rs", r'''
         #![allow(dead_code)]
