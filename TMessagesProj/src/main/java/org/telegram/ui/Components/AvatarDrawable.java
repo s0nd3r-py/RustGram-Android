@@ -659,14 +659,13 @@ public class AvatarDrawable extends Drawable {
                 canvas.save();
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
-            me.s0nd3r.rustgram.core.RustAvatarShapeHelper.pushUserAvatarShape(avatarUserId);
-            if (roundRadius > 0 && (!me.s0nd3r.rustgram.core.RustAvatarShapeHelper.isCustomShapeActive() || roundRadius < size * 0.40f)) {
+            int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(avatarUserId);
+            if (roundRadius > 0 && (shape == me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE || roundRadius < size * 0.40f)) {
                 AndroidUtilities.rectTmp.set(0, 0, size, size);
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
             } else {
-                me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint);
+                me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f, backgroundPaint, shape);
             }
-            me.s0nd3r.rustgram.core.RustAvatarShapeHelper.popUserAvatarShape();
             if (rotate45Background) {
                 canvas.restore();
             }
@@ -675,9 +674,7 @@ public class AvatarDrawable extends Drawable {
         if (avatarType == AVATAR_TYPE_ARCHIVED) {
             if (archivedAvatarProgress != 0) {
                 backgroundPaint.setColor(ColorUtils.setAlphaComponent(getThemedColor(Theme.key_avatar_backgroundArchived), alpha));
-                me.s0nd3r.rustgram.core.RustAvatarShapeHelper.pushUserAvatarShape(avatarUserId);
                 me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedCircle(canvas, size / 2.0f, size / 2.0f, size / 2.0f * archivedAvatarProgress, backgroundPaint);
-                me.s0nd3r.rustgram.core.RustAvatarShapeHelper.popUserAvatarShape();
                 if (Theme.dialogs_archiveAvatarDrawableRecolored) {
                     Theme.dialogs_archiveAvatarDrawable.beginApplyLayerColors();
                     Theme.dialogs_archiveAvatarDrawable.setLayerColor("Arrow1", Theme.getNonAnimatedColor(Theme.key_avatar_backgroundArchived));

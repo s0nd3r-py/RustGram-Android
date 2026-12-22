@@ -2,6 +2,7 @@ package me.s0nd3r.rustgram.cosmetics
 
 import android.util.Log
 import android.util.LruCache
+import android.util.LongSparseArray
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import me.s0nd3r.rustgram.presence.RustPresenceSync
 import org.json.JSONArray
@@ -15,7 +16,6 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -38,7 +38,9 @@ object RustCosmeticsManager {
     private data class CacheEntry(
         val data: UserCosmetics?,
         val fetchedAtMs: Long
-    )
+    ) {
+        val shapeId = if (data == null) -1 else RustAvatarShapeHelper.shapeIdFromKey(data.avatarShape)
+    }
 
     private val ramCache = LruCache<Long, CacheEntry>(512)
     private val pendingLock = Any()
@@ -48,7 +50,18 @@ object RustCosmeticsManager {
     private val diskSaveScheduled = AtomicBoolean(false)
     private val uiRefreshScheduled = AtomicBoolean(false)
 
-    private val lastShapeCache = ConcurrentHashMap<Long, Int>()
+    // Only publish fully built snapshots. Primitive keys avoid boxing every avatar on every frame.
+    @Volatile private var visibleCache = LongSparseArray<CacheEntry>()
+
+    @Synchronized
+    private fun publishCache() {
+        val snapshot = ramCache.snapshot()
+        val next = LongSparseArray<CacheEntry>(snapshot.size)
+        for ((uid, entry) in snapshot) {
+            if (entry.data != null) next.put(uid, entry)
+        }
+        visibleCache = next
+    }
 
     @Volatile
     private var catalogEtag: String = ""
@@ -76,14 +89,13 @@ object RustCosmeticsManager {
     }
 
     /**
-     * O(1) memory-only lookup for hot render paths (draw / bind). Never touches disk or network.
+     * Bounded memory-only lookup for hot render paths (draw / bind). Never touches disk or network.
      */
     @JvmStatic
     fun getCachedFast(userId: Long): UserCosmetics? {
         if (userId <= 0L) return null
         ensureDiskLoadedAsync()
-        val entry = ramCache.get(userId) ?: return null
-        return entry.data
+        return visibleCache[userId]?.data
     }
 
     /**
@@ -93,7 +105,7 @@ object RustCosmeticsManager {
     @JvmStatic
     fun getCachedShapeId(userId: Long): Int {
         if (userId <= 0L) return -1
-        return lastShapeCache[userId] ?: -1
+        return visibleCache[userId]?.shapeId ?: -1
     }
 
     @JvmStatic
@@ -172,6 +184,7 @@ object RustCosmeticsManager {
                             ramCache.put(uid, CacheEntry(null, retryLater))
                         }
                     }
+                    publishCache()
                     return@postRunnable
                 }
                 val root = JSONObject(res.body)
@@ -180,17 +193,10 @@ object RustCosmeticsManager {
                 for (uid in batch) {
                     val obj = items.optJSONObject(uid.toString())
                     val parsed = obj?.let { parseCosmetics(uid, it) }
-                    ramCache.put(uid, CacheEntry(parsed, now))
-                    if (parsed != null) {
-                        val shapeId = RustAvatarShapeHelper.shapeIdFromKey(parsed.avatarShape)
-                        if (lastShapeCache.put(uid, shapeId) != shapeId) {
-                            changed = true
-                        }
-                        changed = true
-                    } else if (lastShapeCache.remove(uid) != null) {
-                        changed = true
-                    }
+                    val old = ramCache.put(uid, CacheEntry(parsed, now))
+                    if (old?.data != parsed) changed = true
                 }
+                publishCache()
                 scheduleDiskSave()
                 if (changed) {
                     scheduleUiRefresh()
@@ -384,7 +390,7 @@ object RustCosmeticsManager {
         val now = System.currentTimeMillis()
         ramCache.put(cosmetics.uid, CacheEntry(cosmetics, now))
         val shapeId = RustAvatarShapeHelper.shapeIdFromKey(cosmetics.avatarShape)
-        lastShapeCache[cosmetics.uid] = shapeId
+        publishCache()
         CherrygramAppearanceConfig.avatarShape = shapeId
         CherrygramAppearanceConfig.nicknameFontId = cosmetics.font
         CherrygramAppearanceConfig.nicknameColor1 = cosmetics.color
@@ -428,11 +434,10 @@ object RustCosmeticsManager {
                         val ts = wrap.optLong("ts", 0L)
                         if (now - ts > CACHE_TTL_MS) continue
                         val data = wrap.optJSONObject("data")?.let { parseCosmetics(uid, it) }
-                        ramCache.put(uid, CacheEntry(data, ts))
-                        if (data != null) {
-                            lastShapeCache[uid] = RustAvatarShapeHelper.shapeIdFromKey(data.avatarShape)
-                        }
+                        if (ramCache.get(uid) == null) ramCache.put(uid, CacheEntry(data, ts))
                     }
+                    publishCache()
+                    if (visibleCache.size() > 0) scheduleUiRefresh()
                 }
             } catch (t: Throwable) {
                 Log.w(TAG, "disk load failed: ${t.message}")

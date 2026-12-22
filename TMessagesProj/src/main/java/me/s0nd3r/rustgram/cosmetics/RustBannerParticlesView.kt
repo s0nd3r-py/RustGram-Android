@@ -1,6 +1,9 @@
 package me.s0nd3r.rustgram.cosmetics
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -8,6 +11,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
 import org.telegram.messenger.AndroidUtilities.dp
+import org.telegram.messenger.SharedConfig
 import org.telegram.ui.ActionBar.Theme
 import kotlin.math.cos
 import kotlin.math.sin
@@ -46,22 +50,34 @@ class RustBannerParticlesView(context: Context) : View(context) {
     private var effectId: String = EFFECT_NONE
     private var lastFrameMs: Long = 0L
     private var initialized = false
-    private var hostWindowFocused = true
+    private var visibleToUser = false
     private var externallyPaused = false
+    private var observingPower = false
+    private var powerSave = false
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            refreshAnimation()
+        }
+    }
 
     init {
+        visibility = GONE
         isClickable = false
         isFocusable = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     fun setEffect(id: String?) {
-        val next = id?.trim().orEmpty().ifEmpty { EFFECT_NONE }
+        val next = when (val value = id?.trim().orEmpty()) {
+            EFFECT_SNOW, EFFECT_SPARKS, EFFECT_STARS, EFFECT_ASH, EFFECT_PETALS -> value
+            else -> EFFECT_NONE
+        }
         if (next == effectId) return
         effectId = next
         initialized = false
         lastFrameMs = 0L
         visibility = if (next == EFFECT_NONE) GONE else VISIBLE
+        refreshAnimation()
         invalidate()
     }
 
@@ -70,52 +86,55 @@ class RustBannerParticlesView(context: Context) : View(context) {
     fun setPaused(paused: Boolean) {
         if (externallyPaused == paused) return
         externallyPaused = paused
-        lastFrameMs = 0L
-        if (!paused && shouldAnimate()) {
-            postInvalidateOnAnimation()
-        }
+        refreshAnimation()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        hostWindowFocused = hasWindowFocus
-        lastFrameMs = 0L
-        if (hasWindowFocus && shouldAnimate()) {
-            postInvalidateOnAnimation()
-        }
+        refreshAnimation()
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visibleToUser = isVisible
+        refreshAnimation()
+    }
+
+    override fun onDetachedFromWindow() {
+        visibleToUser = false
+        refreshAnimation()
+        super.onDetachedFromWindow()
+    }
+
+    private fun isActive() = effectId != EFFECT_NONE && !externallyPaused &&
+        visibleToUser && isAttachedToWindow && hasWindowFocus() && visibility == VISIBLE
+
+    // Keep binder calls off the per-frame path, including when the banner is covered.
+    private fun refreshAnimation() {
         lastFrameMs = 0L
-        if (shouldAnimate()) {
-            postInvalidateOnAnimation()
+        val active = isActive()
+        if (active != observingPower) {
+            if (active) {
+                context.registerReceiver(powerReceiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+            } else {
+                context.unregisterReceiver(powerReceiver)
+            }
+            observingPower = active
+        }
+        if (active) {
+            powerSave = powerManager?.isPowerSaveMode == true
+            invalidate()
         }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
+        if (w > 0 && h > 0 && effectId != EFFECT_NONE) {
             seedParticles(w.toFloat(), h.toFloat(), true)
         }
     }
 
-    private fun isBatterySaver(): Boolean {
-        return try {
-            powerManager?.isPowerSaveMode == true
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun shouldAnimate(): Boolean {
-        return effectId != EFFECT_NONE &&
-            !externallyPaused &&
-            hostWindowFocused &&
-            isAttachedToWindow &&
-            visibility == VISIBLE &&
-            !isBatterySaver()
-    }
+    private fun shouldAnimate() = isActive() && !powerSave && SharedConfig.animationsEnabled()
 
     private fun seedParticles(w: Float, h: Float, randomY: Boolean) {
         val count = activeCount()
@@ -193,18 +212,21 @@ class RustBannerParticlesView(context: Context) : View(context) {
             EFFECT_PETALS -> if (isDark) 0xFF9EBB else 0xE06088
             else -> if (isDark) 0xFFFFFF else 0xCBD5E1
         }
-        val tSec = now / 1000f
+        val tSec = (now % 314159L) / 1000f
+        val drift = dp(9f)
+        val edge = dp(8f)
+        val wrap = dp(6f)
 
         for (i in 0 until count) {
             if (animate) {
-                px[i] += (vx[i] + sin(tSec * 1.4f + phase[i]) * dp(9f)) * dt
+                px[i] += (vx[i] + sin(tSec * 1.4f + phase[i]) * drift) * dt
                 py[i] += vy[i] * dt
-                if (px[i] < -dp(8f)) px[i] = w + dp(6f)
-                if (px[i] > w + dp(8f)) px[i] = -dp(6f).toFloat()
+                if (px[i] < -edge) px[i] = w + wrap
+                if (px[i] > w + edge) px[i] = -wrap.toFloat()
                 if (effectId == EFFECT_SPARKS) {
-                    if (py[i] < -dp(8f)) respawn(i, w, h, false)
+                    if (py[i] < -edge) respawn(i, w, h, false)
                 } else {
-                    if (py[i] > h + dp(8f)) respawn(i, w, h, false)
+                    if (py[i] > h + edge) respawn(i, w, h, false)
                 }
             }
 

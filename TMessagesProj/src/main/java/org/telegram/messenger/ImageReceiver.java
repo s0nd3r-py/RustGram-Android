@@ -1488,9 +1488,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                     if (roundRadius[0] == 0) {
                                         canvas.drawRect(roundRect, roundPaint);
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.pushUserAvatarShape(isAvatar ? avatarUid : 0L);
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar);
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.popUserAvatarShape();
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid);
                                     }
                                 }
                             } catch (Exception e) {
@@ -1606,9 +1604,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                                             canvas.drawRect(roundRect, roundPaint);
                                         }
                                     } else {
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.pushUserAvatarShape(isAvatar ? avatarUid : 0L);
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar);
-                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.popUserAvatarShape();
+                                        me.s0nd3r.rustgram.core.RustAvatarShapeHelper.drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid);
                                     }
                                 }
                             } catch (Exception e) {

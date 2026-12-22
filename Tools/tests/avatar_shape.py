@@ -43,12 +43,13 @@ classifier = "\n".join(method(receiver, signature) for signature in (
 # Guard both shader branches and the helper's non-avatar fast path. These guards
 # supplement the executable decision tests; they are not rendering assertions.
 draw = method(receiver, "protected void drawDrawable(")
-assert draw.count("drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar)") == 2
+assert draw.count("drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid)") == 2
+assert "pushUserAvatarShape" not in draw and "popUserAvatarShape" not in draw
 assert "drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar" in draw
 assert "drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar" in draw
 helper_draw = method(helper, "fun drawShapedBitmapRect(")
 content_fallback = helper_draw.index("if (!isAvatar)")
-setting_read = helper_draw.index("val shape = CherrygramAppearanceConfig.avatarShape")
+setting_read = helper_draw.index("val effectiveShape = shapeForUser(userId)")
 assert content_fallback < helper_draw.index("canvas.drawRoundRect") < helper_draw.index("return") < setting_read
 assert "ThreadLocal<PathCache>" in helper
 assert avatar_drawable.count("RustAvatarShapeHelper.drawShapedCircle(") == 2  # background and archive progress
