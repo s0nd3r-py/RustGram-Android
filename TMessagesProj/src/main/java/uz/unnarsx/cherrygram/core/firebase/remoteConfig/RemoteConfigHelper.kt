@@ -51,11 +51,6 @@ object RemoteConfigHelper {
     private var config = JSONObject()
 
     private val defaults = mapOf<String, Any>(
-        RemoteConfigConstants.show_ads_randomly to false,
-        RemoteConfigConstants.show_ads_screen_in_settings to false,
-        RemoteConfigConstants.show_ads_in_play_store_builds to false,
-        RemoteConfigConstants.always_show_adsgram_in_chats to false,
-
         RemoteConfigConstants.use_braille_spoiler to false,
 
         RemoteConfigConstants.allow_use_safesurf to false,
@@ -270,11 +265,6 @@ object RemoteConfigHelper {
     }
 
     fun applyConfig() {
-        checkShowAdsRandomly()
-        checkAdsScreenInSettings()
-        checkAdsInPlayStoreBuilds()
-        checkAlwaysShowAdsGramInChats()
-
         checkBrailleSpoiler()
         checkMinCherryVersion()
 
@@ -294,34 +284,6 @@ object RemoteConfigHelper {
 
         checkDeletedGifts()
     }
-
-    private fun checkShowAdsRandomly() = checkAndUpdate(
-        RemoteConfigConstants.show_ads_randomly,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.showAdsRandomly },
-        { CherrygramFirebaseConfig.showAdsRandomly = it }
-    )
-
-    private fun checkAdsScreenInSettings() = checkAndUpdate(
-        RemoteConfigConstants.show_ads_screen_in_settings,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.showAdsScreenInSettings },
-        { CherrygramFirebaseConfig.showAdsScreenInSettings = it }
-    )
-
-    private fun checkAdsInPlayStoreBuilds() = checkAndUpdate(
-        RemoteConfigConstants.show_ads_in_play_store_builds,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.showAdsInPlayStoreBuilds },
-        { CherrygramFirebaseConfig.showAdsInPlayStoreBuilds = it }
-    )
-
-    private fun checkAlwaysShowAdsGramInChats() = checkAndUpdate(
-        RemoteConfigConstants.always_show_adsgram_in_chats,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.alwaysShowAdsGramInChats },
-        { CherrygramFirebaseConfig.alwaysShowAdsGramInChats = it }
-    )
 
     private fun checkBrailleSpoiler() = checkAndUpdate(
         RemoteConfigConstants.use_braille_spoiler,

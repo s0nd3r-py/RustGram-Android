@@ -81,9 +81,9 @@ public class LocalPremiumAdsBoundaryTest {
     static class ChatObject { static boolean isChannel(TLRPC.Chat c){return true;} static boolean isChannelCG(TLRPC.Chat c){return true;} static boolean isPublic(TLRPC.Chat c){return true;} }
     static class UserObject { static boolean isBot(TLRPC.User u){return true;} }
     static class MessageObject {
-        TLRPC.Message messageOwner; boolean isAdsGram,sponsoredRecommended,sponsoredCanReport; byte[] sponsoredId; Object sponsoredPhoto,sponsoredColor,sponsoredMedia;
+        TLRPC.Message messageOwner; boolean sponsoredRecommended,sponsoredCanReport; byte[] sponsoredId; Object sponsoredPhoto,sponsoredColor,sponsoredMedia;
         String sponsoredTitle,sponsoredUrl,sponsoredInfo,sponsoredAdditionalInfo,sponsoredButtonText;
-        AdsGramResponse.BannerData bannerData; ArrayList<Object> textLayoutBlocks;
+        ArrayList<Object> textLayoutBlocks;
         MessageObject(int a,TLRPC.Message m,LongSparseArray<TLRPC.User> u,LongSparseArray<TLRPC.Chat> c,boolean x,boolean y){messageOwner=m;}
         void setType(){} void generateThumbs(boolean b){}
     }
@@ -93,7 +93,7 @@ public class LocalPremiumAdsBoundaryTest {
         static volatile long localPremiumAdsGeneration;
         static MessagesController getInstance(int a){return Instance[a];}
         final int currentAccount; final TLRPC.User user=new TLRPC.User(); final TLRPC.UserFull full=new TLRPC.UserFull();
-        final LongSparseArray<SponsoredMessagesInfo> sponsoredMessages=new LongSparseArray<>(),sponsoredMessagesForADSgram=new LongSparseArray<>();
+        final LongSparseArray<SponsoredMessagesInfo> sponsoredMessages=new LongSparseArray<>();
         MessagesController(int a){currentAccount=a;} UserConfig getUserConfig(){return UserConfig.getInstance(currentAccount);} NotificationCenter getNotificationCenter(){return NotificationCenter.getInstance(currentAccount);}
         TLRPC.UserFull getUserFull(long id){return full;} TLRPC.User getUser(long id){return user;} TLRPC.Chat getChat(long id){return new TLRPC.Chat();} TLRPC.ChatFull getChatFull(long id){return new TLRPC.ChatFull();}
         Object getInputPeer(long id){return id;} Object getPeer(long id){return id;} ConnectionsManager getConnectionsManager(){return ConnectionsManager.getInstance(currentAccount);}
@@ -108,18 +108,6 @@ public class LocalPremiumAdsBoundaryTest {
     static class CherrygramCoreConfig { static boolean isStandalonePremiumBuild(){return false;} static boolean isPlayStoreBuild(){return false;} }
     static class CherrygramFirebaseConfig { static final CherrygramFirebaseConfig INSTANCE=new CherrygramFirebaseConfig(); boolean getShowAdsScreenInSettings(){return true;} boolean getShowAdsInPlayStoreBuilds(){return true;} boolean getAlwaysShowAdsGramInChats(){return true;} }
     static class Utilities { interface Callback<T>{void run(T value);} static Random random=new Random(1); static byte[] computeSHA256(byte[] bytes){return bytes;} }
-    static class AdsGramResponse { BannerData banner; static class BannerData { String getAsset(String s){return s;} String getTracking(String s){return s;} } }
-    static class Gson { <T> T fromJson(String body,Class<T> type){ AdsGramResponse r=new AdsGramResponse(); if(body.equals("filled"))r.banner=new AdsGramResponse.BannerData(); return type.cast(r); } }
-    interface Call {}
-    interface Callback { void onFailure(Call c,IOException e); void onResponse(Call c,Response r) throws IOException; }
-    static class Response implements AutoCloseable { String content; int status; Response(String body,int code){content=body;status=code;} boolean isSuccessful(){return status==200;} int code(){return status;} Response body(){return content==null?null:this;} String string(){return content;} public void close(){} }
-    static class AdsGramApi {
-        static final ArrayList<Utilities.Callback<String>> ips=new ArrayList<>(); static final ArrayList<Callback> calls=new ArrayList<>(); static final ArrayList<Boolean> realPremium=new ArrayList<>();
-        AdsGramApi(Object context){} static void fetchRealIp(Utilities.Callback<String> c){ips.add(c);}
-        void loadAd(String block,long uid,boolean premium,int w,int h,String ip,String lang,Callback c){calls.add(c);realPremium.add(premium);}
-        static void ip(){ips.remove(0).run("127.0.0.1");AndroidUtilities.drain();}
-        static void reply(Callback c,String body) throws Exception {c.onResponse(null,new Response(body,200));AndroidUtilities.drain();}
-    }
     static class View {
         Object parent; int top,bottom=200,height=200; int getTop(){return top;} int getBottom(){return bottom;} int getHeight(){return height;} Object getParent(){return parent;} void post(Runnable r){AndroidUtilities.runOnUIThread(r);}
         void removeCallbacks(Runnable r){AndroidUtilities.ui.remove(r);AndroidUtilities.delayed.remove(r);}
@@ -128,11 +116,6 @@ public class LocalPremiumAdsBoundaryTest {
     static class Context {}
     static class Activity extends Context { boolean isFinishing(){return false;} }
     static class AlertDialog { static final int ALERT_TYPE_SPINNER=1; boolean shown; AlertDialog(Activity a,int b,Object c){} void dismiss(){shown=false;} void show(){shown=true;} }
-    static class AdsGramCell extends View {
-        enum ViewType { BANNER_COMPACT,BANNER_LARGE }
-        static int tracking; AdsGramResponse ad; AdsGramCell(Context c,Object f,ViewType t){} void setAd(AdsGramResponse r){ad=r;}
-        static void openTracking(String s){if(s!=null)tracking++;}
-    }
     static class UItem { int id; Object object; static UItem of(Object o){UItem i=new UItem();i.object=o;return i;} static UItem asSpace(int h){return new UItem();} static UItem asShadow(String s){return new UItem();} }
     static class RecyclerView {
         static class AdapterDataObserver { public void onChanged(){} }
@@ -165,15 +148,6 @@ public class LocalPremiumAdsBoundaryTest {
         boolean isComputingLayout(){return computingLayout;} RecyclerView.ItemAnimator getItemAnimator(){return animator;}
         int getChildCount(){return children.size();} View getChildAt(int i){return children.get(i);} int getPaddingTop(){return 20;} int getPaddingBottom(){return 0;}
     }
-    static class SettingsHelper { static UItem asCustomWithBackground(View v){return UItem.of(v);} }
-    static class R { static class string { static int CGP_ADS_Advertiser=1,CGP_ADS_Click=2; } }
-    static class BaseCGPreferencesEntry {
-        UniversalRecyclerView listView=new UniversalRecyclerView();
-        boolean onFragmentCreate(){return true;} public void onFragmentDestroy(){} public void onResume(){} public View createView(Context c){return new View();}
-        protected CharSequence getTitle(){return "";} protected void fillItems(ArrayList<UItem> i,UniversalAdapter a){} protected void onClick(UItem i,View v,int p,float x,float y){} protected boolean onLongClick(UItem i,View v,int p,float x,float y){return false;}
-        Activity getParentActivity(){return new Activity();} Context getContext(){return new Context();} Object getResourceProvider(){return null;} UserConfig getUserConfig(){return UserConfig.getInstance(0);} NotificationCenter getNotificationCenter(){return NotificationCenter.getInstance(0);}
-    }
-    __SCREEN__
     static class Uri { static Uri parse(String s){return new Uri();} String getHost(){return "offline.invalid";} }
     static class Browser { static String replaceHostname(Uri u,String h,Object o){return h;} static String IDN_toUnicode(String s){return s;} }
     static class NewsAds {
@@ -181,7 +155,6 @@ public class LocalPremiumAdsBoundaryTest {
         __NEWS_AD__
         __NEWS_QUEUE__
     }
-    __NEWS_GRAM__
     static class Bulletin { boolean hidden; void hide(){hidden=true;} }
     static class ItemOptions { boolean dismissed; Runnable onDismiss; void dismiss(){dismissed=true;if(onDismiss!=null)onDismiss.run();} }
     static class BulletinFactory {}
@@ -218,8 +191,8 @@ public class LocalPremiumAdsBoundaryTest {
     static MessageObject post(int id){TLRPC.Message m=new TLRPC.TL_message();m.id=id;return new MessageObject(0,m,null,null,true,true);}
 
     public static void main(String[] args) throws Exception {
-        channel(); adsGramChannel(); search(); feed(); newsGram(); video(); support(); normalPaths(); deferredFeed();
-        System.out.println("PASS: production ad boundaries: channel/AdsGram/search/feed/video/support; same-instance video recovery, deferred and already-deferred feed anchors, stale callbacks, cached clear, ordinary posts, real Premium unchanged");
+        channel(); search(); feed(); video(); normalPaths(); deferredFeed();
+        System.out.println("PASS: first-party channel, search, feed and video state, stale callback and resume tests");
     }
 
     static void channel(){
@@ -232,13 +205,6 @@ public class LocalPremiumAdsBoundaryTest {
         UserConfig.getInstance(1).active=false;long epoch=MessagesController.getLocalPremiumAdsGeneration();toggle(true);check(MessagesController.getLocalPremiumAdsGeneration()>epoch,"epoch invalidates even without active fixture");UserConfig.getInstance(1).active=true;toggle(false);
     }
 
-    static void adsGramChannel() throws Exception {
-        MessagesController m=MessagesController.getInstance(0);toggle(false);m.getSponsoredMessagesForADSgram(-1);toggle(true);int calls=AdsGramApi.calls.size();AdsGramApi.ip();check(AdsGramApi.calls.size()==calls,"channel IP continuation suppressed");
-        toggle(false);m.getSponsoredMessagesForADSgram(-1);AdsGramApi.ip();Callback old=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);toggle(true);AdsGramApi.reply(old,"filled");check(m.sponsoredMessagesForADSgram.isEmpty(),"AdsGram blocked completion");
-        toggle(false);m.getSponsoredMessagesForADSgram(-1);AdsGramApi.ip();old=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);toggle(true);toggle(false);m.getSponsoredMessagesForADSgram(-1);AdsGramApi.ip();Callback latest=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);SponsoredMessagesInfo fresh=m.sponsoredMessagesForADSgram.get(-1);int tracks=AdsGramCell.tracking;
-        old.onFailure(null,new IOException("old"));AndroidUtilities.drain();check(m.sponsoredMessagesForADSgram.get(-1)==fresh,"AdsGram old failure ownership");AdsGramApi.reply(old,"filled");check(fresh.messages==null&&AdsGramCell.tracking==tracks,"AdsGram stale render rejected");calls=AdsGramApi.calls.size();AdsGramApi.reply(old,"empty");check(AdsGramApi.calls.size()==calls,"AdsGram stale retry rejected");AdsGramApi.reply(latest,"filled");check(fresh.messages.size()==1&&AdsGramCell.tracking==tracks+1,"accepted channel render");toggle(true);check(m.sponsoredMessagesForADSgram.isEmpty(),"AdsGram cached clear");toggle(false);
-    }
-
     static void search(){
         Search s=new Search();ConnectionsManager c=ConnectionsManager.getInstance(0);s.searchSponsored("same");Delegate old=c.callbacks.get(c.callbacks.size()-1);toggle(true);s.clearDisabledAds();old.run(new TLRPC.TL_contacts_sponsoredPeers(),null);AndroidUtilities.drain();check(s.sponsoredPeers.isEmpty(),"search suppressed");toggle(false);s.searchSponsored("same");old=c.callbacks.get(c.callbacks.size()-1);toggle(true);s.clearDisabledAds();toggle(false);s.searchSponsored("same");Delegate latest=c.callbacks.get(c.callbacks.size()-1);int id=s.sponsoredReqId;TLRPC.TL_contacts_sponsoredPeers result=new TLRPC.TL_contacts_sponsoredPeers();result.peers.add(new TLRPC.TL_sponsoredPeer());old.run(result,null);AndroidUtilities.drain();check(s.sponsoredPeers.isEmpty()&&s.sponsoredReqId==id,"same-query stale identity");latest.run(result,null);AndroidUtilities.drain();check(s.sponsoredPeers.size()==1,"normal search publication");TLRPC.TL_sponsoredPeer peer=s.sponsoredPeers.get(0);int count=c.requests.size();s.seenSponsoredPeer(peer);s.clickedSponsoredPeer(peer);check(c.requests.size()==count+2,"normal search tracking");toggle(true);s.clearDisabledAds();count=c.requests.size();s.seenSponsoredPeer(peer);s.clickedSponsoredPeer(peer);check(c.requests.size()==count&&s.sponsoredPeers.isEmpty(),"search tracking and cached clear");toggle(false);
     }
@@ -248,13 +214,6 @@ public class LocalPremiumAdsBoundaryTest {
         Feed f=new Feed();NewsAds.Queue q=f.adQueues[0];ConnectionsManager c=ConnectionsManager.getInstance(0);int n=c.requests.size();q.load(0,null);check(c.requests.size()==n+1,"feed retains existing real Premium ads");Delegate old=c.callbacks.get(c.callbacks.size()-1);toggle(true);q.clearAds();old.run(filled(),null);AndroidUtilities.drain();check(q.pending.isEmpty()&&!q.isLoading(),"feed blocked completion");n=c.requests.size();q.load(0,null);check(c.requests.size()==n,"feed blocked request");toggle(false);q.load(0,null);old=c.callbacks.get(c.callbacks.size()-1);toggle(true);q.clearAds();toggle(false);q.clearAds();q.load(0,null);Delegate latest=c.callbacks.get(c.callbacks.size()-1);old.run(null,null);AndroidUtilities.drain();check(q.isLoading(),"old feed no-fill cannot end new request");latest.run(filled(),null);AndroidUtilities.drain();check(q.pending.size()==1,"normal feed callback");
         MessageObject ordinary=post(42);f.feeds[0].items.add(ordinary);NewsAds.Ad ad=q.pending.remove(0);ad.afterKey="post:42";q.placed.add(ad);f.buildRows(0);check(f.feeds[0].list.adapter.items.size()==2,"ordinary plus explicit ad");FeedItemCell child=new FeedItemCell(ordinary);child.top=-30;f.feeds[0].list.children.add(child);toggle(true);q.clearAds();f.rebuildWithoutAds(0);AndroidUtilities.drain();check(f.feeds[0].items.size()==1&&f.feeds[0].items.get(0)==ordinary&&f.feeds[0].list.adapter.items.size()==1,"only feed ad removed");check(f.feeds[0].list.layoutManager.position==0&&f.feeds[0].list.layoutManager.offset==-50,"ordinary post viewport preserved");n=c.requests.size();q.markViewed(ad);q.markClicked(ad,false);f.requestAds(0);f.placeAds(0);check(c.requests.size()==n,"feed suppressed tracking placement and requests");
         UserConfig.getInstance(0).premium=false;MessagesController.getInstance(0).full.sponsored_enabled=true;toggle(false);
-    }
-
-    static void newsGram() throws Exception {
-        // The shipping news placement is deliberately empty; no-fill is synchronous.
-        int[] results={0};NewsAdsGram.load(0,b->results[0]++);check(results[0]==1,"unconfigured news no-fill");toggle(true);NewsAdsGram.load(0,b->results[0]++);check(results[0]==1,"suppression must not trigger fallback");toggle(false);
-        long generation=MessagesController.getLocalPremiumAdsGeneration();NewsAdsGram.request(0,"ip",false,generation,b->results[0]++);Callback old=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);toggle(true);toggle(false);int calls=AdsGramApi.calls.size(),tracking=AdsGramCell.tracking;AdsGramApi.reply(old,"empty");check(AdsGramApi.calls.size()==calls&&results[0]==1&&AdsGramCell.tracking==tracking,"stale news no-fill cannot retry/fallback/track");
-        NewsAdsGram.request(0,"ip",false,MessagesController.getLocalPremiumAdsGeneration(),b->results[0]++);AdsGramApi.reply(AdsGramApi.calls.get(AdsGramApi.calls.size()-1),"filled");check(results[0]==2,"current news callback");
     }
 
     static void video(){
@@ -302,10 +261,6 @@ public class LocalPremiumAdsBoundaryTest {
         v.stop();
     }
 
-    static void support() throws Exception {
-        AdsScreen s=new AdsScreen();s.onFragmentCreate();toggle(true);int ips=AdsGramApi.ips.size();s.createView(new Context());s.loadADS();check(s.progressDialog==null&&AdsGramApi.ips.size()==ips,"support blocked before spinner/IP");toggle(false);s.loadADS();toggle(true);AdsGramApi.ip();check(s.progressDialog==null,"support pending IP suppressed");toggle(false);s.loadADS();AdsGramApi.ip();Callback old=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);toggle(true);AdsGramApi.reply(old,"filled");check(s.adsGramResponseForLargeBanner==null&&s.adsGramResponseForCompactBanner==null,"support blocked completion");toggle(false);s.loadADS();AdsGramApi.ip();old=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);toggle(true);toggle(false);s.loadADS();AdsGramApi.ip();Callback latest=AdsGramApi.calls.get(AdsGramApi.calls.size()-1);AlertDialog spinner=s.progressDialog;AdsGramApi.reply(old,"filled");check(s.progressDialog==spinner&&s.loadedAds==0,"support stale callback cannot dismiss new spinner/publish");AdsGramApi.reply(latest,"filled");check(s.progressDialog==null&&s.loadedAds==1&&(s.adsGramResponseForLargeBanner!=null||s.adsGramResponseForCompactBanner!=null),"normal support publication");AdsGramCell cell=s.largeBannerCell!=null?s.largeBannerCell:s.compactBannerCell;cell.parent=new ViewGroup();toggle(true);check(cell.parent==null&&cell.ad==null&&s.largeBannerCell==null&&s.compactBannerCell==null,"support cached visible ad detached and cleared");int tracks=AdsGramCell.tracking;s.onResume();check(AdsGramCell.tracking==tracks,"support return tracking blocked");s.onFragmentDestroy();check(!NotificationCenter.getInstance(0).observers.contains(s),"support observer bounded");toggle(false);
-    }
-
     static void normalPaths() throws Exception {
         toggle(false);
         ConnectionsManager c=ConnectionsManager.getInstance(0);
@@ -347,16 +302,8 @@ public class LocalPremiumAdsBoundaryTest {
         UserConfig.getInstance(0).premium=true;
         MessagesController m=MessagesController.getInstance(0);
         m.full.sponsored_enabled=true;
-        m.getSponsoredMessagesForADSgram(-9);AdsGramApi.ip();
-        check(AdsGramApi.realPremium.get(AdsGramApi.realPremium.size()-1),"channel AdsGram uses actual server Premium flag");
-        AdsGramApi.reply(AdsGramApi.calls.get(AdsGramApi.calls.size()-1),"filled");
-        AdsScreen s=new AdsScreen();s.onFragmentCreate();s.loadADS();AdsGramApi.ip();
-        check(AdsGramApi.realPremium.get(AdsGramApi.realPremium.size()-1),"support uses actual server Premium flag");
-        AdsGramApi.reply(AdsGramApi.calls.get(AdsGramApi.calls.size()-1),"filled");
-        int tracking=AdsGramCell.tracking;s.onResume();
-        check(AdsGramCell.tracking==tracking+1,"normal support return tracking");
         toggle(true);check(UserConfig.getInstance(0).premium&&m.full.sponsored_enabled,"support toggle leaves actual Premium flags alone");
-        s.onFragmentDestroy();UserConfig.getInstance(0).premium=false;toggle(false);
+        UserConfig.getInstance(0).premium=false;toggle(false);
     }
 
     static Feed anchoredFeed(int page) {

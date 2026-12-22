@@ -206,7 +206,6 @@ import org.telegram.messenger.camera.CameraView;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.utils.FBool;
 import org.telegram.messenger.utils.PhotoUtilities;
-import org.telegram.messenger.utils.RectFMergeBounding;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
@@ -256,7 +255,6 @@ import org.telegram.ui.Business.QuickRepliesEmptyView;
 import org.telegram.ui.Cells.BaseCell;
 import org.telegram.ui.Cells.BotAskCell;
 import org.telegram.ui.Cells.BotHelpCell;
-import org.telegram.ui.Cells.BotSwitchCell;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatLoadingCell;
 import org.telegram.ui.Cells.ChatMessageCell;
@@ -266,7 +264,6 @@ import org.telegram.ui.Cells.CheckBoxCell;
 import org.telegram.ui.Cells.ContextLinkCell;
 import org.telegram.ui.Cells.DialogCell;
 import org.telegram.ui.Cells.IMessageCell;
-import org.telegram.ui.Cells.MentionCell;
 import org.telegram.ui.Cells.ProfileChannelCell;
 import org.telegram.ui.Cells.ShareDialogCell;
 import org.telegram.ui.Cells.StickerCell;
@@ -340,7 +337,6 @@ import org.telegram.ui.Stories.recorder.StoryRecorder;
 import org.telegram.ui.TON.TONIntroActivity;
 import org.telegram.ui.bots.BotAdView;
 import org.telegram.ui.bots.BotCommandsMenuContainer;
-import org.telegram.ui.bots.BotCommandsMenuView;
 import org.telegram.ui.bots.BotWebViewSheet;
 import org.telegram.ui.bots.WebViewRequestProps;
 import org.telegram.ui.community.CommunitySheet;
@@ -392,19 +388,16 @@ import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper2;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
 import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 import uz.unnarsx.cherrygram.core.configs.backup.BackupHelper;
 import uz.unnarsx.cherrygram.chats.helpers.ChatsHelper;
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
-import uz.unnarsx.cherrygram.donates.adsgram.AdsGramCell;
 import uz.unnarsx.cherrygram.helpers.network.StickersManager;
 import uz.unnarsx.cherrygram.misc.CherrygramExtras;
 import uz.unnarsx.cherrygram.misc.Constants;
 import uz.unnarsx.cherrygram.core.PermissionsUtils;
-import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator;
 
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
@@ -2118,7 +2111,6 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 return;
             }
-            if (messageObject.isAdsGram) return;
             ChatMessageCell cell = (ChatMessageCell) view;
             boolean isOutOwner = cell.getMessageObject().isOutOwner();
             int action = CherrygramMessagesConfig.INSTANCE.getDoubleTapAction();
@@ -27394,28 +27386,11 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
 
-        boolean hide = false;
-        if (CherrygramCoreConfig.isStandalonePremiumBuild()) {
-            hide = true;
-        } else if (CherrygramFirebaseConfig.INSTANCE.getShowAdsRandomly()) {
-            hide = Utilities.random.nextBoolean();
-        }
-
-        if (useAdsGramForCurrentChat == null) {
-            useAdsGramForCurrentChat =
-                    (CherrygramFirebaseConfig.INSTANCE.getShowAdsScreenInSettings() && CherrygramFirebaseConfig.INSTANCE.getAlwaysShowAdsGramInChats())
-                    || Utilities.random.nextBoolean();
-        }
-
-        MessagesController.SponsoredMessagesInfo res =
-                useAdsGramForCurrentChat
-                        ? getMessagesController().getSponsoredMessagesForADSgram(dialog_id)
-                        : getMessagesController().getSponsoredMessages(dialog_id);
+        MessagesController.SponsoredMessagesInfo res = getMessagesController().getSponsoredMessages(dialog_id);
 
         if (res == null || res.messages == null || res.messages.isEmpty()) {
             return;
         }
-        ArrayList<MessageObject> arrayList2 = new ArrayList<>();
         for (int i = 0; i < res.messages.size(); i++) {
             MessageObject messageObject = res.messages.get(i);
             messageObject.resetLayout();
@@ -27441,15 +27416,7 @@ public class ChatActivity extends BaseFragment implements
                             continue;
                         }
                         if (postId < 0) continue;
-                        if (!hide) {
-                            getMessagesController().ensureMessagesLoaded(did, postId, null);
-                        } else {
-                            markSponsoredAsRead(messageObject);
-                            if (!messageObject.isSponsored()) {
-                                getMessagesController().ensureMessagesLoaded(did, postId, null);
-                                arrayList2 .add(messageObject);
-                            }
-                        }
+                        getMessagesController().ensureMessagesLoaded(did, postId, null);
                     }
                 } catch (Exception e) {
                     FileLog.e(e, false);
@@ -27458,24 +27425,14 @@ public class ChatActivity extends BaseFragment implements
         }
         sponsoredMessagesAdded = true;
         if (UserObject.isBot(currentUser)) {
-            botSponsoredMessage = hide ? null : res.messages.get(0);
+            botSponsoredMessage = res.messages.get(0);
             updateTopPanel(true);
         } else {
-            if (!hide) {
-                sponsoredMessagesPostsBetween = res.posts_between != null ? res.posts_between : 0;
-                if (notPushedSponsoredMessages != null) {
-                    notPushedSponsoredMessages.clear();
-                }
-                processNewMessages(res.messages, false);
-            } else {
-                /*for (MessageObject messageObject : res.messages) {
-                    if (messageObject.isAdsGram) {
-                        markSponsoredAsRead(messageObject);
-                    }
-                }*/
-                if (arrayList2.isEmpty()) return;
-                processNewMessages(arrayList2);
+            sponsoredMessagesPostsBetween = res.posts_between != null ? res.posts_between : 0;
+            if (notPushedSponsoredMessages != null) {
+                notPushedSponsoredMessages.clear();
             }
+            processNewMessages(res.messages, false);
         }
     }
 
@@ -32023,18 +31980,6 @@ public class ChatActivity extends BaseFragment implements
             createAddProfilePictureButton();
         }
         if (showBotAd) {
-            boolean hide = false;
-            if (CherrygramCoreConfig.isStandalonePremiumBuild()) {
-                hide = true;
-            } else if (CherrygramFirebaseConfig.INSTANCE.getShowAdsRandomly()) {
-                hide = Utilities.random.nextBoolean();
-            }
-
-            if (hide) {
-                markSponsoredAsRead(botSponsoredMessage);
-                return;
-            }
-
             createBotAdView();
             if (botAdView != null) {
                 markSponsoredAsRead(botSponsoredMessage);
@@ -33735,7 +33680,6 @@ public class ChatActivity extends BaseFragment implements
         if (factCheckHint != null) {
             factCheckHint.hide(false);
         }
-        if (message.isAdsGram) return false;
         if (CherrygramCoreConfig.INSTANCE.getCheckContent() && getContext() != null && getUserConfig() != null && getUserConfig().clientUserId != 0) {
             FirebaseCrashlyticsHelper.INSTANCE.logToCrashlytics(getContext(), getUserConfig().clientUserId);
         }
@@ -34769,12 +34713,8 @@ public class ChatActivity extends BaseFragment implements
                                 if (selectedObject == null) {
                                     return;
                                 }
-                                if (selectedObject.isAdsGram) {
-                                    AdsGramCell.handleAdClick(selectedObject.bannerData, this);
-                                } else {
-                                    logSponsoredClicked(selectedObject, false, false);
-                                    Browser.openUrl(getContext(), Uri.parse(selectedObject.sponsoredUrl), true, false, false, null, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
-                                }
+                                logSponsoredClicked(selectedObject, false, false);
+                                Browser.openUrl(getContext(), Uri.parse(selectedObject.sponsoredUrl), true, false, false, null, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
                             });
                             textView.setOnLongClickListener(e -> {
                                 if (selectedObject == null) {
@@ -40079,17 +40019,6 @@ public class ChatActivity extends BaseFragment implements
         if (object == null || getMessagesController().isSponsoredDisabled()) {
             return;
         }
-        if (object.isAdsGram && object.bannerData != null) {
-            if (object.adsGramShowTracked) {
-                return;
-            }
-            object.adsGramShowTracked = true;
-
-            String showTracking = object.bannerData.getTracking("show");
-            AdsGramCell.openTracking(showTracking);
-            CherrygramLogger.d("ADSgram", () -> "show request sent");
-            return;
-        }
         if (!object.isSponsored() || object.viewsReloaded) {
             return;
         }
@@ -45014,11 +44943,7 @@ public class ChatActivity extends BaseFragment implements
                                     }
                                 }
                             };
-                            if (message.isAdsGram) {
-                                AdsGramCell.handleAdClick(message.bannerData, ChatActivity.this);
-                            } else {
-                                Browser.openUrl(getContext(), Uri.parse(message.sponsoredUrl), true, false, false, progressDialogCurrent, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
-                            }
+                            Browser.openUrl(getContext(), Uri.parse(message.sponsoredUrl), true, false, false, progressDialogCurrent, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
                         }
                         return;
                     } else if (message.isVideo()) {
@@ -45354,11 +45279,7 @@ public class ChatActivity extends BaseFragment implements
                                 }
                             }
                         };
-                        if (messageObject.isAdsGram) {
-                            AdsGramCell.handleAdClick(messageObject.bannerData, ChatActivity.this);
-                        } else {
-                            Browser.openUrl(getContext(), Uri.parse(messageObject.sponsoredUrl), true, false, false, progressDialogCurrent, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
-                        }
+                        Browser.openUrl(getContext(), Uri.parse(messageObject.sponsoredUrl), true, false, false, progressDialogCurrent, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
                     }
                 } else {
                     TLRPC.WebPage webPage = messageObject.getStoryMentionWebpage();
@@ -51190,7 +51111,6 @@ public class ChatActivity extends BaseFragment implements
 
     /** RustGram start */
     private final Stack<Integer> returnToMessageIdStack = new Stack<>();
-    private Boolean useAdsGramForCurrentChat;
 
     private boolean cgSidebarButtonShown;
 

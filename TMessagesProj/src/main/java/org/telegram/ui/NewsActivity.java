@@ -72,16 +72,13 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
 import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
-import org.telegram.ui.ActionBar.SimpleActionBarMenuItem;
 import org.telegram.ui.Components.blur3.drawable.color.impl.BlurredBackgroundProviderImpl;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.utils.glass.source.GlassSourceRenderNode;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.BackDrawable;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
-import uz.unnarsx.cherrygram.donates.adsgram.AdsGramCell;
 import org.telegram.ui.ActionBar.BaseFragment;
-import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.FeedCategoriesCell;
@@ -731,7 +728,6 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
             else if (item.id == RETRY_CATEGORIES) loadCategories();
         }, (item, view, position, x, y) -> {
             if (view instanceof FeedAdCell) {
-                if (cgIsAdsGram((FeedAdCell) view)) return false;
                 showAdMenu((FeedAdCell) view);
             } else if (item.object instanceof MessageObject && view instanceof FeedItemCell) {
                 showPostMenu(page, (FeedItemCell) view, (MessageObject) item.object, (ArrayList<MessageObject>) item.object2);
@@ -2699,7 +2695,6 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
     private void openAd(NewsAds.Ad ad) {
         if (me.s0nd3r.rustgram.features.RustChatEffectsConfig.localPremium() || queueOf(ad) == null) return;
         if (ad == null || TextUtils.isEmpty(ad.url) || getParentActivity() == null) return;
-        if (cgOpenAdsGram(ad)) return;
         NewsAds.Queue queue = queueOf(ad);
         if (queue != null) queue.markClicked(ad, false);
         Browser.openUrl(getParentActivity(), Uri.parse(ad.url), true, false, false, null, null, false, getMessagesController().config.sponsoredLinksInappAllow.get(), false);
@@ -4676,16 +4671,6 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         }
     }
 
-    /** Cherrygram start */
-    private boolean cgOpenAdsGram(NewsAds.Ad ad) {
-        if (ad.banner == null) return false;
-        AdsGramCell.handleAdClick(ad.banner, this);
-        return true;
-    }
-
-    private boolean cgIsAdsGram(FeedAdCell cell) {
-        return cell.getAd() != null && cell.getAd().banner != null;
-    }
 
     @Nullable
     private View getSettingsButton() {

@@ -51,10 +51,6 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     var edify_URL by sharedPreferences.string("CP_EdifyURL", "")
 
     /** Third-party ad flags kept disabled for RustGram builds. */
-    var showAdsRandomly by sharedPreferences.boolean("CG_ShowAdsRandomly", false)
-    var showAdsScreenInSettings by sharedPreferences.boolean("CG_ShowAdsScreenInSettings", false)
-    var showAdsInPlayStoreBuilds by sharedPreferences.boolean("CG_ShowAdsInPlayStoreBuilds", false)
-    var alwaysShowAdsGramInChats by sharedPreferences.boolean("CG_AlwaysShowAdsGramInChats", false)
 
     /** Misc start */
     var useBrailleSpoiler by sharedPreferences.boolean("CG_UseBrailleSpoiler", false)
@@ -78,10 +74,6 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
         allowSafeSurf = false
         allowSafePay = false
         allowEdify = false
-        showAdsRandomly = false
-        showAdsScreenInSettings = false
-        showAdsInPlayStoreBuilds = false
-        alwaysShowAdsGramInChats = false
         launch {
             RemoteConfigHelper.fetchAndActivate()
         }

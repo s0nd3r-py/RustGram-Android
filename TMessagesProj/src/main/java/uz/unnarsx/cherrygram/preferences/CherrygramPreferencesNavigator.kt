@@ -15,7 +15,6 @@
 package uz.unnarsx.cherrygram.preferences
 
 import org.telegram.ui.ActionBar.BaseFragment
-import uz.unnarsx.cherrygram.donates.adsgram.AdsScreen
 import uz.unnarsx.cherrygram.preferences.folders.FoldersPreferencesEntry
 import uz.unnarsx.cherrygram.preferences.tabs.MainTabsPreferencesEntry
 
@@ -93,10 +92,6 @@ object CherrygramPreferencesNavigator {
 
     fun createAlternativeSupport(fragment: BaseFragment): BaseFragment =
         AlternativeSupportScreen().also(fragment::presentFragment)
-
-
-    fun createADS(fragment: BaseFragment): BaseFragment =
-        AdsScreen().also(fragment::presentFragment)
 
     fun createAbout(fragment: BaseFragment): BaseFragment =
         AboutPreferencesEntry().also(fragment::presentFragment)
