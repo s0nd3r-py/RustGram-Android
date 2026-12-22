@@ -16,11 +16,6 @@ package uz.unnarsx.cherrygram.core.firebase.remoteConfig
 
 object RemoteConfigConstants {
 
-    /** SafeStars start */
-    const val allow_use_safestars = "allow_use_safestars"
-    const val safe_stars_URL = "safe_stars_URL"
-    const val safe_stars_URL_RU = "safe_stars_URL_RU"
-    /** SafeStars finish */
 
     /** SafeSurf start */
     const val allow_use_safesurf = "allow_use_safesurf"

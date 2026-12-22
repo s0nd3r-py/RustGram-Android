@@ -224,7 +224,6 @@ public class CGSettingsSearch {
         row("oomHandler", "OOM Handler", null);
         if (!CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) row("toastRpcErrors", "Toast all RPC errors", "Misc");
         row("oldTimeStyle", "Default time style in chats", "Misc");
-        if (CherrygramCoreConfig.isDevBuild()) row("safeStars", "Use SafeStars", "Misc");
         if (CherrygramCoreConfig.isDevBuild()) row("safeSurf", "Use SafeSurf", "Misc");
         row("performanceClass", "Force performance class", "Misc");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) row("fixCalls", "Fix calls notification", "Misc");

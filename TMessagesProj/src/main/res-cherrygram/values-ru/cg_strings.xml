@@ -117,10 +117,6 @@
 
     <!--Misc-->
     <string name="CG_Edify_Desc">Автомонтаж видео для Reels</string>
-    <string name="CG_SafeStars_buy">Купить через SafeStars</string>
-    <string name="CG_SafeStars_Desc">Мультичейн и без KYC</string>
-    <string name="CG_SafeStars_BuyPremiumButton">Проверить на сайте</string>
-    <string name="CG_SafeStars_buy_Telegram">Купить звезды через Telegram</string>
     <string name="CG_Stars_TOS">Продолжая, вы автоматически принимаете **Условия покупки Telegram** и **Пользовательское соглашение RustGram**.</string>
     <string name="CG_SafeSurf_TOS">Продолжая, вы автоматически принимаете **Пользовательское соглашение RustGram**.</string>
 

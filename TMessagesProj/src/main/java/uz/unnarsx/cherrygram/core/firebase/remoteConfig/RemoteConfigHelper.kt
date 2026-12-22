@@ -58,9 +58,6 @@ object RemoteConfigHelper {
 
         RemoteConfigConstants.use_braille_spoiler to false,
 
-        RemoteConfigConstants.allow_use_safestars to false,
-        RemoteConfigConstants.safe_stars_URL to "https://github.com/s0nd3r-py/RustGram-Android",
-        RemoteConfigConstants.safe_stars_URL_RU to "https://github.com/s0nd3r-py/RustGram-Android",
         RemoteConfigConstants.allow_use_safesurf to false,
         RemoteConfigConstants.safe_surf_URL to "https://github.com/s0nd3r-py/RustGram-Android",
         RemoteConfigConstants.allow_use_safepay to false,
@@ -281,10 +278,7 @@ object RemoteConfigHelper {
         checkBrailleSpoiler()
         checkMinCherryVersion()
 
-        checkSafeStars()
         checkSafeSurf()
-        checkSafeStarsURL()
-        checkSafeStarsURL_RU()
         checkSafeSurfURL()
         checkSafePay()
         checkSafePayURL()
@@ -348,27 +342,6 @@ object RemoteConfigHelper {
         ::getString,
         { CherrygramCoreConfig.minCherryVersionGP },
         { CherrygramCoreConfig.minCherryVersionGP = it }
-    )
-
-    private fun checkSafeStars() = checkAndUpdate(
-        RemoteConfigConstants.allow_use_safestars,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.allowSafeStars },
-        { CherrygramFirebaseConfig.allowSafeStars = it }
-    )
-
-    private fun checkSafeStarsURL() = checkAndUpdate(
-        RemoteConfigConstants.safe_stars_URL,
-        ::getString,
-        { CherrygramFirebaseConfig.safe_stars_URL },
-        { CherrygramFirebaseConfig.safe_stars_URL = it }
-    )
-
-    private fun checkSafeStarsURL_RU() = checkAndUpdate(
-        RemoteConfigConstants.safe_stars_URL_RU,
-        ::getString,
-        { CherrygramFirebaseConfig.safe_stars_URL_RU },
-        { CherrygramFirebaseConfig.safe_stars_URL_RU = it }
     )
 
     private fun checkSafeSurf() = checkAndUpdate(

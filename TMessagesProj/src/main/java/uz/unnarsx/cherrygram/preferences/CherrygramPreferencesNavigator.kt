@@ -94,7 +94,6 @@ object CherrygramPreferencesNavigator {
     fun createAlternativeSupport(fragment: BaseFragment): BaseFragment =
         AlternativeSupportScreen().also(fragment::presentFragment)
 
-    fun createStars(fragment: BaseFragment, customTitle: String?, userName: String?, type: Int) = fragment.presentFragment(StarsIntroActivityCG(customTitle, userName, type))
 
     fun createADS(fragment: BaseFragment): BaseFragment =
         AdsScreen().also(fragment::presentFragment)

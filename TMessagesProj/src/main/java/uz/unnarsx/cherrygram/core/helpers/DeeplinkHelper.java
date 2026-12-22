@@ -28,7 +28,6 @@ import org.telegram.ui.Stars.StarsIntroActivity;
 import java.util.Locale;
 import java.util.function.Consumer;
 
-import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
 import uz.unnarsx.cherrygram.core.ui.CGBulletinCreator;
 import uz.unnarsx.cherrygram.preferences.BaseCGPreferencesEntry;
 import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator;
@@ -114,11 +113,7 @@ public class DeeplinkHelper {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createDonate(hostFragment, true);
             }
             case DeepLinksRepo.CG_Stars -> {
-                if (CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                    CherrygramPreferencesNavigator.INSTANCE.createStars(hostFragment, null, null, -1);
-                } else {
-                    new StarsIntroActivity.StarsOptionsSheet(hostFragment.getContext(), hostFragment.getResourceProvider()).show();
-                }
+                new StarsIntroActivity.StarsOptionsSheet(hostFragment.getContext(), hostFragment.getResourceProvider()).show();
                 return;
             }
             case DeepLinksRepo.CG_Experimental -> {
@@ -300,11 +295,7 @@ public class DeeplinkHelper {
                     return;
                 }
                 case DeepLinksRepoDeprecated.CG_Stars -> {
-                    if (CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars()) {
-                        CherrygramPreferencesNavigator.INSTANCE.createStars(fragment, null, null, -1);
-                    } else {
-                        new StarsIntroActivity.StarsOptionsSheet(fragment.getContext(), fragment.getResourceProvider()).show();
-                    }
+                    new StarsIntroActivity.StarsOptionsSheet(fragment.getContext(), fragment.getResourceProvider()).show();
                     return;
                 }
                 case DeepLinksRepoDeprecated.CG_Experimental -> {

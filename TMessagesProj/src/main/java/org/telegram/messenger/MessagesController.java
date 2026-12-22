@@ -1930,8 +1930,6 @@ public class MessagesController extends BaseController implements NotificationCe
         };
         config.keepAliveService.addListener(pushServiceSettingsChanged);
         config.backgroundConnection.addListener(pushServiceSettingsChanged);
-        config.directPaymentsCurrency.addListener(() ->
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.billingProductDetailsUpdated));
         config.widgetsDisabled.addListener(() -> {
             if (config.widgetsDisabled.get()) {
                 WidgetMedia.onKillSwitch();

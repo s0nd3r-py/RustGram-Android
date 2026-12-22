@@ -42,7 +42,6 @@
 //
 //    private final int toastRpcRow = 1;
 //    private final int oldTimeStyleRow = 2;
-//    private final int safeStarsRow = 3;
 //    private final int safeSurfRow = 4;
 //    private final int performanceClassRow = 5;
 //    private final int fixCallsNotifRow = 6;
@@ -79,8 +78,6 @@
 //                .slug("oldTimeStyle")
 //        );
 //        if (CherrygramCoreConfig.isDevBuild()) {
-//            items.add(SettingsHelper.asSwitchCG(safeStarsRow, "Use SafeStars *")
-//                    .setChecked(CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars())
 //            );
 //            items.add(SettingsHelper.asSwitchCG(safeSurfRow, "Use SafeSurf *")
 //                    .setChecked(CherrygramFirebaseConfig.INSTANCE.getAllowSafeSurf())
@@ -136,9 +133,6 @@
 //        } else if (item.id == oldTimeStyleRow) {
 //            CherrygramDebugConfig.INSTANCE.setOldTimeStyle(!CherrygramDebugConfig.INSTANCE.getOldTimeStyle());
 //            SettingsHelper.updateCheckState(view, CherrygramDebugConfig.INSTANCE.getOldTimeStyle());
-//        } else if (item.id == safeStarsRow) {
-//            CherrygramFirebaseConfig.INSTANCE.setAllowSafeStars(!CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars());
-//            SettingsHelper.updateCheckState(view, CherrygramFirebaseConfig.INSTANCE.getAllowSafeStars());
 //        } else if (item.id == safeSurfRow) {
 //            CherrygramFirebaseConfig.INSTANCE.setAllowSafeSurf(!CherrygramFirebaseConfig.INSTANCE.getAllowSafeSurf());
 //            SettingsHelper.updateCheckState(view, CherrygramFirebaseConfig.INSTANCE.getAllowSafeSurf());

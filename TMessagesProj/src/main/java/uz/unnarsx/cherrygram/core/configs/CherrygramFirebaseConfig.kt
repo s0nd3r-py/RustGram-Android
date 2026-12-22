@@ -40,9 +40,6 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
     var tbankCardNumber by sharedPreferences.string("CP_TBank_Card_Number", "")
 
     /** Legacy partner flags kept disabled for RustGram builds. */
-    var allowSafeStars by sharedPreferences.boolean("CG_AllowSafeStarsUI1", false)
-    var safe_stars_URL by sharedPreferences.string("CP_SafeStarsURL", "")
-    var safe_stars_URL_RU by sharedPreferences.string("CP_SafeStarsURL_RU", "")
 
     var allowSafeSurf by sharedPreferences.boolean("CG_AllowSafeSurfUI", false)
     var safe_surf_URL by sharedPreferences.string("CP_SafeSurfURL", "")
@@ -78,7 +75,6 @@ object CherrygramFirebaseConfig: CoroutineScope by CoroutineScope(
 
     fun init() {
         // Keep legacy remote-config keys off in GitHub builds.
-        allowSafeStars = false
         allowSafeSurf = false
         allowSafePay = false
         allowEdify = false

@@ -5507,7 +5507,6 @@ public class ChatActivityEnterView extends FrameLayout implements
             final int reqId = BoostRepository.loadGiftOptions(currentAccount, null, loadedOptions -> {
                 progressDialog.dismiss();
                 loadedOptions = BoostRepository.filterGiftOptions(loadedOptions, 1);
-                loadedOptions = BoostRepository.filterGiftOptionsByBilling(loadedOptions);
                 new GiftSheet(getContext(), currentAccount, user.id, loadedOptions, null).setBirthday(birthday).show();
             });
             progressDialog.setOnCancelListener(di -> {
@@ -16574,7 +16573,6 @@ public class ChatActivityEnterView extends FrameLayout implements
         final boolean visible =
             !MessagesController.getInstance(currentAccount).premiumPurchaseBlocked() &&
             getParentFragment() != null && user != null &&
-            !BuildVars.IS_BILLING_UNAVAILABLE &&
             (!UserObject.isUserSelf(user) || myUserInfo != null && myUserInfo.display_gifts_button) &&
             !UserObject.isBot(user) &&
             !MessagesController.isSupportUser(user) &&

@@ -37,7 +37,6 @@ import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
 
 import org.json.JSONObject;
-import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.voip.VideoCapturerDevice;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
@@ -320,7 +319,6 @@ public class ApplicationLoader extends Application {
             DownloadController.getInstance(a);
         }
         app.initPushServices();
-        BillingController.getInstance().startConnection();
         app.initCG();
         AndroidUtilities.runOnUIThread(() -> Utilities.globalQueue.postRunnable(
                 () -> {

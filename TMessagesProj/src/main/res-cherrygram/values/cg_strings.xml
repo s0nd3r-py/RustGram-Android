@@ -118,10 +118,6 @@
 
     <!--Misc-->
     <string name="CG_Edify_Desc">Automated video editing for Reels</string>
-    <string name="CG_SafeStars_buy">Buy via SafeStars</string>
-    <string name="CG_SafeStars_Desc">Multi-chain &amp; No KYC</string>
-    <string name="CG_SafeStars_BuyPremiumButton">Check on the website</string>
-    <string name="CG_SafeStars_buy_Telegram">Buy Stars via Telegram</string>
     <string name="CG_Stars_TOS">By proceeding, you automatically agree to the **Telegram Terms and Conditions** and the **RustGram Terms of Service**.</string>
     <string name="CG_SafeSurf_TOS">By proceeding, you automatically agree to the **RustGram Terms of Service**.</string>
 

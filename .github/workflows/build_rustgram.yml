@@ -190,6 +190,8 @@ jobs:
         run: python3 Tools/tests/chat_interaction_anchor.py
       - name: Verify Local Premium ad policy and cache generations
         run: python3 Tools/tests/local_premium_ads.py
+      - name: Verify Telegram invoice currencies and subscription tiers
+        run: python3 Tools/tests/invoice_only.py
       - name: Verify ghost reads after successful outgoing messages
         run: python3 Tools/tests/ghost_read_on_send.py
       - name: Verify deleted reactions, profile labels and glass fallback
