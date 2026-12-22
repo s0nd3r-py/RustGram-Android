@@ -1187,7 +1187,6 @@ mod tests {
         let fixture = storage_lifecycle_tests::Fixture::new();
         let account = fixture.account;
         let vault_db = fixture.dir.join("rust_cache_vault.db");
-        let plugin_db = fixture.dir.join("plugins.db");
         let legacy = b"synthetic unbound vault sentinel";
         std::fs::write(&vault_db, legacy).unwrap();
         assert!(vault_open(account, vault_db.to_string_lossy().to_string()).is_err());
@@ -1210,7 +1209,9 @@ mod tests {
             .collect::<Vec<_>>(), [(100, 55, "old", "new")]);
         assert_eq!(std::fs::read(&vault_db).unwrap(), legacy);
 
-        assert!(plugin_engine_init(plugin_db.to_string_lossy().to_string()).is_ok());
+        // The plugin engine lives for the process, beyond the account fixture.
+        // Exercise the same SQLite schema without retaining a file in its directory.
+        plugin_engine_init(":memory:".into()).unwrap();
         let src = r#"
 __id__ = "shrug_helper"
 __name__ = "Shrug Replacer"

@@ -2,7 +2,7 @@ use crate::error::{RustGramError, RustResult};
 use rusqlite::{params, Connection, OpenFlags};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 #[derive(uniffi::Record, Clone, Debug)]
 pub struct RustPluginInfo {
@@ -57,7 +57,7 @@ struct PluginState {
     cache: HashMap<String, CompiledPlugin>,
 }
 
-static PLUGIN_STATE: OnceLock<Mutex<PluginState>> = OnceLock::new();
+static PLUGIN_STATE: Mutex<Option<PluginState>> = Mutex::new(None);
 
 fn unquote(raw: &str) -> String {
     let s = raw.trim();
@@ -362,6 +362,11 @@ fn load_all_from_db(conn: &Connection) -> RustResult<HashMap<String, CompiledPlu
 }
 
 pub fn init_plugin_engine(db_path: &str) -> RustResult<()> {
+    // Serialize initialization with hooks and reopens. A racing first open
+    // must never report success after silently losing its database.
+    let mut state = PLUGIN_STATE.lock().map_err(|_| RustGramError::Storage {
+        reason: "Plugin state lock poisoned".into(),
+    })?;
     let path = Path::new(db_path);
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -390,15 +395,7 @@ pub fn init_plugin_engine(db_path: &str) -> RustResult<()> {
          );",
     )?;
     let cache = load_all_from_db(&conn)?;
-    if let Some(lock) = PLUGIN_STATE.get() {
-        let mut st = lock.lock().map_err(|_| RustGramError::Storage {
-            reason: "Plugin state lock poisoned".to_string(),
-        })?;
-        st.conn = conn;
-        st.cache = cache;
-    } else {
-        let _ = PLUGIN_STATE.set(Mutex::new(PluginState { conn, cache }));
-    }
+    *state = Some(PluginState { conn, cache });
     Ok(())
 }
 
@@ -406,13 +403,13 @@ fn with_state<F, R>(f: F) -> RustResult<R>
 where
     F: FnOnce(&mut PluginState) -> RustResult<R>,
 {
-    let lock = PLUGIN_STATE.get().ok_or_else(|| RustGramError::Storage {
-        reason: "Plugin engine not initialized".to_string(),
+    let mut state = PLUGIN_STATE.lock().map_err(|_| RustGramError::Storage {
+        reason: "Plugin state lock poisoned".into(),
     })?;
-    let mut guard = lock.lock().map_err(|_| RustGramError::Storage {
-        reason: "Plugin state lock poisoned".to_string(),
+    let guard = state.as_mut().ok_or_else(|| RustGramError::Storage {
+        reason: "Plugin engine not initialized".into(),
     })?;
-    f(&mut guard)
+    f(guard)
 }
 
 pub fn install_script_plugin(source_name: &str, code: &str) -> RustResult<RustPluginInfo> {
