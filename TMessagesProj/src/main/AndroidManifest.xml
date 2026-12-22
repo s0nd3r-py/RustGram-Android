@@ -753,24 +753,25 @@
         </receiver>
 
         <!-- One isolated interpreter per instance. Android 7–9 use statically named service slots. -->
+        <!-- Separate isolated UIDs. The :widgets prefix also skips client startup on API 24–27. -->
         <service
             android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService"
-            android:process=":rgplugin0"
+            android:process=":widgets_plugin0"
             android:isolatedProcess="true"
             android:exported="false" />
         <service
             android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService$SlotB"
-            android:process=":rgplugin1"
+            android:process=":widgets_plugin1"
             android:isolatedProcess="true"
             android:exported="false" />
         <service
             android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService$SlotC"
-            android:process=":rgplugin2"
+            android:process=":widgets_plugin2"
             android:isolatedProcess="true"
             android:exported="false" />
         <service
             android:name="me.s0nd3r.rustgram.plugins.PluginRuntimeService$SlotD"
-            android:process=":rgplugin3"
+            android:process=":widgets_plugin3"
             android:isolatedProcess="true"
             android:exported="false" />
 
