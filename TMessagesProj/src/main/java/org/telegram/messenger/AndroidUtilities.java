@@ -302,9 +302,9 @@ public class AndroidUtilities {
     public static float density = 1;
     public static int densityDpi = 380;
     public static Point displaySize = new Point();
-    public static float screenRefreshRate = 60;
+    public static volatile float screenRefreshRate = 60;
     public static float screenMaxRefreshRate = 60;
-    public static float screenRefreshTime = 1000 / screenRefreshRate;
+    public static volatile float screenRefreshTime = 1000 / screenRefreshRate;
     public static int roundMessageSize;
     public static int roundPlayingMessageSize;
     public static int roundSidePlayingMessageSize;
@@ -2941,6 +2941,13 @@ public class AndroidUtilities {
         return density * value;
     }
 
+    public static void updateRefreshRate(float rate) {
+        if (rate >= 1f && !Float.isInfinite(rate) && screenRefreshRate != rate) {
+            screenRefreshTime = 1000f / rate;
+            screenRefreshRate = rate;
+        }
+    }
+
     public static void checkDisplaySize(Context context, Configuration newConfiguration) {
         try {
             float oldDensity = density;
@@ -2963,7 +2970,7 @@ public class AndroidUtilities {
                 if (display != null) {
                     display.getMetrics(displayMetrics);
                     display.getSize(displaySize);
-                    screenRefreshRate = display.getRefreshRate();
+                    updateRefreshRate(display.getRefreshRate());
                     screenMaxRefreshRate = screenRefreshRate;
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         android.view.Display.Mode currentMode = display.getMode();
@@ -2987,9 +2994,6 @@ public class AndroidUtilities {
                             }
                         }
                     }
-                    // Keep timing cadence (screenRefreshRate/screenRefreshTime) synced with actual compositor rate
-                    // instead of over-reporting unsupported upper modes (e.g. 144Hz clamped to 120Hz by HyperOS).
-                    screenRefreshTime = 1000 / Math.max(1f, screenRefreshRate);
                 }
             }
             if (configuration.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {

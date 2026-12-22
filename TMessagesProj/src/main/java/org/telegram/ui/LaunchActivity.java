@@ -145,6 +145,7 @@ import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.utils.pip.PipCoordinator;
 import org.telegram.messenger.utils.FrameMetricsOverlayView;
+import org.telegram.messenger.utils.RefreshRateController;
 import org.telegram.messenger.utils.LeakDetector;
 import org.telegram.messenger.utils.WindowVisibilityManager;
 import org.telegram.messenger.video.VideoAds;
@@ -502,7 +503,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     private FrameMetricsOverlayView frameMetricsOverlayView;
-    // private RefreshRateController refreshRateController;
+    private RefreshRateController refreshRateController;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -985,9 +986,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             );
         }
 
-        //if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController = new RefreshRateController(this);
-        //}
+
         checkFrameMetrics();
 
         LauncherIconController.applySplashTheme(this, LauncherIconController.getCurrentIcon());
@@ -7317,9 +7316,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             VoIPPiPView.getInstance().onPause();
         }
         SpoilerEffect2.pause(true);
-        //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController.stop();
-        //}
+
     }
 
     private boolean isStarted;
@@ -7327,6 +7324,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onStart() {
         super.onStart();
+        if (refreshRateController == null) refreshRateController = new RefreshRateController(this);
+        refreshRateController.start();
         isStarted = true;
         PipCoordinator.getInstance().onActivityStart(this);
         Browser.bindCustomTabsService(this);
@@ -7342,6 +7341,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onStop() {
+        if (refreshRateController != null) refreshRateController.stop();
         super.onStop();
         GramWalletStorageAuth.onActivityStopped(this);
         isStarted = false;
@@ -7703,9 +7703,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             // Re-check if the user updated their email from another client
             MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         }
-        //if (refreshRateController != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        //    refreshRateController.start();
-        //}
+
     }
 
     public static Runnable whenResumed;
