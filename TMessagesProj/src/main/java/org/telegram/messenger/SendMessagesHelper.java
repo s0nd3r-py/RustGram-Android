@@ -4466,25 +4466,32 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void sendMessage(SendMessageParams sendMessageParams) {
+        final String message = sendMessageParams.message;
+        if (message != null && !message.isEmpty() && message.length() <= 4096
+                && sendMessageParams.peer != 0 && !DialogObject.isEncryptedDialog(sendMessageParams.peer)
+                && sendMessageParams.retryMessageObject == null && sendMessageParams.richMessage == null
+                && sendMessageParams.document == null && sendMessageParams.photo == null
+                && sendMessageParams.game == null && sendMessageParams.invoice == null
+                && sendMessageParams.caption == null && sendMessageParams.replyMarkup == null
+                && sendMessageParams.payStars == 0 && sendMessageParams.stars == 0 && sendMessageParams.dice_stake == 0) {
+            boolean pending = me.s0nd3r.rustgram.plugins.PluginHost.send(currentAccount, sendMessageParams.peer, message, outcome -> {
+                if (outcome != null && outcome.getCancelled()) return;
+                // Preserve ranges and custom emoji identities until plugins can supply adjusted offsets.
+                if (outcome != null && outcome.getModified() && message.equals(sendMessageParams.message)
+                        && (sendMessageParams.entities == null || sendMessageParams.entities.isEmpty())) {
+                    sendMessageParams.message = outcome.getText();
+                }
+                sendAfterPlugins(sendMessageParams);
+            });
+            if (pending) return;
+        }
+        sendAfterPlugins(sendMessageParams);
+    }
+
+    private void sendAfterPlugins(SendMessageParams sendMessageParams) {
         final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                 sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
         String message = sendMessageParams.message;
-        if (message != null && !message.isEmpty()) {
-            me.s0nd3r.rustgram.core.RustPluginHookOutcome pluginOutcome = me.s0nd3r.rustgram.core.RustPluginController.onSendMessageHook(message);
-            if (pluginOutcome != null) {
-                if (pluginOutcome.getCancelled()) {
-                    return;
-                }
-                // Text-only hooks do not return updated entity offsets. Keep rich
-                // text and its custom-emoji document identities together until
-                // the hook protocol can describe those edits.
-                if (pluginOutcome.getModified()
-                        && (sendMessageParams.entities == null || sendMessageParams.entities.isEmpty())) {
-                    message = pluginOutcome.getText();
-                    sendMessageParams.message = message;
-                }
-            }
-        }
         String caption = sendMessageParams.caption;
         TLRPC.MessageMedia location = sendMessageParams.location;
         TLRPC.TL_photo photo = sendMessageParams.photo;

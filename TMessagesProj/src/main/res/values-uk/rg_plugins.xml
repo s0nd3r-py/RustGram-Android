@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RGPluginStopped">Плагін %1$s зупинено та вимкнено</string>
+    <string name="RGPluginFailed">Зупинено через помилку</string>
+    <string name="RGPluginEnable">Увімкнути плагін</string>
+    <string name="RGPluginBuiltIn">Вбудовані</string>
+    <string name="RGPluginInstall">Встановити</string>
+    <string name="RGPluginReplace">Замінити</string>
+    <string name="RGPluginFile">З файлу</string>
+    <string name="RGPluginLink">За посиланням</string>
+    <string name="RGPluginPaste">З коду</string>
+    <string name="RGPluginDownload">Завантажити з %1$s?</string>
+    <string name="RGPluginDownloadAction">Завантажити</string>
+    <string name="RGPluginLinkError">Не вдалося завантажити файл</string>
+    <string name="RGPluginIncompatible">Непідтримувані модулі — %1$s</string>
+    <string name="RGPluginAccess">Увімкнений плагін може читати та змінювати вихідні повідомлення. Вмикайте лише перевірені плагіни.</string>
+    <string name="RGPluginInstalled">Плагін встановлено</string>
+    <string name="RGPluginDelete">Видалити %1$s і його налаштування?</string>
+    <string name="RGPluginReset">Скинути налаштування %1$s?</string>
+    <string name="RGPluginDisabled">Плагін вимкнено.</string>
+    <string name="RGPluginPacks">Набори іконок</string>
+    <string name="RGPluginSource">Код плагіна</string>
+    <string name="RGPluginActions">Дії плагінів</string>
+    <string name="RGPluginMenu">Меню плагінів</string>
+</resources>

@@ -180,11 +180,6 @@ object RustEventDispatcher : RustCoreEventCallback {
                 val session = StorageSession(identity, generation, path)
                 storageSessions[account] = session
                 pending.generation = generation.toLong()
-                try {
-                    RustPluginController.ensureInitialized()
-                } catch (t: Throwable) {
-                    FileLog.e(t)
-                }
                 session
             }
         } catch (t: Throwable) {

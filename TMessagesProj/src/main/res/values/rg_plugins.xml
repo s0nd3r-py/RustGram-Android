@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RGPluginStopped">%1$s stopped and was disabled</string>
+    <string name="RGPluginFailed">Stopped after an error</string>
+    <string name="RGPluginEnable">Enable plugin</string>
+    <string name="RGPluginBuiltIn">Built-in</string>
+    <string name="RGPluginInstall">Install</string>
+    <string name="RGPluginReplace">Replace</string>
+    <string name="RGPluginFile">From file</string>
+    <string name="RGPluginLink">From link</string>
+    <string name="RGPluginPaste">From code</string>
+    <string name="RGPluginDownload">Download from %1$s?</string>
+    <string name="RGPluginDownloadAction">Download</string>
+    <string name="RGPluginLinkError">Unable to download this file</string>
+    <string name="RGPluginIncompatible">Unsupported modules — %1$s</string>
+    <string name="RGPluginAccess">Enabled plugins can read and change outgoing text. Only enable plugins you trust.</string>
+    <string name="RGPluginInstalled">Plugin installed</string>
+    <string name="RGPluginDelete">Delete %1$s and its settings?</string>
+    <string name="RGPluginReset">Reset settings for %1$s?</string>
+    <string name="RGPluginDisabled">This plugin is disabled.</string>
+    <string name="RGPluginPacks">Icon packs</string>
+    <string name="RGPluginSource">Plugin source</string>
+    <string name="RGPluginActions">Plugin actions</string>
+    <string name="RGPluginMenu">Plugin menu</string>
+</resources>
