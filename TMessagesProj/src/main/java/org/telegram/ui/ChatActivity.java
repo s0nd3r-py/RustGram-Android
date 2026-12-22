@@ -36701,12 +36701,7 @@ public class ChatActivity extends BaseFragment implements
                 if (locFile != null) {
                     if (me.s0nd3r.rustgram.core.RustIosThemeBridge.isThemeFileName(locFile.getName())
                             || me.s0nd3r.rustgram.core.RustIosThemeBridge.isThemeFileName(selectedObject.getDocumentName())) {
-                        File resolvedFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, selectedObject.getDocumentName());
-                        String resolvedName = me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(selectedObject.getDocumentName());
-                        Theme.ThemeInfo themeInfo = resolvedFile != null ? Theme.applyThemeFile(resolvedFile, resolvedName, null, true) : null;
-                        if (themeInfo != null) {
-                            presentFragment(new ThemePreviewActivity(themeInfo));
-                        } else {
+                        me.s0nd3r.rustgram.core.RustIosThemeBridge.openThemeFilePreview(ChatActivity.this, locFile, selectedObject.getDocumentName(), () -> {
                             scrollToPositionOnRecreate = -1;
                             if (getParentActivity() == null) {
                                 selectedObject = null;
@@ -36722,7 +36717,7 @@ public class ChatActivity extends BaseFragment implements
                             builder.setDimEnabled(false);
                             builder.setOnPreDismissListener(di -> dimBehindView(false));
                             showDialog(builder.create());
-                        }
+                        });
                     } else {
                         if (LocaleController.getInstance().applyLanguageFile(locFile, currentAccount)) {
                             presentFragment(new LanguageSelectActivity());
@@ -45090,15 +45085,10 @@ public class ChatActivity extends BaseFragment implements
                             locFile = f;
                         }
                     }
-                    File resolvedFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, message.getDocumentName());
-                    String resolvedName = me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(message.getDocumentName());
-                    Theme.ThemeInfo themeInfo = resolvedFile != null ? Theme.applyThemeFile(resolvedFile, resolvedName, null, true) : null;
-                    if (themeInfo != null) {
-                        presentFragment(new ThemePreviewActivity(themeInfo));
-                        return;
-                    } else {
+                    me.s0nd3r.rustgram.core.RustIosThemeBridge.openThemeFilePreview(ChatActivity.this, locFile, message.getDocumentName(), () -> {
                         scrollToPositionOnRecreate = -1;
-                    }
+                    });
+                    return;
                 } else if (message.getDocumentName().toLowerCase().endsWith(".cherry")
                         || message.getDocumentName().toLowerCase().endsWith(".rustgram")) {
                     if (message.messageOwner.attachPath != null && message.messageOwner.attachPath.length() != 0) {

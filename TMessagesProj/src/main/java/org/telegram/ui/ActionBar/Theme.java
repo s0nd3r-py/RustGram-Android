@@ -5627,6 +5627,7 @@ public class Theme {
                             }
                         }
                         int intensity = Utilities.parseInt(data.getQueryParameter("intensity"));
+                        themeInfo.patternIntensity = intensity != 0 ? intensity : 50;
                         themeInfo.patternBgGradientRotation = 45;
                         try {
                             String bgColor = data.getQueryParameter("bg_color");

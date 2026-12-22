@@ -282,7 +282,7 @@ public class FileUploadOperation {
             }
             availableSize = finalSize > 0 ? finalSize : newAvailableSize;
             if (currentUploadRequetsCount < maxRequestsCount) {
-                startUploadRequest();
+                startUploadRequests();
             }
         });
     }
@@ -531,7 +531,7 @@ public class FileUploadOperation {
                 currentRequestBytes = stream.read(readBuffer);
             }
             if (currentRequestBytes == -1) {
-                if (estimatedSize == 0 && !isLastPart && currentUploadRequetsCount == 0 && totalFileSize > 0 && readBytesCount >= totalFileSize) {
+                if (estimatedSize == 0 && !uploadFirstPartLater && !nextPartFirst && !isLastPart && currentUploadRequetsCount == 0 && totalFileSize > 0 && readBytesCount >= totalFileSize) {
                     state = 3;
                     if (key == null) {
                         TLRPC.InputFile result = isBigFile ? new TLRPC.TL_inputFileBig() : new TLRPC.TL_inputFile();

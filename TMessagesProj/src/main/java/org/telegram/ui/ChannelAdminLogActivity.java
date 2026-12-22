@@ -2184,7 +2184,9 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                                 scrollToPositionOnRecreate = -1;
                             }
                         }
-                        Theme.ThemeInfo themeInfo = Theme.applyThemeFile(locFile, selectedObject.getDocumentName(), null, true);
+                        File resolvedFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, selectedObject.getDocumentName());
+                        String resolvedName = me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(selectedObject.getDocumentName());
+                        Theme.ThemeInfo themeInfo = resolvedFile != null ? Theme.applyThemeFile(resolvedFile, resolvedName, null, true) : null;
                         if (themeInfo != null) {
                             presentFragment(new ThemePreviewActivity(themeInfo));
                         } else {
@@ -3278,7 +3280,9 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                                         scrollToPositionOnRecreate = -1;
                                     }
                                 }
-                                Theme.ThemeInfo themeInfo = Theme.applyThemeFile(locFile, message.getDocumentName(), null, true);
+                                File resolvedFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, message.getDocumentName());
+                                String resolvedName = me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(message.getDocumentName());
+                                Theme.ThemeInfo themeInfo = resolvedFile != null ? Theme.applyThemeFile(resolvedFile, resolvedName, null, true) : null;
                                 if (themeInfo != null) {
                                     presentFragment(new ThemePreviewActivity(themeInfo));
                                     return;

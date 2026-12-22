@@ -156,12 +156,14 @@ public final class RustFormatsStage8 {
                     for (String item : modes) {
                         if ("blur".equals(item)) {
                             themeInfo.isBlured = true;
-                            break;
+                        } else if ("motion".equals(item)) {
+                            themeInfo.isMotion = true;
                         }
                     }
                 }
+                String intensity = uri.getQueryParameter("intensity");
                 String pattern = uri.getQueryParameter("pattern");
-                if (!TextUtils.isEmpty(pattern)) {
+                if (!TextUtils.isEmpty(intensity) || !TextUtils.isEmpty(pattern)) {
                     try {
                         String bgColor = uri.getQueryParameter("bg_color");
                         if (!TextUtils.isEmpty(bgColor)) {
@@ -185,7 +187,6 @@ public final class RustFormatsStage8 {
                         }
                     } catch (Exception ignored) {
                     }
-                    String intensity = uri.getQueryParameter("intensity");
                     if (!TextUtils.isEmpty(intensity)) {
                         themeInfo.patternIntensity = Utilities.parseInt(intensity);
                     }

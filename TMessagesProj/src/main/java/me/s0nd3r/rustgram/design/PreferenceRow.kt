@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -208,7 +209,11 @@ private fun PreferenceLink(miuix: Boolean, title: String, value: String?, icon: 
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = leading,
             headlineContent = {
-                if (InterfaceStyle.isMaterial()) Text(title, style = MaterialTheme.typography.titleMedium) else Text(title)
+                if (InterfaceStyle.isMaterial()) {
+                    Text(title, maxLines = 1, modifier = Modifier.basicMarquee(), style = MaterialTheme.typography.titleMedium)
+                } else {
+                    Text(title, maxLines = 1, modifier = Modifier.basicMarquee())
+                }
             },
             supportingContent = value?.let { { Text(it) } },
             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) }
