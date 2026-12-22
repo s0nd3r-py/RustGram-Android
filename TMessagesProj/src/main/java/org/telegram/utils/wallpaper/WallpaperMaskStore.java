@@ -24,7 +24,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -39,7 +38,7 @@ public final class WallpaperMaskStore {
     private static final int VERSION = 1;
     private static final int MAX_WIDTH = 1440;
     // The pattern of the default wallpaper is bundled with the app; many built-in accents refer to it by this slug.
-    private static final String BUNDLED_PATTERN_SLUG = "fqv01SQemVIBAAAApND8LDRUhRU";
+    static final String BUNDLED_PATTERN_SLUG = "fqv01SQemVIBAAAApND8LDRUhRU";
     private static final String BUNDLED_PATTERN_NAME = "r-default_pattern";
     private static final String POSITIONS_COMMENT = "patterns = ";
     private static final SvgHelper.ScaleMode SCALE_MODE = SvgHelper.ScaleMode.ByWidth;
@@ -91,7 +90,11 @@ public final class WallpaperMaskStore {
         }
     }
 
-    private static final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
+    // The number of imported slugs is unbounded. Keep the per-key synchronization bounded.
+    private static final Object[] locks = new Object[32];
+    static {
+        for (int i = 0; i < locks.length; i++) locks[i] = new Object();
+    }
     private static volatile File directory;
 
     private WallpaperMaskStore() {
@@ -125,16 +128,7 @@ public final class WallpaperMaskStore {
     }
 
     private static Object getLock(Key key) {
-        final String name = key.fileName();
-        Object lock = locks.get(name);
-        if (lock == null) {
-            final Object newLock = new Object();
-            lock = locks.putIfAbsent(name, newLock);
-            if (lock == null) {
-                lock = newLock;
-            }
-        }
-        return lock;
+        return locks[key.fileName().hashCode() & (locks.length - 1)];
     }
 
     public static boolean contains(Key key) {
@@ -148,7 +142,11 @@ public final class WallpaperMaskStore {
     /** Mask of the bundled pattern: read from disk or rasterized from the app's resources. */
     @Nullable
     public static WallpaperBitmapHolder loadBundled() {
-        return loadOrCreate(Key.ofBundled(), () -> ApplicationLoader.applicationContext.getResources().openRawResource(R.raw.default_pattern));
+        return loadBundled(Key.ofBundled());
+    }
+
+    static WallpaperBitmapHolder loadBundled(Key key) {
+        return loadOrCreate(key, () -> ApplicationLoader.applicationContext.getResources().openRawResource(R.raw.default_pattern));
     }
 
     /** Screen sized mask of a pattern if it can be had without the network: from disk, or from resources for the bundled one. */

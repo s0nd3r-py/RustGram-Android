@@ -36,6 +36,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -100,7 +101,6 @@ import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.PermissionRequest;
-import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SeekBarView;
 import org.telegram.ui.Components.ShareAlert;
@@ -234,7 +234,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private int swipeGestureRow;
     private int swipeGestureInfoRow;
 
-    private int selectThemeHeaderRow;
     private int themePreviewRow;
     private int editThemeRow;
     @Keep
@@ -273,9 +272,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private final static int share_theme = 2;
     private final static int edit_theme = 3;
     private final static int reset_settings = 4;
-    private final static int day_night_switch = 5;
 
-    private RLottieDrawable sunDrawable;
 
     private boolean highlightSensitiveRow;
     public ThemeActivity highlightSensitiveRow() {
@@ -449,8 +446,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private class BubbleRadiusCell extends FrameLayout implements Theme.Colorable {
 
         private SeekBarView sizeBar;
-        private int startRadius = 0;
-        private int endRadius = 17;
+        private static final int startRadius = 0;
+        private static final int endRadius = 24;
 
         private TextPaint textPaint;
 
@@ -468,7 +465,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             sizeBar.setDelegate(new SeekBarView.SeekBarViewDelegate() {
                 @Override
                 public void onSeekBarDrag(boolean stop, float progress) {
-                    setBubbleRadius(Math.round(startRadius + (endRadius - startRadius) * progress), false);
+                    setBubbleRadius(Math.round(startRadius + (endRadius - startRadius) * progress), stop);
                 }
 
                 @Override
@@ -576,27 +573,41 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
     public ThemeActivity(int type) {
         super();
-        currentType = type;
+        currentType = type == THEME_TYPE_THEMES_BROWSER ? THEME_TYPE_BASIC : type;
         updateRows(true);
+    }
+
+    private boolean radiusPending;
+    private final Runnable saveBubbleRadius = () -> {
+        if (radiusPending) {
+            radiusPending = false;
+            MessagesController.getGlobalMainSettings().edit().putInt("bubbleRadius", SharedConfig.bubbleRadius).apply();
+        }
+    };
+
+    private void flushBubbleRadius() {
+        AndroidUtilities.cancelRunOnUIThread(saveBubbleRadius);
+        saveBubbleRadius.run();
     }
 
     private boolean setBubbleRadius(int size, boolean layout) {
         if (size != SharedConfig.bubbleRadius) {
             SharedConfig.bubbleRadius = size;
-            SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-            SharedPreferences.Editor editor = preferences.edit();
-            editor.putInt("bubbleRadius", SharedConfig.bubbleRadius);
-            editor.apply();
+            radiusPending = true;
+            AndroidUtilities.cancelRunOnUIThread(saveBubbleRadius);
+            if (layout) {
+                saveBubbleRadius.run();
+            } else {
+                AndroidUtilities.runOnUIThread(saveBubbleRadius, 180);
+            }
 
             RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(textSizeRow);
             if (holder != null && holder.itemView instanceof TextSizeCell) {
                 TextSizeCell cell = (TextSizeCell) holder.itemView;
-                ChatMessageCell[] cells = cell.messagesCell.getCells();
-                for (int a = 0; a < cells.length; a++) {
-                    cells[a].getMessageObject().resetLayout();
-                    cells[a].requestLayout();
+                for (ChatMessageCell message : cell.messagesCell.getCells()) {
+                    message.invalidate();
                 }
-                cell.invalidate();
+                cell.messagesCell.invalidate();
             }
 
             holder = listView.findViewHolderForAdapterPosition(bubbleRadiusRow);
@@ -611,6 +622,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
             updateMenuItem();
             return true;
+        }
+        if (layout) {
+            flushBubbleRadius();
         }
         return false;
     }
@@ -725,7 +739,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         swipeGestureRow = -1;
         swipeGestureInfoRow = -1;
 
-        selectThemeHeaderRow = -1;
         themePreviewRow = -1;
         editThemeRow = -1;
         createNewThemeRow = -1;
@@ -739,7 +752,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         darkThemes.clear();
         for (int a = 0, N = Theme.themes.size(); a < N; a++) {
             Theme.ThemeInfo themeInfo = Theme.themes.get(a);
-            if (currentType != THEME_TYPE_BASIC && currentType != THEME_TYPE_THEMES_BROWSER) {
+            if (currentType != THEME_TYPE_BASIC) {
                 if (themeInfo.isLight() || themeInfo.info != null && themeInfo.info.document == null) {
                     continue;
                 }
@@ -752,48 +765,38 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }
         Collections.sort(defaultThemes, (o1, o2) -> Integer.compare(o1.sortIndex, o2.sortIndex));
 
-        if (currentType == THEME_TYPE_THEMES_BROWSER) {
-            selectThemeHeaderRow = rowCount++; // TYPE_HEADER
-            themeListRow2 = rowCount++;
-            chatListInfoRow = rowCount++;
-
-            themePreviewRow = rowCount++;
-            themeHeaderRow = rowCount++;
-            themeListRow = rowCount++;
-            hasThemeAccents = Theme.getCurrentTheme().hasAccentColors();
-            if (themesHorizontalListCell != null) {
-                themesHorizontalListCell.setDrawDivider(hasThemeAccents);
-            }
-            if (hasThemeAccents) {
-                themeAccentListRow = rowCount++;
-            }
-            bubbleRadiusInfoRow = rowCount++;
-
-            Theme.ThemeInfo themeInfo = Theme.getCurrentTheme();
-            Theme.ThemeAccent accent = themeInfo.getAccent(false);
-            if (themeInfo.themeAccents != null && !themeInfo.themeAccents.isEmpty() && accent != null && accent.id >= 100) {
-                editThemeRow = rowCount++;
-            }
-            createNewThemeRow = rowCount++;
-            lastShadowRow = rowCount++;
-        } else if (currentType == THEME_TYPE_BASIC) {
+        if (currentType == THEME_TYPE_BASIC) {
             textSizeHeaderRow = rowCount++;
             textSizeRow = rowCount++;
+            bubbleRadiusHeaderRow = rowCount++;
+            bubbleRadiusRow = rowCount++;
             backgroundRow = rowCount++;
             changeUserColor = rowCount++;
             newThemeInfoRow = rowCount++;
 
             themeHeaderRow = rowCount++;
             rustPresetsRow = rowCount++;
+            Theme.ThemeInfo selected = Theme.getCurrentTheme();
+            boolean rustPalette = RustThemeController.hasCustomRustScheme();
+            hasThemeAccents = !rustPalette && selected.hasAccentColors();
+            if (themesHorizontalListCell != null) {
+                themesHorizontalListCell.setDrawDivider(hasThemeAccents);
+            }
+            if (hasThemeAccents) {
+                themeAccentListRow = rowCount++;
+            }
             themeListRow2 = rowCount++;
+            Theme.ThemeAccent selectedAccent = selected.getAccent(false);
+            if (!rustPalette && selectedAccent != null && selectedAccent.id >= 100) {
+                editThemeRow = rowCount++;
+            }
+            createNewThemeRow = rowCount++;
             themeInfoRow = rowCount++;
 
             appearanceHeaderRow = rowCount++;
             uiStyleRow = rowCount++;
             customFontRow = rowCount++;
 
-            bubbleRadiusHeaderRow = rowCount++;
-            bubbleRadiusRow = rowCount++;
             bubbleRadiusInfoRow = rowCount++;
 
             chatListHeaderRow = rowCount++;
@@ -985,6 +988,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public void onFragmentDestroy() {
+        flushBubbleRadius();
         super.onFragmentDestroy();
         stopLocationUpdate();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.locationPermissionGranted);
@@ -1054,13 +1058,18 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             });
         } else if (id == NotificationCenter.needSetDayNightTheme) {
             updateMenuItem();
-            checkCurrentDayNight();
         } else if (id == NotificationCenter.didSetNewTheme) {
+            if (currentType == THEME_TYPE_BASIC && listAdapter != null) {
+                updateRows(false);
+                updateMenuItem();
+            }
             if (listView != null) {
                 for (int i = 0; i < listView.getChildCount(); i++) {
                     View child = listView.getChildAt(i);
                     if (child instanceof RustThemePresetsRowCell) {
                         ((RustThemePresetsRowCell) child).reload();
+                    } else if (child instanceof DefaultThemesPreviewCell) {
+                        ((DefaultThemesPreviewCell) child).updateDayNightMode();
                     }
                 }
             }
@@ -1083,21 +1092,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     @Override
     public View createView(Context context) {
         setHasOwnBackground(true);
-        lastIsDarkTheme = !Theme.isCurrentThemeDay();
 
         simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        if (currentType == THEME_TYPE_THEMES_BROWSER) {
-            simpleActionBar.setTitle(getString("BrowseThemes", R.string.BrowseThemes));
-            SimpleActionBarMenu menu = simpleActionBar.createMenu();
-            sunDrawable = new RLottieDrawable(R.raw.sun_outline, dp(28), dp(28), true, null);
-            if (lastIsDarkTheme) {
-                sunDrawable.setCurrentFrame(sunDrawable.getFramesCount() - 1);
-            } else {
-                sunDrawable.setCurrentFrame(0);
-            }
-            sunDrawable.setPlayInDirectionOfCustomEndFrame(true);
-            menuItem = menu.addItem(day_night_switch, sunDrawable);
-        } else if (currentType == THEME_TYPE_BASIC) {
+        if (currentType == THEME_TYPE_BASIC) {
             simpleActionBar.setTitle(getString("ChatSettings", R.string.ChatSettings));
             SimpleActionBarMenu menu = simpleActionBar.createMenu();
             menuItem = menu.addItem(0, R.drawable.ic_ab_other);
@@ -1135,6 +1132,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 } else if (id == share_theme) {
                     Theme.ThemeInfo currentTheme = Theme.getCurrentTheme();
                     Theme.ThemeAccent accent = currentTheme.getAccent(false);
+                    if (accent == null || RustThemeController.hasCustomRustScheme()) {
+                        return;
+                    }
                     if (accent.info == null) {
                         getMessagesController().saveThemeToServer(accent.parentTheme, accent);
                         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needShareTheme, accent.parentTheme, accent);
@@ -1163,30 +1163,19 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                             listAdapter.notifyItemChanged(textSizeRow, new Object());
                             listAdapter.notifyItemChanged(bubbleRadiusRow, new Object());
                         }
-                        if (themesHorizontalListCell != null) {
-                            Theme.ThemeInfo themeInfo = Theme.getTheme("Blue");
-                            Theme.ThemeInfo currentTheme = Theme.getCurrentTheme();
-                            Theme.ThemeAccent accent = themeInfo.themeAccentsMap.get(Theme.DEFALT_THEME_ACCENT_ID);
-                            if (accent != null) {
-                                Theme.OverrideWallpaperInfo info = new Theme.OverrideWallpaperInfo();
-                                info.slug = Theme.DEFAULT_BACKGROUND_SLUG;
-                                info.fileName = "Blue_99_wp.jpg";
-                                info.originalFileName = "Blue_99_wp.jpg";
-                                accent.overrideWallpaper = info;
-                                themeInfo.setOverrideWallpaper(info);
-                            }
-                            if (themeInfo != currentTheme) {
-                                themeInfo.setCurrentAccentId(Theme.DEFALT_THEME_ACCENT_ID);
-                                Theme.saveThemeAccents(themeInfo, true, false, true, false);
-                                themesHorizontalListCell.selectTheme(themeInfo);
-                                themesHorizontalListCell.smoothScrollToPosition(0);
-                            } else if (themeInfo.currentAccentId != Theme.DEFALT_THEME_ACCENT_ID) {
-                                me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
-                                Theme.switchThemeWithReveal(currentTheme, currentType == THEME_TYPE_NIGHT, Theme.DEFALT_THEME_ACCENT_ID, null);
-                                listAdapter.notifyItemChanged(themeAccentListRow);
-                            } else {
-                                Theme.reloadWallpaper(true);
-                            }
+                        Theme.ThemeInfo themeInfo = Theme.getTheme("Blue");
+                        if (themeInfo != null) {
+                            themeInfo.setCurrentAccentId(Theme.DEFALT_THEME_ACCENT_ID);
+                            Theme.OverrideWallpaperInfo info = new Theme.OverrideWallpaperInfo();
+                            info.slug = Theme.DEFAULT_BACKGROUND_SLUG;
+                            info.fileName = info.originalFileName = "Blue_99_wp.jpg";
+                            themeInfo.setOverrideWallpaper(info);
+                            Theme.saveThemeAccents(themeInfo, true, false, true, false);
+                            RustThemeController.clearCustomSchemeForStockTheme();
+                            Theme.turnOffAutoNight(ThemeActivity.this);
+                            Theme.switchThemeWithReveal(themeInfo, false, Theme.DEFALT_THEME_ACCENT_ID, null);
+                            updateRows(true);
+                            updateMenuItem();
                         }
                     });
                     builder1.setNegativeButton(getString("Cancel", R.string.Cancel), null);
@@ -1196,42 +1185,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     if (button != null) {
                         ThemeBind.textColor(button, Theme.key_text_RedBold);
                     }
-                } else if (id == day_night_switch) {
-                    SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
-                    String dayThemeName = preferences.getString("lastDayTheme", "Blue");
-                    if (Theme.getTheme(dayThemeName) == null || Theme.getTheme(dayThemeName).isDark()) {
-                        dayThemeName = "Blue";
-                    }
-                    String nightThemeName = preferences.getString("lastDarkTheme", "Dark Blue");
-                    if (Theme.getTheme(nightThemeName) == null || !Theme.getTheme(nightThemeName).isDark()) {
-                        nightThemeName = "Dark Blue";
-                    }
-                    Theme.ThemeInfo themeInfo = Theme.getActiveTheme();
-                    if (dayThemeName.equals(nightThemeName)) {
-                        if (themeInfo.isDark() || dayThemeName.equals("Dark Blue") || dayThemeName.equals("Night")) {
-                            dayThemeName = "Blue";
-                        } else {
-                            nightThemeName = "Dark Blue";
-                        }
-                    }
-
-                    boolean toDark;
-                    if (toDark = dayThemeName.equals(themeInfo.getKey())) {
-                        themeInfo = Theme.getTheme(nightThemeName);
-                    } else {
-                        themeInfo = Theme.getTheme(dayThemeName);
-                    }
-
-                    int[] pos = new int[2];
-                    menuItem.getIconView().getLocationInWindow(pos);
-                    pos[0] += menuItem.getIconView().getMeasuredWidth() / 2;
-                    pos[1] += menuItem.getIconView().getMeasuredHeight() / 2;
-                    me.s0nd3r.rustgram.core.RustThemeController.prepareForDayNightToggle();
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, menuItem.getIconView());
-                    updateRows(true);
-                    //AndroidUtilities.updateVisibleRows(listView);
-
-                    Theme.turnOffAutoNight(ThemeActivity.this);
                 }
             }
         });
@@ -1241,7 +1194,40 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         FrameLayout frameLayout = new FrameLayout(context);
         fragmentView = frameLayout;
 
-        listView = new RecyclerListView(context);
+        listView = new RecyclerListView(context) {
+            private final int slop = ViewConfiguration.get(context).getScaledTouchSlop();
+            private float downX, downY;
+            private boolean startedOnStrip, horizontalDrag;
+
+            @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+                // The page receives MOVE before its nested strips, including diagonal drags.
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getX();
+                        downY = e.getY();
+                        View child = findChildViewUnder(downX, downY);
+                        startedOnStrip = child instanceof RustThemePresetsRowCell || child instanceof RecyclerListView;
+                        horizontalDrag = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (startedOnStrip) {
+                            float dx = Math.abs(e.getX() - downX);
+                            float dy = Math.abs(e.getY() - downY);
+                            if (horizontalDrag || dx > slop && dx > dy) {
+                                horizontalDrag = true;
+                                return false;
+                            }
+                            if (dy > slop) startedOnStrip = false;
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                        startedOnStrip = horizontalDrag = false;
+                }
+                return super.onInterceptTouchEvent(e);
+            }
+        };
         listView.setSections();
         listView.setSectionsDrawBackground(true);
         listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
@@ -1846,7 +1832,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }
         Theme.ThemeInfo themeInfo = Theme.getCurrentTheme();
         Theme.ThemeAccent accent = themeInfo.getAccent(false);
-        if (themeInfo.themeAccents != null && !themeInfo.themeAccents.isEmpty() && accent != null && accent.id >= 100) {
+        boolean rustPalette = RustThemeController.hasCustomRustScheme();
+        if (!rustPalette && accent != null && accent.id >= 100) {
             menuItem.showSubItem(share_theme);
             menuItem.showSubItem(edit_theme);
         } else {
@@ -1854,8 +1841,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             menuItem.hideSubItem(edit_theme);
         }
         int fontSize = AndroidUtilities.isTablet() ? 18 : 16;
-        Theme.ThemeInfo currentTheme = Theme.getCurrentTheme();
-        if (SharedConfig.fontSize != fontSize || SharedConfig.bubbleRadius != 17/* || !currentTheme.firstAccentIsDefault || currentTheme.currentAccentId != Theme.DEFALT_THEME_ACCENT_ID || accent != null && accent.overrideWallpaper != null && !Theme.DEFAULT_BACKGROUND_SLUG.equals(accent.overrideWallpaper.slug)*/) {
+        if (SharedConfig.fontSize != fontSize || SharedConfig.bubbleRadius != 17 || rustPalette
+                || !"Blue".equals(themeInfo.name) || themeInfo.currentAccentId != Theme.DEFALT_THEME_ACCENT_ID
+                || themeInfo.overrideWallpaper != null && !themeInfo.overrideWallpaper.isDefault()) {
             menuItem.showSubItem(reset_settings);
         } else {
             menuItem.hideSubItem(reset_settings);
@@ -2633,8 +2621,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     view = new PeerColorActivity.ChangeNameColorCell(currentAccount, 0, mContext, getResourceProvider());
                     break;
                 case TYPE_RUST_PRESETS:
-                    view = new RustThemePresetsRowCell(mContext, ThemeActivity.this, () -> {
+                    view = new RustThemePresetsRowCell(mContext, ThemeActivity.this, defaultThemes, darkThemes, this::showOptionsForTheme, () -> {
                         if (listView != null) {
+                            ThemeActivity.this.updateRows(false);
+                            updateMenuItem();
                             for (int i = 0; i < listView.getChildCount(); i++) {
                                 View child = listView.getChildAt(i);
                                 if (child instanceof TextSizeCell) {
@@ -2753,11 +2743,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     } else if (position == settingsRow) {
                         headerCell.setText(getString("SETTINGS", R.string.SETTINGS));
                     } else if (position == themeHeaderRow) {
-                        if (currentType == THEME_TYPE_THEMES_BROWSER) {
-                            headerCell.setText(getString("BuildMyOwnTheme", R.string.BuildMyOwnTheme));
-                        } else {
-                            headerCell.setText(getString("ColorTheme", R.string.ColorTheme));
-                        }
+                        headerCell.setText(getString("ColorTheme", R.string.ColorTheme));
                     } else if (position == appearanceHeaderRow) {
                         headerCell.setText(getString(R.string.AP_Header_Appearance));
                     } else if (position == textSizeHeaderRow) {
@@ -2768,8 +2754,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         headerCell.setText(getString("BubbleRadius", R.string.BubbleRadius));
                     } else if (position == swipeGestureHeaderRow) {
                         headerCell.setText(getString("ChatListSwipeGesture", R.string.ChatListSwipeGesture));
-                    } else if (position == selectThemeHeaderRow) {
-                        headerCell.setText(getString("SelectTheme", R.string.SelectTheme));
                     } else if (position == appIconHeaderRow) {
                         headerCell.setText(getString(R.string.AppIcon));
                     } else if (position == otherHeaderRow) {
@@ -2921,6 +2905,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 }
                 case TYPE_RUST_PRESETS: {
                     RustThemePresetsRowCell cell = (RustThemePresetsRowCell) holder.itemView;
+                    themesHorizontalListCell = cell.getPresetsList();
+                    themesHorizontalListCell.setDrawDivider(hasThemeAccents);
                     cell.reload();
                     break;
                 }
@@ -2955,7 +2941,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             } else if (position == scheduleHeaderRow || position == automaticHeaderRow || position == preferedHeaderRow ||
                     position == settingsRow || position == themeHeaderRow || position == appearanceHeaderRow || position == textSizeHeaderRow ||
                     position == chatListHeaderRow || position == bubbleRadiusHeaderRow || position == swipeGestureHeaderRow ||
-                    position == selectThemeHeaderRow || position == appIconHeaderRow || position == mediaSoundHeaderRow ||
+                    position == appIconHeaderRow || position == mediaSoundHeaderRow ||
                     position == otherHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == automaticBrightnessRow) {
@@ -3084,28 +3070,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }, Theme.key_windowBackgroundWhiteHintText, Theme.key_windowBackgroundWhiteBlackText, Theme.key_windowBackgroundWhiteValueText));
 
         return themeDescriptions;
-    }
-
-    boolean lastIsDarkTheme;
-
-    public void checkCurrentDayNight() {
-        if (currentType != THEME_TYPE_THEMES_BROWSER) {
-            return;
-        }
-        boolean toDark = !Theme.isCurrentThemeDay();
-        if (lastIsDarkTheme != toDark) {
-            lastIsDarkTheme = toDark;
-            sunDrawable.setCustomEndFrame(toDark ? sunDrawable.getFramesCount() - 1 : 0);
-            menuItem.getIconView().playAnimation();
-        }
-        if (themeListRow2 >= 0) {
-            for (int i = 0; i < listView.getChildCount(); i++) {
-                if (listView.getChildAt(i) instanceof DefaultThemesPreviewCell) {
-                    DefaultThemesPreviewCell cell = (DefaultThemesPreviewCell) listView.getChildAt(i);
-                    cell.updateDayNightMode();
-                }
-            }
-        }
     }
 
     /** theme editor: colors this page shows (former ThemeDescription keys) */

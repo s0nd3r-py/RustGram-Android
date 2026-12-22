@@ -115,6 +115,7 @@ import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.SimpleTextView;
+import me.s0nd3r.rustgram.core.RustIosThemeBridge;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
@@ -2169,7 +2170,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                     }
                 }
                 if (locFile != null) {
-                    if (locFile.getName().toLowerCase().endsWith("attheme")) {
+                    if (RustIosThemeBridge.isThemeFileName(locFile.getName()) || RustIosThemeBridge.isThemeFileName(selectedObject.getDocumentName())) {
                         if (chatLayoutManager != null) {
                             int lastPosition = chatLayoutManager.findLastVisibleItemPosition();
                             if (lastPosition < chatLayoutManager.getItemCount() - 1) {
@@ -2184,24 +2185,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                                 scrollToPositionOnRecreate = -1;
                             }
                         }
-                        File resolvedFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, selectedObject.getDocumentName());
-                        String resolvedName = me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(selectedObject.getDocumentName());
-                        Theme.ThemeInfo themeInfo = resolvedFile != null ? Theme.applyThemeFile(resolvedFile, resolvedName, null, true) : null;
-                        if (themeInfo != null) {
-                            presentFragment(new ThemePreviewActivity(themeInfo));
-                        } else {
-                            scrollToPositionOnRecreate = -1;
-                            if (getParentActivity() == null) {
-                                selectedObject = null;
-                                selectedParticipant = null;
-                                return;
-                            }
-                            AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-                            builder.setTitle(getString(R.string.CG_AppName));
-                            builder.setMessage(getString(R.string.IncorrectTheme));
-                            builder.setPositiveButton(getString(R.string.OK), null);
-                            showDialog(builder.create());
-                        }
+                        RustIosThemeBridge.openThemeFilePreview(this, locFile, selectedObject.getDocumentName(), this::showThemeError);
                     } else {
                         if (LocaleController.getInstance().applyLanguageFile(locFile, currentAccount)) {
                             presentFragment(new LanguageSelectActivity());
@@ -2459,7 +2443,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                     if (messageObject.getDocument() != null) {
                         String mime = messageObject.getDocument().mime_type;
                         if (mime != null) {
-                            if (messageObject.getDocumentName().toLowerCase().endsWith("attheme")) {
+                            if (RustIosThemeBridge.isThemeFileName(messageObject.getDocumentName())) {
                                 return 10;
                             } else if (mime.endsWith("/xml")) {
                                 return 5;
@@ -2825,6 +2809,16 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
         if (visibleDialog instanceof DatePickerDialog) {
             visibleDialog.dismiss();
         }
+    }
+
+    private void showThemeError() {
+        scrollToPositionOnRecreate = -1;
+        if (getParentActivity() == null) return;
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
+        builder.setTitle(getString(R.string.CG_AppName));
+        builder.setMessage(getString(R.string.IncorrectTheme));
+        builder.setPositiveButton(getString(R.string.OK), null);
+        showDialog(builder.create());
     }
 
     private void alertUserOpenError(MessageObject message) {
@@ -3252,7 +3246,7 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                             fragment.setMessageObject(message);
                             presentFragment(fragment);
                         } else if (message.type == MessageObject.TYPE_FILE || message.type == MessageObject.TYPE_TEXT) {
-                            if (message.getDocumentName().toLowerCase().endsWith("attheme")) {
+                            if (RustIosThemeBridge.isThemeFileName(message.getDocumentName())) {
                                 File locFile = null;
                                 if (message.messageOwner.attachPath != null && message.messageOwner.attachPath.length() != 0) {
                                     File f = new File(message.messageOwner.attachPath);
@@ -3280,15 +3274,8 @@ public class ChannelAdminLogActivity extends BaseFragment implements Notificatio
                                         scrollToPositionOnRecreate = -1;
                                     }
                                 }
-                                File resolvedFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, message.getDocumentName());
-                                String resolvedName = me.s0nd3r.rustgram.core.RustIosThemeBridge.normalizeThemeName(message.getDocumentName());
-                                Theme.ThemeInfo themeInfo = resolvedFile != null ? Theme.applyThemeFile(resolvedFile, resolvedName, null, true) : null;
-                                if (themeInfo != null) {
-                                    presentFragment(new ThemePreviewActivity(themeInfo));
-                                    return;
-                                } else {
-                                    scrollToPositionOnRecreate = -1;
-                                }
+                                RustIosThemeBridge.openThemeFilePreview(ChannelAdminLogActivity.this, locFile, message.getDocumentName(), ChannelAdminLogActivity.this::showThemeError);
+                                return;
                             }
                             try {
                                 AndroidUtilities.openForView(message, getParentActivity(), null, false);

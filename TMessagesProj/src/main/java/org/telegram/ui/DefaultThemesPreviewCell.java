@@ -27,13 +27,15 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.ChatThemeBottomSheet;
-import org.telegram.ui.Components.FlickerLoadingView;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ThemeSmallPreviewView;
 
 import java.util.ArrayList;
+import java.util.List;
+
+import me.s0nd3r.rustgram.core.RustThemeController;
 
 @SuppressLint("ViewConstructor")
 public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colorable {
@@ -43,11 +45,10 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
 
     private final RecyclerListView recyclerView;
     private LinearLayoutManager layoutManager = null;
-    private final FlickerLoadingView progressView;
+    private final FrameLayout previewRow;
     private final ChatThemeBottomSheet.Adapter adapter;
     RLottieDrawable darkThemeDrawable;
     TextCell dayNightCell;
-    TextCell browseThemesCell;
 
     private int selectedPosition = -1;
     BaseFragment parentFragment;
@@ -61,8 +62,8 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         this.currentType = type;
         this.parentFragment = parentFragment;
         setOrientation(LinearLayout.VERTICAL);
-        FrameLayout frameLayout = new FrameLayout(context);
-        addView(frameLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        previewRow = new FrameLayout(context);
+        addView(previewRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
 
         adapter = new ChatThemeBottomSheet.Adapter(parentFragment.getCurrentAccount(), null, currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST ? ThemeSmallPreviewView.TYPE_DEFAULT : ThemeSmallPreviewView.TYPE_GRID);
@@ -84,6 +85,9 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         recyclerView.setFocusable(false);
         recyclerView.setPadding(AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12), 0);
         recyclerView.setOnItemClickListener((view, position) -> {
+            if (position < 0 || position >= adapter.getItemCount()) {
+                return;
+            }
             ChatThemeBottomSheet.ChatThemeItem chatTheme = adapter.items.get(position);
             Theme.ThemeInfo info = chatTheme.chatTheme.getThemeInfo(themeIndex);
             int accentId = -1;
@@ -93,6 +97,9 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             if (info == null) {
                 TLRPC.TL_theme theme = chatTheme.chatTheme.getTlTheme(themeIndex);
                 int settingsIndex = chatTheme.chatTheme.getSettingsIndex(themeIndex);
+                if (theme == null || settingsIndex < 0 || settingsIndex >= theme.settings.size()) {
+                    return;
+                }
                 TLRPC.ThemeSettings settings = theme.settings.get(settingsIndex);
                 String key = Theme.getBaseThemeKey(settings);
                 info = Theme.getTheme(key);
@@ -107,7 +114,10 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 }
             }
 
-            me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
+            if (info == null) {
+                return;
+            }
+            RustThemeController.clearCustomSchemeForStockTheme();
             Theme.switchThemeWithReveal(info, false, accentId, view);
 
             selectedPosition = position;
@@ -124,30 +134,15 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             }
             ((ThemeSmallPreviewView) view).playEmojiAnimation();
 
-            if (info != null) {
-                SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
-                editor.putString(currentType == ThemeActivity.THEME_TYPE_NIGHT || info.isDark() ? "lastDarkTheme" : "lastDayTheme", info.getKey());
-                editor.apply();
-            }
-
+            SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
+            editor.putString(currentType == ThemeActivity.THEME_TYPE_NIGHT || info.isDark() ? "lastDarkTheme" : "lastDayTheme", info.getKey());
+            editor.apply();
             Theme.turnOffAutoNight(parentFragment);
         });
 
-        progressView = new FlickerLoadingView(getContext(), null);
-        progressView.setViewType(FlickerLoadingView.CHAT_THEMES_TYPE);
-        progressView.setVisibility(View.VISIBLE);
-
-        if (currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST) {
-            frameLayout.addView(progressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 104, Gravity.START, 0, 8, 0, 8));
-            frameLayout.addView(recyclerView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 104, Gravity.START, 0, 8, 0, 8));
-        } else {
-            frameLayout.addView(progressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 104, Gravity.START, 0, 8, 0, 8));
-            frameLayout.addView(recyclerView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.START, 0, 8, 0, 8));
-        }
-
-
-        recyclerView.setEmptyView(progressView);
-        recyclerView.setAnimateEmptyView(true, RecyclerListView.EMPTY_VIEW_ANIMATION_TYPE_ALPHA);
+        int listWidth = currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST
+                ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT;
+        previewRow.addView(recyclerView, LayoutHelper.createFrame(listWidth, 104, Gravity.START, 0, 8, 0, 8));
 
         if (currentType == ThemeActivity.THEME_TYPE_BASIC) {
             darkThemeDrawable = new RLottieDrawable(R.raw.sun_outline, AndroidUtilities.dp(28), AndroidUtilities.dp(28), true, null);
@@ -158,11 +153,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             dayNightCell = new TextCell(context);
             ThemeBind.selectorBackground(dayNightCell, Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL), null, ThemeBind.of(Theme.key_listSelector));
             addView(dayNightCell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-
-            browseThemesCell = new TextCell(context);
-            browseThemesCell.setTextAndIcon(LocaleController.getString(R.string.SettingsBrowseThemes), R.drawable.msg_colors, false);
-
-            addView(browseThemesCell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
             dayNightCell.setOnClickListener(new OnClickListener() {
                 @SuppressLint("NotifyDataSetChanged")
@@ -207,64 +197,53 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
 
                     Runnable then = () -> {
                         updateDayNightMode();
-                        updateSelectedPosition();
 
                         // no color fade: during the reveal the icon is drawn in its old color on the old theme and in the new one below
                         int iconNewColor = Theme.getColor(Theme.key_windowBackgroundWhiteBlueText4);
                         darkThemeDrawable.setColorFilter(new PorterDuffColorFilter(iconNewColor, PorterDuff.Mode.SRC_IN));
 
-                        // the system navigation bar stays transparent (edge-to-edge): LaunchActivity updates its color and icons after the reveal
-
-                        if (Theme.isCurrentThemeDay()) {
-                            dayNightCell.setTextAndIcon(LocaleController.getString(R.string.SettingsSwitchToNightMode), darkThemeDrawable, true);
-                            dayNightCell.imageLeft += 2;
-                        } else {
-                            dayNightCell.setTextAndIcon(LocaleController.getString(R.string.SettingsSwitchToDayMode), darkThemeDrawable, true);
-                            dayNightCell.imageLeft += 2;
-                        }
-
                         Theme.turnOffAutoNight(parentFragment);
                     };
 
-                    me.s0nd3r.rustgram.core.RustThemeController.prepareForDayNightToggle();
+                    RustThemeController.prepareForDayNightToggle();
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.needSetDayNightTheme, themeInfo, false, pos, -1, toDark, dayNightCell.getImageView(), dayNightCell, then);
                 }
             });
 
-            darkThemeDrawable.setPlayInDirectionOfCustomEndFrame(true);
-            browseThemesCell.setOnClickListener(view -> {
-                parentFragment.presentFragment(new ThemeActivity(ThemeActivity.THEME_TYPE_THEMES_BROWSER));
-            });
-
-            if (!Theme.isCurrentThemeDay()) {
-                darkThemeDrawable.setCurrentFrame(darkThemeDrawable.getFramesCount() - 1);
-                dayNightCell.setTextAndIcon(LocaleController.getString(R.string.SettingsSwitchToDayMode), darkThemeDrawable, true);
-                dayNightCell.imageLeft += 2;
-            } else {
-                dayNightCell.setTextAndIcon(LocaleController.getString(R.string.SettingsSwitchToNightMode), darkThemeDrawable, true);
-                dayNightCell.imageLeft += 2;
-            }
         }
 
-        if (!MediaDataController.getInstance(parentFragment.getCurrentAccount()).defaultEmojiThemes.isEmpty()) {
-            ArrayList<ChatThemeBottomSheet.ChatThemeItem> themes = new ArrayList<>(MediaDataController.getInstance(parentFragment.getCurrentAccount()).defaultEmojiThemes);
-            if (currentType == ThemeActivity.THEME_TYPE_BASIC) {
-
-                EmojiThemes chatTheme = EmojiThemes.createPreviewCustom(parentFragment.getCurrentAccount());
-                chatTheme.loadPreviewColors(parentFragment.getCurrentAccount());
-                ChatThemeBottomSheet.ChatThemeItem item = new ChatThemeBottomSheet.ChatThemeItem(chatTheme);
-                item.themeIndex = !Theme.isCurrentThemeDay() ? 2 : 0;
-                themes.add(item);
-            }
-
-            adapter.setItems(themes);
-        }
         updateDayNightMode();
-        updateSelectedPosition();
         updateColors();
         if (selectedPosition >= 0 && layoutManager != null) {
             layoutManager.scrollToPositionWithOffset(selectedPosition, AndroidUtilities.dp(16));
         }
+    }
+
+    // The controller also owns these items when a different theme sheet is open. Keep
+    // selection, the day/night index and drawables local to this RecyclerView.
+    private boolean refreshPreviews() {
+        final int account = parentFragment.getCurrentAccount();
+        List<ChatThemeBottomSheet.ChatThemeItem> source = MediaDataController.getInstance(account).defaultEmojiThemes;
+        previewRow.setVisibility(source.isEmpty() ? GONE : VISIBLE);
+        int count = source.size() + (currentType == ThemeActivity.THEME_TYPE_BASIC && !source.isEmpty() ? 1 : 0);
+        boolean changed = count != adapter.getItemCount();
+        for (int i = 0; !changed && i < source.size(); i++) {
+            changed = source.get(i).chatTheme != adapter.items.get(i).chatTheme;
+        }
+        if (!changed) {
+            return false;
+        }
+        ArrayList<ChatThemeBottomSheet.ChatThemeItem> themes = new ArrayList<>(count);
+        for (ChatThemeBottomSheet.ChatThemeItem original : source) {
+            themes.add(new ChatThemeBottomSheet.ChatThemeItem(original.chatTheme));
+        }
+        if (count > source.size()) {
+            EmojiThemes custom = EmojiThemes.createPreviewCustom(account);
+            custom.loadPreviewColors(account);
+            themes.add(new ChatThemeBottomSheet.ChatThemeItem(custom));
+        }
+        adapter.setItems(themes);
+        return true;
     }
 
     public void updateLayoutManager() {
@@ -306,6 +285,9 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     private boolean previewsDay;
 
     public void updateDayNightMode() {
+        final boolean changed = refreshPreviews();
+        final boolean changedMode = previewsTheme == null || previewsDay != Theme.isCurrentThemeDay();
+        final int oldIndex = themeIndex;
         previewsTheme = Theme.getActiveTheme();
         previewsDay = Theme.isCurrentThemeDay();
         if (currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST) {
@@ -329,11 +311,20 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             }
 
         }
-        if (adapter.items != null) {
+        if (changedMode && dayNightCell != null) {
+            if (!darkThemeDrawable.isRunning()) {
+                darkThemeDrawable.setCurrentFrame(previewsDay ? 0 : darkThemeDrawable.getFramesCount() - 1);
+            }
+            dayNightCell.setTextAndIcon(LocaleController.getString(previewsDay ? R.string.SettingsSwitchToNightMode : R.string.SettingsSwitchToDayMode), darkThemeDrawable, true);
+            dayNightCell.imageLeft += 2;
+        }
+        if (adapter.items != null && (changed || oldIndex != themeIndex)) {
             for (int i = 0; i < adapter.items.size(); i++) {
                 adapter.items.get(i).themeIndex = themeIndex;
             }
-            adapter.notifyItemRangeChanged(0, adapter.items.size());
+            if (!changed) {
+                adapter.notifyItemRangeChanged(0, adapter.items.size());
+            }
         }
         updateSelectedPosition();
     }
@@ -343,11 +334,15 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             return;
         }
         selectedPosition = -1;
-        for (int i = 0; i < adapter.items.size(); i++) {
+        boolean rustPalette = currentType == ThemeActivity.THEME_TYPE_BASIC && RustThemeController.hasCustomRustScheme();
+        for (int i = 0; !rustPalette && i < adapter.items.size(); i++) {
             TLRPC.TL_theme theme = adapter.items.get(i).chatTheme.getTlTheme(themeIndex);
             Theme.ThemeInfo themeInfo = adapter.items.get(i).chatTheme.getThemeInfo(themeIndex);
             if (theme != null) {
                 int settingsIndex = adapter.items.get(i).chatTheme.getSettingsIndex(themeIndex);
+                if (settingsIndex < 0 || settingsIndex >= theme.settings.size()) {
+                    continue;
+                }
                 String key = Theme.getBaseThemeKey(theme.settings.get(settingsIndex));
                 if (Theme.getActiveTheme().name.equals(key)) {
                     if (Theme.getActiveTheme().accentsByThemeId == null) {
@@ -369,7 +364,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 }
             }
         }
-        if (selectedPosition == -1 && currentType != ThemeActivity.THEME_TYPE_THEMES_BROWSER) {
+        if (selectedPosition == -1 && !rustPalette && currentType != ThemeActivity.THEME_TYPE_THEMES_BROWSER) {
             selectedPosition = adapter.items.size() - 1;
         }
         for (int i = 0; i < adapter.items.size(); i++) {
@@ -395,16 +390,13 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             }
             Theme.setCurrentNightTheme(themeInfo);
         } else {
-            if (themeInfo == Theme.getActiveTheme()) {
+            if (themeInfo == Theme.getActiveTheme() && !RustThemeController.hasCustomRustScheme()) {
                 return;
             }
-            me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
+            RustThemeController.clearCustomSchemeForStockTheme();
             Theme.switchThemeWithReveal(themeInfo, false, -1, null);
         }
     }
-
-    private android.graphics.drawable.Drawable browseThemesBackground;
-    private int browseThemesSelectorColor;
 
     /** also called on every theme update (Theme.Colorable) */
     @Override
@@ -412,13 +404,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         if (adapter != null && previewsTheme != null && (previewsTheme != Theme.getActiveTheme() || previewsDay != Theme.isCurrentThemeDay())) {
             // switched by anything but this cell's own button (other switches, automatic night mode): previews follow
             updateDayNightMode();
-            if (dayNightCell != null && darkThemeDrawable != null) {
-                if (!darkThemeDrawable.isRunning()) {
-                    darkThemeDrawable.setCurrentFrame(Theme.isCurrentThemeDay() ? 0 : darkThemeDrawable.getFramesCount() - 1);
-                }
-                dayNightCell.setTextAndIcon(LocaleController.getString(Theme.isCurrentThemeDay() ? R.string.SettingsSwitchToNightMode : R.string.SettingsSwitchToDayMode), darkThemeDrawable, true);
-                dayNightCell.imageLeft += 2;
-            }
         }
         if (currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST) {
             if (darkThemeDrawable != null) {
@@ -427,25 +412,6 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             if (dayNightCell != null) {
                 Theme.setSelectorDrawableColor(dayNightCell.getBackground(), Theme.getColor(Theme.key_listSelector), true);
                 dayNightCell.setColors(-1, Theme.key_windowBackgroundWhiteBlueText4);
-            }
-            if (browseThemesCell != null) {
-                final int backgroundColor = Theme.getColor(Theme.key_windowBackgroundWhite);
-                final int selectorColor = Theme.getColor(Theme.key_listSelector);
-                final android.graphics.drawable.Drawable bg = browseThemesBackground;
-                if (bg instanceof android.graphics.drawable.RippleDrawable && browseThemesCell.getBackground() == bg
-                        && ((android.graphics.drawable.RippleDrawable) bg).getNumberOfLayers() > 0
-                        && ((android.graphics.drawable.RippleDrawable) bg).getDrawable(0) instanceof android.graphics.drawable.ColorDrawable) {
-                    // recolor in place (no new drawable per theme frame)
-                    ((android.graphics.drawable.ColorDrawable) ((android.graphics.drawable.RippleDrawable) bg).getDrawable(0)).setColor(backgroundColor);
-                    if (selectorColor != browseThemesSelectorColor) {
-                        browseThemesSelectorColor = selectorColor;
-                        ((android.graphics.drawable.RippleDrawable) bg).setColor(android.content.res.ColorStateList.valueOf(selectorColor));
-                    }
-                } else {
-                    browseThemesCell.setBackground(browseThemesBackground = Theme.createSelectorWithBackgroundDrawable(backgroundColor, selectorColor));
-                    browseThemesSelectorColor = selectorColor;
-                }
-                browseThemesCell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
             }
         }
     }

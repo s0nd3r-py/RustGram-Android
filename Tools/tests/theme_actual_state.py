@@ -31,7 +31,7 @@ def method(source, signature):
 prefs = config[config.index('    private val paletteStyle'):config.index('    var customFont:')]
 font = config[config.index('    var customFont:'):config.index('    var emojiPack')]
 methods = '\n'.join(method(controller, signature) for signature in (
-    'fun resolveStartupDarkOverride()', 'fun hasCustomRustScheme()', 'fun hasFixedRustScheme()',
+    'private fun baseForPalette()', 'fun resolveStartupDarkOverride()', 'fun hasCustomRustScheme()', 'fun hasFixedRustScheme()',
     'fun clearCustomSchemeForStockTheme()', 'fun prepareForDayNightToggle()',
     'fun applyColorScheme(presetId: String, fragment: BaseFragment?, anchorView:',
     'fun applyActiveColorSchemeToSparseArray(',
@@ -84,11 +84,11 @@ object RustEventDispatcher {
 }
 object Build { object VERSION { const val SDK_INT = 35 } }
 object Theme {
- class ThemeInfo(val key: String)
+ class ThemeInfo(val key: String, val pathToFile: String? = null)
  const val AUTO_NIGHT_TYPE_NONE = 0; const val AUTO_NIGHT_TYPE_SYSTEM = 3
  var selectedAutoNightType = 2
  var dark = false
- var active = ThemeInfo("user-imported")
+ var active = ThemeInfo("stock")
  var saves = 0
  fun isCurrentThemeNight() = dark
  fun isCurrentThemeDark() = dark
@@ -131,13 +131,19 @@ fun main() {
   check(Controller.selectedPickerId() == "rust_auto")
   for (dark in listOf(false, true)) {
    Theme.dark = dark
-   val chosen = Theme.active
+   val chosen = Theme.ThemeInfo("stock-$style-$dark")
+   Theme.active = chosen
    val nightType = Theme.selectedAutoNightType
    for (id in listOf("paired_$style", "rust_auto")) {
     Controller.applyColorScheme(id, null, null, false)
     check(Controller.lastTheme === chosen && Controller.lastDark == dark)
     check(Theme.selectedAutoNightType == nightType && Theme.saves == 0)
     check(CherrygramAppearanceConfig.customFont == 4)
+    Theme.active = Theme.ThemeInfo("imported", "local.attheme")
+    Controller.applyColorScheme(id, null, null, false)
+    check(Controller.lastTheme?.key == if (dark) "Dark Blue" else "Blue")
+    check(Theme.selectedAutoNightType == nightType && Theme.saves == 0)
+    Theme.active = chosen
    }
   }
   CherrygramAppearanceConfig.savePalette("paired_$style", 456 + style)
@@ -174,7 +180,7 @@ fun main() {
 }
 '''.replace('PREFS', prefs).replace('FONT\n', font + '\n').replace('SELECTED', selected).replace('METHODS', methods)
 
-# Verify the real navigation invokes the shared root/subsection and keeps disabled rows absent.
+# Telegram and legacy shortcuts must reach the same native Appearance page.
 appearance = (java / 'uz/unnarsx/cherrygram/preferences/AppearancePreferencesEntry.java').read_text()
 theme = (java / 'org/telegram/ui/ThemeActivity.java').read_text()
 picker = (java / 'me/s0nd3r/rustgram/core/RustThemePickerActivity.java').read_text()
@@ -182,44 +188,128 @@ assert 'new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC)' in appearance
 assert 'new RustThemePresetsRowCell(' in theme
 assert 'rustPresetsRow = rowCount++' in theme
 assert 'currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()' in theme
-assert 'if (listAdapter != null && autoNightRow >= 0)' in picker
-assert 'uiStyleRow = subsection ? -1 : rowCount++' in picker
-assert 'autoNightRow = subsection ? -1 : rowCount++' in picker
+assert 'extends ThemeActivity' in picker and 'super(THEME_TYPE_BASIC);' in picker
+assert 'new RustThemePickerActivity' not in theme
 assert 'showCustomFontDialog' not in appearance
-basic = theme[theme.index('} else if (currentType == THEME_TYPE_BASIC) {', theme.index('void updateRows')):]
-ordered = ('textSizeHeaderRow', 'textSizeRow', 'backgroundRow', 'changeUserColor', 'newThemeInfoRow',
-           'themeHeaderRow', 'rustPresetsRow', 'themeListRow2', 'themeInfoRow',
-           'appearanceHeaderRow', 'uiStyleRow', 'customFontRow')
-positions = [basic.index(f'{row} = rowCount++') for row in ordered]
-assert positions == sorted(positions)
+basic = theme[theme.index('textSizeHeaderRow = rowCount++', theme.index('void updateRows')):]
+basic = basic[:basic.index('bubbleRadiusInfoRow = rowCount++')]
+ordered = ('textSizeHeaderRow', 'textSizeRow', 'bubbleRadiusHeaderRow', 'bubbleRadiusRow', 'backgroundRow',
+           'changeUserColor', 'newThemeInfoRow', 'themeHeaderRow', 'rustPresetsRow', 'themeListRow2',
+           'createNewThemeRow', 'themeInfoRow', 'appearanceHeaderRow', 'uiStyleRow', 'customFontRow')
+assert basic.count('rustPresetsRow = rowCount++') == 1 and 'themeListRow = rowCount++' not in basic
 assert 'appearanceHeaderRow = -1' in theme
 assert 'headerCell.setText(getString(R.string.AP_Header_Appearance))' in theme
 assert 'position == appearanceHeaderRow || position == textSizeHeaderRow' in theme
 assert 'RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()), false)' in theme
-
-rows = method(picker, 'private void updateRows(boolean notify)')
-row_fields = ('previewRow, presetsRow, accentHeaderRow, accentsRow, schemeInfoRow, optionsHeaderRow, '
-              'uiStyleRow, browseTelegramThemesRow, autoNightRow, lastShadowRow, rowCount')
+assert 'private static final int endRadius = 24;' in theme
+radius = theme[theme.index('private boolean radiusPending;'):theme.index('private boolean setFontSize(')]
 row_test = '''
+import me.s0nd3r.rustgram.design.StylePalettes;
+import me.s0nd3r.rustgram.design.ThemeHairline;
 class PickerRows {
- final boolean subsection;
- int FIELDS;
- static class Adapter { int changes; void notifyDataSetChanged() { changes++; } }
- final Adapter listAdapter = new Adapter();
- PickerRows(boolean subsection) { this.subsection = subsection; }
- ROWS
+ int FIELDS, rowCount, editThemeRow = -1, themeAccentListRow = -1;
+ boolean hasThemeAccents;
+ static class Theme {
+  static class ThemeAccent { int id = 120; }
+  static class ThemeInfo {
+   boolean hasAccentColors() { return accent != null; }
+   ThemeAccent getAccent(boolean create) { return accent; }
+  }
+  static ThemeAccent accent;
+  static ThemeInfo getCurrentTheme() { return new ThemeInfo(); }
+ }
+ static class RustThemeController {
+  static boolean custom;
+  static boolean hasCustomRustScheme() { return custom; }
+ }
+ static class Strip { boolean divider; void setDrawDivider(boolean enabled) { divider = enabled; } }
+ Strip themesHorizontalListCell = new Strip();
+ void updateRows() { ROWS }
+ void checkRows(boolean rust, boolean accent) {
+  RustThemeController.custom = rust;
+  Theme.accent = accent ? new Theme.ThemeAccent() : null;
+  updateRows();
+  boolean show = !rust && accent;
+  if (hasThemeAccents != show || themesHorizontalListCell.divider != show ||
+      themeAccentListRow != (show ? rustPresetsRow + 1 : -1) || editThemeRow != (show ? themeListRow2 + 1 : -1))
+   throw new AssertionError("mixed stock and Rust controls");
+  int next = 0;
+  for (int index : new int[] {FIELDS}) {
+   if (index != next++) throw new AssertionError("unexpected row " + index);
+   if (show && (index == rustPresetsRow || index == themeListRow2)) next++;
+  }
+  if (next != rowCount) throw new AssertionError("unexpected extra rows");
+ }
+ static class SharedConfig { static int bubbleRadius = 17; }
+ static class MessagesController {
+  static int writes, stored;
+  static MessagesController getGlobalMainSettings() { return new MessagesController(); }
+  MessagesController edit() { return this; }
+  MessagesController putInt(String key, int value) {
+   if (!key.equals("bubbleRadius")) throw new AssertionError();
+   stored = value; return this;
+  }
+  void apply() { writes++; }
+ }
+ static class AndroidUtilities {
+  static Runnable task;
+  static void cancelRunOnUIThread(Runnable r) { if (task == r) task = null; }
+  static void runOnUIThread(Runnable r, int delay) {
+   if (task != null || delay <= 0) throw new AssertionError();
+   task = r;
+  }
+ }
+ static class RecyclerView {
+  static class ViewHolder { Object itemView; }
+  ViewHolder findViewHolderForAdapterPosition(int i) { return null; }
+ }
+ static class ChatMessageCell { void invalidate() {} }
+ static class TextSizeCell {
+  static class Messages { ChatMessageCell[] getCells() { return new ChatMessageCell[0]; } void invalidate() {} }
+  Messages messagesCell = new Messages();
+ }
+ static class BubbleRadiusCell { void requestLayout() {} void invalidate() {} }
+ RecyclerView listView = new RecyclerView();
+ void updateMenuItem() {}
+ RADIUS
+ void checkRadius() {
+  for (int i = 0; i <= 24; i++) setBubbleRadius(i, false);
+  if (MessagesController.writes != 0 || AndroidUtilities.task == null || SharedConfig.bubbleRadius != 24)
+   throw new AssertionError("slider drag wrote to disk");
+  setBubbleRadius(24, true);
+  if (MessagesController.writes != 1 || MessagesController.stored != 24 || AndroidUtilities.task != null)
+   throw new AssertionError("drag end lost its final value");
+  setBubbleRadius(0, false);
+  flushBubbleRadius(); flushBubbleRadius();
+  if (MessagesController.writes != 2 || MessagesController.stored != 0) throw new AssertionError("pause flush");
+ }
+ static void checkContrast() {
+  int count = 0;
+  for (int style = 1; style <= 3; style++) {
+   for (var preset : StylePalettes.forStyle(style)) {
+    for (boolean dark : new boolean[] {false, true}) {
+     var c = preset.colors(dark);
+     for (int color : new int[] {c.surface, c.container, c.incoming, c.outgoing, c.primary}) {
+      int line = ThemeHairline.between(color, color);
+      if (line == 0 || (line >>> 24) > 32 || ThemeHairline.onWallpaper(color, 0, 0, 0, color) != line
+          || ThemeHairline.between(color & 0xffffff, color) != 0) throw new AssertionError(preset.id);
+     }
+     count++;
+    }
+   }
+  }
+  if (count != 84 || ThemeHairline.between(0xffffffff, 0xff000000) != 0 ||
+      ThemeHairline.between(0x40ffffff, 0xffeeeeee) == 0) throw new AssertionError("contrast gate");
+ }
  public static void main(String[] args) {
-  PickerRows full = new PickerRows(false), colors = new PickerRows(true);
-  full.updateRows(true); colors.updateRows(true);
-  if (full.rowCount != 10 || full.uiStyleRow != 0 || full.autoNightRow != 8) throw new AssertionError();
-  if (colors.rowCount != 5 || colors.previewRow != 0 || colors.schemeInfoRow != 4) throw new AssertionError();
-  if (colors.uiStyleRow != -1 || colors.optionsHeaderRow != -1 || colors.browseTelegramThemesRow != -1 ||
-      colors.autoNightRow != -1 || colors.lastShadowRow != -1) throw new AssertionError();
-  if (full.listAdapter.changes != 1 || colors.listAdapter.changes != 1) throw new AssertionError();
-  System.out.println("PASS: production picker row allocation: full root and colors subsection");
+  for (boolean rust : new boolean[]{true, false}) for (boolean accent : new boolean[]{true, false})
+   new PickerRows().checkRows(rust, accent);
+  new PickerRows().checkRadius();
+  checkContrast();
+  System.out.println("PASS: unified rows, coalesced radius writes and 84 palette variants");
  }
 }
-'''.replace('FIELDS', row_fields).replace('ROWS', rows)
+'''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius)
 
 with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     root = Path(directory)
@@ -230,5 +320,8 @@ with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
                     '-classpath', args.stdlib, '-jvm-target', '17', '-d', root / 'test.jar'], check=True)
     subprocess.run(['java', '-cp', f'{root}/test.jar:{args.stdlib}', 'ThemeStateKt'], check=True)
     (root / 'PickerRows.java').write_text(row_test)
-    subprocess.run(['java', str(root / 'PickerRows.java')], check=True)
-print('PASS: shared appearance navigation and subsection source checks')
+    design = java / 'me/s0nd3r/rustgram/design'
+    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', design / 'StylePalettes.java',
+                    design / 'ThemeHairline.java'], check=True)
+    subprocess.run(['java', '-cp', root, 'PickerRows'], check=True)
+print('PASS: native appearance navigation and legacy shortcuts')

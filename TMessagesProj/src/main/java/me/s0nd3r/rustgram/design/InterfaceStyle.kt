@@ -226,6 +226,11 @@ object InterfaceStyle {
         colors.put(Theme.key_chat_gifSaveHintText, scheme.inverseOnSurface.toArgb())
     }
 
+    internal fun autoMaterialRoles(dark: Boolean): StylePalettes.Roles {
+        val scheme = materialColors(ApplicationLoader.applicationContext, dark, true)
+        return scheme.nativeRoles(dark, scheme.surfaceContainer.toArgb())
+    }
+
     @JvmStatic fun applyColors(colors: SparseIntArray, dark: Boolean, roles: StylePalettes.Roles? = null, accent: Int = 0) {
         val style = current()
         val custom = if (accent != 0 && roles != null) Color(accent).readableOn(Color(roles.surface)) else null
@@ -341,15 +346,10 @@ object InterfaceStyle {
         put(ColorUtils.blendARGB(outgoing, primary, .16f), Theme.key_chat_outBubbleSelected)
         val glassOutline = if (dark) 0x2EFFFFFF else 0x1F000000
         val glassHairline = if (dark) 0x1EFFFFFF else 0x14000000
-        val wpBg = colors.get(Theme.key_chat_wallpaper, canvas)
-        val inShadow = if (ColorUtils.calculateContrast(surface, wpBg) < 1.35) glassOutline else 0
-        val outShadow = if (ColorUtils.calculateContrast(outgoing, wpBg) < 1.35) glassOutline else 0
         put(glassOutline, Theme.key_chat_compact_glassOutline, Theme.key_chat_compact_inputGlassOutline)
         put(glassHairline, Theme.key_chat_compact_glassHairline)
         put(0, Theme.key_chat_outBubbleGradient1, Theme.key_chat_outBubbleGradient2, Theme.key_chat_outBubbleGradient3,
             Theme.key_chat_compact_backgroundGradient)
-        put(inShadow, Theme.key_chat_inBubbleShadow)
-        put(outShadow, Theme.key_chat_outBubbleShadow)
         if (scheme != null) {
             applyMaterialRoles(colors, scheme, dark, roles?.incoming ?: surface)
         } else if (roles != null) {
@@ -363,6 +363,14 @@ object InterfaceStyle {
             }
         }
         if (isMiuix()) applyMiuixChrome(colors, dark, if (roles == null) mi.surface.toArgb() else null)
+        // Native/Material overrides can change the bubble colors. Compare the final palette.
+        fun outline(key: Int) = ThemeHairline.onWallpaper(
+            colors.get(key), colors.get(Theme.key_chat_wallpaper, canvas),
+            colors.get(Theme.key_chat_wallpaper_gradient_to1), colors.get(Theme.key_chat_wallpaper_gradient_to2),
+            colors.get(Theme.key_chat_wallpaper_gradient_to3)
+        )
+        put(outline(Theme.key_chat_inBubble), Theme.key_chat_inBubbleShadow)
+        put(outline(Theme.key_chat_outBubble), Theme.key_chat_outBubbleShadow)
         palette = Palette(dark, roles != null || accent != 0, scheme, if (isMiuix()) mi else null)
     }
 

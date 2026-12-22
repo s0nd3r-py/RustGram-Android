@@ -1078,6 +1078,7 @@ public class Theme {
         public int previewBackgroundGradientColor1;
         public int previewBackgroundGradientColor2;
         public int previewBackgroundGradientColor3;
+        public int previewBackgroundGradientRotation = 45;
         public int previewWallpaperOffset;
         private int previewInColor;
         private int previewOutColor;
@@ -1100,8 +1101,9 @@ public class Theme {
         public int lastChatThemeId = 0;
         public int lastAccentId = 100;
 
-        private String loadingThemeWallpaperName;
-        private String newPathToWallpaper;
+        private String loadingThemeName;
+        private SparseIntArray preparedColors;
+        private String preparedWallpaperLink;
 
         public OverrideWallpaperInfo overrideWallpaper;
         private int isDark = UNKNOWN;
@@ -1110,15 +1112,37 @@ public class Theme {
         private final static int LIGHT = 0;
         private final static int UNKNOWN = -1;
 
-        ThemeInfo() {
+        protected ThemeInfo() {
 
         }
 
         public ThemeInfo(ThemeInfo other) {
             this.name = other.name;
             this.pathToFile = other.pathToFile;
-            this.pathToWallpaper = other.pathToWallpaper;
             this.assetName = other.assetName;
+            copyPreviewFrom(other);
+            this.account = other.account;
+            this.info = other.info;
+            this.loaded = other.loaded;
+            this.uploadingThumb = other.uploadingThumb;
+            this.uploadingFile = other.uploadingFile;
+            this.uploadedThumb = other.uploadedThumb;
+            this.uploadedFile = other.uploadedFile;
+            this.firstAccentIsDefault = other.firstAccentIsDefault;
+            this.sortIndex = other.sortIndex;
+            this.defaultAccentCount = other.defaultAccentCount;
+            this.accentBaseColor = other.accentBaseColor;
+            this.currentAccentId = other.currentAccentId;
+            this.prevAccentId = other.prevAccentId;
+            this.themeAccentsMap = other.themeAccentsMap;
+            this.themeAccents = other.themeAccents;
+            this.accentsByThemeId = other.accentsByThemeId;
+            this.lastAccentId = other.lastAccentId;
+            this.overrideWallpaper = other.overrideWallpaper;
+        }
+
+        public void copyPreviewFrom(ThemeInfo other) {
+            this.pathToWallpaper = other.pathToWallpaper;
             this.slug = other.slug;
             this.badWallpaper = other.badWallpaper;
             this.isBlured = other.isBlured;
@@ -1129,35 +1153,16 @@ public class Theme {
             this.patternBgGradientColor3 = other.patternBgGradientColor3;
             this.patternBgGradientRotation = other.patternBgGradientRotation;
             this.patternIntensity = other.patternIntensity;
-            this.account = other.account;
-            this.info = other.info;
-            this.loaded = other.loaded;
-            this.uploadingThumb = other.uploadingThumb;
-            this.uploadingFile = other.uploadingFile;
-            this.uploadedThumb = other.uploadedThumb;
-            this.uploadedFile = other.uploadedFile;
             this.previewBackgroundColor = other.previewBackgroundColor;
             this.previewBackgroundGradientColor1 = other.previewBackgroundGradientColor1;
             this.previewBackgroundGradientColor2 = other.previewBackgroundGradientColor2;
             this.previewBackgroundGradientColor3 = other.previewBackgroundGradientColor3;
+            this.previewBackgroundGradientRotation = other.previewBackgroundGradientRotation;
             this.previewWallpaperOffset = other.previewWallpaperOffset;
             this.previewInColor = other.previewInColor;
             this.previewOutColor = other.previewOutColor;
-            this.firstAccentIsDefault = other.firstAccentIsDefault;
             this.previewParsed = other.previewParsed;
             this.themeLoaded = other.themeLoaded;
-            this.sortIndex = other.sortIndex;
-            this.defaultAccentCount = other.defaultAccentCount;
-            this.accentBaseColor = other.accentBaseColor;
-            this.currentAccentId = other.currentAccentId;
-            this.prevAccentId = other.prevAccentId;
-            this.themeAccentsMap = other.themeAccentsMap;
-            this.themeAccents = other.themeAccents;
-            this.accentsByThemeId = other.accentsByThemeId;
-            this.lastAccentId = other.lastAccentId;
-            this.loadingThemeWallpaperName = other.loadingThemeWallpaperName;
-            this.newPathToWallpaper = other.newPathToWallpaper;
-            this.overrideWallpaper = other.overrideWallpaper;
         }
 
         JSONObject getSaveJson() {
@@ -1542,8 +1547,7 @@ public class Theme {
         @UiThread
         private void loadThemeDocument() {
             loaded = false;
-            loadingThemeWallpaperName = null;
-            newPathToWallpaper = null;
+            loadingThemeName = FileLoader.getAttachFileName(info.document);
             addObservers();
             FileLoader.getInstance(account).loadFile(info.document, info, FileLoader.PRIORITY_NORMAL, 1);
         }
@@ -1556,6 +1560,7 @@ public class Theme {
 
         @UiThread
         private void removeObservers() {
+            loadingThemeName = null;
             NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoaded);
             NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoadFailed);
         }
@@ -1764,95 +1769,107 @@ public class Theme {
             return accent != null ? accent.accentColor : 0;
         }
 
+        /** Decode WLS metadata without changing the active theme or deleting a shared photo. */
+        public String setWallpaperLink(String link) {
+            slug = null;
+            pathToWallpaper = null;
+            isBlured = isMotion = badWallpaper = false;
+            patternBgColor = patternBgGradientColor1 = patternBgGradientColor2 = patternBgGradientColor3 = 0;
+            patternBgGradientRotation = 45;
+            patternIntensity = 0;
+            if (TextUtils.isEmpty(link) || link.length() > 4096) {
+                return null;
+            }
+            Uri data = Uri.parse(link);
+            if (!data.isHierarchical()) {
+                return null;
+            }
+            String id = data.getQueryParameter("slug");
+            if (id == null && data.getPathSegments().size() == 2 && "bg".equals(data.getPathSegments().get(0))) {
+                id = data.getLastPathSegment();
+            }
+            if (id == null || !id.matches("[a-zA-Z0-9_-]{1,256}")) {
+                return null;
+            }
+            slug = id;
+            String mode = data.getQueryParameter("mode");
+            if (mode != null) {
+                for (String part : mode.toLowerCase(Locale.US).split("[ +]")) {
+                    isBlured |= "blur".equals(part);
+                    isMotion |= "motion".equals(part);
+                }
+            }
+            String bg = data.getQueryParameter("bg_color");
+            if (bg == null || !bg.matches("[0-9a-fA-F]{6}([-~][0-9a-fA-F]{6}){0,3}")) {
+                pathToWallpaper = WallpaperFiles.themePicture(link).getAbsolutePath();
+                return link;
+            }
+            String[] colors = bg.split("[-~]");
+            patternBgColor = 0xff000000 | Integer.parseInt(colors[0], 16);
+            if (colors.length > 1) patternBgGradientColor1 = 0xff000000 | Integer.parseInt(colors[1], 16);
+            if (colors.length > 2) patternBgGradientColor2 = 0xff000000 | Integer.parseInt(colors[2], 16);
+            if (colors.length > 3) patternBgGradientColor3 = 0xff000000 | Integer.parseInt(colors[3], 16);
+            String intensity = data.getQueryParameter("intensity");
+            patternIntensity = intensity != null && intensity.matches("-?[0-9]{1,3}")
+                    ? Math.max(-100, Math.min(100, Integer.parseInt(intensity))) : 50;
+            String rotation = data.getQueryParameter("rotation");
+            if (rotation != null && rotation.matches("-?[0-9]{1,4}")) {
+                patternBgGradientRotation = ((Integer.parseInt(rotation) % 360) + 360) % 360;
+            }
+            return link;
+        }
+
         public boolean createBackground(File file, String toPath) {
             try {
+                if (patternBgColor != 0 && !TextUtils.isEmpty(slug)) {
+                    return WallpaperMaskStore.loadOrCreate(WallpaperMaskStore.Key.of(slug), () -> new FileInputStream(file)) != null;
+                }
+                if (TextUtils.isEmpty(toPath)) {
+                    return false;
+                }
                 Bitmap bitmap = AndroidUtilities.getScaledBitmap(dp(640), dp(360), file.getAbsolutePath(), null, 0);
-                if (bitmap != null && patternBgColor != 0) {
-                    Bitmap finalBitmap = Bitmap.createBitmap(bitmap.getWidth(), bitmap.getHeight(), bitmap.getConfig());
-                    Canvas canvas = new Canvas(finalBitmap);
-                    int patternColor;
-                    if (patternBgGradientColor2 != 0) {
-                        patternColor = MotionBackgroundDrawable.getPreviewPatternColor(patternBgColor, patternBgGradientColor1, patternBgGradientColor2, patternBgGradientColor3);
-                    } else if (patternBgGradientColor1 != 0) {
-                        patternColor = AndroidUtilities.getAverageColor(patternBgColor, patternBgGradientColor1);
-                        GradientDrawable gradientDrawable = new GradientDrawable(BackgroundGradientDrawable.getGradientOrientation(patternBgGradientRotation), new int[]{patternBgColor, patternBgGradientColor1});
-                        gradientDrawable.setBounds(0, 0, finalBitmap.getWidth(), finalBitmap.getHeight());
-                        gradientDrawable.draw(canvas);
-                    } else {
-                        patternColor = AndroidUtilities.getPatternColor(patternBgColor);
-                        canvas.drawColor(patternBgColor);
-                    }
-                    Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-                    paint.setColorFilter(new PorterDuffColorFilter(patternColor, PorterDuff.Mode.SRC_IN));
-                    paint.setAlpha((int) (patternIntensity / 100.0f * 255));
-                    canvas.drawBitmap(bitmap, 0, 0, paint);
-                    bitmap = finalBitmap;
-                    canvas.setBitmap(null);
+                if (bitmap == null) {
+                    return false;
                 }
                 if (isBlured) {
                     bitmap = Utilities.blurWallpaper(bitmap);
                 }
-                return WallpaperFiles.saveBitmap(bitmap, patternBgGradientColor2 != 0 ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 87, new File(toPath));
-            } catch (Throwable e) {
+                return bitmap != null && WallpaperFiles.saveBitmap(bitmap, Bitmap.CompressFormat.JPEG, 87, new File(toPath));
+            } catch (Exception e) {
                 FileLog.e(e);
+                return false;
             }
-            return false;
         }
 
         @Override
         public void didReceivedNotification(int id, int account, Object... args) {
-            if (id == NotificationCenter.fileLoaded || id == NotificationCenter.fileLoadFailed) {
-                String location = (String) args[0];
-                if (info != null && info.document != null) {
-                    if (location.equals(loadingThemeWallpaperName)) {
-                        loadingThemeWallpaperName = null;
-                        File file = (File) args[1];
-                        Utilities.globalQueue.postRunnable(() -> {
-                            createBackground(file, newPathToWallpaper);
-                            AndroidUtilities.runOnUIThread(this::onFinishLoadingRemoteTheme);
-                        });
-                    } else {
-                        String name = FileLoader.getAttachFileName(info.document);
-                        if (location.equals(name)) {
-                            removeObservers();
-                            if (id == NotificationCenter.fileLoaded) {
-                                File locFile = new File(pathToFile);
-                                ThemeInfo themeInfo = fillThemeValues(locFile, info.title, info);
-                                if (themeInfo != null && themeInfo.pathToWallpaper != null) {
-                                    File file = new File(themeInfo.pathToWallpaper);
-                                    if (!file.exists()) {
-                                        patternBgColor = themeInfo.patternBgColor;
-                                        patternBgGradientColor1 = themeInfo.patternBgGradientColor1;
-                                        patternBgGradientColor2 = themeInfo.patternBgGradientColor2;
-                                        patternBgGradientColor3 = themeInfo.patternBgGradientColor3;
-                                        patternBgGradientRotation = themeInfo.patternBgGradientRotation;
-                                        isBlured = themeInfo.isBlured;
-                                        patternIntensity = themeInfo.patternIntensity;
-                                        newPathToWallpaper = themeInfo.pathToWallpaper;
-
-                                        TL_account.getWallPaper req = new TL_account.getWallPaper();
-                                        TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
-                                        inputWallPaperSlug.slug = themeInfo.slug;
-                                        req.wallpaper = inputWallPaperSlug;
-                                        ConnectionsManager.getInstance(themeInfo.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                                            if (response instanceof TLRPC.TL_wallPaper) {
-                                                TLRPC.TL_wallPaper wallPaper = (TLRPC.TL_wallPaper) response;
-                                                loadingThemeWallpaperName = FileLoader.getAttachFileName(wallPaper.document);
-                                                addObservers();
-                                                FileLoader.getInstance(themeInfo.account).loadFile(wallPaper.document, wallPaper, FileLoader.PRIORITY_NORMAL, 1);
-                                            } else {
-                                                onFinishLoadingRemoteTheme();
-                                            }
-                                        }));
-                                        return;
-                                    }
-                                }
-                                onFinishLoadingRemoteTheme();
-                            }
-                        }
-                    }
-                }
+            if (account != this.account || args.length == 0 || !TextUtils.equals(loadingThemeName, (String) args[0])) {
+                return;
             }
+            removeObservers();
+            if (id != NotificationCenter.fileLoaded || info == null || info.document == null || pathToFile == null) {
+                return;
+            }
+            final TLRPC.TL_theme theme = info;
+            final TLRPC.Document document = theme.document;
+            if (!FileLoader.getAttachFileName(document).equals(args[0])) {
+                return;
+            }
+            final File file = new File(pathToFile);
+            Utilities.themeQueue.postRunnable(() -> {
+                ThemeInfo parsed = fillThemeValues(file, theme.title, theme);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (parsed == null || info != theme || theme.document != document || this.account != account) {
+                        return;
+                    }
+                    parsed.account = account;
+                    me.s0nd3r.rustgram.core.RustIosThemeBridge.prepareWallpaper(parsed, () -> {
+                        if (info == theme && theme.document == document && this.account == account) {
+                            onFinishLoadingRemoteTheme();
+                        }
+                    });
+                });
+            });
         }
     }
 
@@ -3335,9 +3352,15 @@ public class Theme {
     // exact set of style overrides with the table, including values equal to the base.
     private static final class StyleColors extends SparseIntArray {
         private final java.util.BitSet roles = new java.util.BitSet();
+        private final SparseIntArray baseWallpaper = new SparseIntArray(5);
 
         StyleColors(SparseIntArray base) {
             super(base.size() + 200);
+            baseWallpaper.put(key_chat_wallpaper, base.get(key_chat_wallpaper));
+            baseWallpaper.put(key_chat_wallpaper_gradient_to1, base.get(key_chat_wallpaper_gradient_to1));
+            baseWallpaper.put(key_chat_wallpaper_gradient_to2, base.get(key_chat_wallpaper_gradient_to2));
+            baseWallpaper.put(key_chat_wallpaper_gradient_to3, base.get(key_chat_wallpaper_gradient_to3));
+            baseWallpaper.put(key_chat_wallpaper_gradient_rotation, base.get(key_chat_wallpaper_gradient_rotation, 45));
             for (int i = 0; i < base.size(); i++) {
                 super.append(base.keyAt(i), base.valueAt(i));
             }
@@ -3346,6 +3369,47 @@ public class Theme {
         @Override public void put(int key, int value) {
             if (key >= 0 && key < colorsCount) roles.set(key);
             super.put(key, value);
+        }
+    }
+
+    /** Populate a palette thumbnail without touching the bounds or state of the live chat drawable. */
+    public static void fillPaletteWallpaper(ThemeInfo preview, boolean paired, boolean dark) {
+        ThemeInfo base = paired && currentTheme != null && TextUtils.isEmpty(currentTheme.pathToFile)
+                ? currentTheme : getTheme(dark ? "Dark Blue" : "Blue");
+        if (base == null) return;
+        preview.account = UserConfig.selectedAccount;
+        OverrideWallpaperInfo override = base.overrideWallpaper;
+        if (override != null) {
+            preview.setPreviewBackgroundColor(override.color);
+            preview.previewBackgroundGradientColor1 = override.gradientColor1;
+            preview.previewBackgroundGradientColor2 = override.gradientColor2;
+            preview.previewBackgroundGradientColor3 = override.gradientColor3;
+            preview.previewBackgroundGradientRotation = override.rotation;
+            if (override.isDefault()) {
+                preview.setPreviewBackgroundColor(0);
+            } else if (override.color == 0 && !TextUtils.isEmpty(override.fileName)) {
+                preview.pathToWallpaper = WallpaperFiles.userPicture(override.fileName).getAbsolutePath();
+            } else if (!override.isColor()) {
+                preview.slug = override.slug;
+                preview.patternBgColor = override.color;
+                preview.patternIntensity = (int) (override.intensity * 100);
+            }
+            return;
+        }
+        if (!paired || base != currentTheme) return;
+        SparseIntArray colors = currentColors;
+        if (colors instanceof StyleColors) colors = ((StyleColors) colors).baseWallpaper;
+        if (colors == null || colors.get(key_chat_wallpaper) == 0) return;
+        preview.setPreviewBackgroundColor(colors.get(key_chat_wallpaper));
+        preview.previewBackgroundGradientColor1 = colors.get(key_chat_wallpaper_gradient_to1);
+        preview.previewBackgroundGradientColor2 = colors.get(key_chat_wallpaper_gradient_to2);
+        preview.previewBackgroundGradientColor3 = colors.get(key_chat_wallpaper_gradient_to3);
+        preview.previewBackgroundGradientRotation = colors.get(key_chat_wallpaper_gradient_rotation, 45);
+        ThemeAccent accent = base.getAccent(false);
+        if (accent != null && !TextUtils.isEmpty(accent.patternSlug)) {
+            preview.slug = accent.patternSlug;
+            preview.patternBgColor = preview.getPreviewBackgroundColor();
+            preview.patternIntensity = (int) (accent.patternIntensity * 100);
         }
     }
 
@@ -5418,76 +5482,24 @@ public class Theme {
             themeInfo.account = UserConfig.selectedAccount;
 
             String[] wallpaperLink = new String[1];
-            SparseIntArray colors = getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
-            checkIsDark(colors, themeInfo);
-
-            if (!TextUtils.isEmpty(wallpaperLink[0])) {
-                String link = wallpaperLink[0];
-                themeInfo.pathToWallpaper = WallpaperFiles.themePicture(link).getAbsolutePath();
-                try {
-                    Uri data = Uri.parse(link);
-                    themeInfo.slug = data.getQueryParameter("slug");
-                    String mode = data.getQueryParameter("mode");
-                    if (mode != null) {
-                        mode = mode.toLowerCase();
-                        String[] modes = mode.split(" ");
-                        if (modes != null && modes.length > 0) {
-                            for (int a = 0; a < modes.length; a++) {
-                                if ("blur".equals(modes[a])) {
-                                    themeInfo.isBlured = true;
-                                } else if ("motion".equals(modes[a])) {
-                                    themeInfo.isMotion = true;
-                                }
-                            }
-                        }
-                    }
-                    String intensity = data.getQueryParameter("intensity");
-                    if (!TextUtils.isEmpty(intensity)) {
-                        try {
-                            String bgColor = data.getQueryParameter("bg_color");
-                            if (!TextUtils.isEmpty(bgColor)) {
-                                themeInfo.patternBgColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                    themeInfo.patternBgGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                }
-                                if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                    themeInfo.patternBgGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                }
-                                if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                    themeInfo.patternBgGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                }
-                            }
-                        } catch (Exception ignore) {
-
-                        }
-                        try {
-                            String rotation = data.getQueryParameter("rotation");
-                            if (!TextUtils.isEmpty(rotation)) {
-                                themeInfo.patternBgGradientRotation = Utilities.parseInt(rotation);
-                            }
-                        } catch (Exception ignore) {
-
-                        }
-
-                        if (!TextUtils.isEmpty(intensity)) {
-                            themeInfo.patternIntensity = Utilities.parseInt(intensity);
-                        }
-                        if (themeInfo.patternIntensity == 0) {
-                            themeInfo.patternIntensity = 50;
-                        }
-                    }
-                } catch (Throwable e) {
-                    FileLog.e(e);
-                }
-            } else {
-                themedWallpaperLink = null;
+            SparseIntArray colors = getThemeFileValues(file, null, wallpaperLink);
+            themeInfo.preparedWallpaperLink = themeInfo.setWallpaperLink(wallpaperLink[0]);
+            if (colors.size() <= 1 && colors.get(key_wallpaperFileOffset, -1) <= 0 && themeInfo.slug == null) {
+                return null;
             }
-
+            themeInfo.preparedColors = colors;
+            checkIsDark(colors, themeInfo);
             return themeInfo;
         } catch (Exception e) {
             FileLog.e(e);
         }
         return null;
+    }
+
+    @UiThread
+    public static void applyThemePreview(ThemeInfo themeInfo) {
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.goingToPreviewTheme);
+        applyThemeTemporary(themeInfo, false);
     }
 
     public static ThemeInfo applyThemeFile(File file, String themeName, TLRPC.TL_theme theme, boolean temporary) {
@@ -5496,13 +5508,10 @@ public class Theme {
                 themeName += ".attheme";
             }
             if (temporary) {
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.goingToPreviewTheme);
-                ThemeInfo themeInfo = new ThemeInfo();
-                themeInfo.name = themeName;
-                themeInfo.info = theme;
-                themeInfo.pathToFile = file.getAbsolutePath();
-                themeInfo.account = UserConfig.selectedAccount;
-                applyThemeTemporary(themeInfo, false);
+                ThemeInfo themeInfo = fillThemeValues(file, themeName, theme);
+                if (themeInfo != null) {
+                    applyThemePreview(themeInfo);
+                }
                 return themeInfo;
             } else {
                 String key;
@@ -5514,7 +5523,7 @@ public class Theme {
                     key = themeName;
                     finalFile = new File(ApplicationLoader.getFilesDirFixed(), key);
                 }
-                if (!AndroidUtilities.copyFile(file, finalFile)) {
+                if (!file.equals(finalFile) && !AndroidUtilities.copyFile(file, finalFile)) {
                     applyPreviousTheme();
                     return null;
                 }
@@ -5535,6 +5544,10 @@ public class Theme {
                     sortThemes();
                 } else {
                     themesDict.remove(key);
+                    themeInfo.name = themeName;
+                    themeInfo.account = UserConfig.selectedAccount;
+                    themeInfo.isDark = ThemeInfo.UNKNOWN;
+                    themeInfo.previewParsed = false;
                 }
                 themeInfo.info = theme;
                 themeInfo.pathToFile = finalFile.getAbsolutePath();
@@ -5591,83 +5604,18 @@ public class Theme {
                     editor.commit();
                 }
                 String[] wallpaperLink = new String[1];
-                if (themeInfo.assetName != null) {
+                if (themeInfo.preparedColors != null) {
+                    currentColorsNoAccent = themeInfo.preparedColors;
+                    wallpaperLink[0] = themeInfo.preparedWallpaperLink;
+                    themeInfo.preparedColors = null;
+                    themeInfo.preparedWallpaperLink = null;
+                } else if (themeInfo.assetName != null) {
                     currentColorsNoAccent = getThemeFileValues(null, themeInfo.assetName, null, "Monet AMOLED".equals(themeInfo.name));
                 } else {
                     currentColorsNoAccent = getThemeFileValues(new File(themeInfo.pathToFile), null, wallpaperLink);
                 }
                 themedWallpaperFileOffset = currentColorsNoAccent.get(key_wallpaperFileOffset, -1);
-                if (!TextUtils.isEmpty(wallpaperLink[0])) {
-                    themedWallpaperLink = wallpaperLink[0];
-                    String newPathToFile = WallpaperFiles.themePicture(themedWallpaperLink).getAbsolutePath();
-                    try {
-                        if (themeInfo.pathToWallpaper != null && !themeInfo.pathToWallpaper.equals(newPathToFile)) {
-                            new File(themeInfo.pathToWallpaper).delete();
-                        }
-                    } catch (Exception ignore) {
-
-                    }
-                    themeInfo.pathToWallpaper = newPathToFile;
-                    try {
-                        Uri data = Uri.parse(themedWallpaperLink);
-                        themeInfo.slug = data.getQueryParameter("slug");
-
-                        String mode = data.getQueryParameter("mode");
-                        if (mode != null) {
-                            mode = mode.toLowerCase();
-                            String[] modes = mode.split(" ");
-                            if (modes != null && modes.length > 0) {
-                                for (int a = 0; a < modes.length; a++) {
-                                    if ("blur".equals(modes[a])) {
-                                        themeInfo.isBlured = true;
-                                    } else if ("motion".equals(modes[a])) {
-                                        themeInfo.isMotion = true;
-                                    }
-                                }
-                            }
-                        }
-                        int intensity = Utilities.parseInt(data.getQueryParameter("intensity"));
-                        themeInfo.patternIntensity = intensity != 0 ? intensity : 50;
-                        themeInfo.patternBgGradientRotation = 45;
-                        try {
-                            String bgColor = data.getQueryParameter("bg_color");
-                            if (!TextUtils.isEmpty(bgColor)) {
-                                themeInfo.patternBgColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                    themeInfo.patternBgGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                }
-                                if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                    themeInfo.patternBgGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                }
-                                if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                    themeInfo.patternBgGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                }
-                            }
-                        } catch (Exception ignore) {
-
-                        }
-                        try {
-                            String rotation = data.getQueryParameter("rotation");
-                            if (!TextUtils.isEmpty(rotation)) {
-                                themeInfo.patternBgGradientRotation = Utilities.parseInt(rotation);
-                            }
-                        } catch (Exception ignore) {
-
-                        }
-                    } catch (Throwable e) {
-                        FileLog.e(e);
-                    }
-                } else {
-                    try {
-                        if (themeInfo.pathToWallpaper != null) {
-                            new File(themeInfo.pathToWallpaper).delete();
-                        }
-                    } catch (Exception ignore) {
-
-                    }
-                    themeInfo.pathToWallpaper = null;
-                    themedWallpaperLink = null;
-                }
+                themedWallpaperLink = themeInfo.setWallpaperLink(wallpaperLink[0]);
             } else {
                 if (!nightTheme && save) {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
@@ -5722,76 +5670,7 @@ public class Theme {
                 Runnable next = () -> {
                     try {
                         themedWallpaperFileOffset = currentColorsNoAccent.get(key_wallpaperFileOffset, -1);
-                        if (!TextUtils.isEmpty(wallpaperLink[0])) {
-                            themedWallpaperLink = wallpaperLink[0];
-                            String newPathToFile = WallpaperFiles.themePicture(themedWallpaperLink).getAbsolutePath();
-                            try {
-                                if (themeInfo.pathToWallpaper != null && !themeInfo.pathToWallpaper.equals(newPathToFile)) {
-                                    new File(themeInfo.pathToWallpaper).delete();
-                                }
-                            } catch (Exception ignore) {
-
-                            }
-                            themeInfo.pathToWallpaper = newPathToFile;
-                            try {
-                                Uri data = Uri.parse(themedWallpaperLink);
-                                themeInfo.slug = data.getQueryParameter("slug");
-
-                                String mode = data.getQueryParameter("mode");
-                                if (mode != null) {
-                                    mode = mode.toLowerCase();
-                                    String[] modes = mode.split(" ");
-                                    if (modes != null && modes.length > 0) {
-                                        for (int a = 0; a < modes.length; a++) {
-                                            if ("blur".equals(modes[a])) {
-                                                themeInfo.isBlured = true;
-                                            } else if ("motion".equals(modes[a])) {
-                                                themeInfo.isMotion = true;
-                                            }
-                                        }
-                                    }
-                                }
-                                int intensity = Utilities.parseInt(data.getQueryParameter("intensity"));
-                                themeInfo.patternBgGradientRotation = 45;
-                                try {
-                                    String bgColor = data.getQueryParameter("bg_color");
-                                    if (!TextUtils.isEmpty(bgColor)) {
-                                        themeInfo.patternBgColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                        if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                            themeInfo.patternBgGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                        }
-                                        if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                            themeInfo.patternBgGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                        }
-                                        if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                            themeInfo.patternBgGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                        }
-                                    }
-                                } catch (Exception ignore) {
-
-                                }
-                                try {
-                                    String rotation = data.getQueryParameter("rotation");
-                                    if (!TextUtils.isEmpty(rotation)) {
-                                        themeInfo.patternBgGradientRotation = Utilities.parseInt(rotation);
-                                    }
-                                } catch (Exception ignore) {
-
-                                }
-                            } catch (Throwable e) {
-                                FileLog.e(e);
-                            }
-                        } else {
-                            try {
-                                if (themeInfo.pathToWallpaper != null) {
-                                    new File(themeInfo.pathToWallpaper).delete();
-                                }
-                            } catch (Exception ignore) {
-
-                            }
-                            themeInfo.pathToWallpaper = null;
-                            themedWallpaperLink = null;
-                        }
+                        themedWallpaperLink = themeInfo.setWallpaperLink(wallpaperLink[0]);
                         if (!nightTheme && previousTheme == null) {
                             currentDayTheme = themeInfo;
                             if (isCurrentThemeNight()) {
@@ -7216,7 +7095,7 @@ public class Theme {
             if (accent != null) {
                 checkIsDark(colors, accent.parentTheme);
             }
-            int wallpaperFileOffset = currentColorsNoAccent.get(key_wallpaperFileOffset, -1);
+            int wallpaperFileOffset = colors.get(key_wallpaperFileOffset, -1);
             Bitmap bitmap = Bitmaps.createBitmap(560, 678, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
 
@@ -7268,27 +7147,15 @@ public class Theme {
                 color3 = backgroundGradientOverrideColor3 != 0 ? backgroundGradientOverrideColor3 : defaultBackgroundGradient3;
             }
 
-            if (!TextUtils.isEmpty(wallpaperLink[0])) {
-                try {
-                    Uri data = Uri.parse(wallpaperLink[0]);
-                    String bgColor = data.getQueryParameter("bg_color");
-                    if (accent != null && !TextUtils.isEmpty(bgColor)) {
-                        accent.backgroundOverrideColor = backColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                        if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                            accent.backgroundGradientOverrideColor1 = color1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                        }
-                        if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                            accent.backgroundGradientOverrideColor2 = color2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                        }
-                        if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                            accent.backgroundGradientOverrideColor3 = color3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                        }
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
+            ThemeInfo linked = new ThemeInfo();
+            linked.setWallpaperLink(wallpaperLink[0]);
+            boolean linkedPattern = linked.patternBgColor != 0;
+            if (linkedPattern) {
+                backColor = linked.patternBgColor;
+                color1 = linked.patternBgGradientColor1;
+                color2 = linked.patternBgGradientColor2;
+                color3 = linked.patternBgGradientColor3;
             }
-
 
             Drawable backDrawable = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.msg_arrow_back).mutate();
             setDrawableColor(backDrawable, actionBarIconColor);
@@ -7305,7 +7172,7 @@ public class Theme {
                     @Override
                     protected int getColor(int key) {
                         int index = colors.indexOfKey(key);
-                        if (index > 0) {
+                        if (index >= 0) {
                            return colors.valueAt(index);
                         } else {
                             return defaultColors[key];
@@ -7324,8 +7191,9 @@ public class Theme {
             int quality = 80;
             boolean hasBackground = false;
             Bitmap accentMask = null;
-            if (accent != null && !TextUtils.isEmpty(accent.patternSlug)) {
-                final WallpaperBitmapHolder holder = WallpaperMaskStore.loadLocal(accent.patternSlug);
+            String maskSlug = linkedPattern ? linked.slug : accent != null ? accent.patternSlug : null;
+            if (!TextUtils.isEmpty(maskSlug)) {
+                final WallpaperBitmapHolder holder = WallpaperMaskStore.loadLocal(maskSlug);
                 accentMask = holder != null ? holder.bitmap : null;
             }
             if (backColor != 0) {
@@ -7333,13 +7201,13 @@ public class Theme {
                 if (color1 == 0 && accentMask == null) {
                     wallpaperDrawable = new ColorDrawable(backColor);
                 } else {
-                    int gradientRotation = colors.get(key_chat_wallpaper_gradient_rotation, -1);
+                    int gradientRotation = linkedPattern ? linked.patternBgGradientRotation : colors.get(key_chat_wallpaper_gradient_rotation, -1);
                     if (gradientRotation == -1) {
                         gradientRotation = 45;
                     }
                     final MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(backColor, color1, color2, color3, gradientRotation, true);
                     if (accentMask != null) {
-                        motionBackgroundDrawable.setPatternBitmap((int) (accent.patternIntensity * 100), accentMask);
+                        motionBackgroundDrawable.setPatternBitmap(linkedPattern ? linked.patternIntensity : (int) (accent.patternIntensity * 100), accentMask);
                         motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
                     }
                     wallpaperDrawable = motionBackgroundDrawable;
@@ -9434,7 +9302,7 @@ public class Theme {
                 ? (int) (overrideWallpaper.intensity * 100)
                 : (int) (accent != null ? (accent.patternIntensity * 100) : currentTheme.patternIntensity);
 
-        int wallpaperFileOffset = currentColorsNoAccent.get(key_wallpaperFileOffset, -1);
+        int wallpaperFileOffset = currentColors.get(key_wallpaperFileOffset, -1);
         return createBackgroundDrawable(currentTheme, overrideWallpaper, currentColors, patternSlug, wallpaperLink, wallpaperFileOffset, intensity, prevoiusPhase, defaultTheme, false, false, wallpaperMotion, null, local);
     }
 
@@ -9471,10 +9339,25 @@ public class Theme {
             int gradientToColor2 = currentColors.get(key_chat_wallpaper_gradient_to2);
             int gradientToColor1 = currentColors.get(key_chat_wallpaper_gradient_to1);
 
+            ThemeInfo linked = currentTheme;
+            if (themedWallpaperLink != null && (local || linked.slug == null)) {
+                linked = new ThemeInfo();
+                linked.setWallpaperLink(themedWallpaperLink);
+            }
+            boolean linkedPattern = themedWallpaperLink != null && linked.patternBgColor != 0;
+            if (linkedPattern) {
+                backgroundColor = linked.patternBgColor;
+                gradientToColor1 = linked.patternBgGradientColor1;
+                gradientToColor2 = linked.patternBgGradientColor2;
+                gradientToColor3 = linked.patternBgGradientColor3;
+                intensity = linked.patternIntensity;
+                patternSlug = linked.slug;
+                wallpaperMotion = linked.isMotion;
+            }
             // A style's solid canvas must not inherit the built-in accent's pattern.
             // The upstream wallpaper pipeline now loads masks by slug, rather than
             // decoding wallpaperFile here; retain the same exclusion at that source.
-            boolean skipPattern = overrideWallpaper == null && currentTheme.currentAccentId < 100
+            boolean skipPattern = !linkedPattern && overrideWallpaper == null && currentTheme.currentAccentId < 100
                     && currentTheme.assetName != null && wallpaperDocument == null
                     && hasStyleRole(currentColors, key_chat_wallpaper) && backgroundColor != 0
                     && gradientToColor1 == 0;
@@ -9483,14 +9366,15 @@ public class Theme {
                 settings.isPatternWallpaper = false;
             }
             if (backgroundColor != 0) {
-                int rotation = currentColors.get(key_chat_wallpaper_gradient_rotation, -1);
+                int rotation = linkedPattern ? linked.patternBgGradientRotation : currentColors.get(key_chat_wallpaper_gradient_rotation, -1);
                 if (rotation == -1) {
                     rotation = 45;
                 }
                 Bitmap mask = null;
                 if (!skipPattern && !TextUtils.isEmpty(patternSlug)) {
                     try {
-                        mask = getAccentPatternMask(patternSlug, wallpaperDocument, !local);
+                        int account = linkedPattern ? currentTheme.account : UserConfig.selectedAccount;
+                        mask = getAccentPatternMask(account, patternSlug, wallpaperDocument, !local);
                     } catch (Throwable e) {
                         FileLog.e(e);
                     }
@@ -9515,7 +9399,7 @@ public class Theme {
             } else if (themedWallpaperLink != null) {
                 try {
                     File pathToWallpaper = WallpaperFiles.themePicture(themedWallpaperLink);
-                    Bitmap bitmap = loadScreenSizedBitmap(new FileInputStream(pathToWallpaper), 0);
+                    Bitmap bitmap = pathToWallpaper.isFile() ? loadScreenSizedBitmap(new FileInputStream(pathToWallpaper), 0) : null;
                     if (bitmap != null) {
                         settings.wallpaper = new BitmapDrawable(bitmap);
                         settings.themedWallpaper = settings.wallpaper;
@@ -9534,8 +9418,8 @@ public class Theme {
                     }
                     Bitmap bitmap = loadScreenSizedBitmap(new FileInputStream(file), themedWallpaperFileOffset);
                     if (bitmap != null) {
-                        settings.wallpaper = settings.themedWallpaper = wallpaper = new BitmapDrawable(bitmap);
-                        wallpaper.setFilterBitmap(true);
+                        settings.wallpaper = settings.themedWallpaper = new BitmapDrawable(bitmap);
+                        settings.wallpaper.setFilterBitmap(true);
                         settings.isCustomTheme = true;
                     }
                 } catch (Throwable e) {
@@ -9684,14 +9568,14 @@ public class Theme {
     }
 
     // Returns the pattern mask if it is on disk or its SVG is. Otherwise starts loading it and returns null: the background is drawn without a pattern until then.
-    private static Bitmap getAccentPatternMask(String slug, TLRPC.Document document, boolean reloadWhenLoaded) {
+    private static Bitmap getAccentPatternMask(int account, String slug, TLRPC.Document document, boolean reloadWhenLoaded) {
         if (TextUtils.isEmpty(slug)) {
             return null;
         }
         final WallpaperMaskStore.Key key = WallpaperMaskStore.Key.of(slug);
         WallpaperBitmapHolder holder = WallpaperMaskStore.loadLocal(slug);
         if (holder == null && document != null) {
-            final File file = FileLoader.getInstance(UserConfig.selectedAccount).getPathToAttach(document, true);
+            final File file = FileLoader.getInstance(account).getPathToAttach(document, true);
             if (file.exists()) {
                 holder = WallpaperMaskStore.loadOrCreate(key, () -> new FileInputStream(file));
             }
@@ -9699,12 +9583,13 @@ public class Theme {
         if (holder != null) {
             return holder.bitmap;
         }
-        WallpaperMaskLoader.load(UserConfig.selectedAccount, slug, null, null, result -> {
-            if (result == null || !reloadWhenLoaded || !accentMaskReloads.add(slug)) {
+        WallpaperMaskLoader.load(account, slug, null, null, result -> {
+            if (result == null || !reloadWhenLoaded || currentTheme == null) {
                 return;
             }
-            final ThemeAccent accent = currentTheme != null ? currentTheme.getAccent(false) : null;
-            if (accent != null && slug.equals(accent.patternSlug)) {
+            final ThemeAccent accent = currentTheme.getAccent(false);
+            if (slug.equals(currentTheme.slug) && account == currentTheme.account
+                    || accent != null && slug.equals(accent.patternSlug)) {
                 reloadWallpaper(true);
             }
         });
@@ -9748,28 +9633,30 @@ public class Theme {
     }
 
     public static Drawable getThemedWallpaper(boolean thumb, View ownerView) {
-        int backgroundColor = currentColors.get(key_chat_wallpaper);
+        boolean linkedPattern = themedWallpaperLink != null && currentTheme.patternBgColor != 0;
+        int backgroundColor = linkedPattern ? currentTheme.patternBgColor : currentColors.get(key_chat_wallpaper);
         File file = null;
         int offset = 0;
         if (backgroundColor != 0) {
-            int gradientToColor1 = currentColors.get(key_chat_wallpaper_gradient_to1);
-            int gradientToColor2 = currentColors.get(key_chat_wallpaper_gradient_to2);
-            int gradientToColor3 = currentColors.get(key_chat_wallpaper_gradient_to3);
-            int rotation = currentColors.get(key_chat_wallpaper_gradient_rotation, -1);
-            if (rotation == -1) {
-                rotation = 45;
-            }
+            int gradientToColor1 = linkedPattern ? currentTheme.patternBgGradientColor1 : currentColors.get(key_chat_wallpaper_gradient_to1);
+            int gradientToColor2 = linkedPattern ? currentTheme.patternBgGradientColor2 : currentColors.get(key_chat_wallpaper_gradient_to2);
+            int gradientToColor3 = linkedPattern ? currentTheme.patternBgGradientColor3 : currentColors.get(key_chat_wallpaper_gradient_to3);
+            int rotation = linkedPattern ? currentTheme.patternBgGradientRotation : currentColors.get(key_chat_wallpaper_gradient_rotation, 45);
             final ThemeAccent accent = currentTheme.getAccent(false);
-            final WallpaperBitmapHolder holder = accent != null && !TextUtils.isEmpty(accent.patternSlug) && previousTheme == null ? WallpaperMaskStore.loadLocal(accent.patternSlug) : null;
+            String maskSlug = linkedPattern ? currentTheme.slug : accent != null && previousTheme == null ? accent.patternSlug : null;
+            final WallpaperBitmapHolder holder = TextUtils.isEmpty(maskSlug) ? null : WallpaperMaskStore.loadLocal(maskSlug);
             if (gradientToColor1 == 0 && holder == null) {
                 return new ColorDrawable(backgroundColor);
             }
             final MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(backgroundColor, gradientToColor1, gradientToColor2, gradientToColor3, rotation, true);
             if (holder != null) {
-                motionBackgroundDrawable.setPatternBitmap((int) (accent.patternIntensity * 100), holder.bitmap);
+                motionBackgroundDrawable.setPatternBitmap(linkedPattern ? currentTheme.patternIntensity : (int) (accent.patternIntensity * 100), holder.bitmap);
                 motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
             }
             return motionBackgroundDrawable;
+        } else if (themedWallpaperLink != null) {
+            file = WallpaperFiles.themePicture(themedWallpaperLink);
+            if (!file.isFile()) return null;
         } else if (themedWallpaperFileOffset > 0 && (currentTheme.pathToFile != null || currentTheme.assetName != null)) {
             if (currentTheme.assetName != null) {
                 file = getAssetFile(currentTheme.assetName);

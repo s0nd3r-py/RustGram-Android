@@ -32,7 +32,11 @@ data class PickerPresetItem(
     val actionBarArgb: Int,
     val bubbleInArgb: Int,
     val bubbleOutArgb: Int,
-    val accentArgb: Int
+    val accentArgb: Int,
+    val wallpaperGradient1: Int = 0,
+    val wallpaperGradient2: Int = 0,
+    val wallpaperGradient3: Int = 0,
+    val useBaseWallpaper: Boolean = false
 )
 
 object RustThemeController {
@@ -70,14 +74,62 @@ object RustThemeController {
         return emptyList()
     }
 
+    private fun pairedItem(id: String, title: String, dark: Boolean, roles: StylePalettes.Roles) =
+        PickerPresetItem(id, title, dark, roles.background, roles.surface, roles.background,
+            roles.incoming, roles.outgoing, roles.primary, useBaseWallpaper = true)
+
+    // Fixed Rust presets have no day/night counterpart. Use the same compiled sheet as the chat,
+    // and keep one immutable copy instead of crossing JNI on every RecyclerView bind.
+    @Volatile private var fixedPickerItems: List<PickerPresetItem>? = null
+
+    private fun fixedItems(): List<PickerPresetItem> {
+        fixedPickerItems?.let { return it }
+        val source = getAvailablePresets()
+        val items = source.mapNotNull { preset ->
+            val sheet = RustEventDispatcher.compileStyleSheet(UI_STYLE_AIOS, preset.dark, preset.id, 0)
+                ?: return@mapNotNull null
+            PickerPresetItem(preset.id, preset.name, preset.dark, sheet.canvasArgb.toInt(),
+                sheet.surfaceArgb.toInt(), sheet.actionBarArgb.toInt(), sheet.bubbleInArgb.toInt(),
+                sheet.bubbleOutArgb.toInt(), sheet.accentArgb.toInt(), sheet.wallpaperTopArgb.toInt(),
+                sheet.wallpaperBottomArgb.toInt(), sheet.canvasArgb.toInt())
+        }
+        // JNI may not be ready during cold startup. Don't cache a partial or empty result.
+        if (items.isNotEmpty() && items.size == source.size) fixedPickerItems = items
+        return items
+    }
+
     @JvmStatic
     fun getPickerPresetItems(): List<PickerPresetItem> {
         val dark = Theme.isCurrentThemeDark()
-        return StylePalettes.forStyle(InterfaceStyle.current()).map {
-            val r = it.colors(dark)
-            PickerPresetItem(it.id, displayName(it), dark, r.background, r.surface, r.background,
-                r.incoming, r.outgoing, r.primary)
+        val paired = StylePalettes.forStyle(InterfaceStyle.current()).orEmpty().map {
+            pairedItem(it.id, displayName(it), dark, it.colors(dark))
         }
+        return paired + fixedItems()
+    }
+
+    @JvmStatic
+    fun getAutoPickerItem(): PickerPresetItem {
+        val dark = Theme.isCurrentThemeDark()
+        val title = getString(R.string.QualityAuto)
+        if (InterfaceStyle.isMaterial() && CherrygramAppearanceConfig.effectiveCustomAccentArgb == 0) {
+            return pairedItem(SCHEME_AUTO_RUST, title, dark, InterfaceStyle.autoMaterialRoles(dark))
+        }
+        return fixedItems().firstOrNull { it.id == autoPresetId(dark) }
+            ?.copy(id = SCHEME_AUTO_RUST, name = title) ?: PickerPresetItem(SCHEME_AUTO_RUST, title, dark,
+                Theme.getColor(Theme.key_windowBackgroundGray), Theme.getColor(Theme.key_windowBackgroundWhite),
+                Theme.getColor(Theme.key_actionBarDefault), Theme.getColor(Theme.key_chat_inBubble),
+                Theme.getColor(Theme.key_chat_outBubble), Theme.getColor(Theme.key_windowBackgroundWhiteBlueText))
+    }
+
+    private fun autoPresetId(dark: Boolean) = if (dark) "oled_black" else "catppuccin_latte"
+
+    // Telegram deliberately skips palette overlays on imported .attheme files. Move to a stock
+    // base of the same brightness when the user explicitly switches away from an imported file.
+    private fun baseForPalette(): Theme.ThemeInfo? {
+        val current = Theme.getActiveTheme()
+        if (current != null && current.pathToFile.isNullOrEmpty()) return current
+        val dark = Theme.isCurrentThemeDark()
+        return Theme.getTheme(if (dark) "Dark Blue" else "Blue") ?: Theme.resolveTargetThemeForDark(dark)
     }
 
     @JvmStatic
@@ -183,7 +235,7 @@ object RustThemeController {
             // Palette and day/night policy are independent. Preserve the current theme's
             // wallpaper, schedule and manual day/night choice when switching families.
             targetDark = Theme.isCurrentThemeNight()
-            targetTheme = Theme.getActiveTheme()
+            targetTheme = baseForPalette()
         } else if (presetId.isEmpty()) {
             Theme.selectedAutoNightType = Theme.AUTO_NIGHT_TYPE_NONE
             Theme.saveAutoNightThemeConfig()
@@ -230,7 +282,7 @@ object RustThemeController {
     @JvmStatic
     fun applyCustomAccent(accentArgb: Int, fragment: BaseFragment?) {
         CherrygramAppearanceConfig.savePalette(selectedPickerId().ifEmpty { SCHEME_AUTO_RUST }, accentArgb)
-        val activeTheme = Theme.getActiveTheme() ?: Theme.resolveTargetThemeForDark(Theme.isCurrentThemeDark()) ?: return
+        val activeTheme = baseForPalette() ?: return
         animateSmoothCrossfade(fragment, activeTheme, Theme.isCurrentThemeNight())
     }
 
@@ -364,7 +416,7 @@ object RustThemeController {
         val rawPresetId = selectedPickerId()
         val customAccent = CherrygramAppearanceConfig.effectiveCustomAccentArgb
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
-            if (currentDark) "oled_black" else "catppuccin_latte"
+            autoPresetId(currentDark)
         } else {
             rawPresetId
         }

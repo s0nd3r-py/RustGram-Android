@@ -25,45 +25,7 @@ struct ParsedWallpaper {
 /// Returns `true` when `raw` looks like a Telegram iOS `.tgios-theme` document
 /// (either YAML-like or JSON), and `false` for Android `.attheme` (`key=int`) files.
 pub fn is_ios_theme_content(raw: &str) -> bool {
-    let trimmed = raw.trim_start_matches('\u{feff}').trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_THEME_BYTES {
-        return false;
-    }
-
-    let mut has_ios_marker = false;
-    let mut equals_lines = 0usize;
-    let mut colon_lines = 0usize;
-
-    for line in trimmed.lines().take(80) {
-        let s = line.trim();
-        if s.is_empty() || s.starts_with('#') || s.starts_with("//") {
-            continue;
-        }
-        if s.contains("basedOn:")
-            || s.contains("\"basedOn\"")
-            || s.starts_with("chatList:")
-            || s.contains("\"chatList\"")
-            || s.starts_with("defaultWallpaper:")
-            || s.contains("\"defaultWallpaper\"")
-            || s.starts_with("inputPanel:")
-            || s.contains("\"inputPanel\"")
-            || s.starts_with("root:")
-            || s.contains("\"root\"")
-            || s.starts_with("actionSheet:")
-            || s.contains("\"actionSheet\"")
-            || s.starts_with("dark:")
-            || s.contains("\"dark\"")
-        {
-            has_ios_marker = true;
-        }
-        if s.contains(':') && !s.starts_with("http") {
-            colon_lines += 1;
-        } else if s.contains('=') {
-            equals_lines += 1;
-        }
-    }
-
-    has_ios_marker && colon_lines >= equals_lines
+    parse_flat_kv(raw).is_ok()
 }
 
 /// Parses hex colors in `#RGB`, `RGB`, `#ARGB`, `#RRGGBB`, `RRGGBB`, `#AARRGGBB`, `AARRGGBB`,
@@ -94,6 +56,9 @@ pub fn parse_ios_color(input: &str) -> Option<i32> {
         .or_else(|| s.strip_prefix("0X"))
         .unwrap_or(s);
 
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let argb: u32 = match hex.len() {
         3 => {
             let mut nibbles = [0u8; 3];
@@ -212,79 +177,46 @@ fn build_wls_url(wp: &ParsedWallpaper) -> Option<String> {
 /// - `"c1 c2 [c3] [c4] [rotation] [motion] [blur]"` -> gradient
 /// - `"<slug> [c1] [intensity] [c2] [c3] [c4] [rotation] [motion] [blur]"` -> cloud/pattern wallpaper
 fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
-    let cleaned = raw.trim().trim_matches('"').trim_matches('\'').trim();
-    if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("builtin") {
+    let cleaned = unquote(raw);
+    if cleaned.is_empty() || cleaned.len() > 512 || cleaned.eq_ignore_ascii_case("builtin") {
         return None;
     }
 
-    // Direct single color (`#RGB`, `RRGGBB`, `AARRGGBB`, etc.).
-    if !cleaned.contains(' ') && parse_ios_color(cleaned).is_some() && !cleaned.contains('-') {
-        return Some(ParsedWallpaper {
-            slug: None,
-            color: parse_ios_color(cleaned),
-            gradient1: None,
-            gradient2: None,
-            gradient3: None,
-            intensity: None,
-            rotation: None,
-            blur: false,
-            motion: false,
-        });
-    }
-
-    // Preserve slugs containing `-` or `_`: only expand `-` when the whole input is pure hex colors/digits.
-    let owned_normalized;
-    let tokens: Vec<&str> = if cleaned.contains(' ') {
-        cleaned.split_whitespace().collect()
-    } else if cleaned
-        .split('-')
-        .all(|part| is_strict_hex_color(part) || part.parse::<i32>().is_ok())
-        && cleaned.contains('-')
-    {
-        owned_normalized = cleaned.replace('-', " ");
-        owned_normalized.split_whitespace().collect()
-    } else {
-        vec![cleaned]
-    };
-
-    let mut slug: Option<String> = None;
-    let mut colors: Vec<i32> = Vec::new();
-    let mut intensity: Option<i32> = None;
-    let mut rotation: Option<i32> = None;
+    // A dash can be part of a slug or a signed intensity. Only split pure
+    // colour runs, including the dash/tilde notation used in wallpaper links.
+    let mut slug = None;
+    let mut colors = Vec::with_capacity(4);
+    let mut intensity = None;
+    let mut rotation = None;
     let mut blur = false;
     let mut motion = false;
-
-    for (idx, tok) in tokens.iter().enumerate() {
-        if tok.eq_ignore_ascii_case("blur") {
+    for (index, token) in cleaned.split_whitespace().enumerate() {
+        if token.eq_ignore_ascii_case("blur") {
             blur = true;
-            continue;
-        }
-        if tok.eq_ignore_ascii_case("motion") {
+        } else if token.eq_ignore_ascii_case("motion") {
             motion = true;
-            continue;
-        }
-        // Telegram-iOS treats index 0 with len > 8 (and not a pure hex color) as a wallpaper slug.
-        if idx == 0 && tok.len() > 8 && !is_strict_hex_color(tok) {
-            slug = Some((*tok).to_string());
-            continue;
-        }
-        if is_strict_hex_color(tok) {
-            if let Some(c) = parse_ios_color(tok) {
-                colors.push(c);
-            }
-            continue;
-        }
-        if tok.len() <= 4 {
-            if let Ok(v) = tok.parse::<i32>() {
-                if slug.is_some() {
-                    if intensity.is_none() {
-                        intensity = Some(if (-100..=100).contains(&v) { v } else { 50 });
-                    } else if rotation.is_none() && (0..360).contains(&v) {
-                        rotation = Some(v);
-                    }
-                } else if rotation.is_none() && (0..360).contains(&v) {
-                    rotation = Some(v);
+        } else if token.split(['-', '~']).all(is_strict_hex_color) {
+            for stop in token.split(['-', '~']) {
+                if colors.len() == 4 {
+                    return None;
                 }
+                colors.push(parse_ios_color(stop)?);
+            }
+        } else if index == 0 && token.len() > 8 {
+            if token.len() > 256 || !token.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+                return None;
+            }
+            slug = Some(token.to_owned());
+        } else if index == 0 && cleaned == token {
+            colors.push(parse_ios_color(token)?);
+        } else {
+            let n = token.parse::<i32>().ok()?;
+            if slug.is_some() && intensity.is_none() && colors.len() < 2 {
+                intensity = Some(if (-100..=100).contains(&n) { n } else { 50 });
+            } else if rotation.is_none() && (0..360).contains(&n) {
+                rotation = Some(n);
+            } else {
+                return None;
             }
         }
     }
@@ -306,115 +238,105 @@ fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
     })
 }
 
-/// Parses a YAML-like `.tgios-theme` (or simple JSON object) into flat dotted keys.
+/// Telegram's PresentationThemeCoder writes arrays as nested numeric keys.
+/// Accept the equivalent inline, YAML and JSON lists used by other editors too.
+const MAX_DEPTH: usize = 24;
+const MAX_FIELDS: usize = 8_192;
+const MAX_PATH: usize = 256;
+const MAX_VALUE: usize = 4_096;
+
+fn field_path(prefix: &str, key: &str) -> Result<String, String> {
+    if key.is_empty() || prefix.len() + key.len() + 1 > MAX_PATH {
+        return Err("Invalid theme key".into());
+    }
+    if prefix.is_empty() {
+        Ok(key.to_owned())
+    } else {
+        Ok(format!("{prefix}.{key}"))
+    }
+}
+
 fn parse_flat_kv(raw: &str) -> Result<BTreeMap<String, String>, String> {
-    let text = raw.trim_start_matches('\u{feff}');
-    if text.trim().is_empty() {
-        return Err("Empty theme content".to_string());
+    if raw.len() > MAX_THEME_BYTES {
+        return Err("Theme file exceeds maximum allowed size".into());
     }
-    if text.len() > MAX_THEME_BYTES {
-        return Err("Theme file exceeds maximum allowed size".to_string());
+    let text = raw.trim_start_matches('\u{feff}').trim_end();
+    if text.is_empty() || text.contains('\0') {
+        return Err("Empty or binary theme content".into());
     }
-
-    let first_char = text.trim_start().chars().next().unwrap_or('\0');
-    if first_char == '{' {
-        return parse_simple_json_kv(text.trim());
-    }
-
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    let mut stack: Vec<(usize, String)> = Vec::new();
-
-    for line in text.lines() {
-        let without_cr = line.trim_end_matches('\r');
-        let trimmed = without_cr.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
-            continue;
-        }
-        // Strip trailing inline comment only when preceded by whitespace and not inside quotes.
-        let clean = strip_inline_comment(without_cr);
-        let content = clean.trim();
-        if content.is_empty() {
-            continue;
-        }
-
-        let indent = clean
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .map(|c| if c == '\t' { 2 } else { 1 })
-            .sum::<usize>();
-
-        // YAML list entry under a key (e.g. `bgList:\n  - ffffff`)
-        if let Some(item) = content.strip_prefix("- ") {
-            if let Some((_, parent_key)) = stack.last() {
-                let list_val = item.trim().trim_matches('"').trim_matches('\'');
-                let entry = map.entry(parent_key.clone()).or_default();
-                if entry.is_empty() {
-                    entry.push_str(list_val);
-                } else {
-                    entry.push(',');
-                    entry.push_str(list_val);
-                }
+    let mut map = BTreeMap::<String, String>::new();
+    if text.trim_start().starts_with('{') {
+        let parsed = serde_json::from_str::<serde_json::Value>(text)
+            .map_err(|_| "Malformed JSON theme")?;
+        flatten_json(&parsed, "", 0, &mut map)?;
+    } else {
+        let mut stack: Vec<(usize, String)> = Vec::new();
+        for line in text.lines() {
+            let content = line.trim_start();
+            if content.is_empty() || content.starts_with('#') || content.starts_with("//") {
+                continue;
             }
-            continue;
-        }
-
-        let Some((raw_k, raw_v)) = content.split_once(':') else {
-            continue;
-        };
-        let key = raw_k.trim().trim_matches('"').trim_matches('\'');
-        if key.is_empty() {
-            continue;
-        }
-        let val = raw_v.trim().trim_matches('"').trim_matches('\'').trim();
-
-        while let Some((prev_indent, _)) = stack.last() {
-            if *prev_indent >= indent {
+            let indent = line[..line.len() - content.len()]
+                .bytes()
+                .map(|b| if b == b'\t' { 2 } else { 1 })
+                .sum::<usize>();
+            while stack.last().is_some_and(|(level, _)| *level >= indent) {
                 stack.pop();
+            }
+            if stack.len() > MAX_DEPTH || map.len() >= MAX_FIELDS || content.len() > MAX_VALUE {
+                return Err("Theme nesting or field limit exceeded".into());
+            }
+            let content = strip_inline_comment(content).trim_end();
+            let prefix = stack.last().map_or("", |(_, name)| name.as_str());
+            if let Some(item) = content.strip_prefix("- ") {
+                if !prefix.is_empty() {
+                    let list = map.entry(prefix.to_owned()).or_default();
+                    if list.len() + item.len() + 1 > MAX_VALUE {
+                        return Err("Theme array too long".into());
+                    }
+                    if !list.is_empty() {
+                        list.push(',');
+                    }
+                    list.push_str(unquote(item));
+                }
+                continue;
+            }
+            let Some((key, value)) = content.split_once(':') else {
+                continue;
+            };
+            let path = field_path(prefix, unquote(key))?;
+            let value = unquote(value);
+            if value.is_empty() {
+                stack.push((indent, path));
             } else {
-                break;
+                let value = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')).unwrap_or(value);
+                map.insert(path, value.to_owned());
             }
         }
-
-        let full_key = if stack.is_empty() {
-            key.to_string()
-        } else {
-            let mut parts: Vec<&str> = stack.iter().map(|(_, s)| s.as_str()).collect();
-            parts.push(key);
-            parts.join(".")
-        };
-
-        if val.is_empty() {
-            stack.push((indent, key.to_string()));
-        } else {
-            let normalized = if val.starts_with('[') && val.ends_with(']') {
-                val[1..val.len() - 1]
-                    .split(',')
-                    .map(|p| p.trim().trim_matches('"').trim_matches('\''))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            } else {
-                val.to_string()
-            };
-            map.insert(full_key, normalized);
-        }
     }
-
-    if map.is_empty() {
-        return Err("No valid key-value entries found in .tgios-theme".to_string());
+    if !has_theme_fields(&map) {
+        return Err("No supported Telegram theme fields".into());
     }
     Ok(map)
 }
 
+fn unquote(value: &str) -> &str {
+    value.trim().trim_matches(['"', '\'']).trim()
+}
+
 fn strip_inline_comment(line: &str) -> &str {
-    let mut in_single = false;
-    let mut in_double = false;
-    let bytes = line.as_bytes();
-    for i in 0..bytes.len() {
-        match bytes[i] {
-            b'\'' if !in_double => in_single = !in_single,
-            b'"' if !in_single => in_double = !in_double,
-            b'#' if !in_single && !in_double && i > 0 && bytes[i - 1].is_ascii_whitespace() => {
-                return &line[..i];
+    let mut quote = None;
+    for (i, c) in line.char_indices() {
+        match c {
+            '"' | '\'' if quote.is_none() => quote = Some(c),
+            _ if quote == Some(c) => quote = None,
+            '#' if quote.is_none() && i > 0 && line.as_bytes()[i - 1].is_ascii_whitespace() => {
+                // A leading # can also introduce a hex colour or a gradient stop.
+                let token = line[i..].split_whitespace().next().unwrap_or("");
+                let token = token.trim_end_matches([',', ']']);
+                if !token.split(['-', '~']).all(is_strict_hex_color) && parse_ios_color(token).is_none() {
+                    return &line[..i];
+                }
             }
             _ => {}
         }
@@ -422,166 +344,106 @@ fn strip_inline_comment(line: &str) -> &str {
     line
 }
 
-/// Minimal brace/string-aware JSON flattener so JSON-encoded `.tgios-theme` files also parse cleanly.
-fn parse_simple_json_kv(json: &str) -> Result<BTreeMap<String, String>, String> {
-    let mut map: BTreeMap<String, String> = BTreeMap::new();
-    let chars: Vec<char> = json.chars().collect();
-    let mut pos = 0usize;
-
-    fn skip_ws(chars: &[char], pos: &mut usize) {
-        while *pos < chars.len() && chars[*pos].is_whitespace() {
-            *pos += 1;
+fn flatten_json(
+    value: &serde_json::Value,
+    path: &str,
+    depth: usize,
+    map: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    use serde_json::Value;
+    if depth > MAX_DEPTH || map.len() >= MAX_FIELDS {
+        return Err("Theme nesting or field limit exceeded".into());
+    }
+    match value {
+        Value::Object(fields) => {
+            for (key, child) in fields {
+                flatten_json(child, &field_path(path, key)?, depth + 1, map)?;
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                flatten_json(item, &field_path(path, &index.to_string())?, depth + 1, map)?;
+            }
+        }
+        Value::Null => {}
+        _ => {
+            let scalar = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
+            if scalar.len() > MAX_VALUE {
+                return Err("Theme value too long".into());
+            }
+            map.insert(path.to_owned(), scalar);
         }
     }
-
-    fn read_str(chars: &[char], pos: &mut usize) -> Option<String> {
-        skip_ws(chars, pos);
-        if chars.get(*pos) != Some(&'"') {
-            return None;
-        }
-        *pos += 1;
-        let mut out = String::new();
-        while *pos < chars.len() {
-            let c = chars[*pos];
-            *pos += 1;
-            if c == '\\' && *pos < chars.len() {
-                let esc = chars[*pos];
-                *pos += 1;
-                match esc {
-                    'n' => out.push('\n'),
-                    'r' => out.push('\r'),
-                    't' => out.push('\t'),
-                    _ => out.push(esc),
-                }
-            } else if c == '"' {
-                return Some(out);
-            } else {
-                out.push(c);
-            }
-        }
-        None
-    }
-
-    fn read_object(
-        chars: &[char],
-        pos: &mut usize,
-        prefix: &str,
-        out: &mut BTreeMap<String, String>,
-    ) -> Result<(), String> {
-        skip_ws(chars, pos);
-        if chars.get(*pos) != Some(&'{') {
-            return Err("Expected '{' in JSON theme".to_string());
-        }
-        *pos += 1;
-        loop {
-            skip_ws(chars, pos);
-            if *pos >= chars.len() {
-                return Err("Unexpected end of JSON object".to_string());
-            }
-            if chars[*pos] == '}' {
-                *pos += 1;
-                return Ok(());
-            }
-            let key = read_str(chars, pos).ok_or_else(|| "Expected string key in JSON".to_string())?;
-            skip_ws(chars, pos);
-            if chars.get(*pos) != Some(&':') {
-                return Err("Expected ':' after JSON key".to_string());
-            }
-            *pos += 1;
-            skip_ws(chars, pos);
-            let full_key = if prefix.is_empty() {
-                key
-            } else {
-                format!("{prefix}.{key}")
-            };
-            match chars.get(*pos).copied() {
-                Some('{') => read_object(chars, pos, &full_key, out)?,
-                Some('[') => {
-                    *pos += 1;
-                    let mut items = Vec::new();
-                    loop {
-                        skip_ws(chars, pos);
-                        if chars.get(*pos) == Some(&']') {
-                            *pos += 1;
-                            break;
-                        }
-                        if let Some(s) = read_str(chars, pos) {
-                            items.push(s);
-                        } else {
-                            let start = *pos;
-                            while *pos < chars.len()
-                                && chars[*pos] != ','
-                                && chars[*pos] != ']'
-                            {
-                                *pos += 1;
-                            }
-                            items.push(chars[start..*pos].iter().collect::<String>().trim().to_string());
-                        }
-                        skip_ws(chars, pos);
-                        if chars.get(*pos) == Some(&',') {
-                            *pos += 1;
-                        }
-                    }
-                    out.insert(full_key, items.join(","));
-                }
-                Some('"') => {
-                    let s = read_str(chars, pos).ok_or_else(|| "Unterminated JSON string".to_string())?;
-                    out.insert(full_key, s);
-                }
-                Some(_) => {
-                    let start = *pos;
-                    while *pos < chars.len()
-                        && chars[*pos] != ','
-                        && chars[*pos] != '}'
-                    {
-                        *pos += 1;
-                    }
-                    let prim: String = chars[start..*pos].iter().collect();
-                    out.insert(full_key, prim.trim().to_string());
-                }
-                None => return Err("Unexpected EOF in JSON value".to_string()),
-            }
-            skip_ws(chars, pos);
-            if chars.get(*pos) == Some(&',') {
-                *pos += 1;
-            }
-        }
-    }
-
-    read_object(&chars, &mut pos, "", &mut map)?;
-    if map.is_empty() {
-        return Err("Empty JSON theme object".to_string());
-    }
-    Ok(map)
+    Ok(())
 }
 
-fn determine_is_dark(kv: &BTreeMap<String, String>) -> bool {
-    if let Some(d) = kv.get("dark") {
-        let lower = d.trim().to_ascii_lowercase();
-        if lower == "true" || lower == "1" || lower == "yes" {
-            return true;
-        }
-        if lower == "false" || lower == "0" || lower == "no" {
-            return false;
+fn explicit_dark(kv: &BTreeMap<String, String>) -> Option<bool> {
+    match kv.get("dark")?.trim().to_ascii_lowercase().as_str() {
+        "true" | "yes" | "1" => Some(true),
+        "false" | "no" | "0" => Some(false),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BaseTheme {
+    Classic,
+    Day,
+    Night,
+    NightTinted,
+}
+
+impl BaseTheme {
+    fn from_fields(kv: &BTreeMap<String, String>) -> Option<Self> {
+        match kv.get("basedOn")?.trim().to_ascii_lowercase().as_str() {
+            "day" | "light" => Some(Self::Day),
+            "classic" | "dayclassic" => Some(Self::Classic),
+            "night" | "dark" | "neutralnight" => Some(Self::Night),
+            "nighttinted" | "nightaccent" | "tintednight" => Some(Self::NightTinted),
+            _ => None,
         }
     }
-    if let Some(base) = kv.get("basedOn") {
-        let lower = base.trim().to_ascii_lowercase();
-        if lower.contains("night") || lower.contains("dark") {
-            return true;
-        }
-        if lower.contains("day") || lower.contains("classic") || lower.contains("light") {
-            return false;
-        }
+
+    fn is_dark(self) -> bool {
+        matches!(self, Self::Night | Self::NightTinted)
     }
-    false
+}
+
+fn has_theme_fields(kv: &BTreeMap<String, String>) -> bool {
+    explicit_dark(kv).is_some()
+        || BaseTheme::from_fields(kv).is_some()
+        || kv.iter().any(|(key, value)| {
+            if key == "chat.defaultWallpaper" {
+                return value.eq_ignore_ascii_case("builtin") || parse_wallpaper_value(value).is_some();
+            }
+            matches!(
+                key.split_once('.').map(|(prefix, _)| prefix),
+                Some("root" | "list" | "chatList" | "chat" | "actionSheet" | "contextMenu" | "intro")
+            ) && (value.split(',').any(|s| parse_ios_color(s).is_some())
+                || (key == "chat.animateMessageColors" && matches!(value.as_str(), "true" | "false")))
+        })
+}
+
+fn base_theme(kv: &BTreeMap<String, String>) -> BaseTheme {
+    let base = BaseTheme::from_fields(kv);
+    let dark = explicit_dark(kv).unwrap_or_else(|| {
+        base.map(BaseTheme::is_dark).unwrap_or_else(|| {
+            ["chatList.bg", "list.itemBlocksBg", "list.plainBg", "list.blocksBg", "root.navBar.opaqueBackground"]
+                .iter()
+                .filter_map(|key| parse_ios_color(kv.get(*key)?))
+                .find(|&color| (color as u32) >> 24 >= 0xc0)
+                .is_some_and(|color| relative_luminance(color) < 0.18)
+        })
+    });
+    base.filter(|base| base.is_dark() == dark)
+        .unwrap_or(if dark { BaseTheme::Night } else { BaseTheme::Classic })
 }
 
 /// Seeds full Android fallback palette matching Telegram-iOS Day/Dark defaults
 /// so partial `.tgios-theme` files never produce invisible text or black holes.
-fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
+fn seed_base_palette(base: BaseTheme) -> BTreeMap<&'static str, i32> {
     let mut out = BTreeMap::new();
-    let entries: &[(&'static str, i32)] = if is_dark {
+    let entries: &[(&'static str, i32)] = if base.is_dark() {
         &[
             ("windowBackgroundWhite", 0xFF1C_1C1Du32 as i32),
             ("windowBackgroundGray", 0xFF00_0000u32 as i32),
@@ -595,7 +457,7 @@ fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
             ("windowBackgroundWhiteBlueHeader", 0xFF3E_A6FFu32 as i32),
             ("windowBackgroundWhiteBlueIcon", 0xFF3E_A6FFu32 as i32),
             ("windowBackgroundWhiteLinkText", 0xFF3E_A6FFu32 as i32),
-            ("windowBackgroundWhiteRedText", 0xFFEC_5B5Bu32 as i32),
+            ("color_red", 0xFFEC_5B5Bu32 as i32),
             ("text_RedRegular", 0xFFEC_5B5Bu32 as i32),
             ("divider", 0x8C54_5458u32 as i32),
             ("actionBarDefault", 0xFF14_1414u32 as i32),
@@ -663,7 +525,7 @@ fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
             ("dialogTextBlack", 0xFFFF_FFFFu32 as i32),
             ("dialogTextGray2", 0xFF98_989Eu32 as i32),
             ("dialogButton", 0xFF3E_A6FFu32 as i32),
-            ("dialogTextRed", 0xFFEC_5B5Bu32 as i32),
+            ("text_RedBold", 0xFFEC_5B5Bu32 as i32),
             ("dialogSearchBackground", 0xFF2C_2C2Eu32 as i32),
             ("dialogSearchText", 0xFFFF_FFFFu32 as i32),
             ("switchTrack", 0xFF39_393Du32 as i32),
@@ -685,7 +547,7 @@ fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
             ("windowBackgroundWhiteBlueHeader", 0xFF00_7AFFu32 as i32),
             ("windowBackgroundWhiteBlueIcon", 0xFF00_7AFFu32 as i32),
             ("windowBackgroundWhiteLinkText", 0xFF00_4BADu32 as i32),
-            ("windowBackgroundWhiteRedText", 0xFFFF_3824u32 as i32),
+            ("color_red", 0xFFFF_3824u32 as i32),
             ("text_RedRegular", 0xFFFF_3824u32 as i32),
             ("divider", 0xFFC8_C7CCu32 as i32),
             ("actionBarDefault", 0xFFF7_F7F7u32 as i32),
@@ -753,7 +615,7 @@ fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
             ("dialogTextBlack", 0xFF00_0000u32 as i32),
             ("dialogTextGray2", 0xFF8E_8E93u32 as i32),
             ("dialogButton", 0xFF00_7AFFu32 as i32),
-            ("dialogTextRed", 0xFFFF_3824u32 as i32),
+            ("text_RedBold", 0xFFFF_3824u32 as i32),
             ("dialogSearchBackground", 0xFFE9_E9EEu32 as i32),
             ("dialogSearchText", 0xFF00_0000u32 as i32),
             ("switchTrack", 0xFFE5_E5EAu32 as i32),
@@ -764,6 +626,39 @@ fn seed_base_palette(is_dark: bool) -> BTreeMap<&'static str, i32> {
     };
     for &(k, v) in entries {
         out.insert(k, v);
+    }
+    // Keep the seed consistent across partial exports. An explicit dark flag
+    // can deliberately override the brightness of the encoded reference theme.
+    match base {
+        BaseTheme::Classic => {
+            out.insert("chat_wallpaper_gradient_to", 0xff6b_a587u32 as i32);
+            out.insert("key_chat_wallpaper_gradient_to2", 0xffd5_d88du32 as i32);
+            out.insert("key_chat_wallpaper_gradient_to3", 0xff88_b884u32 as i32);
+        }
+        BaseTheme::Day => {
+            out.insert("chat_wallpaper", 0xffff_ffffu32 as i32);
+            out.insert("chat_inBubble", 0xfff1_f1f4u32 as i32);
+            out.insert("chat_outBubble", 0xff57_b2e0u32 as i32);
+            out.insert("chat_outBubbleGradient", 0xff00_88ffu32 as i32);
+            out.insert("chat_outBubbleSelected", 0xff3d_7d9du32 as i32);
+            for key in ["chat_messageTextOut", "chat_messageLinkOut", "chat_outSentCheck", "chat_outSentCheckRead"] {
+                out.insert(key, 0xffff_ffffu32 as i32);
+            }
+        }
+        BaseTheme::NightTinted => {
+            for key in ["windowBackgroundWhite", "actionBarDefault", "dialogBackground", "chat_messagePanelBackground"] {
+                out.insert(key, 0xff21_3040u32 as i32);
+            }
+            out.insert("windowBackgroundGray", 0xff18_232eu32 as i32);
+            out.insert("chat_wallpaper", 0xff1b_2836u32 as i32);
+            out.insert("chat_wallpaper_gradient_to", 0xff12_1a22u32 as i32);
+            out.insert("key_chat_wallpaper_gradient_to2", 0xff1b_2836u32 as i32);
+            out.insert("key_chat_wallpaper_gradient_to3", 0xff12_1a22u32 as i32);
+            out.insert("chat_inBubble", 0xe621_3040u32 as i32);
+            out.insert("chat_outBubble", 0xff5e_8293u32 as i32);
+            out.insert("chat_outBubbleGradient", 0xff3c_6796u32 as i32);
+        }
+        BaseTheme::Night => {}
     }
     out
 }
@@ -798,11 +693,78 @@ fn apply_color(
     }
 }
 
+/// A bgList takes precedence over the older bg + gradientBg pair. Never
+/// combine unrelated withWp/withoutWp variants into a synthetic gradient.
+fn bubble_fill(kv: &BTreeMap<String, String>, prefix: &str) -> Vec<i32> {
+    let list = format!("{prefix}.bgList");
+    let mut colors: Vec<_> = if let Some(raw) = kv.get(&list) {
+        raw.split(',').take(4).filter_map(parse_ios_color).collect()
+    } else {
+        (0..4)
+            .filter_map(|n| parse_ios_color(kv.get(&format!("{list}.{n}"))?))
+            .collect()
+    };
+    if colors.is_empty() {
+        if let Some(bg) = kv.get(&format!("{prefix}.bg")).and_then(|s| parse_ios_color(s)) {
+            colors.push(bg);
+            if let Some(end) = kv.get(&format!("{prefix}.gradientBg")).and_then(|s| parse_ios_color(s)) {
+                if end != bg {
+                    colors.push(end);
+                }
+            }
+        }
+    }
+    colors
+}
+
+fn apply_bubble(
+    out: &mut BTreeMap<&'static str, i32>,
+    kv: &BTreeMap<String, String>,
+    outgoing: bool,
+    plain_background: bool,
+) {
+    let direction = if outgoing { "outgoing" } else { "incoming" };
+    let variants = if plain_background {
+        ["withoutWp", "withoutWallpaper", "withWp", "withWallpaper"]
+    } else {
+        ["withWp", "withWallpaper", "withoutWp", "withoutWallpaper"]
+    };
+    let variants = variants.map(|name| format!("chat.message.{direction}.bubble.{name}"));
+    if let Some(fill) = variants.iter().map(|p| bubble_fill(kv, p)).find(|v| !v.is_empty()) {
+        if outgoing {
+            let keys = ["chat_outBubble", "chat_outBubbleGradient", "chat_outBubbleGradient2", "chat_outBubbleGradient3"];
+            for (i, key) in keys.into_iter().enumerate() {
+                if let Some(&color) = fill.get(i) {
+                    out.insert(key, color);
+                } else {
+                    out.remove(key);
+                }
+            }
+        } else {
+            // Telegram Android has one incoming fill, but four outgoing stops.
+            out.insert("chat_inBubble", fill[0]);
+        }
+    }
+    for (field, incoming_key, outgoing_key) in [
+        ("highlightedBg", "chat_inBubbleSelected", "chat_outBubbleSelected"),
+        ("shadow.color", "chat_inBubbleShadow", "chat_outBubbleShadow"),
+        ("reactionInactiveBg", "chat_inReactionButtonBackground", "chat_outReactionButtonBackground"),
+        ("reactionInactiveFg", "chat_inReactionButtonText", "chat_outReactionButtonText"),
+        ("reactionActiveFg", "chat_inReactionButtonTextSelected", "chat_outReactionButtonTextSelected"),
+    ] {
+        let color = variants.iter().find_map(|p| parse_ios_color(kv.get(&format!("{p}.{field}"))?));
+        if let Some(color) = color {
+            out.insert(if outgoing { outgoing_key } else { incoming_key }, color);
+        }
+    }
+}
+
 /// Converts a Telegram iOS `.tgios-theme` string into a valid Android `.attheme` string.
 pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     let kv = parse_flat_kv(raw)?;
-    let is_dark = determine_is_dark(&kv);
-    let mut out = seed_base_palette(is_dark);
+    let base = base_theme(&kv);
+    let is_dark = base.is_dark();
+    let mut out = seed_base_palette(base);
 
     // 1. Root navigation bar & search bar
     apply_color(
@@ -888,14 +850,16 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chats_tabUnreadActiveBackground"],
     );
 
-    // 3. List / Settings / Surfaces
-    apply_color(
-        &mut out,
-        &kv,
-        &["list.itemBlocksBg", "list.plainBg"],
-        &["windowBackgroundWhite"],
-    );
-    apply_color(&mut out, &kv, &["list.blocksBg"], &["windowBackgroundGray", "graySection"]);
+    // 3. Android surfaces are opaque. Composite translucent iOS rows once,
+    // retaining the original alpha on controls, bubbles and text.
+    if let Some(bg) = first_color(&kv, &["list.blocksBg"]) {
+        let bg = alpha_blend(bg, out["windowBackgroundGray"]);
+        out.insert("windowBackgroundGray", bg);
+        out.insert("graySection", bg);
+    }
+    if let Some(item) = first_color(&kv, &["list.itemBlocksBg", "list.plainBg"]) {
+        out.insert("windowBackgroundWhite", alpha_blend(item, out["windowBackgroundGray"]));
+    }
     apply_color(
         &mut out,
         &kv,
@@ -959,7 +923,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["list.destructive", "list.freeTextError"],
-        &["windowBackgroundWhiteRedText", "text_RedRegular"],
+        &["color_red", "text_RedRegular"],
     );
     apply_color(
         &mut out,
@@ -1032,7 +996,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["actionSheet.destructiveActionText"],
-        &["dialogTextRed"],
+        &["text_RedBold"],
     );
     apply_color(
         &mut out,
@@ -1054,14 +1018,11 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     );
 
     // 6. Chat list
-    // Avoid letting translucent iOS row fills (e.g. `1ed6d6d6`) overwrite the opaque Android surface.
-    if let Some(c) = first_color(&kv, &["chatList.bg"]) {
-        if ((c as u32) >> 24) >= 0xE0 {
-            out.insert("windowBackgroundWhite", c);
-        }
-    } else if let Some(c) = first_color(&kv, &["chatList.itemBg"]) {
-        if ((c as u32) >> 24) >= 0xE0 {
-            out.insert("windowBackgroundWhite", c);
+    if let Some(bg) = first_color(&kv, &["chatList.bg"]) {
+        out.insert("windowBackgroundWhite", alpha_blend(bg, out["windowBackgroundWhite"]));
+    } else if let Some(item) = first_color(&kv, &["chatList.itemBg"]) {
+        if (item as u32) >> 24 == 0xff {
+            out.insert("windowBackgroundWhite", item);
         }
     }
     apply_color(&mut out, &kv, &["chatList.pinnedItemBg"], &["chats_pinnedOverlay"]);
@@ -1125,16 +1086,21 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
 
     // 7. Chat wallpaper / gradient / cloud pattern (`WLS=`)
     let mut wallpaper_link: Option<String> = None;
+    let mut custom_wallpaper = false;
     if let Some(wp_raw) = kv.get("chat.defaultWallpaper") {
         if let Some(wp) = parse_wallpaper_value(wp_raw) {
+            custom_wallpaper = true;
+            // A custom wallpaper replaces *all* stops in the reference theme.
+            for key in [
+                "chat_wallpaper",
+                "chat_wallpaper_gradient_to",
+                "key_chat_wallpaper_gradient_to2",
+                "key_chat_wallpaper_gradient_to3",
+                "chat_wallpaper_gradient_rotation",
+            ] {
+                out.remove(key);
+            }
             if let Some(link) = build_wls_url(&wp) {
-                // Per Theme.java:821-825 and 9484-9525, Android ignores `WLS=` whenever
-                // `chat_wallpaper` is non-zero, so omit solid/gradient keys when emitting WLS.
-                out.remove("chat_wallpaper");
-                out.remove("chat_wallpaper_gradient_to");
-                out.remove("key_chat_wallpaper_gradient_to2");
-                out.remove("key_chat_wallpaper_gradient_to3");
-                out.remove("chat_wallpaper_gradient_rotation");
                 wallpaper_link = Some(link);
             } else {
                 if let Some(c) = wp.color {
@@ -1156,60 +1122,10 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         }
     }
 
-    // 8. Incoming message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.bg",
-            "chat.message.incoming.bubble.withoutWp.bg",
-            "chat.message.incoming.bubble.withWp.bgList",
-            "chat.message.incoming.bubble.withWallpaper.bg",
-            "chat.message.incoming.bubble.withoutWallpaper.bg",
-            "chat.message.incoming.bubble.withWallpaper.bgList",
-        ],
-        &["chat_inBubble"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.highlightedBg",
-            "chat.message.incoming.bubble.withoutWp.highlightedBg",
-            "chat.message.incoming.bubble.withWallpaper.highlightedBg",
-            "chat.message.incoming.bubble.withoutWallpaper.highlightedBg",
-        ],
-        &["chat_inBubbleSelected"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.shadow.color",
-            "chat.message.incoming.bubble.withoutWp.shadow.color",
-            "chat.message.incoming.bubble.withWallpaper.shadow.color",
-            "chat.message.incoming.bubble.withoutWallpaper.shadow.color",
-        ],
-        &["chat_inBubbleShadow"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.reactionInactiveBg",
-            "chat.message.incoming.bubble.withoutWp.reactionInactiveBg",
-        ],
-        &["chat_inReactionButtonBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.incoming.bubble.withWp.reactionInactiveFg",
-            "chat.message.incoming.bubble.withoutWp.reactionInactiveFg",
-        ],
-        &["chat_inReactionButtonText"],
-    );
+    // 8. Telegram's Day theme uses the plain white wallpaper variant.
+    let plain_background = out.get("chat_wallpaper") == Some(&-1)
+        && !out.contains_key("chat_wallpaper_gradient_to");
+    apply_bubble(&mut out, &kv, false, plain_background);
     apply_color(
         &mut out,
         &kv,
@@ -1285,88 +1201,12 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chat_TextSelectionCursor"],
     );
 
-    // 9. Outgoing message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.bg",
-            "chat.message.outgoing.bubble.withoutWp.bg",
-            "chat.message.outgoing.bubble.withWp.bgList",
-            "chat.message.outgoing.bubble.withWallpaper.bg",
-            "chat.message.outgoing.bubble.withoutWallpaper.bg",
-            "chat.message.outgoing.bubble.withWallpaper.bgList",
-        ],
-        &["chat_outBubble"],
-    );
-    // Support multi-stop outgoing bubble gradients (`gradientBg` or up to 4 stops in `bgList`).
-    if let Some(grad_raw) = kv
-        .get("chat.message.outgoing.bubble.withWp.gradientBg")
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.gradientBg"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.gradientBg"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWallpaper.gradientBg"))
-    {
-        if let Some(c) = parse_ios_color(grad_raw) {
-            out.insert("chat_outBubbleGradient", c);
-        }
-    } else if let Some(list_raw) = kv
-        .get("chat.message.outgoing.bubble.withWp.bgList")
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.bgList"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.bgList"))
-        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWallpaper.bgList"))
-    {
-        let mut iter = list_raw.split(',');
-        let _first = iter.next();
-        if let Some(c) = iter.next().and_then(parse_ios_color) {
-            out.insert("chat_outBubbleGradient", c);
-        }
-        if let Some(c) = iter.next().and_then(parse_ios_color) {
-            out.insert("chat_outBubbleGradient2", c);
-        }
-        if let Some(c) = iter.next().and_then(parse_ios_color) {
-            out.insert("chat_outBubbleGradient3", c);
-        }
+    // 9. Outgoing bubbles and optional animated gradient.
+    apply_bubble(&mut out, &kv, true, plain_background);
+    if let Some(value) = kv.get("chat.animateMessageColors") {
+        let animated = value.eq_ignore_ascii_case("true") || value == "1";
+        out.insert("chat_outBubbleGradientAnimated", if animated { 1 } else { 0 });
     }
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.highlightedBg",
-            "chat.message.outgoing.bubble.withoutWp.highlightedBg",
-            "chat.message.outgoing.bubble.withWallpaper.highlightedBg",
-            "chat.message.outgoing.bubble.withoutWallpaper.highlightedBg",
-        ],
-        &["chat_outBubbleSelected"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.shadow.color",
-            "chat.message.outgoing.bubble.withoutWp.shadow.color",
-            "chat.message.outgoing.bubble.withWallpaper.shadow.color",
-            "chat.message.outgoing.bubble.withoutWallpaper.shadow.color",
-        ],
-        &["chat_outBubbleShadow"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.reactionInactiveBg",
-            "chat.message.outgoing.bubble.withoutWp.reactionInactiveBg",
-        ],
-        &["chat_outReactionButtonBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.message.outgoing.bubble.withWp.reactionInactiveFg",
-            "chat.message.outgoing.bubble.withoutWp.reactionInactiveFg",
-        ],
-        &["chat_outReactionButtonText"],
-    );
     apply_color(
         &mut out,
         &kv,
@@ -1460,36 +1300,33 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chat_mediaTimeText", "chat_mediaSentCheck", "chat_mediaSentClock", "chat_mediaViews", "chat_mediaMenu"],
     );
 
-    // 10. Service messages & unread divider
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.serviceMessage.components.withCustomWp.bg",
-            "chat.serviceMessage.components.withDefaultWp.bg",
-        ],
-        &["chat_serviceBackground"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.serviceMessage.components.withCustomWp.dateFillFloat",
-            "chat.serviceMessage.components.withDefaultWp.dateFillFloat",
-        ],
-        &["chat_serviceBackgroundSelected"],
-    );
-    apply_color(
-        &mut out,
-        &kv,
-        &[
-            "chat.serviceMessage.components.withCustomWp.primaryText",
-            "chat.serviceMessage.components.withDefaultWp.primaryText",
-            "chat.serviceMessage.dateText.withWp",
-            "chat.serviceMessage.dateText.withoutWp",
-        ],
-        &["chat_serviceText", "chat_serviceIcon", "chat_serviceLink"],
-    );
+    // 10. Prefer the service palette for the selected wallpaper.
+    let service_variants = if custom_wallpaper {
+        ["withCustomWp", "withDefaultWp"]
+    } else {
+        ["withDefaultWp", "withCustomWp"]
+    };
+    let date_keys = if plain_background {
+        ["chat.serviceMessage.dateText.withoutWp", "chat.serviceMessage.dateText.withWp"]
+    } else {
+        ["chat.serviceMessage.dateText.withWp", "chat.serviceMessage.dateText.withoutWp"]
+    };
+    for (field, android_keys) in [
+        ("bg", &["chat_serviceBackground"][..]),
+        ("dateFillFloat", &["chat_serviceBackgroundSelected"][..]),
+        ("primaryText", &["chat_serviceText", "chat_serviceIcon", "chat_serviceLink"][..]),
+    ] {
+        let color = service_variants.iter().find_map(|variant| {
+            parse_ios_color(kv.get(&format!("chat.serviceMessage.components.{variant}.{field}"))?)
+        });
+        if let Some(c) = color.or_else(|| {
+            if field == "primaryText" { first_color(&kv, &date_keys) } else { None }
+        }) {
+            for &key in android_keys {
+                out.insert(key, c);
+            }
+        }
+    }
     apply_color(
         &mut out,
         &kv,
@@ -1507,7 +1344,11 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     apply_color(
         &mut out,
         &kv,
-        &["chat.inputPanel.panelBg", "chat.inputPanel.panelBgNoWallpaper"],
+        if plain_background {
+            &["chat.inputPanel.panelBgNoWallpaper", "chat.inputPanel.panelBg"]
+        } else {
+            &["chat.inputPanel.panelBg", "chat.inputPanel.panelBgNoWallpaper"]
+        },
         &["chat_messagePanelBackground"],
     );
     apply_color(
@@ -1703,33 +1544,38 @@ fn ensure_contrast_key(
     let (Some(&fg), Some(&bg)) = (out.get(fg_key), out.get(bg_key)) else {
         return;
     };
-    let effective_bg = if ((bg as u32) >> 24) < 0xE0 {
-        // Composite translucent surfaces onto the theme base before measuring.
-        let fallback_base = out.get("windowBackgroundWhite").copied().unwrap_or(0xFF00_0000u32 as i32);
-        alpha_blend(bg, fallback_base)
+    let underlay = if matches!(bg_key, "chat_inBubble" | "chat_outBubble" | "chat_messagePanelBackground") {
+        out.get("chat_wallpaper").or_else(|| out.get("windowBackgroundWhite"))
     } else {
-        bg
+        out.get("windowBackgroundWhite")
     };
+    let effective_bg = alpha_blend(bg, underlay.copied().unwrap_or(bg));
     let cur_alpha = (fg as u32) >> 24;
     let composed = alpha_blend(fg, effective_bg);
-    if contrast_ratio(composed, effective_bg) >= min_ratio && cur_alpha >= min_alpha {
+    if contrast_ratio(composed, effective_bg) >= min_ratio {
         return;
     }
-    let target = if relative_luminance(effective_bg) < 0.4 {
+    // Choose the endpoint with the highest attainable contrast.
+    let target = if relative_luminance(effective_bg) < 0.179 {
         0xFFFF_FFFFu32 as i32
     } else {
         0xFF00_0000u32 as i32
     };
     let out_alpha = cur_alpha.max(min_alpha);
-    // Walk subtly toward light/dark target while preserving the original hue as much as possible.
-    let mut fixed = mix_rgb(fg, target, 0.0, out_alpha);
-    for step in 1..=20 {
-        let t = (step as f32) / 20.0;
-        let candidate = mix_rgb(fg, target, t, out_alpha);
-        fixed = candidate;
-        if contrast_ratio(alpha_blend(candidate, effective_bg), effective_bg) >= min_ratio {
-            break;
+    // Only increase opacity if alpha is itself limiting contrast.
+    let mut fixed = target;
+    for alpha in [cur_alpha, out_alpha, 255] {
+        if contrast_ratio(alpha_blend(mix_rgb(fg, target, 1.0, alpha), effective_bg), effective_bg) < min_ratio {
+            continue;
         }
+        for step in 0..=20 {
+            let candidate = mix_rgb(fg, target, step as f32 / 20.0, alpha);
+            if contrast_ratio(alpha_blend(candidate, effective_bg), effective_bg) >= min_ratio {
+                fixed = candidate;
+                break;
+            }
+        }
+        break;
     }
     out.insert(fg_key, fixed);
 }
@@ -1986,6 +1832,113 @@ chat:
         assert_eq!(map.get("chat_outBubbleGradient"), Some(&(0xFF22_2222u32 as i32)));
         assert_eq!(map.get("chat_outBubbleGradient2"), Some(&(0xFF33_3333u32 as i32)));
         assert_eq!(map.get("chat_outBubbleGradient3"), Some(&(0xFF44_4444u32 as i32)));
+    }
+
+    #[test]
+    fn handles_numbered_swift_arrays_and_prefers_the_active_wallpaper_variant() {
+        let input = r#"
+basedOn: day
+chat:
+  animateMessageColors: true
+  message:
+    outgoing:
+      bubble:
+        withoutWp:
+          bg: 000000
+          bgList:
+            2: 334455
+            0: 80112233
+            1: 223344
+          reactionInactiveFg: 99123456
+          shadow:
+            color: 33112233
+        withWp:
+          bg: ffffff
+  inputPanel:
+    panelBg: 555555
+    panelBgNoWallpaper: ddf0f0f0
+"#;
+        let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+        assert_eq!(map["chat_outBubble"], 0x8011_2233u32 as i32);
+        assert_eq!(map["chat_outBubbleGradient"], 0xff22_3344u32 as i32);
+        assert_eq!(map["chat_outBubbleGradient2"], 0xff33_4455u32 as i32);
+        assert!(!map.contains_key("chat_outBubbleGradient3"));
+        assert_eq!(map["chat_outBubbleGradientAnimated"], 1);
+        assert_eq!(map["chat_outBubbleShadow"], 0x3311_2233);
+        assert_eq!(map["chat_outReactionButtonText"], 0x9912_3456u32 as i32);
+        assert_eq!(map["chat_messagePanelBackground"], 0xddf0_f0f0u32 as i32);
+    }
+
+    #[test]
+    fn accepts_json_and_yaml_color_lists_with_alpha_and_comments() {
+        let inputs = [
+            r##"{"basedOn":"night","chat":{"message":{"outgoing":{"bubble":{"withWp":{"bgList":["#c0112233", "#223344"]}}}}}}"##,
+            "\u{feff}basedOn: night\nchat.message.outgoing.bubble.withWp.bgList:\n  - #c0112233\n  - #223344 # stop\n",
+            "basedOn: night\nchat.message.outgoing.bubble.withWp.bgList: [#c0112233, #223344]",
+        ];
+        for input in inputs {
+            let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+            assert_eq!(map["chat_outBubble"], 0xc011_2233u32 as i32);
+            assert_eq!(map["chat_outBubbleGradient"], 0xff22_3344u32 as i32);
+        }
+    }
+
+    #[test]
+    fn distinguishes_all_references_and_respects_explicit_dark_before_inference() {
+        for (source, expected) in [
+            ("basedOn: day", BaseTheme::Day),
+            ("basedOn: classic", BaseTheme::Classic),
+            ("basedOn: NightTinted", BaseTheme::NightTinted),
+            ("basedOn: night", BaseTheme::Night),
+            ("basedOn: Day\ndark: true", BaseTheme::Night),
+            ("basedOn: night\ndark: false", BaseTheme::Classic),
+            ("chatList.bg: #171717", BaseTheme::Night),
+            ("chatList.bg: #fafafa", BaseTheme::Classic),
+        ] {
+            assert_eq!(base_theme(&parse_flat_kv(source).unwrap()), expected, "{source}");
+        }
+        let input = "basedOn: night\nroot.navBar.background: 000000\nroot.navBar.primaryText: 80ffffff";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(input).unwrap());
+        assert_eq!(map["actionBarDefaultTitle"], 0x80ff_ffffu32 as i32);
+    }
+
+    #[test]
+    fn explicit_fills_remove_all_obsolete_reference_stops() {
+        let source = "basedOn: nightTinted\nchat.defaultWallpaper: 102030\nchat.message.outgoing.bubble.withWp.bg: 222222";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(source).unwrap());
+        assert_eq!(map["chat_wallpaper"], 0xff10_2030u32 as i32);
+        assert!(!map.keys().any(|key| key.contains("wallpaper_gradient")));
+        assert!(!map.contains_key("chat_outBubbleGradient"));
+
+        let source = "basedOn: classic\nchat.defaultWallpaper: #332211-ccbbaa 0";
+        let map = parse_attheme(&convert_ios_theme_to_attheme(source).unwrap());
+        assert_eq!(map["chat_wallpaper_gradient_to"], 0xffcc_bbaau32 as i32);
+        assert_eq!(map["chat_wallpaper_gradient_rotation"], 0);
+        assert!(!map.contains_key("key_chat_wallpaper_gradient_to2"));
+    }
+
+    #[test]
+    fn keeps_signed_pattern_intensity_and_rejects_non_slug_characters() {
+        for intensity in [-75, 0, 75] {
+            let input = format!("chat.defaultWallpaper: a-b_c-d_001 223344 {intensity} 567890 678901 abcdef 270 motion");
+            let output = convert_ios_theme_to_attheme(&input).unwrap();
+            assert!(output.contains(&format!("slug=a-b_c-d_001&intensity={intensity}&bg_color=223344~567890~678901~abcdef&rotation=270&mode=motion")));
+        }
+        for invalid in ["myWallpaper&other=1", "example.com/a.png", "abcde?slug=test", "../images/wall"] {
+            assert!(parse_wallpaper_value(invalid).is_none());
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_or_unbounded_input() {
+        for input in ["{\"chat\":[", "{\"dark\":true,}", "foo: abc", "list: abc", "name: hello", "dark: true\0"] {
+            assert!(convert_ios_theme_to_attheme(input).is_err(), "{input:?}");
+        }
+        let nested = format!("{{\"dark\":true,\"chat\":{}0{}}}", "[".repeat(MAX_DEPTH), "]".repeat(MAX_DEPTH));
+        assert!(convert_ios_theme_to_attheme(&nested).is_err());
+        let oversized = format!("dark: true\n{}", "x".repeat(MAX_THEME_BYTES));
+        assert!(convert_ios_theme_to_attheme(&oversized).is_err());
+        assert_eq!(parse_ios_color("+12345"), None);
     }
 
     #[test]

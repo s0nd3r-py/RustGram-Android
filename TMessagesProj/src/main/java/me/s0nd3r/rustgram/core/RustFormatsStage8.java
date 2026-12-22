@@ -1,11 +1,7 @@
 package me.s0nd3r.rustgram.core;
 
 import android.graphics.Color;
-import android.net.Uri;
-import android.text.TextUtils;
 
-import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeColors;
@@ -140,66 +136,24 @@ public final class RustFormatsStage8 {
         if (themeInfo == null || parsed == null) {
             return;
         }
-        if (parsed.getWallpaperFileOffset() >= 0) {
-            themeInfo.previewWallpaperOffset = parsed.getWallpaperFileOffset();
-        }
+        themeInfo.previewWallpaperOffset = parsed.getWallpaperFileOffset();
+        themeInfo.setWallpaperLink(null);
+        themeInfo.setPreviewInColor(Theme.getDefaultColor(Theme.key_chat_inBubble));
+        themeInfo.setPreviewOutColor(Theme.getDefaultColor(Theme.key_chat_outBubble));
+        themeInfo.setPreviewBackgroundColor(0);
+        themeInfo.previewBackgroundGradientColor1 = 0;
+        themeInfo.previewBackgroundGradientColor2 = 0;
+        themeInfo.previewBackgroundGradientColor3 = 0;
+        themeInfo.previewBackgroundGradientRotation = 45;
         for (AtthemeLine line : parsed.getLines()) {
             if (line.isWallpaperLink()) {
-                String wallpaperLink = line.getValue();
-                Uri uri = Uri.parse(wallpaperLink);
-                themeInfo.slug = uri.getQueryParameter("slug");
-                themeInfo.pathToWallpaper = new File(ApplicationLoader.getFilesDirFixed(), Utilities.MD5(wallpaperLink) + ".wp").getAbsolutePath();
-
-                String mode = uri.getQueryParameter("mode");
-                if (mode != null) {
-                    String[] modes = mode.toLowerCase().split(" ");
-                    for (String item : modes) {
-                        if ("blur".equals(item)) {
-                            themeInfo.isBlured = true;
-                        } else if ("motion".equals(item)) {
-                            themeInfo.isMotion = true;
-                        }
-                    }
-                }
-                String intensity = uri.getQueryParameter("intensity");
-                String pattern = uri.getQueryParameter("pattern");
-                if (!TextUtils.isEmpty(intensity) || !TextUtils.isEmpty(pattern)) {
-                    try {
-                        String bgColor = uri.getQueryParameter("bg_color");
-                        if (!TextUtils.isEmpty(bgColor)) {
-                            themeInfo.patternBgColor = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                            if (bgColor.length() >= 13 && AndroidUtilities.isValidWallChar(bgColor.charAt(6))) {
-                                themeInfo.patternBgGradientColor1 = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                            }
-                            if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                themeInfo.patternBgGradientColor2 = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                            }
-                            if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                themeInfo.patternBgGradientColor3 = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    try {
-                        String rotation = uri.getQueryParameter("rotation");
-                        if (!TextUtils.isEmpty(rotation)) {
-                            themeInfo.patternBgGradientRotation = Utilities.parseInt(rotation);
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    if (!TextUtils.isEmpty(intensity)) {
-                        themeInfo.patternIntensity = Utilities.parseInt(intensity);
-                    }
-                    if (themeInfo.patternIntensity == 0) {
-                        themeInfo.patternIntensity = 50;
-                    }
-                }
+                themeInfo.setWallpaperLink(line.getValue());
             } else if (!line.isWallpaperMarker() && line.hasAssignment()) {
                 int key = ThemeColors.stringKeyToInt(line.getKey());
                 if (key == Theme.key_chat_inBubble || key == Theme.key_chat_outBubble || key == Theme.key_chat_wallpaper
                         || key == Theme.key_chat_wallpaper_gradient_to1 || key == Theme.key_chat_wallpaper_gradient_to2
-                        || key == Theme.key_chat_wallpaper_gradient_to3) {
-                    String param = line.getValue();
+                        || key == Theme.key_chat_wallpaper_gradient_to3 || key == Theme.key_chat_wallpaper_gradient_rotation) {
+                    String param = line.getValue().trim();
                     int value;
                     if (param.length() > 0 && param.charAt(0) == '#') {
                         try {
@@ -222,9 +176,18 @@ public final class RustFormatsStage8 {
                         themeInfo.previewBackgroundGradientColor2 = value;
                     } else if (key == Theme.key_chat_wallpaper_gradient_to3) {
                         themeInfo.previewBackgroundGradientColor3 = value;
+                    } else {
+                        themeInfo.previewBackgroundGradientRotation = value;
                     }
                 }
             }
+        }
+        if (themeInfo.patternBgColor != 0) {
+            themeInfo.setPreviewBackgroundColor(themeInfo.patternBgColor);
+            themeInfo.previewBackgroundGradientColor1 = themeInfo.patternBgGradientColor1;
+            themeInfo.previewBackgroundGradientColor2 = themeInfo.patternBgGradientColor2;
+            themeInfo.previewBackgroundGradientColor3 = themeInfo.patternBgGradientColor3;
+            themeInfo.previewBackgroundGradientRotation = themeInfo.patternBgGradientRotation;
         }
     }
 

@@ -1,24 +1,19 @@
 package org.telegram.ui.Cells;
 
-import android.animation.ArgbEvaluator;
 import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.text.TextPaint;
@@ -29,27 +24,21 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.Button;
 import android.widget.FrameLayout;
 
 import androidx.annotation.Keep;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import org.telegram.utils.wallpaper.WallpaperFiles;
+import org.telegram.ui.Components.BackgroundGradientDrawable;
+import org.telegram.utils.wallpaper.WallpaperMaskLoader;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
-import org.telegram.messenger.FileLoader;
-import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
-import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.UserConfig;
-import org.telegram.messenger.Utilities;
-import me.s0nd3r.rustgram.core.RustFormatsStage8;
-import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import androidx.core.graphics.ColorUtils;
+import me.s0nd3r.rustgram.core.RustThemePreview;
+import me.s0nd3r.rustgram.design.ThemeHairline;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.Theme;
@@ -61,18 +50,15 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.ThemeActivity;
 import org.telegram.ui.ThemeSetUrlActivity;
 
-import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.HashMap;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
 
-public class ThemesHorizontalListCell extends RecyclerListView implements NotificationCenter.NotificationCenterDelegate {
+public class ThemesHorizontalListCell extends RecyclerListView {
 
     private boolean drawDivider;
     private LinearLayoutManager horizontalLayoutManager;
-    private HashMap<String, Theme.ThemeInfo> loadingThemes = new HashMap<>();
-    private HashMap<Theme.ThemeInfo, String> loadingWallpapers = new HashMap<>();
     private Theme.ThemeInfo prevThemeInfo;
     private ThemesListAdapter adapter;
 
@@ -92,7 +78,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            return false;
+            return true;
         }
 
         @Override
@@ -116,7 +102,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
         @Override
         public int getItemCount() {
-            return prevCount = defaultThemes.size() + customThemes.size();
+            return defaultThemes.size() + customThemes.size();
         }
     }
 
@@ -151,12 +137,16 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
         private ObjectAnimator accentAnimator;
         private float accentState;
-        private final ArgbEvaluator evaluator = new ArgbEvaluator();
+        private final Paint outlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Drawable inOutline, outOutline;
+        private int photoColor, inOutlineColor, outOutlineColor;
 
         private Drawable backgroundDrawable;
         private Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private BitmapShader bitmapShader;
         private boolean hasWhiteBackground;
+        private String title;
+        private float titleWidth;
         private Matrix shaderMatrix = new Matrix();
 
         private Drawable loadingDrawable;
@@ -173,6 +163,10 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             inDrawable = context.getResources().getDrawable(R.drawable.minibubble_in).mutate();
             outDrawable = context.getResources().getDrawable(R.drawable.minibubble_out).mutate();
 
+            inOutline = context.getResources().getDrawable(R.drawable.minibubble_in).mutate();
+            outOutline = context.getResources().getDrawable(R.drawable.minibubble_out).mutate();
+            outlinePaint.setStyle(Paint.Style.STROKE);
+            outlinePaint.setStrokeWidth(1f);
             textPaint.setTextSize(AndroidUtilities.dp(13));
 
             button = new RadioButton(context);
@@ -213,103 +207,91 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             return pressed;
         }
 
-        private boolean parseTheme() {
-            if (themeInfo == null || themeInfo.pathToFile == null) {
-                return false;
-            }
-            File file = new File(themeInfo.pathToFile);
-            try {
-                RustFormatsStage8.AtthemeFile parsed = RustFormatsStage8.parse(file);
-                RustFormatsStage8.applyPreviewTheme(themeInfo, parsed);
-                for (RustFormatsStage8.AtthemeLine line : parsed.getLines()) {
-                    if ("WLS".equals(line.getKey())) {
-                        themeInfo.pathToWallpaper = WallpaperFiles.themePicture(line.getValue()).getAbsolutePath();
-                    }
-                }
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-            if (themeInfo.pathToWallpaper != null && !themeInfo.badWallpaper) {
-                file = new File(themeInfo.pathToWallpaper);
-                if (!file.exists()) {
-                    if (!loadingWallpapers.containsKey(themeInfo)) {
-                        loadingWallpapers.put(themeInfo, themeInfo.slug);
-                        TL_account.getWallPaper req = new TL_account.getWallPaper();
-                        TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
-                        inputWallPaperSlug.slug = themeInfo.slug;
-                        req.wallpaper = inputWallPaperSlug;
-                        ConnectionsManager.getInstance(themeInfo.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                            if (response instanceof TLRPC.TL_wallPaper) {
-                                TLRPC.WallPaper wallPaper = (TLRPC.WallPaper) response;
-                                String name = FileLoader.getAttachFileName(wallPaper.document);
-                                if (!loadingThemes.containsKey(name)) {
-                                    loadingThemes.put(name, themeInfo);
-                                    FileLoader.getInstance(themeInfo.account).loadFile(wallPaper.document, wallPaper, FileLoader.PRIORITY_NORMAL, 1);
-                                }
-                            } else {
-                                themeInfo.badWallpaper = true;
-                            }
-                        }));
-                    }
-                    return false;
-                }
-            }
-            themeInfo.previewParsed = true;
-            return true;
-        }
+        private int generation;
+        private int wallpaperBase, stop1, stop2, stop3;
 
         private void applyTheme() {
-            inDrawable.setColorFilter(new PorterDuffColorFilter(themeInfo.getPreviewInColor(), PorterDuff.Mode.MULTIPLY));
-            outDrawable.setColorFilter(new PorterDuffColorFilter(themeInfo.getPreviewOutColor(), PorterDuff.Mode.MULTIPLY));
-            if (themeInfo.pathToFile == null) {
+            final Theme.ThemeInfo info = themeInfo;
+            if (info.pathToFile == null) {
                 updateColors(false);
                 optionsDrawable = null;
             } else {
-                optionsDrawable = getResources().getDrawable(R.drawable.preview_dots).mutate();
-                oldBackColor = backColor = themeInfo.getPreviewBackgroundColor();
+                optionsDrawable = hasOptionsForTheme(info) ? getResources().getDrawable(R.drawable.preview_dots).mutate() : null;
+                accentColorChanged = true;
+                accentState = 1f;
+                oldInColor = inColor = info.getPreviewInColor();
+                oldOutColor = outColor = info.getPreviewOutColor();
+                oldCheckColor = checkColor = outColor;
+                oldBackColor = backColor = info.getPreviewBackgroundColor();
             }
 
+            updateWallpaper();
+        }
+
+        private void updateWallpaper() {
+            final Theme.ThemeInfo info = themeInfo;
+            final int token = ++generation;
             bitmapShader = null;
+            bitmapPaint.setShader(null);
             backgroundDrawable = null;
-            double[] hsv = null;
-            if (themeInfo.previewBackgroundGradientColor1 != 0 && themeInfo.previewBackgroundGradientColor2 != 0) {
-                final MotionBackgroundDrawable drawable = new MotionBackgroundDrawable(themeInfo.getPreviewBackgroundColor(), themeInfo.previewBackgroundGradientColor1, themeInfo.previewBackgroundGradientColor2, themeInfo.previewBackgroundGradientColor3, true);
+            photoColor = 0;
+            final Theme.ThemeAccent accent = info.pathToFile == null ? info.getAccent(false) : null;
+            final boolean custom = accent != null && (int) accent.backgroundOverrideColor != 0;
+            final boolean bundled = backColor == 0 && info.pathToWallpaper == null && info.previewWallpaperOffset <= 0;
+            final int bg = wallpaperBase = bundled ? 0xffdbddbb : backColor;
+            stop1 = bundled ? 0xff6ba587 : custom ? (int) accent.backgroundGradientOverrideColor1 : info.previewBackgroundGradientColor1;
+            stop2 = bundled ? 0xffd5d88d : custom ? (int) accent.backgroundGradientOverrideColor2 : info.previewBackgroundGradientColor2;
+            stop3 = bundled ? 0xff88b884 : custom ? (int) accent.backgroundGradientOverrideColor3 : info.previewBackgroundGradientColor3;
+            final int rotation = custom ? accent.backgroundRotation : info.previewBackgroundGradientRotation;
+            final String slug = custom ? accent.patternSlug : info.slug;
+            final int intensity = bundled ? 34 : custom ? Math.round(accent.patternIntensity * 100f) : info.patternIntensity;
+            final boolean pattern = bundled || ((custom || info.patternBgColor != 0) && !TextUtils.isEmpty(slug));
+            hasWhiteBackground = isLightBackground(bg);
+            if (pattern || stop2 != 0) {
+                final MotionBackgroundDrawable drawable = new MotionBackgroundDrawable(bg, stop1, stop2, stop3, rotation, true);
                 drawable.setRoundRadius(AndroidUtilities.dp(6));
                 backgroundDrawable = drawable;
-                hsv = AndroidUtilities.rgbToHsv(Color.red(themeInfo.getPreviewBackgroundColor()), Color.green(themeInfo.getPreviewBackgroundColor()), Color.blue(themeInfo.getPreviewBackgroundColor()));
-            } else if (themeInfo.previewBackgroundGradientColor1 != 0) {
-                final GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.BL_TR, new int[]{themeInfo.getPreviewBackgroundColor(), themeInfo.previewBackgroundGradientColor1});
+                if (pattern) {
+                    final WeakReference<InnerThemeView> owner = new WeakReference<>(this);
+                    WallpaperMaskLoader.loadPreview(info.account, bundled ? null : slug, custom && !bundled ? accent.pattern : null, holder -> {
+                        InnerThemeView view = owner.get();
+                        if (holder == null || view == null || view.generation != token || view.backgroundDrawable != drawable) return;
+                        drawable.setPatternBitmap(intensity, holder.bitmap);
+                        drawable.setPatternColorFilter(drawable.getPatternColor());
+                        view.invalidate();
+                    });
+                }
+            } else if (stop1 != 0) {
+                GradientDrawable drawable = new GradientDrawable(BackgroundGradientDrawable.getGradientOrientation(rotation), new int[]{bg, stop1});
                 drawable.setCornerRadius(AndroidUtilities.dp(6));
                 backgroundDrawable = drawable;
-                hsv = AndroidUtilities.rgbToHsv(Color.red(themeInfo.getPreviewBackgroundColor()), Color.green(themeInfo.getPreviewBackgroundColor()), Color.blue(themeInfo.getPreviewBackgroundColor()));
-            } else if (themeInfo.previewWallpaperOffset > 0 || themeInfo.pathToWallpaper != null) {
-                Bitmap wallpaper = AndroidUtilities.getScaledBitmap(AndroidUtilities.dp(76), AndroidUtilities.dp(97), themeInfo.pathToWallpaper, themeInfo.pathToFile, themeInfo.previewWallpaperOffset);
-                if (wallpaper != null) {
-                    backgroundDrawable = new BitmapDrawable(wallpaper);
-                    bitmapShader = new BitmapShader(wallpaper, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                    bitmapPaint.setShader(bitmapShader);
-                    int[] colors = AndroidUtilities.calcDrawableColor(backgroundDrawable);
-                    hsv = AndroidUtilities.rgbToHsv(Color.red(colors[0]), Color.green(colors[0]), Color.blue(colors[0]));
-                }
-            } else if (themeInfo.getPreviewBackgroundColor() != 0) {
-                hsv = AndroidUtilities.rgbToHsv(Color.red(themeInfo.getPreviewBackgroundColor()), Color.green(themeInfo.getPreviewBackgroundColor()), Color.blue(themeInfo.getPreviewBackgroundColor()));
             }
-            if (hsv != null && hsv[1] <= 0.1f && hsv[2] >= 0.96f) {
-                hasWhiteBackground = true;
-            } else {
-                hasWhiteBackground = false;
-            }
-            if (themeInfo.getPreviewBackgroundColor() == 0 && themeInfo.previewParsed && backgroundDrawable == null) {
-                backgroundDrawable = Theme.createDefaultWallpaper(100, 200);
-                if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-                    ((MotionBackgroundDrawable) backgroundDrawable).setRoundRadius(AndroidUtilities.dp(6));
-                }
+            if (info.previewWallpaperOffset > 0 || info.pathToWallpaper != null) {
+                final WeakReference<InnerThemeView> owner = new WeakReference<>(this);
+                RustThemePreview.thumbnail(info, bitmap -> {
+                    InnerThemeView view = owner.get();
+                    if (bitmap == null || view == null || view.generation != token || view.themeInfo != info) return;
+                    view.backgroundDrawable = new BitmapDrawable(view.getResources(), bitmap);
+                    view.bitmapShader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    view.bitmapPaint.setShader(view.bitmapShader);
+                    view.photoColor = bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() * 3 / 4);
+                    view.hasWhiteBackground = view.isLightBackground(view.photoColor);
+                    view.accentColorChanged = true;
+                    view.invalidate();
+                });
             }
             invalidate();
         }
 
+        private boolean isLightBackground(int color) {
+            return Color.red(color) >= 224 && Color.green(color) >= 224 && Color.blue(color) >= 224;
+        }
+
         public void setTheme(Theme.ThemeInfo theme, boolean last, boolean first) {
             themeInfo = theme;
+            title = TextUtils.ellipsize(getThemeName(), textPaint, AndroidUtilities.dp(76), TextUtils.TruncateAt.END).toString();
+            titleWidth = textPaint.measureText(title);
+            button.setChecked(themeInfo == getSelectedTheme(), false);
             isFirst = first;
             isLast = last;
             accentId = theme.currentAccentId;
@@ -318,52 +300,61 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             button.setLayoutParams(layoutParams);
             placeholderAlpha = 0.0f;
 
-            if (themeInfo.pathToFile != null && !themeInfo.previewParsed) {
-                themeInfo.setPreviewInColor(Theme.getDefaultColor(Theme.key_chat_inBubble));
-                themeInfo.setPreviewOutColor(Theme.getDefaultColor(Theme.key_chat_outBubble));
-                File file = new File(themeInfo.pathToFile);
-                boolean fileExists = file.exists();
-                boolean parsed = fileExists && parseTheme();
-                if ((!parsed || !fileExists) && themeInfo.info != null) {
-                    if (themeInfo.info.document != null) {
-                        themeInfo.themeLoaded = false;
-                        placeholderAlpha = 1.0f;
-                        loadingDrawable = getResources().getDrawable(R.drawable.msg_theme).mutate();
-                        Theme.setDrawableColor(loadingDrawable, loadingColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7));
-                        if (!fileExists) {
-                            String name = FileLoader.getAttachFileName(themeInfo.info.document);
-                            if (!loadingThemes.containsKey(name)) {
-                                loadingThemes.put(name, themeInfo);
-                                FileLoader.getInstance(themeInfo.account).loadFile(themeInfo.info.document, themeInfo.info, FileLoader.PRIORITY_NORMAL, 1);
-                            }
-                        }
-                    } else {
-                        loadingDrawable = getResources().getDrawable(R.drawable.preview_custom).mutate();
-                        Theme.setDrawableColor(loadingDrawable, loadingColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7));
-                    }
-                }
+            ++generation;
+            if (accentAnimator != null) {
+                accentAnimator.cancel();
+                accentAnimator = null;
+            }
+            loadingDrawable = null;
+            pressed = false;
+            if (themeInfo.info != null && themeInfo.info.document == null) {
+                loadingDrawable = getResources().getDrawable(R.drawable.preview_custom).mutate();
+                Theme.setDrawableColor(loadingDrawable, loadingColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7));
+            } else if (themeInfo.pathToFile != null && !themeInfo.previewParsed) {
+                loadPreview();
+                return;
             }
             applyTheme();
+        }
+
+        private void loadPreview() {
+            final Theme.ThemeInfo info = themeInfo;
+            final int token = ++generation;
+            placeholderAlpha = 1.0f;
+            optionsDrawable = null;
+            backgroundDrawable = null;
+            bitmapShader = null;
+            bitmapPaint.setShader(null);
+            loadingDrawable = getResources().getDrawable(R.drawable.msg_theme).mutate();
+            Theme.setDrawableColor(loadingDrawable, loadingColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7));
+            final WeakReference<InnerThemeView> owner = new WeakReference<>(this);
+            RustThemePreview.load(info, () -> {
+                InnerThemeView view = owner.get();
+                if (view == null || view.generation != token || view.themeInfo != info || !info.previewParsed) return;
+                view.lastDrawTime = SystemClock.elapsedRealtime();
+                view.applyTheme();
+            });
+            invalidate();
         }
 
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            Theme.ThemeInfo t = currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
-            button.setChecked(themeInfo == t, false);
-            if (themeInfo != null && themeInfo.info != null && !themeInfo.themeLoaded) {
-                String name = FileLoader.getAttachFileName(themeInfo.info.document);
-                if (!loadingThemes.containsKey(name) && !loadingWallpapers.containsKey(themeInfo)) {
-                    themeInfo.themeLoaded = true;
-                    placeholderAlpha = 0.0f;
-                    parseTheme();
-                    applyTheme();
-                }
+            button.setChecked(themeInfo == getSelectedTheme(), false);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (accentAnimator != null) {
+                accentAnimator.cancel();
+                accentAnimator = null;
+                setAccentState(1f);
             }
+            super.onDetachedFromWindow();
         }
 
         public void updateCurrentThemeCheck() {
-            Theme.ThemeInfo t = currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+            Theme.ThemeInfo t = getSelectedTheme();
             button.setChecked(themeInfo == t, true);
         }
 
@@ -377,20 +368,18 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
             int accentColor;
             int myAccentColor;
-            int backAccent;
             if (accent != null) {
                 accentColor = accent.accentColor;
                 myAccentColor = accent.myMessagesAccentColor != 0 ? accent.myMessagesAccentColor : accentColor;
-                int backgroundOverrideColor = (int) accent.backgroundOverrideColor;
-                backAccent = backgroundOverrideColor != 0 ? backgroundOverrideColor : accentColor;
             } else {
                 accentColor = 0;
                 myAccentColor = 0;
-                backAccent = 0;
             }
             inColor = Theme.changeColorAccent(themeInfo, accentColor, themeInfo.getPreviewInColor());
             outColor = Theme.changeColorAccent(themeInfo, myAccentColor, themeInfo.getPreviewOutColor());
-            backColor = Theme.changeColorAccent(themeInfo, backAccent, themeInfo.getPreviewBackgroundColor());
+            backColor = accent != null && (int) accent.backgroundOverrideColor != 0
+                    ? (int) accent.backgroundOverrideColor
+                    : Theme.changeColorAccent(themeInfo, accentColor, themeInfo.getPreviewBackgroundColor());
             checkColor = outColor;
             accentId = themeInfo.currentAccentId;
 
@@ -419,31 +408,50 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             invalidate();
         }
 
+        private int bubbleOutline(int color) {
+            if (photoColor != 0) return ThemeHairline.between(color, photoColor);
+            return ThemeHairline.onWallpaper(color, wallpaperBase, stop1, stop2, stop3);
+        }
+
+        private void drawBubble(Canvas canvas, Drawable bubble, Drawable outline, int line, int left, int top) {
+            int right = left + AndroidUtilities.dp(43);
+            int bottom = top + AndroidUtilities.dp(14);
+            if (line != 0) {
+                outline.setBounds(left - 1, top - 1, right + 1, bottom + 1);
+                outline.draw(canvas);
+            }
+            bubble.setBounds(left, top, right, bottom);
+            bubble.draw(canvas);
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             if (accentId != themeInfo.currentAccentId) {
                 updateColors(true);
+                updateWallpaper();
             }
 
             int x = isFirst ? AndroidUtilities.dp(22) : 0;
             int y = AndroidUtilities.dp(11);
             rect.set(x, y, x + AndroidUtilities.dp(76), y + AndroidUtilities.dp(97));
 
-            String name = getThemeName();
-            int maxWidth = getMeasuredWidth() - AndroidUtilities.dp(isFirst ? 10 : 15) - (isLast ? AndroidUtilities.dp(7) : 0);
-            String text = TextUtils.ellipsize(name, textPaint, maxWidth, TextUtils.TruncateAt.END).toString();
-            int width = (int) Math.ceil(textPaint.measureText(text));
             textPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            canvas.drawText(text, x + (AndroidUtilities.dp(76) - width) / 2, AndroidUtilities.dp(131), textPaint);
+            canvas.drawText(title, x + (AndroidUtilities.dp(76) - titleWidth) / 2, AndroidUtilities.dp(131), textPaint);
 
-            boolean drawContent = themeInfo.info == null || themeInfo.info.document != null && themeInfo.themeLoaded;
+            boolean drawContent = themeInfo.themeLoaded && (themeInfo.info == null || themeInfo.info.document != null);
 
             if (drawContent) {
                 paint.setColor(blend(oldBackColor, backColor));
 
                 if (accentColorChanged) {
-                    inDrawable.setColorFilter(new PorterDuffColorFilter(blend(oldInColor, inColor), PorterDuff.Mode.MULTIPLY));
-                    outDrawable.setColorFilter(new PorterDuffColorFilter(blend(oldOutColor, outColor), PorterDuff.Mode.MULTIPLY));
+                    int incoming = blend(oldInColor, inColor);
+                    int outgoing = blend(oldOutColor, outColor);
+                    inDrawable.setTint(incoming);
+                    outDrawable.setTint(outgoing);
+                    int inLine = bubbleOutline(incoming);
+                    int outLine = bubbleOutline(outgoing);
+                    if (inOutlineColor != inLine) inOutline.setTint(inOutlineColor = inLine);
+                    if (outOutlineColor != outLine) outOutline.setTint(outOutlineColor = outLine);
                     accentColorChanged = false;
                 }
 
@@ -475,25 +483,23 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
                     canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), paint);
                 }
 
-                button.setColor(0x66ffffff, 0xffffffff);
-
-                if (themeInfo.accentBaseColor != 0) {
-                    if ("Day".equals(themeInfo.name) || "Arctic Blue".equals(themeInfo.name)) {
-                        button.setColor(0xffb3b3b3, blend(oldCheckColor, checkColor));
-                        Theme.chat_instantViewRectPaint.setColor(0x2bb0b5ba);
-                        canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), Theme.chat_instantViewRectPaint);
-                    }
-                } else if (hasWhiteBackground) {
-                    button.setColor(0xffb3b3b3, themeInfo.getPreviewOutColor());
-                    Theme.chat_instantViewRectPaint.setColor(0x2bb0b5ba);
-                    canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), Theme.chat_instantViewRectPaint);
+                boolean light = hasWhiteBackground || (themeInfo.accentBaseColor != 0
+                        && ("Day".equals(themeInfo.name) || "Arctic Blue".equals(themeInfo.name)));
+                int circle = light ? 0xffb3b3b3 : 0x66ffffff;
+                int selected = light ? blend(oldCheckColor, checkColor) : 0xffffffff;
+                if (button.getColor() != circle || button.getCheckedColor() != selected) {
+                    button.setColor(circle, selected);
                 }
-
-                inDrawable.setBounds(x + AndroidUtilities.dp(6), AndroidUtilities.dp(22), x + AndroidUtilities.dp(6 + 43), AndroidUtilities.dp(22 + 14));
-                inDrawable.draw(canvas);
-
-                outDrawable.setBounds(x + AndroidUtilities.dp(27), AndroidUtilities.dp(41), x + AndroidUtilities.dp(27 + 43), AndroidUtilities.dp(41 + 14));
-                outDrawable.draw(canvas);
+                int surface = Theme.getColor(currentType == ThemeActivity.THEME_TYPE_OTHER
+                        ? Theme.key_dialogBackground : Theme.key_windowBackgroundWhite);
+                int line = photoColor != 0 ? ThemeHairline.between(photoColor, surface) : ThemeHairline.onWallpaper(
+                        surface, wallpaperBase, stop1, stop2, stop3);
+                if (line != 0) {
+                    outlinePaint.setColor(line);
+                    canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), outlinePaint);
+                }
+                drawBubble(canvas, inDrawable, inOutline, inOutlineColor, x + AndroidUtilities.dp(6), AndroidUtilities.dp(22));
+                drawBubble(canvas, outDrawable, outOutline, outOutlineColor, x + AndroidUtilities.dp(27), AndroidUtilities.dp(41));
 
                 if (optionsDrawable != null && currentType == ThemeActivity.THEME_TYPE_BASIC) {
                     x = (int) rect.right - AndroidUtilities.dp(16);
@@ -505,8 +511,8 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
             if (themeInfo.info != null && themeInfo.info.document == null) {
                 button.setAlpha(0.0f);
-                Theme.chat_instantViewRectPaint.setColor(0x2bb0b5ba);
-                canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), Theme.chat_instantViewRectPaint);
+                outlinePaint.setColor(0x2bb0b5ba);
+                canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), outlinePaint);
                 if (loadingDrawable != null) {
                     int newColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7);
                     if (loadingColor != newColor) {
@@ -517,7 +523,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
                     loadingDrawable.setBounds(x, y, x + loadingDrawable.getIntrinsicWidth(), y + loadingDrawable.getIntrinsicHeight());
                     loadingDrawable.draw(canvas);
                 }
-            } else if (themeInfo.info != null && !themeInfo.themeLoaded || placeholderAlpha > 0.0f) {
+            } else if (!themeInfo.themeLoaded || placeholderAlpha > 0.0f) {
                 button.setAlpha(1.0f - placeholderAlpha);
                 paint.setColor(Theme.getColor(Theme.key_windowBackgroundGray));
                 paint.setAlpha((int) (placeholderAlpha * 255));
@@ -535,7 +541,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
                 }
                 if (themeInfo.themeLoaded) {
                     long newTime = SystemClock.elapsedRealtime();
-                    long dt = Math.min(17, newTime - lastDrawTime);
+                    long dt = Math.max(0, newTime - lastDrawTime);
                     lastDrawTime = newTime;
                     placeholderAlpha -= dt / 180.0f;
                     if (placeholderAlpha < 0.0f) {
@@ -550,7 +556,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
         private String getThemeName() {
             String name = themeInfo.getName();
-            if (name.toLowerCase().endsWith(".attheme")) {
+            if (name.regionMatches(true, name.length() - 8, ".attheme", 0, 8)) {
                 name = name.substring(0, name.lastIndexOf('.'));
             }
             return name;
@@ -560,7 +566,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             if (accentState == 1.0f) {
                 return color2;
             } else {
-                return (int) evaluator.evaluate(accentState, color1, color2);
+                return ColorUtils.blendARGB(color1, color2, accentState);
             }
         }
 
@@ -568,13 +574,15 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
         public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
             super.onInitializeAccessibilityNodeInfo(info);
             info.setText(getThemeName());
-            info.setClassName(Button.class.getName());
+            info.setClassName(android.widget.RadioButton.class.getName());
             info.setChecked(button.isChecked());
             info.setCheckable(true);
             info.setEnabled(true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
-                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrMoreOptions)));
+                if (hasOptionsForTheme(themeInfo)) {
+                    info.addAction(new AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, LocaleController.getString(R.string.AccDescrMoreOptions)));
+                }
             }
         }
     }
@@ -617,6 +625,7 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
         });
         setOnItemLongClickListener((view12, position) -> {
             InnerThemeView innerThemeView = (InnerThemeView) view12;
+            if (!innerThemeView.themeInfo.themeLoaded || !hasOptionsForTheme(innerThemeView.themeInfo)) return false;
             showOptionsForTheme(innerThemeView.themeInfo);
             return true;
         });
@@ -628,10 +637,11 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
     /** @param from the tapped item the theme switch reveal starts from (null: top middle of the screen) */
     public void selectTheme(Theme.ThemeInfo themeInfo, View from) {
+        if (!themeInfo.themeLoaded) {
+            if (from instanceof InnerThemeView) ((InnerThemeView) from).loadPreview();
+            return;
+        }
         if (themeInfo.info != null) {
-            if (!themeInfo.themeLoaded) {
-                return;
-            }
             if (themeInfo.info.document == null) {
                 if (fragment != null) {
                     fragment.presentFragment(new ThemeSetUrlActivity(themeInfo, null, true));
@@ -657,18 +667,21 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
             Theme.switchThemeWithReveal(themeInfo, false, -1, from);
         }
         updateRows();
+        updateCurrentThemeChecks();
+        EmojiThemes.saveCustomTheme(themeInfo, themeInfo.currentAccentId);
 
+        if (currentType != ThemeActivity.THEME_TYPE_NIGHT) {
+            Theme.turnOffAutoNight(fragment);
+        }
+    }
+
+    public void updateCurrentThemeChecks() {
         int count = getChildCount();
         for (int a = 0; a < count; a++) {
             View child = getChildAt(a);
             if (child instanceof InnerThemeView) {
                 ((InnerThemeView) child).updateCurrentThemeCheck();
             }
-        }
-        EmojiThemes.saveCustomTheme(themeInfo, themeInfo.currentAccentId);
-
-        if (currentType != ThemeActivity.THEME_TYPE_NIGHT) {
-            Theme.turnOffAutoNight(fragment);
         }
     }
 
@@ -677,11 +690,11 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
     }
 
     public void notifyDataSetChanged(int width) {
-        if (prevCount == adapter.getItemCount()) {
-            return;
+        if (prevCount != adapter.getItemCount()) {
+            prevCount = adapter.getItemCount();
+            adapter.notifyDataSetChanged();
         }
-        adapter.notifyDataSetChanged();
-        Theme.ThemeInfo t = currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+        Theme.ThemeInfo t = getSelectedTheme();
         if (prevThemeInfo != t) {
             scrollToCurrentTheme(width, false);
         }
@@ -689,8 +702,11 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent e) {
-        if (getParent() != null && getParent().getParent() != null) {
-            getParent().getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
+        // Suppress the fragment's swipe-back gesture without excluding the scrolling page.
+        android.view.ViewParent page = getParent();
+        if (page != null && !(page instanceof RecyclerListView)) page = page.getParent();
+        if (page != null && page.getParent() != null) {
+            page.getParent().requestDisallowInterceptTouchEvent(canScrollHorizontally(-1));
         }
         return super.onInterceptTouchEvent(e);
     }
@@ -709,63 +725,6 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
         invalidateViews();
     }
 
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.fileLoaded);
-            NotificationCenter.getInstance(a).addWeakObserver(this, NotificationCenter.fileLoadFailed);
-        }
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            NotificationCenter.getInstance(a).removeObserver(this, NotificationCenter.fileLoaded);
-            NotificationCenter.getInstance(a).removeObserver(this, NotificationCenter.fileLoadFailed);
-        }
-    }
-
-    @Override
-    public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.fileLoaded) {
-            String fileName = (String) args[0];
-            File file = (File) args[1];
-            Theme.ThemeInfo info = loadingThemes.get(fileName);
-            if (info != null) {
-                loadingThemes.remove(fileName);
-                if (loadingWallpapers.remove(info) != null) {
-                    Utilities.globalQueue.postRunnable(() -> {
-                        info.badWallpaper = !info.createBackground(file, info.pathToWallpaper);
-                        AndroidUtilities.runOnUIThread(() -> checkVisibleTheme(info));
-                    });
-                } else {
-                    checkVisibleTheme(info);
-                }
-            }
-        } else if (id == NotificationCenter.fileLoadFailed) {
-            String fileName = (String) args[0];
-            loadingThemes.remove(fileName);
-        }
-    }
-
-    private void checkVisibleTheme(Theme.ThemeInfo info) {
-        int count = getChildCount();
-        for (int a = 0; a < count; a++) {
-            View child = getChildAt(a);
-            if (child instanceof InnerThemeView) {
-                InnerThemeView view = (InnerThemeView) child;
-                if (view.themeInfo == info) {
-                    if (view.parseTheme()) {
-                        view.themeInfo.themeLoaded = true;
-                        view.applyTheme();
-                    }
-                }
-            }
-        }
-    }
-
     public void scrollToCurrentTheme(int width, boolean animated) {
         if (width == 0) {
             View parent = (View) getParent();
@@ -776,19 +735,28 @@ public class ThemesHorizontalListCell extends RecyclerListView implements Notifi
         if (width == 0) {
             return;
         }
-        prevThemeInfo = currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+        prevThemeInfo = getSelectedTheme();
         int index = defaultThemes.indexOf(prevThemeInfo);
         if (index < 0) {
-            index = customThemes.indexOf(prevThemeInfo) + defaultThemes.size();
+            index = customThemes.indexOf(prevThemeInfo);
             if (index < 0) {
                 return;
             }
+            index += defaultThemes.size();
         }
         if (animated) {
             smoothScrollToPosition(index);
         } else {
             horizontalLayoutManager.scrollToPositionWithOffset(index, (width - AndroidUtilities.dp(76)) / 2);
         }
+    }
+
+    protected Theme.ThemeInfo getSelectedTheme() {
+        return currentType == ThemeActivity.THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+    }
+
+    protected boolean hasOptionsForTheme(Theme.ThemeInfo themeInfo) {
+        return true;
     }
 
     protected void showOptionsForTheme(Theme.ThemeInfo themeInfo) {

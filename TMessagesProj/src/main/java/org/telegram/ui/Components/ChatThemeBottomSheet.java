@@ -41,8 +41,6 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 
-import me.s0nd3r.rustgram.core.RustFormatsStage8;
-import org.telegram.utils.wallpaper.WallpaperFiles;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatThemeController;
@@ -56,10 +54,8 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.ResultCallback;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -1203,9 +1199,6 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
         private final int currentViewType;
         private final long parentDialogId;
 
-        private HashMap<String, Theme.ThemeInfo> loadingThemes = new HashMap<>();
-        private HashMap<Theme.ThemeInfo, String> loadingWallpapers = new HashMap<>();
-
         public Adapter(int currentAccount, Theme.ResourcesProvider resourcesProvider, int type) {
             this(currentAccount, 0, resourcesProvider, type);
         }
@@ -1226,14 +1219,6 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
             ThemeSmallPreviewView view = (ThemeSmallPreviewView) holder.itemView;
-            Theme.ThemeInfo themeInfo = items.get(position).chatTheme.getThemeInfo(items.get(position).themeIndex);
-            if (themeInfo != null && themeInfo.pathToFile != null && !themeInfo.previewParsed) {
-                File file = new File(themeInfo.pathToFile);
-                boolean fileExists = file.exists();
-                if (fileExists) {
-                    parseTheme(themeInfo);
-                }
-            }
             boolean animated = true;
             ChatThemeItem newItem = items.get(position);
             if (view.chatThemeItem == null || !ThemeKey.equals(view.chatThemeItem.chatTheme.getThemeKey(), newItem.chatTheme.getThemeKey()) || DialogsActivity.switchingTheme || view.lastThemeIndex != newItem.themeIndex) {
@@ -1251,51 +1236,6 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
             }
         }
 
-        private boolean parseTheme(Theme.ThemeInfo themeInfo) {
-            if (themeInfo == null || themeInfo.pathToFile == null) {
-                return false;
-            }
-            File file = new File(themeInfo.pathToFile);
-            try {
-                RustFormatsStage8.AtthemeFile parsed = RustFormatsStage8.parse(file);
-                RustFormatsStage8.applyPreviewTheme(themeInfo, parsed);
-                for (RustFormatsStage8.AtthemeLine line : parsed.getLines()) {
-                    if ("WLS".equals(line.getKey())) {
-                        themeInfo.pathToWallpaper = WallpaperFiles.themePicture(line.getValue()).getAbsolutePath();
-                    }
-                }
-            } catch (Throwable e) {
-                FileLog.e(e);
-            }
-            if (themeInfo.pathToWallpaper != null && !themeInfo.badWallpaper) {
-                file = new File(themeInfo.pathToWallpaper);
-                if (!file.exists()) {
-                    if (!loadingWallpapers.containsKey(themeInfo)) {
-                        loadingWallpapers.put(themeInfo, themeInfo.slug);
-                        TL_account.getWallPaper req = new TL_account.getWallPaper();
-                        TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
-                        inputWallPaperSlug.slug = themeInfo.slug;
-                        req.wallpaper = inputWallPaperSlug;
-                        ConnectionsManager.getInstance(themeInfo.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                            if (response instanceof TLRPC.TL_wallPaper) {
-                                TLRPC.WallPaper wallPaper = (TLRPC.WallPaper) response;
-                                String name = FileLoader.getAttachFileName(wallPaper.document);
-                                if (!loadingThemes.containsKey(name)) {
-                                    loadingThemes.put(name, themeInfo);
-                                    FileLoader.getInstance(themeInfo.account).loadFile(wallPaper.document, wallPaper, FileLoader.PRIORITY_NORMAL, 1);
-                                }
-                            } else {
-                                themeInfo.badWallpaper = true;
-                            }
-                        }));
-                    }
-                    return false;
-                }
-            }
-            themeInfo.previewParsed = true;
-            return true;
-        }
-
         @Override
         public int getItemCount() {
             return items == null ? 0 : items.size();
@@ -1310,7 +1250,7 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
             if (selectedItemPosition == position) {
                 return;
             }
-            if (selectedItemPosition >= 0) {
+            if (selectedItemPosition >= 0 && selectedItemPosition < getItemCount()) {
                 notifyItemChanged(selectedItemPosition);
                 ThemeSmallPreviewView view = selectedViewRef == null ? null : selectedViewRef.get();
                 if (view != null) {
@@ -1318,7 +1258,10 @@ public class ChatThemeBottomSheet extends BottomSheet implements NotificationCen
                 }
             }
             selectedItemPosition = position;
-            notifyItemChanged(selectedItemPosition);
+            selectedViewRef = null;
+            if (position >= 0 && position < getItemCount()) {
+                notifyItemChanged(position);
+            }
         }
 
         @Override

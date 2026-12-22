@@ -26,7 +26,6 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.IconBackgroundColors;
@@ -45,7 +44,6 @@ import me.s0nd3r.rustgram.core.RustAvatarShapeHelper;
 import me.s0nd3r.rustgram.core.RustEmojiManager;
 import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustMotionBlurController;
-import me.s0nd3r.rustgram.core.RustThemeController;
 import me.s0nd3r.rustgram.pet.ClawdPetPreviewView;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig;
@@ -102,7 +100,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     private static final int REQ_IMPORT_FONT = 7822;
     private static final int REQ_IMPORT_WALLPAPER = 7823;
     private ClawdPetPreviewView clawdPreviewView;
-    private org.telegram.ui.Cells.ThemePreviewMessagesCell liveStylePreviewView;
     private ChatHeaderPreviewView cachedHeaderPreviewView;
     private ChatInputPreviewView cachedInputPreviewView;
     private LauncherIconController.LauncherIcon cachedLauncherIcon;
@@ -126,21 +123,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        if (liveStylePreviewView == null && getContext() != null) {
-            liveStylePreviewView = new org.telegram.ui.Cells.ThemePreviewMessagesCell(
-                    getContext(),
-                    getParentLayout(),
-                    org.telegram.ui.Cells.ThemePreviewMessagesCell.TYPE_CLAWD_PREVIEW,
-                    0,
-                    getResourceProvider()
-            );
-            liveStylePreviewView.fragment = this;
-        }
-        if (liveStylePreviewView != null) {
-            liveStylePreviewView.invalidate();
-            items.add(UItem.asCustomShadow(liveStylePreviewView));
-        }
-
         // 1. Theme & Icons
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
         items.add(UItem.asButton(appearanceRow, R.drawable.msg_theme, getString(R.string.RG_ThemeAndColors))
@@ -163,7 +145,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         items.add(UItem.asButton(iconPackRow, R.drawable.msg_colors, getString(R.string.AP_IconReplacements), getIconPackValueText())
                 .slug("iconPack")
         );
-        items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_BannerAndActivity))
+        items.add(UItem.asButton(bannerActivityRow, R.drawable.msg_openprofile, getString(R.string.RG_CosmeticsProfile))
                 .slug("rg_banner_and_activity")
         );
         items.add(UItem.asButton(chatEffectsRow, R.drawable.msg_premium_liststar, getString(R.string.RG_ChatEffects)));
@@ -250,7 +232,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .setChecked(CherrygramAppearanceConfig.INSTANCE.getHideSearchFiled())
                     .slug("hideSearchBar")
             );
-            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
+            items.add(UItem.asButton(avatarShapeRow, getString(R.string.RG_CosmeticsDefaultShape), RustAvatarShapeHelper.getShapeTitle(CherrygramAppearanceConfig.INSTANCE.getAvatarShape()))
                     .slug("avatarShape")
             );
             items.add(UItem.asButton(snowflakesRow, getString(R.string.CP_Snowflakes_Header), getSnowflakesValueText())
@@ -281,21 +263,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     .slug("dividers")
             );
         }
-        items.add(UItem.asShadow(null));
-
-        // 5. Bubble Radius
-        items.add(UItem.asHeader(getString(R.string.RG_BubbleRadius)));
-        items.add(UItem.asIntSlideView(
-                1,
-                4,
-                SharedConfig.bubbleRadius,
-                24,
-                val -> val + "dp",
-                val -> {
-                    RustThemeController.applyBubbleRadius(val, true);
-                    if (liveStylePreviewView != null) liveStylePreviewView.invalidate();
-                }
-        ).slug("bubbleRadius"));
         items.add(UItem.asShadow(null));
 
         // 6. Clawd Pet (collapsible accordion to keep Appearance concise)
@@ -730,7 +697,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         for (int i = 0; i <= 11; i++) {
             titles.add(RustAvatarShapeHelper.getShapeTitle(i));
         }
-        PopupHelper.show(titles, getString(R.string.RG_AvatarShape), CherrygramAppearanceConfig.INSTANCE.getAvatarShape(), getContext(), idx -> {
+        PopupHelper.show(titles, getString(R.string.RG_CosmeticsDefaultShape), CherrygramAppearanceConfig.INSTANCE.getAvatarShape(), getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setAvatarShape(idx);
             SettingsHelper.updateButtonValue(view, RustAvatarShapeHelper.getShapeTitle(idx));
             getParentLayout().rebuildAllFragmentViews(false, false);
@@ -757,7 +724,6 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             clawdPreviewView.setHostActive(false);
             clawdPreviewView = null;
         }
-        liveStylePreviewView = null;
         cachedHeaderPreviewView = null;
         cachedInputPreviewView = null;
         cachedLauncherIconDrawable = null;

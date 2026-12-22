@@ -169,6 +169,7 @@ import org.telegram.ui.ActionBar.BottomSheetTabs;
 import org.telegram.ui.ActionBar.BottomSheetTabsOverlay;
 import org.telegram.ui.ActionBar.DrawerLayoutContainer;
 import org.telegram.ui.ActionBar.INavigationLayout;
+import me.s0nd3r.rustgram.core.RustThemeRequest;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeColors;
@@ -451,13 +452,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private boolean tabletFullSize;
     private boolean checkLayoutPending;
 
-    private String loadingThemeFileName;
-    private String loadingThemeWallpaperName;
-    private TLRPC.TL_wallPaper loadingThemeWallpaper;
-    private Theme.ThemeInfo loadingThemeInfo;
-    private TLRPC.TL_theme loadingTheme;
-    private boolean loadingThemeAccent;
-    private AlertDialog loadingThemeProgressDialog;
+    private RustThemeRequest loadingTheme;
 
     private boolean isNavigationBarColorFrozen = false;
 
@@ -1361,6 +1356,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (AndroidUtilities.isTablet() && (layersActionBarLayout == null || rightActionBarLayout == null)) {
             return;
         }
+        if (loadingTheme != null) {
+            loadingTheme.cancel();
+        }
         switchingAccount = true;
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
@@ -1499,8 +1497,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             .add(NotificationCenter.openArticle)
             .add(NotificationCenter.hasNewContactsToImport)
             .add(NotificationCenter.needShowPlayServicesAlert)
-            .add(NotificationCenter.fileLoaded)
-            .add(NotificationCenter.fileLoadFailed)
             .add(NotificationCenter.historyImportProgressChanged)
             .add(NotificationCenter.groupCallUpdated)
             .add(NotificationCenter.stickersImportComplete)
@@ -5694,110 +5690,54 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }));
             }
         } else if (theme != null) {
-            cancelRunnable = () -> {
-                loadingThemeFileName = null;
-                loadingThemeWallpaperName = null;
-                loadingThemeWallpaper = null;
-                loadingThemeInfo = null;
-                loadingThemeProgressDialog = null;
-                loadingTheme = null;
+            if (loadingTheme != null) {
+                loadingTheme.cancel();
+            }
+            RustThemeRequest request = new RustThemeRequest(intentAccount);
+            loadingTheme = request;
+            cancelRunnable = request::cancel;
+            requestId[0] = request.start(theme, new RustThemeRequest.Listener() {
+                private boolean isCurrent() {
+                    return currentAccount == intentAccount && !isFinishing() && !isDestroyed();
+                }
 
-                if (progress != null) {
-                    progress.end();
-                }
-            };
-            TL_account.getTheme req = new TL_account.getTheme();
-            req.format = "android";
-            TLRPC.TL_inputThemeSlug inputThemeSlug = new TLRPC.TL_inputThemeSlug();
-            inputThemeSlug.slug = theme;
-            req.theme = inputThemeSlug;
-            requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                int notFound = 2;
-                if (response instanceof TLRPC.TL_theme) {
-                    TLRPC.TL_theme t = (TLRPC.TL_theme) response;
-                    TLRPC.ThemeSettings settings = null;
-                    if (t.settings.size() > 0) {
-                        settings = t.settings.get(0);
+                @Override
+                public void onClose() {
+                    if (loadingTheme == request) {
+                        loadingTheme = null;
                     }
-                    if (settings != null) {
-                        String key = Theme.getBaseThemeKey(settings);
-                        Theme.ThemeInfo info = Theme.getTheme(key);
-                        if (info != null) {
-                            TLRPC.TL_wallPaper object;
-                            if (settings.wallpaper instanceof TLRPC.TL_wallPaper) {
-                                object = (TLRPC.TL_wallPaper) settings.wallpaper;
-                                File path = FileLoader.getInstance(currentAccount).getPathToAttach(object.document, true);
-                                if (!path.exists()) {
-                                    loadingThemeProgressDialog = progressDialog;
-                                    loadingThemeAccent = true;
-                                    loadingThemeInfo = info;
-                                    loadingTheme = t;
-                                    loadingThemeWallpaper = object;
-                                    loadingThemeWallpaperName = FileLoader.getAttachFileName(object.document);
-                                    FileLoader.getInstance(currentAccount).loadFile(object.document, object, FileLoader.PRIORITY_NORMAL, 1);
-                                    return;
-                                }
-                            } else {
-                                object = null;
-                            }
-                            try {
-                                dismissLoading.run();
-                            } catch (Exception e) {
-                                FileLog.e(e);
-                            }
-                            notFound = 0;
-                            openThemeAccentPreview(t, object, info);
-                        } else {
-                            notFound = 1;
-                        }
-                    } else if (t.document != null) {
-                        loadingThemeAccent = false;
-                        loadingTheme = t;
-                        loadingThemeFileName = FileLoader.getAttachFileName(loadingTheme.document);
-                        loadingThemeProgressDialog = progressDialog;
-                        FileLoader.getInstance(currentAccount).loadFile(loadingTheme.document, t, FileLoader.PRIORITY_NORMAL, 1);
-                        notFound = 0;
-                    } else {
-                        notFound = 1;
-                    }
-                } else if (error != null && "THEME_FORMAT_INVALID".equals(error.text)) {
-                    // Fallback: try fetching the theme in iOS format and converting via RustIosThemeBridge.
-                    TL_account.getTheme iosReq = new TL_account.getTheme();
-                    iosReq.format = "ios";
-                    TLRPC.TL_inputThemeSlug iosSlug = new TLRPC.TL_inputThemeSlug();
-                    iosSlug.slug = theme;
-                    iosReq.theme = iosSlug;
-                    requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(iosReq, (iosResp, iosErr) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (iosResp instanceof TLRPC.TL_theme && ((TLRPC.TL_theme) iosResp).document != null) {
-                            loadingThemeAccent = false;
-                            loadingTheme = (TLRPC.TL_theme) iosResp;
-                            loadingThemeFileName = FileLoader.getAttachFileName(loadingTheme.document);
-                            loadingThemeProgressDialog = progressDialog;
-                            FileLoader.getInstance(currentAccount).loadFile(loadingTheme.document, loadingTheme, FileLoader.PRIORITY_NORMAL, 1);
-                            return;
-                        }
-                        try {
-                            dismissLoading.run();
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotSupported)));
-                    }));
-                    return;
-                }
-                if (notFound != 0) {
                     try {
                         dismissLoading.run();
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
-                    if (notFound == 1) {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotSupported)));
-                    } else {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme), LocaleController.getString(R.string.ThemeNotFound)));
+                }
+
+                @Override
+                public void onError(boolean unsupported) {
+                    if (isCurrent()) {
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.Theme),
+                                LocaleController.getString(unsupported ? R.string.ThemeNotSupported : R.string.ThemeNotFound)));
                     }
                 }
-            }));
+
+                @Override
+                public void onPreview(Theme.ThemeInfo info) {
+                    if (isCurrent()) {
+                        Theme.applyThemePreview(info);
+                        if (!presentFragment(new ThemePreviewActivity(info), false, false)) {
+                            Theme.applyPreviousTheme();
+                        }
+                    }
+                }
+
+                @Override
+                public void onAccent(TLRPC.TL_theme selected, TLRPC.TL_wallPaper pattern, Theme.ThemeInfo info) {
+                    if (isCurrent()) {
+                        openThemeAccentPreview(selected, pattern, info);
+                    }
+                }
+            });
         } else if (channelId != null && (messageId != null || isBoost)) {
             if (threadId != null) {
                 TLRPC.Chat chat = MessagesController.getInstance(intentAccount).getChat(channelId);
@@ -7241,6 +7181,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onPause() {
         isResumed = false;
+        me.s0nd3r.rustgram.plugins.PluginHost.event("app_pause");
         if (globalPetOverlayView != null) {
             globalPetOverlayView.setHostActive(false);
         }
@@ -7454,6 +7395,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
     @Override
     protected void onDestroy() {
+        if (!isChangingConfigurations()) me.s0nd3r.rustgram.plugins.PluginHost.event("app_stop");
+        if (loadingTheme != null) {
+            loadingTheme.cancel();
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MonetHelper.unregisterReceiver(this);
         }
@@ -7584,6 +7529,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         isResumed = true;
+        me.s0nd3r.rustgram.plugins.PluginHost.event("app_resume");
         if (globalPetOverlayView != null) {
             globalPetOverlayView.setHostActive(true);
         }
@@ -8129,95 +8075,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             } catch (Throwable ignore) {
 
             }
-        } else if (id == NotificationCenter.fileLoaded) {
-            String path = (String) args[0];
-            if (loadingThemeFileName != null) {
-                if (loadingThemeFileName.equals(path)) {
-                    loadingThemeFileName = null;
-                    File locFile = new File(ApplicationLoader.getFilesDirFixed(), "remote" + loadingTheme.id + ".attheme");
-                    if (loadingTheme.document != null) {
-                        File downloaded = FileLoader.getInstance(currentAccount).getPathToAttach(loadingTheme.document, true);
-                        String docName = FileLoader.getDocumentFileName(loadingTheme.document);
-                        if (downloaded != null && downloaded.exists() && (me.s0nd3r.rustgram.core.RustIosThemeBridge.isIosThemeFileName(docName) || !locFile.exists())) {
-                            File converted = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(downloaded, docName);
-                            if (converted != null && converted.exists()) {
-                                locFile = converted;
-                            }
-                        }
-                    }
-                    locFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, loadingTheme.title);
-                    Theme.ThemeInfo themeInfo = locFile != null ? Theme.fillThemeValues(locFile, loadingTheme.title, loadingTheme) : null;
-                    if (themeInfo != null) {
-                        if (themeInfo.pathToWallpaper != null) {
-                            File file = new File(themeInfo.pathToWallpaper);
-                            if (!file.exists()) {
-                                TL_account.getWallPaper req = new TL_account.getWallPaper();
-                                TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
-                                inputWallPaperSlug.slug = themeInfo.slug;
-                                req.wallpaper = inputWallPaperSlug;
-                                ConnectionsManager.getInstance(themeInfo.account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                                    if (response instanceof TLRPC.TL_wallPaper) {
-                                        TLRPC.TL_wallPaper wallPaper = (TLRPC.TL_wallPaper) response;
-                                        loadingThemeInfo = themeInfo;
-                                        loadingThemeWallpaperName = FileLoader.getAttachFileName(wallPaper.document);
-                                        loadingThemeWallpaper = wallPaper;
-                                        FileLoader.getInstance(themeInfo.account).loadFile(wallPaper.document, wallPaper, FileLoader.PRIORITY_NORMAL, 1);
-                                    } else {
-                                        onThemeLoadFinish();
-                                    }
-                                }));
-                                return;
-                            }
-                        }
-                        Theme.ThemeInfo finalThemeInfo = Theme.applyThemeFile(locFile, loadingTheme.title, loadingTheme, true);
-                        if (finalThemeInfo != null) {
-                            presentFragment(new ThemePreviewActivity(finalThemeInfo, true, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
-                        }
-                    }
-                    onThemeLoadFinish();
-                }
-            } else if (loadingThemeWallpaperName != null) {
-                if (loadingThemeWallpaperName.equals(path)) {
-                    loadingThemeWallpaperName = null;
-                    File file = (File) args[1];
-                    if (loadingThemeAccent) {
-                        openThemeAccentPreview(loadingTheme, loadingThemeWallpaper, loadingThemeInfo);
-                        onThemeLoadFinish();
-                    } else {
-                        Theme.ThemeInfo info = loadingThemeInfo;
-                        Utilities.globalQueue.postRunnable(() -> {
-                            info.createBackground(file, info.pathToWallpaper);
-                            AndroidUtilities.runOnUIThread(() -> {
-                                if (loadingTheme == null) {
-                                    return;
-                                }
-                                File locFile = new File(ApplicationLoader.getFilesDirFixed(), "remote" + loadingTheme.id + ".attheme");
-                                if (loadingTheme.document != null) {
-                                    File downloaded = FileLoader.getInstance(currentAccount).getPathToAttach(loadingTheme.document, true);
-                                    String docName = FileLoader.getDocumentFileName(loadingTheme.document);
-                                    if (downloaded != null && downloaded.exists() && (me.s0nd3r.rustgram.core.RustIosThemeBridge.isIosThemeFileName(docName) || !locFile.exists())) {
-                                        File converted = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(downloaded, docName);
-                                        if (converted != null && converted.exists()) {
-                                            locFile = converted;
-                                        }
-                                    }
-                                }
-                                locFile = me.s0nd3r.rustgram.core.RustIosThemeBridge.convertIfIosTheme(locFile, loadingTheme.title);
-                                Theme.ThemeInfo finalThemeInfo = locFile != null ? Theme.applyThemeFile(locFile, loadingTheme.title, loadingTheme, true) : null;
-                                if (finalThemeInfo != null) {
-                                    presentFragment(new ThemePreviewActivity(finalThemeInfo, true, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
-                                }
-                                onThemeLoadFinish();
-                            });
-                        });
-                    }
-                }
-            }
-        } else if (id == NotificationCenter.fileLoadFailed) {
-            String path = (String) args[0];
-            if (path.equals(loadingThemeFileName) || path.equals(loadingThemeWallpaperName)) {
-                onThemeLoadFinish();
-            }
         } else if (id == NotificationCenter.screenStateChanged) {
             if (ApplicationLoader.mainInterfacePaused) {
                 return;
@@ -8543,21 +8400,6 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         info.setCurrentAccentId(accent.id);
         accent.pattern = wallPaper;
         presentFragment(new ThemePreviewActivity(info, lastId != info.lastAccentId, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
-    }
-
-    private void onThemeLoadFinish() {
-        if (loadingThemeProgressDialog != null) {
-            try {
-                loadingThemeProgressDialog.dismiss();
-            } finally {
-                loadingThemeProgressDialog = null;
-            }
-        }
-        loadingThemeWallpaperName = null;
-        loadingThemeWallpaper = null;
-        loadingThemeInfo = null;
-        loadingThemeFileName = null;
-        loadingTheme = null;
     }
 
     private boolean checkFreeDiscSpaceShown;
