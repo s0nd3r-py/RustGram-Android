@@ -19,7 +19,11 @@ signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | ta
 bash gradlew -p Tools/style-device assembleRelease --no-daemon --max-workers=2
 cp Tools/style-device/build/outputs/apk/release/*.apk device-probe/probe.apk
 for a in device-probe/{app,probe}.apk; do
-  "$signer" verify --print-certs "$a" | grep 'certificate SHA-256 digest:' >> device-results/test-certificates.txt
+  # The app and the probe can use different v2/v3 schemes. Compare the actual certificates.
+  digest=$("$signer" verify --print-certs "$a" | awk '/certificate SHA-256 digest:/ {print $NF}' | sort -u)
+  [[ $digest =~ ^[a-fA-F0-9]{64}$ ]] || { echo "Expected one signing certificate for $a"; exit 1; }
+  printf '%s %s
+' "$digest" "$a" >> device-results/test-certificates.txt
 done
-[[ $(sort -u device-results/test-certificates.txt | wc -l) == 1 ]]
+[[ $(cut -d' ' -f1 device-results/test-certificates.txt | sort -u | wc -l) == 1 ]]
 sha256sum "${apps[0]}" device-probe/{app,probe}.apk > device-results/apk-sha256.txt
