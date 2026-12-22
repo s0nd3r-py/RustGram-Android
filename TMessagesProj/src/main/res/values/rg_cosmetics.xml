@@ -43,4 +43,7 @@
     <string name="RG_CosmeticsUsed">This transaction has already been used.</string>
     <string name="RG_CosmeticsWait">Please wait a moment and try again.</string>
     <string name="RG_CosmeticsUnavailable">The service is unavailable. Your local changes are safe.</string>
+    <string name="RG_CosmeticsWorkerInvalid">Enter an HTTPS address without a path.</string>
+    <string name="RG_CosmeticsHelp">See the RustGram channel for payment details. To sync your style, the recipient must receive at least %1$d UAH after fees.</string>
+    <string name="RG_CosmeticsChannel">See the RustGram channel for ways to support development.</string>
 </resources>

@@ -37,12 +37,15 @@ object RustPresenceSync {
  val profileMemCache = LruCache<Long, RemoteProfileData>()
  val partialProfileCache = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
  val lastProfileForceFetchMs = HashMap<Long, Long>()
- val inFlightProfileCallbacks = HashMap<Long, MutableList<(RemoteProfileData?) -> Unit>>()
- fun getWorkerUrl() = "offline"
+ val inFlightProfileCallbacks = HashMap<Pair<String, Long>, MutableList<(RemoteProfileData?) -> Unit>>()
+ val transportQueue = Utilities.globalQueue
+ var origin = "https://offline.invalid"
+ fun getWorkerUrl() = origin
  var token: String? = "fake"
  var fallbackSuccess = false
- fun ensureSessionTokenForOwnerBlocking(uid: Long) = token
- fun httpFallback(method: String, path: String, json: String? = null, token: String? = null): String? =
+ fun ensureSessionTokenForOwnerBlocking(uid: Long, origin: String) = token
+ fun httpFallback(method: String, path: String, json: String? = null, token: String? = null,
+                  origin: String = "", retryOn401OwnerUid: Long = 0L): String? =
   if (fallbackSuccess) "ok" else null
  fun parseProfileJson(uid: Long, raw: String?): RemoteProfileData? =
   if (raw == "full") RemoteProfileData(uid, RemoteBannerInfo(userId = uid, bannerType = "custom"), null) else null
@@ -170,11 +173,6 @@ object RustNativeBridge {
  var success = true
  var requests = 0
  var fetches = 0
- var cacheUnavailable = false
- fun nativeProfileGetCachedOnly(uid: Long): String? {
-  if (cacheUnavailable) throw UnsatisfiedLinkError("offline native library unavailable")
-  return null
- }
  fun nativeProfileFetchCached(url: String, uid: Long, force: Boolean): String {
   fetches++
   return "full"
@@ -295,10 +293,18 @@ fun main() {
  sync.fetchProfileAsync(202) { full = it }
  drain()
  check(RustNativeBridge.fetches == 1) { "complete profile stopped using cache" }
+ // Changing Worker while a fetch is in flight must not join a stale wait list.
+ var discarded = false
+ var latest: RemoteProfileData? = null
+ sync.fetchProfileAsync(303) { discarded = it == null }
+ sync.origin = "https://second.invalid"
+ sync.fetchProfileAsync(303) { latest = it }
+ drain()
+ check(discarded && latest?.banner?.bannerType == "custom")
+ check(sync.inFlightProfileCallbacks.isEmpty())
  // A clear must also notify an open profile if its cached entry was evicted.
  sync.profileMemCache.entries.remove(202)
  before = notifications.size
- RustNativeBridge.cacheUnavailable = true
  RustNativeBridge.success = false
  sync.syncPresenceAsync(1, "none"); drain()
  check(notifications.size == before + 1 && notifications.last().args[1] == 202L)

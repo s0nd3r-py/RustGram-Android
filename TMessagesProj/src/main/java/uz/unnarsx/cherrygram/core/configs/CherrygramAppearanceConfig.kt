@@ -128,6 +128,25 @@ object CherrygramAppearanceConfig {
         var cachedWorkerSessionToken: String
             get() = sharedPreferences.getString(scopedKey("RG_WorkerToken_v1"), "") ?: ""
             set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerToken_v1"), v).apply()
+        fun workerToken(origin: String): String = synchronized(sharedPreferences) {
+            val savedOrigin = sharedPreferences.getString(scopedKey("RG_WorkerOrigin_v2"), "")
+            if (origin.isNotEmpty() && savedOrigin == origin && cachedWorkerTokenUid == ownerUid.toString()) {
+                cachedWorkerSessionToken
+            } else ""
+        }
+
+        fun clearRejectedToken(origin: String, token: String) = synchronized(sharedPreferences) {
+            if (workerToken(origin) == token) saveWorkerToken("", "")
+        }
+
+        fun saveWorkerToken(origin: String, token: String) = synchronized(sharedPreferences) {
+            sharedPreferences.edit()
+                .putString(scopedKey("RG_WorkerOrigin_v2"), if (token.isEmpty()) "" else origin)
+                .putString(scopedKey("RG_WorkerTokUid_v1"), if (token.isEmpty()) "" else ownerUid.toString())
+                .putString(scopedKey("RG_WorkerToken_v1"), token)
+                .apply()
+        }
+
         var profileBannerMode: Int
             get() = sharedPreferences.getInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_AUTO)
             set(v) = sharedPreferences.edit().putInt(scopedKey("RG_BannerMode_v1"), v).apply()

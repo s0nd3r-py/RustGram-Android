@@ -706,7 +706,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private android.graphics.Bitmap rustBannerMovieBmp;
     private android.graphics.Canvas rustBannerMovieCanvas;
     private long rustBannerMovieStartMs;
-    private String rustBannerMoviePath = "";
     private long rustBannerMovieGeneration;
     private org.telegram.ui.Components.AnimatedFileDrawable rustBannerVideoDrawable;
     private me.s0nd3r.rustgram.presence.RustBannerPlayback rustBannerPlayback;
@@ -958,6 +957,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     public static class AvatarImageView extends BackupImageView implements IViewWithInvalidateCallback {
+        private long shapeUserId;
 
         private boolean isPulledDown;
         private float blurSizeFraction;
@@ -1144,7 +1144,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (r > 0) {
                 clipPath.rewind();
                 AndroidUtilities.rectTmp.set(inset, inset, thisWidth - inset, thisHeight - inset);
-                final int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(userId);
+                final int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(shapeUserId);
                 if (!isMetaballWorking && shape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE
                         && r >= Math.min(thisWidth, thisHeight) * 0.32f) {
                     clipPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
@@ -6177,6 +6177,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         };
         avatarImage.createBlurEffect(getActionsExtraHeight());
+        avatarImage.shapeUserId = userId;
         avatarImage.getImageReceiver().setAllowDecodeSingleFrame(true);
         avatarImage.getImageReceiver().setDelegate((imageReceiver, set, thumb, memCache) -> {
             if (set && !thumb && userId != 0) {
@@ -11096,17 +11097,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
-    private static boolean isGifBannerFile(String path) {
-        if (TextUtils.isEmpty(path)) return false;
-        try (java.io.FileInputStream fis = new java.io.FileInputStream(path)) {
-            byte[] h = new byte[6];
-            if (fis.read(h) < 6) return false;
-            return h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8' && (h[4] == '7' || h[4] == '9') && h[5] == 'a';
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
     private void loadRustRemoteBanner(me.s0nd3r.rustgram.presence.RemoteBannerInfo banner, boolean force) {
         String version = !TextUtils.isEmpty(banner.getImageVersion()) ? banner.getImageVersion() : String.valueOf(banner.getTgDocId());
         final String key = banner.getUserId() + ":" + version;
@@ -11140,50 +11130,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private static android.graphics.Bitmap decodeRustProfileBanner(String path) {
-        try {
-            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(path, bounds);
-            int sample = 1;
-            while (Math.max(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2;
-            android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
-            options.inSampleSize = sample;
-            return android.graphics.BitmapFactory.decodeFile(path, options);
-        } catch (Throwable ignored) {
-            return null;
-        }
+        return me.s0nd3r.rustgram.presence.RustPresenceSync.decodeScaledBitmap(path);
     }
 
     private void setRustBannerMedia(android.graphics.Bitmap bitmap, java.io.File gifFile, java.io.File videoFile) {
-        final long movieGeneration = ++rustBannerMovieGeneration;
         rustBannerBitmap = bitmap;
         java.io.File animFile = videoFile != null ? videoFile : gifFile;
-        String nextAnimPath = animFile != null ? animFile.getAbsolutePath() : "";
-        if (nextAnimPath.isEmpty()) {
-            if (rustBannerPlayback != null) {
-                rustBannerPlayback.release();
-                rustBannerPlayback = null;
-            }
-            if (rustBannerVideoDrawable != null) {
-                rustBannerVideoDrawable.stop();
-                rustBannerVideoDrawable.recycle();
-                rustBannerVideoDrawable = null;
-            }
-            rustBannerVideoPath = "";
-            rustBannerMovie = null;
-            rustBannerMovieCanvas = null;
-            if (rustBannerMovieBmp != null) {
-                rustBannerMovieBmp.recycle();
-                rustBannerMovieBmp = null;
-            }
-            rustBannerMoviePath = "";
-            rustBannerMovieStartMs = 0L;
-            return;
-        }
-        if (nextAnimPath.equals(rustBannerVideoPath) && rustBannerVideoDrawable != null) {
+        if (animFile != null && animFile.getAbsolutePath().equals(rustBannerVideoPath)) {
             updateRustBannerPlayback();
             return;
         }
+        final long generation = ++rustBannerMovieGeneration;
         if (rustBannerPlayback != null) {
             rustBannerPlayback.release();
             rustBannerPlayback = null;
@@ -11200,61 +11157,32 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             rustBannerMovieBmp.recycle();
             rustBannerMovieBmp = null;
         }
-        rustBannerMoviePath = "";
         rustBannerMovieStartMs = 0L;
-        if (topView != null) {
-            try {
-                org.telegram.ui.Components.AnimatedFileDrawable d = new org.telegram.ui.Components.AnimatedFileDrawable(
-                        animFile, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
-                );
-                if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
-                    d.setParentView(topView);
-                    d.setAllowDecodeSingleFrame(true);
-                    rustBannerVideoDrawable = d;
-                    rustBannerPlayback = new me.s0nd3r.rustgram.presence.RustBannerPlayback(topView, d);
-                    rustBannerVideoPath = nextAnimPath;
-                    updateRustBannerPlayback();
-                    return;
-                } else {
-                    d.recycle();
-                }
-            } catch (Throwable ignored) {
+        final View host = topView;
+        if (animFile == null || host == null) return;
+        rustBannerVideoPath = animFile.getAbsolutePath();
+        me.s0nd3r.rustgram.presence.RustBannerDecoder.open(animFile, currentAccount, false, media -> {
+            if (generation != rustBannerMovieGeneration || isFinished || topView != host) {
+                if (generation == rustBannerMovieGeneration) rustBannerVideoPath = "";
+                media.discard();
+                return;
             }
-        }
-        if (gifFile != null) {
-            rustBannerMoviePath = nextAnimPath;
-            Utilities.globalQueue.postRunnable(() -> {
-                android.graphics.Movie movie = null;
-                android.graphics.Bitmap movieBitmap = null;
-                try {
-                    android.graphics.Movie decoded = android.graphics.Movie.decodeFile(nextAnimPath);
-                    if (decoded != null && decoded.width() > 0 && decoded.height() > 0) {
-                        float scale = Math.min(1f, 1080f / Math.max(decoded.width(), decoded.height()));
-                        int mw = Math.max(1, Math.round(decoded.width() * scale));
-                        int mh = Math.max(1, Math.round(decoded.height() * scale));
-                        movieBitmap = android.graphics.Bitmap.createBitmap(mw, mh, android.graphics.Bitmap.Config.ARGB_8888);
-                        movie = decoded;
-                    }
-                } catch (Throwable ignored) {
-                }
-                final android.graphics.Movie decodedMovie = movie;
-                final android.graphics.Bitmap decodedBitmap = movieBitmap;
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (movieGeneration != rustBannerMovieGeneration) {
-                        if (decodedBitmap != null) decodedBitmap.recycle();
-                        return;
-                    }
-                    if (decodedMovie != null && decodedBitmap != null) {
-                        rustBannerMovie = decodedMovie;
-                        rustBannerMovieBmp = decodedBitmap;
-                        rustBannerMovieCanvas = new android.graphics.Canvas(decodedBitmap);
-                        rustBannerMovieStartMs = 0L;
-                        if (topView != null) topView.invalidate();
-                        refreshRustBannerForegroundColors();
-                    }
-                });
-            });
-        }
+            if (media.drawable != null) {
+                media.drawable.setParentView(host);
+                media.drawable.setAllowDecodeSingleFrame(true);
+                rustBannerVideoDrawable = media.drawable;
+                rustBannerPlayback = new me.s0nd3r.rustgram.presence.RustBannerPlayback(host, media.drawable);
+                updateRustBannerPlayback();
+            } else if (media.movie != null && media.bitmap != null) {
+                rustBannerMovie = media.movie;
+                rustBannerMovieBmp = media.bitmap;
+                rustBannerMovieCanvas = new android.graphics.Canvas(media.bitmap);
+            } else {
+                rustBannerVideoPath = "";
+            }
+            host.invalidate();
+            refreshRustBannerForegroundColors();
+        });
     }
 
     private void updateRustProfileCosmetics() {
@@ -11306,20 +11234,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (topView != null) topView.invalidate();
             String localPath = ownerPrefs.getBannerLocalCachePath();
             if (!TextUtils.isEmpty(localPath) && (!TextUtils.equals(localPath, rustSelfLocalPathLoaded)
-                    || (rustBannerBitmap == null && rustBannerMovie == null && rustBannerVideoDrawable == null))) {
+                    || (rustBannerBitmap == null && rustBannerMovie == null && rustBannerVideoDrawable == null && rustBannerVideoPath.isEmpty()))) {
                 rustSelfLocalPathLoaded = localPath;
                 final long generation = ++rustBannerMediaGeneration;
-                Utilities.globalQueue.postRunnable(() -> {
+                Utilities.themeQueue.postRunnable(() -> {
                     java.io.File srcF = new java.io.File(localPath);
                     boolean isVid = me.s0nd3r.rustgram.presence.RustPresenceSync.isVideoFile(srcF);
-                    java.io.File gifFile = isGifBannerFile(localPath) ? srcF : null;
+                    java.io.File gifFile = !isVid && me.s0nd3r.rustgram.presence.RustPresenceSync.isGifFile(srcF) ? srcF : null;
                     java.io.File videoFile = isVid ? srcF : null;
                     android.graphics.Bitmap localBmp = isVid ? null : decodeRustProfileBanner(localPath);
                     AndroidUtilities.runOnUIThread(() -> {
                         if (getParentActivity() == null || generation != rustBannerMediaGeneration
                                 || accountUid != getUserConfig().getClientUserId() || accountUid != userId
                                 || !localPath.equals(ownerPrefs.getBannerLocalCachePath())
-                                || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) return;
+                                || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+                            if (localBmp != null) localBmp.recycle();
+                            return;
+                        }
                         if (localBmp != null || gifFile != null || videoFile != null) {
                             setRustBannerMedia(localBmp, gifFile, videoFile);
                             rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();

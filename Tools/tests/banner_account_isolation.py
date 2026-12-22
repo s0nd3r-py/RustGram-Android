@@ -46,7 +46,7 @@ style_slices = [
     config[config.index("    var customFont:"):config.index("    var emojiPack")],
 ]
 functions = ["httpFallback", "httpFallbackBytes", "invalidateSessionToken", "invalidateSessionTokenForOwner",
-             "getWorkerUrl", "ensureSessionTokenBlocking", "ensureSessionTokenForOwnerBlocking",
+             "normalizeWorkerUrl", "validBannerVersion", "getWorkerUrl", "ensureSessionTokenBlocking", "ensureSessionTokenForOwnerBlocking",
              "syncAutoBannerFromAvatar", "pushCurrentBannerConfigAsync", "pushBannerConfigForOwnerAsync",
              "uploadCustomBannerFromPath", "uploadPreparedBannerFile", "bannerPreferencesForAccount",
              "uploadPreparedBannerInternal"]
@@ -64,8 +64,10 @@ object CherrygramAppearanceConfig {
  const val BANNER_MODE_AUTO = 0
  const val BANNER_MODE_CUSTOM = 1
  const val BANNER_MODE_OFF = 2
- var rustgramWorkerUrl = "http://offline.invalid"
+ var rustgramWorkerUrl = "https://offline.invalid"
 """ + ownership + legacy + "\n".join(style_slices) + "\n}\nobject RustPresenceSync {\n const val TAG = \"test\"\n" + prepared + "\n" + "\n".join(function(sync, name) for name in functions) + """
+ val transportQueue = Utilities.globalQueue
+ val bannerQueue = Utilities.globalQueue
  fun isVideoBytes(bytes: ByteArray) = false
  fun prepareCompressedBannerFile(path: String): PreparedBanner? = draft
  var draft: PreparedBanner? = null
@@ -116,7 +118,7 @@ class Queue {
 }
 object AndroidUtilities { fun runOnUIThread(r: () -> Unit) { r() } }
 object ApplicationLoader { lateinit var dir: File; fun getFilesDirFixed() = dir }
-object BuildVars { const val RUSTGRAM_WORKER_URL = "http://offline.invalid" }
+object BuildVars { const val RUSTGRAM_WORKER_URL = "https://offline.invalid" }
 object RustFontController { const val FONT_DEFAULT = 0; const val FONT_UNBOUNDED = 6 }
 object InterfaceStyle {
  var style = 2
@@ -140,6 +142,8 @@ object RustNativeBridge {
  var registerHook: (Long, String) -> String? = { uid, _ -> "token-$uid" }
  var uploadHook: (Long) -> String? = { "version-$it" }
  var syncHook: (Long, String, String) -> Boolean = { _, _, _ -> true }
+ var invalidated: Triple<String, Long, String>? = null
+ fun nativePresenceInvalidateSession(url: String, uid: Long, token: String) { invalidated = Triple(url, uid, token) }
  fun nativePresenceRegisterSession(url: String, uid: Long, cached: String) = registerHook(uid, cached)
  fun nativeBannerUploadImage(url: String, uid: Long, token: String, g1: String, g2: String, bytes: ByteArray) = uploadHook(uid)
  fun nativeBannerSyncIfChanged(url: String, uid: Long, token: String, json: String) = syncHook(uid, token, json)
@@ -173,7 +177,7 @@ import java.net.URL
 fun main(args: Array<String>) {
  ApplicationLoader.dir = File(args[0])
  if(args.size > 1) { persistentMigrationFixture(args[1]); return }
- URL.setURLStreamHandlerFactory { protocol -> if(protocol == "http") OfflineHttp else null }
+ URL.setURLStreamHandlerFactory { protocol -> if(protocol == "https") OfflineHttp else null }
  val raw = CherrygramAppearanceConfig.sharedPreferences
  raw.edit().putString("RG_BannerGrad1_v1", "legacy-A")
   .putString("RG_BannerGrad2_v1", "legacy-two")
@@ -241,7 +245,26 @@ fun main(args: Array<String>) {
  check(OfflineHttp.requests == 2 && OfflineHttp.bearers == listOf("Bearer A-token", "Bearer A-refreshed"))
  check(a.cachedWorkerSessionToken == "A-refreshed")
  check(raw.all.filterKeys { it.endsWith("_u202") } == bBefore)
+ check(RustNativeBridge.invalidated == Triple("https://offline.invalid", 101L, "A-token"))
+ a.clearRejectedToken("https://offline.invalid", "A-token")
+ check(a.workerToken("https://offline.invalid") == "A-refreshed")
  println("PASS offline HTTP 401: invalidate/re-register/retry stays A while B selected")
+ check(RustPresenceSync.normalizeWorkerUrl("HTTPS://OFFLINE.INVALID:443/") == "https://offline.invalid")
+ check(RustPresenceSync.normalizeWorkerUrl("https://offline.invalid:8443") == "https://offline.invalid:8443")
+ listOf("http://offline.invalid", "https://name@offline.invalid", "https://offline.invalid/other",
+     "https://offline.invalid#url", "https://offline.invalid?src=1", "https://offline.invalid:0").forEach {
+   check(RustPresenceSync.normalizeWorkerUrl(it) == null)
+ }
+ CherrygramAppearanceConfig.rustgramWorkerUrl = "https://other.invalid"
+ RustNativeBridge.registerHook = { uid, cached ->
+  check(uid == 101L && cached.isEmpty())
+  CherrygramAppearanceConfig.rustgramWorkerUrl = "https://offline.invalid"
+  "stale-other-session"
+ }
+ check(RustPresenceSync.ensureSessionTokenBlocking(0) == null)
+ check(a.workerToken("https://offline.invalid") == "A-refreshed" && a.workerToken("https://other.invalid").isEmpty())
+ RustNativeBridge.registerHook = { uid, cached -> check(uid == 101L); cached.ifEmpty { "A-refreshed" } }
+ println("PASS HTTPS origin changes hide old tokens and discard a stale registration response")
  val beforeInvalid = raw.all.toMap()
  RustPresenceSync.uploadPreparedBannerFile(2, prepared, 1f, 0f, 0f) { check(!it) }
  Utilities.globalQueue.drain()
@@ -354,7 +377,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-banner-isolation-") as directo
     for name, text in {"Production.kt": production, "Stubs.kt": stubs, "Test.kt": test}.items():
         (tmp / name).write_text(text)
     # Production getWorkerUrl references the real BuildVars package only.
-    (tmp / "BuildVars.kt").write_text('package org.telegram.messenger\nobject BuildVars { const val RUSTGRAM_WORKER_URL = "http://offline.invalid" }')
+    (tmp / "BuildVars.kt").write_text('package org.telegram.messenger\nobject BuildVars { const val RUSTGRAM_WORKER_URL = "https://offline.invalid" }')
     compile_command = ["java", "-Dorg.fusesource.jansi.Ansi.disable=true", "-cp", args.compiler_classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                        "-no-stdlib", "-no-reflect", "-nowarn", "-classpath", args.stdlib, "-jvm-target", "17",
                        "-d", directory, *map(str, tmp.glob("*.kt"))]

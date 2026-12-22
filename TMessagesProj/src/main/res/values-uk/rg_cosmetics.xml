@@ -43,4 +43,7 @@
     <string name="RG_CosmeticsUsed">Цю операцію вже враховано.</string>
     <string name="RG_CosmeticsWait">Трохи зачекайте й спробуйте ще раз.</string>
     <string name="RG_CosmeticsUnavailable">Сервіс недоступний. Локальні зміни збережено.</string>
+    <string name="RG_CosmeticsWorkerInvalid">Введіть HTTPS-адресу без шляху.</string>
+    <string name="RG_CosmeticsHelp">Реквізити вказані в каналі RustGram. Для синхронізації оформлення одержувач має отримати щонайменше %1$d грн після вирахування комісій.</string>
+    <string name="RG_CosmeticsChannel">Як підтримати розробку, можна дізнатися в каналі RustGram.</string>
 </resources>

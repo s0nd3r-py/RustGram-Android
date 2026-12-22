@@ -1,7 +1,6 @@
 package me.s0nd3r.rustgram.presence
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -162,15 +161,15 @@ class RustBannerHeaderRenderer {
 
         if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
             val localPath = owner.bannerLocalCachePath
-            if (localPath.isNotEmpty() && (localPath != loadedLocalPath || (bannerBitmap == null && bannerMovie == null && bannerVideoDrawable == null))) {
+            if (localPath.isNotEmpty() && (localPath != loadedLocalPath || (bannerBitmap == null && bannerMovie == null && bannerVideoDrawable == null && bannerVideoPath.isEmpty()))) {
                 remoteMediaGeneration++
                 loadedLocalPath = localPath
-                Utilities.globalQueue.postRunnable {
+                Utilities.themeQueue.postRunnable {
                     val f = File(localPath)
                     if (!f.exists()) return@postRunnable
                     val isVid = RustPresenceSync.isVideoFile(f)
-                    val isGif = !isVid && localPath.lowercase().endsWith(".gif")
-                    val bmp = if (isVid) null else decodeBannerPreview(localPath)
+                    val isGif = !isVid && RustPresenceSync.isGifFile(f)
+                    val bmp = if (isVid) null else RustPresenceSync.decodeScaledBitmap(localPath)
                     AndroidUtilities.runOnUIThread {
                         if (bindingGeneration == generation && hostView === host && boundUid == uid &&
                             loadedLocalPath == localPath && owner.profileBannerMode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
@@ -254,79 +253,45 @@ class RustBannerHeaderRenderer {
 
     @Suppress("DEPRECATION")
     private fun setMedia(bmp: Bitmap?, gifFile: File?, videoFile: File?, account: Int) {
-        val generation = ++mediaGeneration
         bannerBitmap = bmp
         val animFile = videoFile ?: gifFile
         val nextPath = animFile?.absolutePath ?: ""
-        if (nextPath.isEmpty()) {
-            releaseVideo()
-            releaseMovie()
-            hasCustomMedia = bmp != null && !bmp.isRecycled
-            return
-        }
-        if (nextPath == bannerVideoPath && bannerVideoDrawable != null) {
+        if (nextPath.isNotEmpty() && nextPath == bannerVideoPath) {
             updateVideoPlayback()
-            hasCustomMedia = true
             return
         }
+        val generation = ++mediaGeneration
         releaseVideo()
         releaseMovie()
-        val host = hostView
-        if (host != null && animFile != null) {
-            try {
-                val d = AnimatedFileDrawable(animFile, true, 0, 0, null, null, null, 0, account, true, 0, 0, null, 0, true)
-                if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
-                    d.setParentView(host)
-                    d.setAllowDecodeSingleFrame(true)
-                    bannerVideoDrawable = d
-                    bannerPlayback = RustBannerPlayback(host, d)
-                    bannerVideoPath = nextPath
+        hasCustomMedia = bmp != null && !bmp.isRecycled
+        val host = hostView ?: return
+        if (animFile == null) return
+        bannerVideoPath = nextPath
+        RustBannerDecoder.open(animFile, account, false) { media ->
+            if (generation != mediaGeneration || hostView !== host) {
+                media.discard()
+            } else {
+                val drawable = media.drawable
+                if (drawable != null) {
+                    drawable.setParentView(host)
+                    drawable.setAllowDecodeSingleFrame(true)
+                    bannerVideoDrawable = drawable
+                    bannerPlayback = RustBannerPlayback(host, drawable)
                     updateVideoPlayback()
                     hasCustomMedia = true
-                    return
+                } else if (media.movie != null && media.bitmap != null) {
+                    bannerMovie = media.movie
+                    bannerMovieBmp = media.bitmap
+                    bannerMovieCanvas = Canvas(media.bitmap)
+                    bannerMovieStartMs = 0L
+                    hasCustomMedia = true
                 } else {
-                    d.recycle()
+                    bannerVideoPath = ""
                 }
-            } catch (_: Throwable) {
+                host.invalidate()
+                onUpdated?.run()
             }
         }
-        if (gifFile != null) {
-            // Movie's legacy decoder and frame allocation can block on large
-            // GIFs. Keep the static preview while preparing the fallback off UI.
-            Utilities.globalQueue.postRunnable {
-                var movie: Movie? = null
-                var movieBmp: Bitmap? = null
-                try {
-                    val decoded = Movie.decodeFile(nextPath)
-                    if (decoded != null && decoded.width() > 0 && decoded.height() > 0) {
-                        val scale = minOf(1f, 1080f / maxOf(decoded.width(), decoded.height()))
-                        val mw = maxOf(1, Math.round(decoded.width() * scale))
-                        val mh = maxOf(1, Math.round(decoded.height() * scale))
-                        movieBmp = Bitmap.createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
-                        movie = decoded
-                    }
-                } catch (_: Throwable) {
-                }
-                val decodedMovie = movie
-                val decodedBitmap = movieBmp
-                AndroidUtilities.runOnUIThread {
-                    if (generation != mediaGeneration || hostView !== host) {
-                        decodedBitmap?.recycle()
-                        return@runOnUIThread
-                    }
-                    if (decodedMovie != null && decodedBitmap != null) {
-                        bannerMovie = decodedMovie
-                        bannerMovieBmp = decodedBitmap
-                        bannerMovieCanvas = Canvas(decodedBitmap)
-                        bannerMovieStartMs = 0L
-                        hasCustomMedia = true
-                        hostView?.invalidate()
-                        onUpdated?.run()
-                    }
-                }
-            }
-        }
-        hasCustomMedia = bmp != null && !bmp.isRecycled
     }
 
     fun draw(canvas: Canvas, width: Int, bannerH: Int, bgTarget: Int, layerAlpha: Float = 1f) {
@@ -578,22 +543,6 @@ class RustBannerHeaderRenderer {
         bannerMovieCanvas = null
         bannerMovieBmp?.takeIf { !it.isRecycled }?.recycle()
         bannerMovieBmp = null
-    }
-
-    private fun decodeBannerPreview(path: String): Bitmap? {
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = true
-            inSampleSize = 1
-        }
-        BitmapFactory.decodeFile(path, options)
-        if (options.outWidth <= 0 || options.outHeight <= 0) return null
-        // Header thumbnails do not need a full-resolution camera image in memory.
-        while (options.outWidth / options.inSampleSize > 1920 ||
-            options.outHeight / options.inSampleSize > 1920) {
-            options.inSampleSize *= 2
-        }
-        options.inJustDecodeBounds = false
-        return BitmapFactory.decodeFile(path, options)
     }
 
     private fun hasUsableLocalCustomBanner(): Boolean {

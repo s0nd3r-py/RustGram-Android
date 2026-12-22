@@ -8,7 +8,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -35,7 +34,6 @@ import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
-import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
@@ -72,7 +70,9 @@ import me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView;
 import me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager;
 import me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper;
 import me.s0nd3r.rustgram.cosmetics.UserCosmetics;
+import me.s0nd3r.rustgram.presence.RustBannerDecoder;
 import me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer;
+import me.s0nd3r.rustgram.presence.RustBannerPlayback;
 import me.s0nd3r.rustgram.presence.RustPresenceManager;
 import me.s0nd3r.rustgram.presence.RustPresenceSync;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
@@ -314,6 +314,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
 
     @Override
     public void onFragmentDestroy() {
+        cancelBannerImport();
         if (previewCard != null) {
             previewCard.release();
         }
@@ -423,21 +424,57 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         }
     }
 
-    private void handlePickedPhotoEntry(MediaController.PhotoEntry entry) {
-        if (getParentActivity() == null || entry == null) return;
-        AlertDialog progress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
-        if (entry.isVideo || entry.editedInfo != null) {
-            progress.setMessage(getString(R.string.RG_Banner_ProcessingVideo));
+    private static final long MAX_IMPORT_BYTES = 128L * 1024 * 1024;
+    private volatile long importGeneration;
+    private AlertDialog importProgress;
+
+    private void cancelBannerImport() {
+        importGeneration++;
+        if (importProgress != null) {
+            importProgress.dismiss();
+            importProgress = null;
         }
-        progress.showDelayed(120);
+    }
+
+    private long beginBannerImport(boolean video) {
+        cancelBannerImport();
+        long generation = importGeneration;
+        importProgress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        if (video) importProgress.setMessage(getString(R.string.RG_Banner_ProcessingVideo));
+        importProgress.setOnCancelListener(dialog -> {
+            if (generation == importGeneration) cancelBannerImport();
+        });
+        importProgress.showDelayed(120);
+        return generation;
+    }
+
+    private static void deleteTemporaryFile(File file) {
+        if (file != null) Utilities.themeQueue.postRunnable(file::delete);
+    }
+
+    private void finishBannerImport(long generation, RustPresenceSync.PreparedBanner prepared) {
+        boolean current = generation == importGeneration;
+        if (current) cancelBannerImport();
+        if (!current || !ownsScreen() || getParentActivity() == null) {
+            if (prepared != null) deleteTemporaryFile(prepared.getFullFile());
+            return;
+        }
+        if (prepared == null) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+        } else {
+            openBannerLayoutEditor(prepared);
+        }
+    }
+
+    private void handlePickedPhotoEntry(MediaController.PhotoEntry entry) {
+        if (!ownsScreen() || getParentActivity() == null || entry == null) return;
+        prepareBannerEntry(entry, beginBannerImport(entry.isVideo || entry.editedInfo != null), null);
+    }
+
+    private void prepareBannerEntry(MediaController.PhotoEntry entry, long generation, File temporarySource) {
         RustPresenceSync.prepareBannerVideoFromEntryAsync(currentAccount, entry, prepared -> {
-            progress.dismiss();
-            if (getParentActivity() == null) return kotlin.Unit.INSTANCE;
-            if (prepared == null) {
-                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
-            } else {
-                openBannerLayoutEditor(prepared);
-            }
+            deleteTemporaryFile(temporarySource);
+            finishBannerImport(generation, prepared);
             return kotlin.Unit.INSTANCE;
         });
     }
@@ -462,87 +499,75 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
     }
 
-    private void handlePickedFilePath(String path) {
-        if (getParentActivity() == null || TextUtils.isEmpty(path)) return;
-        File src = new File(path);
+    private MediaController.PhotoEntry bannerEntry(String path) {
         String lower = path.toLowerCase(Locale.US);
-        boolean looksLikeVideo = RustPresenceSync.isVideoFile(src)
-                || lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".m4v")
+        boolean video = lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".m4v")
                 || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".avi");
-        if (looksLikeVideo) {
-            MediaController.PhotoEntry fakeEntry = new MediaController.PhotoEntry(0, 0, 0, path, 0, true, 0, 0, 0);
-            handlePickedPhotoEntry(fakeEntry);
-            return;
-        }
-        AlertDialog progress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
-        progress.showDelayed(150);
-        Utilities.globalQueue.postRunnable(() -> {
-            RustPresenceSync.PreparedBanner prepared = RustPresenceSync.prepareBannerDraftSync(path);
-            AndroidUtilities.runOnUIThread(() -> {
-                progress.dismiss();
-                if (getParentActivity() == null) return;
-                if (prepared == null) {
-                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
-                } else {
-                    openBannerLayoutEditor(prepared);
-                }
-            });
-        });
+        return new MediaController.PhotoEntry(0, 0, 0, path, 0, video, 0, 0, 0);
+    }
+
+    private void handlePickedFilePath(String path) {
+        if (!TextUtils.isEmpty(path)) handlePickedPhotoEntry(bannerEntry(path));
     }
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
         super.onActivityResultFragment(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_BANNER && resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
-            final Uri uri = data.getData();
-            final Context ctx = ApplicationLoader.applicationContext;
-            Utilities.globalQueue.postRunnable(() -> {
-                File tmp = copyUriToTemp(ctx, uri);
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (getParentActivity() == null) return;
-                    if (tmp == null) {
-                        BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
-                    } else {
-                        handlePickedFilePath(tmp.getAbsolutePath());
-                    }
-                });
+        if (requestCode != REQ_PICK_BANNER || resultCode != Activity.RESULT_OK || data == null
+                || data.getData() == null || !ownsScreen() || getParentActivity() == null) return;
+        Uri uri = data.getData();
+        long generation = beginBannerImport(false);
+        Utilities.themeQueue.postRunnable(() -> {
+            File source = copyUriToTemp(ApplicationLoader.applicationContext, uri, generation);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (generation != importGeneration || source == null || !ownsScreen() || getParentActivity() == null) {
+                    deleteTemporaryFile(source);
+                    finishBannerImport(generation, null);
+                    return;
+                }
+                prepareBannerEntry(bannerEntry(source.getAbsolutePath()), generation, source);
             });
-        }
+        });
     }
 
-    private File copyUriToTemp(Context ctx, Uri uri) {
-        try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
-            if (is == null) return null;
-            File dir = new File(ApplicationLoader.getFilesDirFixed(), "rust_cache");
-            if (!dir.exists()) dir.mkdirs();
+    private File copyUriToTemp(Context ctx, Uri uri, long generation) {
+        if (!"content".equals(uri.getScheme()) || AndroidUtilities.isInternalUri(uri)) return null;
+        File out = null;
+        boolean copied = false;
+        try (android.os.ParcelFileDescriptor descriptor = ctx.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (descriptor == null || AndroidUtilities.isInternalUri(descriptor.getFd())
+                    || descriptor.getStatSize() > MAX_IMPORT_BYTES || generation != importGeneration) return null;
             String mime = ctx.getContentResolver().getType(uri);
-            String ext = "tmp";
-            if (mime != null) {
-                if (mime.contains("mp4")) ext = "mp4";
-                else if (mime.contains("webm")) ext = "webm";
-                else if (mime.contains("video")) ext = "mp4";
-                else if (mime.contains("gif")) ext = "gif";
-                else if (mime.contains("png")) ext = "png";
-                else if (mime.contains("jpeg") || mime.contains("jpg")) ext = "jpg";
-            }
-            File out = new File(dir, "picked_banner_" + System.currentTimeMillis() + "." + ext);
-            try (FileOutputStream fos = new FileOutputStream(out)) {
-                byte[] buf = new byte[16384];
+            String ext = "video/webm".equals(mime) ? ".webm" :
+                    mime != null && mime.startsWith("video/") ? ".mp4" : ".tmp";
+            out = File.createTempFile("picked_banner_", ext, ctx.getCacheDir());
+            try (InputStream stream = new android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+                 FileOutputStream output = new FileOutputStream(out)) {
+                byte[] buf = new byte[32768];
+                long copiedBytes = 0;
                 int n;
-                while ((n = is.read(buf)) > 0) {
-                    fos.write(buf, 0, n);
+                while ((n = stream.read(buf)) != -1) {
+                    copiedBytes += n;
+                    if (n == 0 || copiedBytes > MAX_IMPORT_BYTES || generation != importGeneration) return null;
+                    output.write(buf, 0, n);
                 }
+                if (copiedBytes == 0) return null;
             }
+            copied = true;
             return out;
-        } catch (Throwable t) {
-            android.util.Log.e("RustBanner", "copyUriToTemp failed", t);
+        } catch (Exception ignored) {
             return null;
+        } finally {
+            if (!copied && out != null) out.delete();
         }
     }
 
     private void openBannerLayoutEditor(RustPresenceSync.PreparedBanner draft) {
         Activity act = getParentActivity();
-        if (act == null) return;
+        if (act == null || !ownsScreen()) {
+            if (draft != null) deleteTemporaryFile(draft.getFullFile());
+            return;
+        }
         String previewPath = draft != null ? draft.getFullFile().getAbsolutePath() : owner.getBannerLocalCachePath();
         if (TextUtils.isEmpty(previewPath) || !new File(previewPath).exists()) {
             BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
@@ -639,7 +664,9 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 Theme.getColor(Theme.key_featuredStickers_addButton, getResourceProvider()),
                 Theme.getColor(Theme.key_featuredStickers_addButtonPressed, getResourceProvider())
         ));
+        boolean[] uploading = {false};
         saveBtn.setOnClickListener(v -> {
+            if (!ownsScreen() || uploading[0]) return;
             saveBtn.setEnabled(false);
             if (draft == null) {
                 owner.setBannerScale(editScale[0]);
@@ -651,11 +678,13 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 updateRows(true);
                 BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
             } else {
+                uploading[0] = true;
                 sheet.dismiss();
                 BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Banner_Uploading)).show();
                 RustPresenceSync.uploadPreparedBannerFile(currentAccount, draft, editScale[0], editOx[0], editOy[0], ok -> {
                     AndroidUtilities.runOnUIThread(() -> {
-                        if (getContext() == null) return;
+                        if (!ok) deleteTemporaryFile(draft.getFullFile());
+                        if (!ownsScreen() || getContext() == null) return;
                         if (ok) {
                             BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Banner_Uploaded)).show();
                             if (previewCard != null) previewCard.reload(true);
@@ -671,7 +700,11 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         root.addView(saveBtn, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 48));
 
         sheet.setCustomView(root);
-        if (showDialog(sheet, d -> editorPreview.release()) == null) editorPreview.release();
+        Runnable closeEditor = () -> {
+            editorPreview.release();
+            if (draft != null && !uploading[0]) deleteTemporaryFile(draft.getFullFile());
+        };
+        if (showDialog(sheet, d -> closeEditor.run()) == null) closeEditor.run();
         sheet.setAllowNestedScroll(false);
     }
 
@@ -691,7 +724,8 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         private final TextView nameView;
         private Bitmap bmp;
         private AnimatedFileDrawable videoDrawable;
-        private ImageReceiver videoParent;
+        private RustBannerPlayback playback;
+        private boolean released;
         private LinearGradient gradShader;
         private LinearGradient bottomScrimShader;
         private int cachedW, cachedH;
@@ -726,33 +760,28 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             TLRPC.User me = getUserConfig().getCurrentUser();
             if (me != null) {
                 nameView.setText(UserObject.getUserName(me));
+                RustNameStyleHelper.applyToTextView(nameView, RustCosmeticsManager.getSelfCosmetics(currentAccount),
+                        Color.WHITE, AndroidUtilities.bold());
                 avatarView.setImage(ImageLocation.getForUser(me, ImageLocation.TYPE_SMALL), "68_68", new AvatarDrawable(me), me);
             }
             addView(col, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
 
-            File f = new File(mediaPath);
-            boolean isAnim = RustPresenceSync.isVideoFile(f) || isGifMagic(f);
-            if (isAnim) {
-                try {
-                    AnimatedFileDrawable d = new AnimatedFileDrawable(
-                            f, true, 0, 0, null, null, null, 0, currentAccount, true, 0, 0, null, 0, true
-                    );
-                    if (d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
-                        videoParent = new ImageReceiver(this);
-                        d.setParentView(this);
-                        d.addParent(videoParent);
-                        d.setAllowDecodeSingleFrame(true);
-                        d.start();
-                        videoDrawable = d;
-                    } else {
-                        d.recycle();
-                    }
-                } catch (Throwable ignored) {
+            RustBannerDecoder.open(new File(mediaPath), currentAccount, true, media -> {
+                if (released || !ownsScreen()) {
+                    media.discard();
+                    return;
                 }
-            }
-            if (videoDrawable == null) {
-                bmp = BitmapFactory.decodeFile(mediaPath);
-            }
+                if (media.drawable != null) {
+                    videoDrawable = media.drawable;
+                    videoDrawable.setParentView(this);
+                    videoDrawable.setAllowDecodeSingleFrame(true);
+                    playback = new RustBannerPlayback(this, videoDrawable);
+                    updatePlayback();
+                } else {
+                    bmp = media.bitmap;
+                }
+                invalidate();
+            });
 
             scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override
@@ -770,9 +799,29 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             this.onTransformListener = r;
         }
 
+        private void updatePlayback() {
+            if (playback != null) playback.setVisible(!released && hasWindowFocus()
+                    && getWindowVisibility() == VISIBLE && isShown());
+        }
+
+        @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+            super.onWindowFocusChanged(hasWindowFocus);
+            updatePlayback();
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            updatePlayback();
+        }
+
         void release() {
+            if (released) return;
+            released = true;
+            if (playback != null) {
+                playback.release();
+                playback = null;
+            }
             if (videoDrawable != null) {
-                if (videoParent != null) videoDrawable.removeParent(videoParent);
                 videoDrawable.stop();
                 videoDrawable.recycle();
                 videoDrawable = null;
@@ -897,20 +946,38 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             }
         }
 
-        private boolean isGifMagic(File f) {
-            try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
-                byte[] h = new byte[6];
-                return fis.read(h) == 6 && h[0] == 'G' && h[1] == 'I' && h[2] == 'F' && h[3] == '8';
-            } catch (Throwable ignored) {
-                return false;
-            }
-        }
     }
 
     private void showExcludedAppsDialog(boolean gamesMode) {
-        List<Pair<String, String>> apps = gamesMode
-                ? RustPresenceManager.listInstalledGames(getContext())
-                : RustPresenceManager.listInstalledMusicApps(getContext());
+        if (!ownsScreen() || getParentActivity() == null) return;
+        Context app = ApplicationLoader.applicationContext;
+        AlertDialog progress = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+        final boolean[] canceled = {false};
+        progress.setOnCancelListener(d -> canceled[0] = true);
+        progress.showDelayed(150);
+        Utilities.themeQueue.postRunnable(() -> {
+            try {
+                List<Pair<String, String>> apps = gamesMode
+                        ? RustPresenceManager.listInstalledGames(app)
+                        : RustPresenceManager.listInstalledMusicApps(app);
+                AndroidUtilities.runOnUIThread(() -> {
+                    progress.dismiss();
+                    if (!canceled[0] && resumed && ownsScreen() && getContext() != null) {
+                        presentExcludedApps(gamesMode, apps);
+                    }
+                });
+            } catch (RuntimeException ex) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    progress.dismiss();
+                    if (!canceled[0] && resumed && ownsScreen() && getContext() != null) {
+                        BulletinFactory.of(this).createErrorBulletin(getString(R.string.UnknownError)).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void presentExcludedApps(boolean gamesMode, List<Pair<String, String>> apps) {
         if (apps.isEmpty()) {
             BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.NoResult)).show();
             return;
@@ -958,16 +1025,20 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         AlertDialog.Builder b = new AlertDialog.Builder(getContext(), getResourceProvider());
         b.setTitle(getString(R.string.RG_Worker_Url));
         b.setView(wrap);
-        b.setPositiveButton(getString(R.string.OK), (d, w) -> {
-            String v = edit.getText() != null ? edit.getText().toString().trim() : "";
-            if (!TextUtils.isEmpty(v)) {
-                CherrygramAppearanceConfig.INSTANCE.setRustgramWorkerUrl(v);
-                owner.setCachedWorkerSessionToken("");
-                SettingsHelper.updateButtonValue(rowView, v);
-            }
-        });
+        b.setPositiveButton(getString(R.string.OK), null);
         b.setNegativeButton(getString(R.string.Cancel), null);
-        showDialog(b.create());
+        AlertDialog dialog = b.create();
+        if (showDialog(dialog) == null) return;
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String origin = RustPresenceSync.normalizeWorkerUrl(edit.getText().toString());
+            if (origin == null) {
+                edit.setError(getString(R.string.RG_CosmeticsWorkerInvalid));
+                return;
+            }
+            RustPresenceSync.setWorkerUrl(origin);
+            SettingsHelper.updateButtonValue(rowView, origin);
+            dialog.dismiss();
+        });
     }
 
     private String getBannerModeLabel() {
