@@ -880,7 +880,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Prepare Telegram API credentials for manual builds
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/codex/avd-baseline'
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
@@ -911,8 +911,8 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
-        run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
+        if: github.event_name == 'workflow_dispatch'
+        run: cat Tools/style-device/probe.pro Tools/style-device/stress.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
         env:
