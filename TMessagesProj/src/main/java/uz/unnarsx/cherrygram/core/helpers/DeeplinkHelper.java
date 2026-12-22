@@ -79,9 +79,6 @@ public class DeeplinkHelper {
             case DeepLinksRepo.CG_About -> {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createAbout(hostFragment);
             }
-            case DeepLinksRepo.CG_ADS -> {
-                fragment = CherrygramPreferencesNavigator.INSTANCE.createADS(hostFragment);
-            }
             case DeepLinksRepo.CG_Alternative_Support -> {
                 fragment = CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(hostFragment);
             }
@@ -182,7 +179,6 @@ public class DeeplinkHelper {
     }
 
     public static class DeepLinksRepo {
-        public static final String CG_ADS = "ads";
 
         public static final String CG_Alternative_Support = "alternative_support";
 
@@ -252,10 +248,6 @@ public class DeeplinkHelper {
             switch (segment) {
                 case DeepLinksRepoDeprecated.CG_About-> {
                     CherrygramPreferencesNavigator.INSTANCE.createAbout(fragment);
-                    return;
-                }
-                case DeepLinksRepoDeprecated.CG_ADS-> {
-                    CherrygramPreferencesNavigator.INSTANCE.createADS(fragment);
                     return;
                 }
                 case DeepLinksRepoDeprecated.CG_Alternative_Support -> {
@@ -374,7 +366,6 @@ public class DeeplinkHelper {
     }
 
     public static class DeepLinksRepoDeprecated {
-        public static final String CG_ADS = "cg_ads";
 
         public static final String CG_Alternative_Support = "cg_alternative_support";
 

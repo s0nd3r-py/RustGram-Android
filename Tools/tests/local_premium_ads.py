@@ -13,8 +13,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = ROOT / "TMessagesProj/src/main/java"
 
-for path in (JAVA / "org/telegram/messenger/MessagesController.java", JAVA / "org/telegram/ui/ChatActivity.java", JAVA / "org/telegram/ui/NewsAds.java"):
-    assert not re.search(r"adsgram|fetchRealIp|openTracking", path.read_text(), re.IGNORECASE), path
+for path in (JAVA / "org/telegram/messenger/MessagesController.java", JAVA / "org/telegram/ui/ChatActivity.java", JAVA / "org/telegram/ui/NewsAds.java",
+             JAVA / "uz/unnarsx/cherrygram/core/helpers/DeeplinkHelper.java"):
+    assert not re.search(r"adsgram|fetchRealIp|openTracking|createADS|CG_ADS", path.read_text(), re.IGNORECASE), path
 assert not (JAVA / "uz/unnarsx/cherrygram/donates/adsgram").exists() or not any((JAVA / "uz/unnarsx/cherrygram/donates/adsgram").glob("*.java"))
 
 
