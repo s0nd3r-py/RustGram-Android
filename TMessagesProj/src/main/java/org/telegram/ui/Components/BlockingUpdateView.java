@@ -284,10 +284,14 @@ public class BlockingUpdateView extends FrameLayout implements NotificationCente
         if (getVisibility() != VISIBLE) {
             setVisibility(VISIBLE);
         }
-        SpannableStringBuilder builder = new SpannableStringBuilder(update.text);
-        MessageObject.addEntitiesToText(builder, update.entities, false, false, false, false);
-        MessageObject.replaceAnimatedEmoji(builder, update.entities, textView.getPaint().getFontMetricsInt());
-        textView.setText(builder);
+        if (update.entities != null && !update.entities.isEmpty()) {
+            SpannableStringBuilder builder = new SpannableStringBuilder(update.text);
+            MessageObject.addEntitiesToText(builder, update.entities, false, false, false, false);
+            MessageObject.replaceAnimatedEmoji(builder, update.entities, textView.getPaint().getFontMetricsInt());
+            textView.setText(builder);
+        } else {
+            textView.setText(uz.unnarsx.cherrygram.core.updater.ChangelogRichFormatter.format(update.text, getContext(), null));
+        }
         if (update.document instanceof TLRPC.TL_document) {
             acceptTextView.setText(LocaleController.getString(R.string.Update) + String.format(Locale.US, " (%1$s)", AndroidUtilities.formatFileSize(update.document.size)));
         } else {
