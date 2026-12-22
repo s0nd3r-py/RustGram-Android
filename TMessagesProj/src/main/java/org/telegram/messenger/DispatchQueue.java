@@ -16,7 +16,6 @@ import android.os.SystemClock;
 
 import java.util.concurrent.CountDownLatch;
 
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 public class DispatchQueue extends Thread {
 
@@ -146,7 +145,6 @@ public class DispatchQueue extends Thread {
                 return;
             } catch (Exception e) {
                 FileLog.e(new RuntimeException("Uncaught exception in " + getName(), e), false);
-                FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
                 try {
                     onLoopException(e);
                 } catch (Throwable t) {

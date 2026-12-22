@@ -33,7 +33,6 @@
 //import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 //import uz.unnarsx.cherrygram.core.configs.CherrygramDebugConfig;
 //import uz.unnarsx.cherrygram.core.configs.CherrygramFirebaseConfig;
-//import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 //import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 //import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
 //import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
@@ -56,7 +55,6 @@
 //
 //    @Override
 //    protected CharSequence getTitle() {
-//        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("debug_preferences_screen");
 //        return "Debug // W.I.P";
 //    }
 //

@@ -20,16 +20,23 @@ androidComponents.onVariants(androidComponents.selector().all()) { variant ->
                 throw new GradleException("Cannot parse ${firebaseJson}. Replace it with google-services.json downloaded from Firebase project 'rustgram-8ed6a'.")
             }
 
-            if (firebaseConfig.project_info?.project_id != 'rustgram-8ed6a') {
+            if (firebaseConfig.project_info?.project_id != 'rustgram-8ed6a' ||
+                    firebaseConfig.project_info?.project_number != '749788717522') {
                 throw new GradleException("Invalid Firebase project in ${firebaseJson}. Download google-services.json from Firebase project 'rustgram-8ed6a'.")
             }
 
             def applicationId = googleServicesTask.applicationId.get()
-            def matchingClient = firebaseConfig.client?.any { client ->
+            def clients = firebaseConfig.client?.findAll { client ->
                 client.client_info?.android_client_info?.package_name == applicationId
             }
-            if (!matchingClient) {
+            if (clients?.size() != 1) {
                 throw new GradleException("No Firebase Android client for '${applicationId}' in ${firebaseJson}. Register this exact package in Firebase project 'rustgram-8ed6a' and download google-services.json containing all required Android clients. Production credentials cannot substitute for debug or beta registrations.")
+            }
+
+            def appId = clients.first().client_info.mobilesdk_app_id
+            if (!(appId instanceof String) || !(appId ==~ /1:749788717522:android:[0-9a-f]+/) ||
+                    (applicationId == 'me.s0nd3r.rustgram' && appId != '1:749788717522:android:bb146ca8b9a709c3f4280b')) {
+                throw new GradleException("Unrecognized Firebase Android client for '${applicationId}'.")
             }
         }
     }

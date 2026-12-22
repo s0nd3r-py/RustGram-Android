@@ -14,7 +14,6 @@ apply plugin: 'com.android.application'
 apply plugin: 'com.huawei.agconnect'
 apply plugin: 'org.telegram.build-app-plugin'
 
-apply plugin: 'com.google.firebase.crashlytics'
 apply plugin: 'kotlin-android'
 apply plugin: 'io.github.valacuz.proguard-dictionary-generator'
 

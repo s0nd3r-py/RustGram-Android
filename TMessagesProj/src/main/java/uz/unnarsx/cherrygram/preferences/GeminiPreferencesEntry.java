@@ -42,7 +42,6 @@ import java.util.Locale;
 import uz.unnarsx.cherrygram.chats.gemini.network.ApiClient;
 import uz.unnarsx.cherrygram.chats.gemini.network.ModelInfo;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.CGResourcesHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.helpers.ui.PopupHelper;
@@ -65,7 +64,6 @@ public class GeminiPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected CharSequence getTitle() {
-        FirebaseAnalyticsHelper.INSTANCE.trackEventWithEmptyBundle("gemini_preferences_screen");
         return getString(R.string.CP_GeminiAI_Header);
     }
 

@@ -17,7 +17,6 @@ import org.telegram.messenger.NotificationsController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 public class StoryUploadingService extends Service implements NotificationCenter.NotificationCenterDelegate {
 
@@ -37,7 +36,7 @@ public class StoryUploadingService extends Service implements NotificationCenter
         try {
             stopForeground(true);
         } catch (Exception e) {
-            FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
+            org.telegram.messenger.FileLog.e(e, false);
         }
         NotificationManagerCompat.from(ApplicationLoader.applicationContext).cancel(33);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.uploadStoryEnd);
@@ -62,7 +61,6 @@ public class StoryUploadingService extends Service implements NotificationCenter
                 try {
                     NotificationManagerCompat.from(ApplicationLoader.applicationContext).notify(33, builder.build());
                 } catch (Throwable e) {
-                    FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
                     FileLog.e(e);
                 }
             }
@@ -118,7 +116,6 @@ public class StoryUploadingService extends Service implements NotificationCenter
         try {
             NotificationManagerCompat.from(ApplicationLoader.applicationContext).notify(33, builder.build());
         } catch (Throwable e) {
-            FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
             FileLog.e(e);
         }
         return Service.START_NOT_STICKY;

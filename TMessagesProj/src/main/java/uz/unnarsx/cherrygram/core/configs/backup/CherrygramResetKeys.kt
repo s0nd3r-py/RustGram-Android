@@ -96,13 +96,13 @@ object CherrygramResetKeys {
         "CG_Round_Flash_Warmth_Intensity", "CG_Round_Flash_Intensity", "CG_Round_Rear_Flash_Intensity",
 
         /** CherrygramPrivacyConfig */
-        "SP_NoProxySponsor", "SP_GoogleAnalytics1", "SP_HideArchiveFromChatsList",
+        "SP_NoProxySponsor", "SP_HideArchiveFromChatsList",
         "SP_AskBiometricsToOpenArchive", "SP_AskBiometricsToOpenEncrypted", "SP_AskBiometricsToOpenChat",
         "SP_AskPinBeforeDelete", "SP_AllowSystemPasscode",
         "CP_HideArchivedStories",
 
         /** CherrygramExperimentalConfig */
-        "CG_Record_OOM_AS_NF", "CG_Use_CG_OOMHandler", "CG_OOMHandlerPopup", "CG_OOMHandlerPopupThreshold",
+        "CG_Use_CG_OOMHandler", "CG_OOMHandlerPopup", "CG_OOMHandlerPopupThreshold",
 
         /** CherrygramDebugConfig */
         "EP_ShowRPCErrors", "CP_OldTimeStyle",

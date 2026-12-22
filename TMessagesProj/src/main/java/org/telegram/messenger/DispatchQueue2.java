@@ -9,7 +9,6 @@ import android.os.SystemClock;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 /**
  * DispatchQueue that never blocks the posting thread while its own thread is starting:
@@ -231,7 +230,6 @@ public class DispatchQueue2 extends Thread {
                 return;
             } catch (Exception e) {
                 FileLog.e(new RuntimeException("Uncaught exception in " + getName(), e), false);
-                FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
                 try {
                     onLoopException(e);
                 } catch (Throwable t) {

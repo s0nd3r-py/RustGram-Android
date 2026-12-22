@@ -61,9 +61,7 @@ object RemoteConfigHelper {
         RemoteConfigConstants.allow_use_edify to false,
         RemoteConfigConstants.edify_url to "https://github.com/s0nd3r-py/RustGram-Android",
 
-        RemoteConfigConstants.record_oom_as_nf to true,
         RemoteConfigConstants.use_cg_oom_handler to true,
-        RemoteConfigConstants.allow_commands_listener to true,
 
         RemoteConfigConstants.show_proxy_in_settings to false,
         RemoteConfigConstants.proxy_link_in_settings to "",
@@ -276,9 +274,7 @@ object RemoteConfigHelper {
         checkEdify()
         checkEdifyURL()
 
-        checkRecordOOMasNonFatal()
         checkUseCGOOMHandler()
-        checkCommandsListener()
 
         checkProxyInSettings()
 
@@ -348,28 +344,11 @@ object RemoteConfigHelper {
         { CherrygramFirebaseConfig.edify_URL = it }
     )
 
-    private fun checkRecordOOMasNonFatal() {
-        checkAndUpdate(
-            RemoteConfigConstants.record_oom_as_nf,
-            ::getBoolean,
-            { CherrygramExperimentalConfig.recordOOMasNonFatal },
-            { CherrygramExperimentalConfig.recordOOMasNonFatal = it }
-        )
-//        Crashlytics.updateOOMReserve()
-    }
-
     private fun checkUseCGOOMHandler() = checkAndUpdate(
         RemoteConfigConstants.use_cg_oom_handler,
         ::getBoolean,
         { CherrygramExperimentalConfig.use_CG_OOMHandler },
         { CherrygramExperimentalConfig.use_CG_OOMHandler = it }
-    )
-
-    private fun checkCommandsListener() = checkAndUpdate(
-        RemoteConfigConstants.allow_commands_listener,
-        ::getBoolean,
-        { CherrygramFirebaseConfig.allow_CommandsListener },
-        { CherrygramFirebaseConfig.allow_CommandsListener = it }
     )
 
     private fun checkProxyInSettings() {

@@ -211,7 +211,7 @@ jobs:
       - name: Verify rich text hooks and remote account preservation
         run: |
           python3 Tools/tests/message_hook_entities.py
-          python3 Tools/tests/remote_account_preservation.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc" --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
+          python3 Tools/tests/remote_account_preservation.py
       - name: Verify upload cancellation, failure and replacement accounting
         run: pwsh -File Tools/tests/file_loader_upload.ps1
       - name: Verify native dialog ordering bridge
@@ -966,9 +966,14 @@ jobs:
               assert len(providers) == 1, 'Missing or duplicated Firebase initialization provider'
               assert providers[0].get(ns + 'authorities') == 'me.s0nd3r.rustgram.firebaseinitprovider', 'Firebase provider package mismatch'
               assert providers[0].get(ns + 'exported') == 'false', 'Firebase initialization provider must remain private'
+              permissions = {n.get(ns + 'name') for n in root.findall('uses-permission')}
+              assert 'com.google.android.gms.permission.AD_ID' not in permissions, 'Advertising ID permission must be absent'
+              assert 'com.android.vending.BILLING' not in permissions, 'Play Store billing permission must be absent'
+              registrars = {n.get(ns + 'name', '') for n in root.findall('.//meta-data')}
+              assert all('FirebaseCrashlyticsRegistrar' not in name and 'AnalyticsConnectorRegistrar' not in name for name in registrars), 'Unexpected Firebase telemetry registrar'
               metadata = {n.get(ns + 'name'): n.get(ns + 'value') for n in root.findall('application/meta-data')}
               assert metadata.get('firebase_analytics_collection_deactivated') == 'true', 'Production Analytics privacy policy changed'
-              assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics must await saved consent'
+              assert metadata.get('firebase_analytics_collection_enabled') == 'false', 'Analytics collection must be disabled'
               assert metadata.get('google_analytics_adid_collection_enabled') == 'false', 'Production advertising-ID policy changed'
           Path('firebase-build-evidence.json').write_text(json.dumps({
               'project_id': expected['project_id'], 'application_id': 'me.s0nd3r.rustgram',

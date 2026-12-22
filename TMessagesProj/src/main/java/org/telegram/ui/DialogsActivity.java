@@ -291,7 +291,6 @@ import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 import uz.unnarsx.cherrygram.core.ui.folders.FoldersHelper;
 import uz.unnarsx.cherrygram.core.ui.mainTabs.MainTabsManager;
 import uz.unnarsx.cherrygram.misc.Constants;
@@ -3040,14 +3039,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (getMessagesController().savedViewAsChats) {
             getMessagesController().getSavedMessagesController().preloadDialogs(true);
-        }
-
-        if (getUserConfig() != null) {
-            FirebaseCrashlyticsHelper.INSTANCE.updateUser(getUserConfig().getCurrentUser());
-
-            if (CherrygramCoreConfig.INSTANCE.getCheckContent() && getContext() != null) {
-                FirebaseCrashlyticsHelper.INSTANCE.logToCrashlytics(getContext(), getUserConfig().clientUserId);
-            }
         }
 
         if (communityId != 0) {

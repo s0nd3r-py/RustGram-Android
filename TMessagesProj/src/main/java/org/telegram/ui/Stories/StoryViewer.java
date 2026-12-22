@@ -89,7 +89,6 @@ import org.telegram.ui.Stories.recorder.LivePlayerView;
 
 import java.util.ArrayList;
 
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 public class StoryViewer implements NotificationCenter.NotificationCenterDelegate, BaseFragment.AttachedSheet {
 
@@ -1803,7 +1802,7 @@ public class StoryViewer implements NotificationCenter.NotificationCenterDelegat
             try {
                 windowManager.addView(windowView, windowLayoutParams);
             } catch (Exception e) {
-                FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
+                org.telegram.messenger.FileLog.e(e, false);
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -40,7 +40,6 @@ import uz.unnarsx.cherrygram.core.CGBiometricPrompt;
 import uz.unnarsx.cherrygram.core.CherrygramLogger;
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.core.firebase.FirebaseAnalyticsHelper;
 import uz.unnarsx.cherrygram.core.helpers.AppRestartHelper;
 import uz.unnarsx.cherrygram.core.helpers.DeeplinkHelper;
 import uz.unnarsx.cherrygram.misc.Constants;
@@ -59,7 +58,6 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int allowSystemPinRow = 8;
     private final int testFingerprintRow = 9;
 
-    private final int googleAnalyticsRow = 10;
     private final int deleteAccountRow = 11;
 
     private final int hideArchivedStoriesRow = 1390;
@@ -258,11 +256,6 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getAllowSystemPasscode());
         } else if (item.id == testFingerprintRow) {
             testFingerprint();
-        } else if (item.id == googleAnalyticsRow) {
-            CherrygramPrivacyConfig.INSTANCE.setGoogleAnalytics(!CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
-
-            FirebaseAnalyticsHelper.INSTANCE.onPrivacyConfigChanged(CherrygramPrivacyConfig.INSTANCE.getGoogleAnalytics());
         } else if (item.id == ghostModeRow) {
             boolean next = !CherrygramPrivacyConfig.INSTANCE.isGhostModeEnabled();
             CherrygramPrivacyConfig.INSTANCE.setGhostModeEnabled(next);

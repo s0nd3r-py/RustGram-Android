@@ -91,7 +91,6 @@ import java.util.TreeSet;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig;
-import uz.unnarsx.cherrygram.core.firebase.crashlytics.FirebaseCrashlyticsHelper;
 
 public class StoriesController {
 
@@ -2104,7 +2103,6 @@ public class StoriesController {
             try {
                 ApplicationLoader.applicationContext.startService(intent);
             } catch (Throwable e) {
-                FirebaseCrashlyticsHelper.INSTANCE.logAsNonFatal(e);
                 FileLog.e(e);
             }
         }

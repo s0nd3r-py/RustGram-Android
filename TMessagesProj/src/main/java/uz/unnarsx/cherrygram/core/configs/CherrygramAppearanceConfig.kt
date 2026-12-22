@@ -22,7 +22,6 @@ import me.s0nd3r.rustgram.core.RustFontController
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.SharedConfig
 import org.telegram.messenger.UserConfig
-import uz.unnarsx.cherrygram.Extra.VERIF_LOG
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.BaseIconReplace
 import uz.unnarsx.cherrygram.core.icons.IconPackResolver
 import uz.unnarsx.cherrygram.core.icons.icon_replaces.NoIconReplace
