@@ -967,6 +967,8 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
         if (subtitleTextView != null) {
             subtitleTextView.setTextSizePx(dp(13.5f));
+        } else if (animatedSubtitleTextView != null) {
+            animatedSubtitleTextView.setTextSize(dp(13.5f));
         }
         glassMode = true;
     }
@@ -1067,10 +1069,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             subtitleTextView.layout(sl, subtitleTop, sl + subW, subtitleTop + subtitleTextView.getTextHeight());
         } else if (animatedSubtitleTextView != null) {
             final int subW = animatedSubtitleTextView.getMeasuredWidth();
+            final int subH = Math.max(animatedSubtitleTextView.getTextHeight(), animatedSubtitleTextView.getMeasuredHeight());
             final int sl = isCentered()
                 ? Math.max(subLeftLimit, Math.min(titleCenterX - subW / 2, subRightLimit - subW))
                 : l;
-            animatedSubtitleTextView.layout(sl, subtitleTop, sl + subW, subtitleTop + animatedSubtitleTextView.getTextHeight());
+            animatedSubtitleTextView.layout(sl, subtitleTop, sl + subW, subtitleTop + subH);
         }
         SimpleTextView subtitleTextLargerCopyView = this.subtitleTextLargerCopyView.get();
         if (subtitleTextLargerCopyView != null) {

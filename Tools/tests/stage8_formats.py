@@ -108,7 +108,7 @@ def make_java_stubs(base: pathlib.Path) -> list[pathlib.Path]:
                     patternBgGradientColor3, patternBgGradientRotation, patternIntensity,
                     previewBackgroundGradientColor1, previewBackgroundGradientColor2, previewBackgroundGradientColor3;
                 public String slug, pathToWallpaper;
-                public boolean isBlured;
+                public boolean isBlured, isMotion;
                 public void setPreviewInColor(int c) {}
                 public void setPreviewOutColor(int c) {}
                 public void setPreviewBackgroundColor(int c) {}

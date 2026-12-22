@@ -11,11 +11,15 @@ const MAX_THEME_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ParsedWallpaper {
-    color: i32,
+    slug: Option<String>,
+    color: Option<i32>,
     gradient1: Option<i32>,
     gradient2: Option<i32>,
     gradient3: Option<i32>,
+    intensity: Option<i32>,
     rotation: Option<i32>,
+    blur: bool,
+    motion: bool,
 }
 
 /// Returns `true` when `raw` looks like a Telegram iOS `.tgios-theme` document
@@ -141,55 +145,164 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+fn is_strict_hex_color(token: &str) -> bool {
+    let hex = token.strip_prefix('#').unwrap_or(token);
+    (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| hex_val(b).is_some())
+}
+
+fn format_rgb_lower(argb: i32) -> String {
+    format!("{:06x}", (argb as u32) & 0x00FF_FFFF)
+}
+
+fn build_wls_url(wp: &ParsedWallpaper) -> Option<String> {
+    let slug = wp.slug.as_deref()?;
+    let intensity = wp.intensity.unwrap_or(50);
+    let mut url = format!("https://attheme.org?slug={slug}&intensity={intensity}");
+
+    if let Some(c1) = wp.color {
+        let mut bg = format_rgb_lower(c1);
+        match (wp.gradient1, wp.gradient2, wp.gradient3) {
+            (Some(c2), Some(c3), Some(c4)) => {
+                bg.push('~');
+                bg.push_str(&format_rgb_lower(c2));
+                bg.push('~');
+                bg.push_str(&format_rgb_lower(c3));
+                bg.push('~');
+                bg.push_str(&format_rgb_lower(c4));
+            }
+            (Some(c2), Some(c3), None) => {
+                bg.push('~');
+                bg.push_str(&format_rgb_lower(c2));
+                bg.push('~');
+                bg.push_str(&format_rgb_lower(c3));
+            }
+            (Some(c2), None, _) => {
+                bg.push('-');
+                bg.push_str(&format_rgb_lower(c2));
+            }
+            (None, _, _) => {}
+        }
+        url.push_str("&bg_color=");
+        url.push_str(&bg);
+    }
+
+    if let Some(rot) = wp.rotation {
+        url.push_str("&rotation=");
+        url.push_str(&rot.to_string());
+    }
+
+    let mut modes = Vec::with_capacity(2);
+    if wp.blur {
+        modes.push("blur");
+    }
+    if wp.motion {
+        modes.push("motion");
+    }
+    if !modes.is_empty() {
+        url.push_str("&mode=");
+        url.push_str(&modes.join("%20"));
+    }
+
+    Some(url)
+}
+
+/// Parses Telegram-iOS `chat.defaultWallpaper` matching `PresentationThemeCodable.swift`:
+/// - `"builtin"` -> `None`
+/// - `"RRGGBB"` / `"AARRGGBB"` -> solid color
+/// - `"c1 c2 [c3] [c4] [rotation] [motion] [blur]"` -> gradient
+/// - `"<slug> [c1] [intensity] [c2] [c3] [c4] [rotation] [motion] [blur]"` -> cloud/pattern wallpaper
 fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
     let cleaned = raw.trim().trim_matches('"').trim_matches('\'').trim();
     if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("builtin") {
         return None;
     }
 
-    // Direct single color.
-    if let Some(c) = parse_ios_color(cleaned) {
+    // Direct single color (`#RGB`, `RRGGBB`, `AARRGGBB`, etc.).
+    if !cleaned.contains(' ') && parse_ios_color(cleaned).is_some() && !cleaned.contains('-') {
         return Some(ParsedWallpaper {
-            color: c,
+            slug: None,
+            color: parse_ios_color(cleaned),
             gradient1: None,
             gradient2: None,
             gradient3: None,
+            intensity: None,
             rotation: None,
+            blur: false,
+            motion: false,
         });
     }
 
-    // Telegram-iOS space- or dash-separated gradient spec:
-    // e.g. "dbddbb 6ba587 d5d88d 88b884 45", "18222d 0f161f", "slug blur 123456 654321 50 90".
-    let normalized = cleaned.replace('-', " ");
-    let mut colors = Vec::new();
-    let mut nums = Vec::new();
-    for tok in normalized.split_whitespace() {
-        if tok.eq_ignore_ascii_case("blur") || tok.eq_ignore_ascii_case("motion") {
+    // Preserve slugs containing `-` or `_`: only expand `-` when the whole input is pure hex colors/digits.
+    let owned_normalized;
+    let tokens: Vec<&str> = if cleaned.contains(' ') {
+        cleaned.split_whitespace().collect()
+    } else if cleaned
+        .split('-')
+        .all(|part| is_strict_hex_color(part) || part.parse::<i32>().is_ok())
+        && cleaned.contains('-')
+    {
+        owned_normalized = cleaned.replace('-', " ");
+        owned_normalized.split_whitespace().collect()
+    } else {
+        vec![cleaned]
+    };
+
+    let mut slug: Option<String> = None;
+    let mut colors: Vec<i32> = Vec::new();
+    let mut intensity: Option<i32> = None;
+    let mut rotation: Option<i32> = None;
+    let mut blur = false;
+    let mut motion = false;
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        if tok.eq_ignore_ascii_case("blur") {
+            blur = true;
             continue;
         }
-        if let Some(c) = parse_ios_color(tok) {
-            colors.push(c);
-        } else if let Ok(v) = tok.parse::<i32>() {
-            nums.push(v);
+        if tok.eq_ignore_ascii_case("motion") {
+            motion = true;
+            continue;
+        }
+        // Telegram-iOS treats index 0 with len > 8 (and not a pure hex color) as a wallpaper slug.
+        if idx == 0 && tok.len() > 8 && !is_strict_hex_color(tok) {
+            slug = Some((*tok).to_string());
+            continue;
+        }
+        if is_strict_hex_color(tok) {
+            if let Some(c) = parse_ios_color(tok) {
+                colors.push(c);
+            }
+            continue;
+        }
+        if tok.len() <= 4 {
+            if let Ok(v) = tok.parse::<i32>() {
+                if slug.is_some() {
+                    if intensity.is_none() {
+                        intensity = Some(if (-100..=100).contains(&v) { v } else { 50 });
+                    } else if rotation.is_none() && (0..360).contains(&v) {
+                        rotation = Some(v);
+                    }
+                } else if rotation.is_none() && (0..360).contains(&v) {
+                    rotation = Some(v);
+                }
+            }
         }
     }
 
-    if colors.is_empty() {
+    if slug.is_none() && colors.is_empty() {
         return None;
     }
 
-    let rotation = nums
-        .iter()
-        .copied()
-        .find(|&n| (0..360).contains(&n) && (n % 45 == 0 || nums.len() == 1))
-        .or_else(|| nums.get(1).copied().filter(|&n| (0..360).contains(&n)));
-
     Some(ParsedWallpaper {
-        color: colors[0],
+        slug,
+        color: colors.first().copied(),
         gradient1: colors.get(1).copied(),
         gradient2: colors.get(2).copied(),
         gradient3: colors.get(3).copied(),
+        intensity,
         rotation,
+        blur,
+        motion,
     })
 }
 
@@ -696,31 +809,39 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["root.navBar.opaqueBackground", "root.navBar.background"],
-        &["actionBarDefault"],
+        &["actionBarDefault", "actionBarDefaultArchived", "chat_topPanelBackground"],
     );
     apply_color(
         &mut out,
         &kv,
         &["root.navBar.primaryText"],
-        &["actionBarDefaultTitle", "profile_title"],
+        &["actionBarDefaultTitle", "actionBarDefaultArchivedTitle", "profile_title", "chat_topPanelTitle"],
     );
     apply_color(
         &mut out,
         &kv,
         &["root.navBar.secondaryText"],
-        &["actionBarDefaultSubtitle"],
+        &["actionBarDefaultSubtitle", "profile_status", "chat_topPanelMessage"],
     );
     apply_color(
         &mut out,
         &kv,
         &["root.navBar.button", "root.navBar.control"],
-        &["actionBarDefaultIcon"],
+        &["actionBarDefaultIcon", "actionBarDefaultArchivedIcon", "chat_topPanelClose", "chat_replyPanelClose"],
     );
     apply_color(
         &mut out,
         &kv,
         &["root.navBar.accentText"],
-        &["actionBarTabActiveText", "actionBarTabLine"],
+        &[
+            "actionBarTabActiveText",
+            "actionBarTabLine",
+            "profile_tabSelectedText",
+            "profile_tabSelectedLine",
+            "chat_topPanelLine",
+            "chat_replyPanelLine",
+            "chat_replyPanelName",
+        ],
     );
     apply_color(
         &mut out,
@@ -732,7 +853,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["root.searchBar.inputPlaceholderText"],
-        &["actionBarDefaultSearchPlaceholder"],
+        &["actionBarDefaultSearchPlaceholder", "dialogSearchHint"],
     );
     apply_color(
         &mut out,
@@ -740,19 +861,31 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["root.searchBar.inputFill"],
         &["dialogSearchBackground"],
     );
+    apply_color(
+        &mut out,
+        &kv,
+        &["root.searchBar.inputIcon"],
+        &["dialogSearchIcon"],
+    );
 
     // 2. Root tab bar / accents
     apply_color(
         &mut out,
         &kv,
         &["root.tabBar.selectedIcon", "root.tabBar.selectedText"],
-        &["actionBarTabActiveText", "actionBarTabLine"],
+        &["actionBarTabActiveText", "actionBarTabLine", "profile_tabSelectedText", "profile_tabSelectedLine"],
     );
     apply_color(
         &mut out,
         &kv,
         &["root.tabBar.icon", "root.tabBar.text"],
-        &["actionBarTabUnactiveText"],
+        &["actionBarTabUnactiveText", "profile_tabText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["root.tabBar.badgeBackground"],
+        &["chats_tabUnreadActiveBackground"],
     );
 
     // 3. List / Settings / Surfaces
@@ -762,7 +895,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["list.itemBlocksBg", "list.plainBg"],
         &["windowBackgroundWhite"],
     );
-    apply_color(&mut out, &kv, &["list.blocksBg"], &["windowBackgroundGray"]);
+    apply_color(&mut out, &kv, &["list.blocksBg"], &["windowBackgroundGray", "graySection"]);
     apply_color(
         &mut out,
         &kv,
@@ -773,7 +906,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["list.secondaryText"],
-        &["windowBackgroundWhiteGrayText", "windowBackgroundWhiteGrayText2"],
+        &["windowBackgroundWhiteGrayText", "windowBackgroundWhiteGrayText2", "key_graySectionText"],
     );
     apply_color(
         &mut out,
@@ -790,9 +923,19 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
             "windowBackgroundWhiteBlueText4",
             "windowBackgroundWhiteBlueIcon",
             "windowBackgroundWhiteLinkText",
+            "windowBackgroundWhiteValueText",
             "featuredStickers_addButton",
             "chats_actionBackground",
+            "chats_tabUnreadActiveBackground",
+            "radioBackgroundChecked",
+            "checkbox",
         ],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["list.highlighted", "list.itemHighlightedBg"],
+        &["listSelectorSDK21"],
     );
     apply_color(
         &mut out,
@@ -809,7 +952,13 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     apply_color(
         &mut out,
         &kv,
-        &["list.destructive"],
+        &["list.freeTextSuccess"],
+        &["windowBackgroundWhiteGreenText", "windowBackgroundWhiteGreenText2"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["list.destructive", "list.freeTextError"],
         &["windowBackgroundWhiteRedText", "text_RedRegular"],
     );
     apply_color(
@@ -822,14 +971,17 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["list.switch.frame"],
-        &["switchTrack"],
+        &["switchTrack", "switchTrackBlue"],
     );
     apply_color(
         &mut out,
         &kv,
         &["list.switch.positive"],
-        &["switchTrackChecked"],
+        &["switchTrackChecked", "switchTrackBlueChecked"],
     );
+    apply_color(&mut out, &kv, &["list.check.bg"], &["checkbox"]);
+    apply_color(&mut out, &kv, &["list.check.fg"], &["checkboxCheck"]);
+    apply_color(&mut out, &kv, &["list.check.stroke"], &["radioBackground"]);
 
     // 4. Intro
     apply_color(
@@ -839,12 +991,24 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["featuredStickers_addButton"],
     );
 
-    // 5. ActionSheet / Dialogs
+    // 5. ActionSheet / Dialogs / Context menus
     apply_color(
         &mut out,
         &kv,
         &["actionSheet.opaqueItemBg", "actionSheet.itemBg"],
         &["dialogBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["actionSheet.opaqueItemHighlightedBg", "actionSheet.itemHighlightedBg"],
+        &["dialogBackgroundGray"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["actionSheet.opaqueItemSeparator"],
+        &["dialogShadowLine"],
     );
     apply_color(
         &mut out,
@@ -856,19 +1020,37 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["actionSheet.secondaryText"],
-        &["dialogTextGray2"],
+        &["dialogTextGray2", "dialogIcon"],
     );
     apply_color(
         &mut out,
         &kv,
         &["actionSheet.standardActionText", "actionSheet.controlAccent"],
-        &["dialogButton"],
+        &["dialogButton", "dialogTextLink"],
     );
     apply_color(
         &mut out,
         &kv,
         &["actionSheet.destructiveActionText"],
         &["dialogTextRed"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["contextMenu.background"],
+        &["actionBarDefaultSubmenuBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["contextMenu.primary"],
+        &["actionBarDefaultSubmenuItem", "actionBarDefaultSubmenuItemIcon"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["contextMenu.itemSeparator", "contextMenu.sectionSeparator"],
+        &["actionBarDefaultSubmenuSeparator"],
     );
 
     // 6. Chat list
@@ -885,6 +1067,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     apply_color(&mut out, &kv, &["chatList.pinnedItemBg"], &["chats_pinnedOverlay"]);
     apply_color(&mut out, &kv, &["chatList.title"], &["chats_name"]);
     apply_color(&mut out, &kv, &["chatList.secretTitle"], &["chats_secretName"]);
+    apply_color(&mut out, &kv, &["chatList.secretIcon"], &["chats_secretIcon"]);
     apply_color(&mut out, &kv, &["chatList.messageText"], &["chats_message"]);
     apply_color(&mut out, &kv, &["chatList.authorName"], &["chats_nameMessage"]);
     apply_color(&mut out, &kv, &["chatList.dateText"], &["chats_date"]);
@@ -896,6 +1079,8 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chats_sentCheck", "chats_sentReadCheck"],
     );
     apply_color(&mut out, &kv, &["chatList.pendingIndicator"], &["chats_sentClock"]);
+    apply_color(&mut out, &kv, &["chatList.failedFill"], &["chats_sentError"]);
+    apply_color(&mut out, &kv, &["chatList.failedFg"], &["chats_sentErrorIcon"]);
     apply_color(&mut out, &kv, &["chatList.muteIcon"], &["chats_muteIcon"]);
     apply_color(&mut out, &kv, &["chatList.pinnedBadge"], &["chats_pinnedIcon"]);
     apply_color(
@@ -914,27 +1099,59 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["chatList.unreadBadgeInactiveBg"],
-        &["chats_unreadCounterMuted"],
+        &["chats_unreadCounterMuted", "chats_tabUnreadUnactiveBackground"],
     );
     apply_color(&mut out, &kv, &["chatList.onlineDot"], &["chats_onlineCircle"]);
     apply_color(&mut out, &kv, &["chatList.verifiedIconBg"], &["chats_verifiedBackground"]);
     apply_color(&mut out, &kv, &["chatList.verifiedIconFg"], &["chats_verifiedCheck"]);
+    apply_color(
+        &mut out,
+        &kv,
+        &["chatList.pinnedArchiveAvatar.background.bottom", "chatList.pinnedArchiveAvatar.background.top"],
+        &["chats_archivePinBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chatList.unpinnedArchiveAvatar.background.bottom", "chatList.unpinnedArchiveAvatar.background.top"],
+        &["chats_archiveBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chatList.pinnedArchiveAvatar.foreground", "chatList.unpinnedArchiveAvatar.foreground"],
+        &["chats_archiveIcon"],
+    );
 
-    // 7. Chat wallpaper / gradient
+    // 7. Chat wallpaper / gradient / cloud pattern (`WLS=`)
+    let mut wallpaper_link: Option<String> = None;
     if let Some(wp_raw) = kv.get("chat.defaultWallpaper") {
         if let Some(wp) = parse_wallpaper_value(wp_raw) {
-            out.insert("chat_wallpaper", wp.color);
-            if let Some(g1) = wp.gradient1 {
-                out.insert("chat_wallpaper_gradient_to1", g1);
-            }
-            if let Some(g2) = wp.gradient2 {
-                out.insert("chat_wallpaper_gradient_to2", g2);
-            }
-            if let Some(g3) = wp.gradient3 {
-                out.insert("chat_wallpaper_gradient_to3", g3);
-            }
-            if let Some(rot) = wp.rotation {
-                out.insert("chat_wallpaper_gradient_rotation", rot);
+            if let Some(link) = build_wls_url(&wp) {
+                // Per Theme.java:821-825 and 9484-9525, Android ignores `WLS=` whenever
+                // `chat_wallpaper` is non-zero, so omit solid/gradient keys when emitting WLS.
+                out.remove("chat_wallpaper");
+                out.remove("chat_wallpaper_gradient_to");
+                out.remove("key_chat_wallpaper_gradient_to2");
+                out.remove("key_chat_wallpaper_gradient_to3");
+                out.remove("chat_wallpaper_gradient_rotation");
+                wallpaper_link = Some(link);
+            } else {
+                if let Some(c) = wp.color {
+                    out.insert("chat_wallpaper", c);
+                }
+                if let Some(g1) = wp.gradient1 {
+                    out.insert("chat_wallpaper_gradient_to", g1);
+                }
+                if let Some(g2) = wp.gradient2 {
+                    out.insert("key_chat_wallpaper_gradient_to2", g2);
+                }
+                if let Some(g3) = wp.gradient3 {
+                    out.insert("key_chat_wallpaper_gradient_to3", g3);
+                }
+                if let Some(rot) = wp.rotation {
+                    out.insert("chat_wallpaper_gradient_rotation", rot);
+                }
             }
         }
     }
@@ -978,14 +1195,32 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     apply_color(
         &mut out,
         &kv,
+        &[
+            "chat.message.incoming.bubble.withWp.reactionInactiveBg",
+            "chat.message.incoming.bubble.withoutWp.reactionInactiveBg",
+        ],
+        &["chat_inReactionButtonBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &[
+            "chat.message.incoming.bubble.withWp.reactionInactiveFg",
+            "chat.message.incoming.bubble.withoutWp.reactionInactiveFg",
+        ],
+        &["chat_inReactionButtonText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
         &["chat.message.incoming.primaryText"],
-        &["chat_messageTextIn"],
+        &["chat_messageTextIn", "chat_inReplyMessageText"],
     );
     apply_color(
         &mut out,
         &kv,
         &["chat.message.incoming.secondaryText"],
-        &["chat_inTimeText"],
+        &["chat_inTimeText", "chat_inViews", "chat_inMenu", "chat_inReplyMediaMessageText"],
     );
     apply_color(
         &mut out,
@@ -997,7 +1232,57 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["chat.message.incoming.accentText"],
-        &["chat_inReplyNameText", "chat_inReplyLine"],
+        &[
+            "chat_inReplyNameText",
+            "chat_inReplyLine",
+            "chat_inForwardedNameText",
+            "chat_inViaBotNameText",
+            "chat_inSiteNameText",
+            "chat_inContactNameText",
+            "chat_inPreviewLine",
+        ],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.mediaActiveControl", "chat.message.incoming.accentControl"],
+        &["chat_inLoader", "chat_inAudioSeekbarFill", "chat_inVoiceSeekbarFill", "chat_inAudioProgress"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.mediaInactiveControl"],
+        &["chat_inAudioSeekbar", "chat_inVoiceSeekbar"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.fileTitle"],
+        &["chat_inFileNameText", "chat_inAudioTitleText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.fileDescription"],
+        &["chat_inFileInfoText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.fileDuration"],
+        &["chat_inAudioDurationText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.textSelection"],
+        &["chat_inTextSelectionHighlight", "chat_textSelectBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.incoming.textSelectionKnob"],
+        &["chat_TextSelectionCursor"],
     );
 
     // 9. Outgoing message bubbles (Telegram-iOS exports `withWp`/`withoutWp`; also accept long names)
@@ -1014,7 +1299,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         ],
         &["chat_outBubble"],
     );
-    // Support bubble gradient when present (`gradientBg` or 2nd item in `bgList`).
+    // Support multi-stop outgoing bubble gradients (`gradientBg` or up to 4 stops in `bgList`).
     if let Some(grad_raw) = kv
         .get("chat.message.outgoing.bubble.withWp.gradientBg")
         .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.gradientBg"))
@@ -1026,12 +1311,20 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         }
     } else if let Some(list_raw) = kv
         .get("chat.message.outgoing.bubble.withWp.bgList")
+        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWp.bgList"))
         .or_else(|| kv.get("chat.message.outgoing.bubble.withWallpaper.bgList"))
+        .or_else(|| kv.get("chat.message.outgoing.bubble.withoutWallpaper.bgList"))
     {
-        if let Some(second) = list_raw.split(',').nth(1) {
-            if let Some(c) = parse_ios_color(second) {
-                out.insert("chat_outBubbleGradient", c);
-            }
+        let mut iter = list_raw.split(',');
+        let _first = iter.next();
+        if let Some(c) = iter.next().and_then(parse_ios_color) {
+            out.insert("chat_outBubbleGradient", c);
+        }
+        if let Some(c) = iter.next().and_then(parse_ios_color) {
+            out.insert("chat_outBubbleGradient2", c);
+        }
+        if let Some(c) = iter.next().and_then(parse_ios_color) {
+            out.insert("chat_outBubbleGradient3", c);
         }
     }
     apply_color(
@@ -1059,14 +1352,32 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
     apply_color(
         &mut out,
         &kv,
+        &[
+            "chat.message.outgoing.bubble.withWp.reactionInactiveBg",
+            "chat.message.outgoing.bubble.withoutWp.reactionInactiveBg",
+        ],
+        &["chat_outReactionButtonBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &[
+            "chat.message.outgoing.bubble.withWp.reactionInactiveFg",
+            "chat.message.outgoing.bubble.withoutWp.reactionInactiveFg",
+        ],
+        &["chat_outReactionButtonText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
         &["chat.message.outgoing.primaryText"],
-        &["chat_messageTextOut"],
+        &["chat_messageTextOut", "chat_outReplyMessageText"],
     );
     apply_color(
         &mut out,
         &kv,
         &["chat.message.outgoing.secondaryText"],
-        &["chat_outTimeText", "chat_outSentClock"],
+        &["chat_outTimeText", "chat_outSentClock", "chat_outViews", "chat_outMenu", "chat_outReplyMediaMessageText"],
     );
     apply_color(
         &mut out,
@@ -1078,13 +1389,75 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["chat.message.outgoing.accentText"],
-        &["chat_outReplyNameText", "chat_outReplyLine"],
+        &[
+            "chat_outReplyNameText",
+            "chat_outReplyLine",
+            "chat_outForwardedNameText",
+            "chat_outViaBotNameText",
+            "chat_outSiteNameText",
+            "chat_outContactNameText",
+            "chat_outPreviewLine",
+        ],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.mediaActiveControl", "chat.message.outgoing.accentControl"],
+        &["chat_outLoader", "chat_outAudioSeekbarFill", "chat_outVoiceSeekbarFill", "chat_outAudioProgress"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.mediaInactiveControl"],
+        &["chat_outAudioSeekbar", "chat_outVoiceSeekbar"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.fileTitle"],
+        &["chat_outFileNameText", "chat_outAudioTitleText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.fileDescription"],
+        &["chat_outFileInfoText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.fileDuration"],
+        &["chat_outAudioDurationText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.textSelection"],
+        &["chat_outTextSelectionHighlight"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.outgoing.textSelectionKnob"],
+        &["chat_outTextSelectionCursor"],
     );
     apply_color(
         &mut out,
         &kv,
         &["chat.message.outgoingCheck"],
         &["chat_outSentCheck", "chat_outSentCheckRead"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.mediaDateAndStatusBg"],
+        &["chat_mediaTimeBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.message.mediaDateAndStatusText"],
+        &["chat_mediaTimeText", "chat_mediaSentCheck", "chat_mediaSentClock", "chat_mediaViews", "chat_mediaMenu"],
     );
 
     // 10. Service messages & unread divider
@@ -1101,10 +1474,21 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &[
+            "chat.serviceMessage.components.withCustomWp.dateFillFloat",
+            "chat.serviceMessage.components.withDefaultWp.dateFillFloat",
+        ],
+        &["chat_serviceBackgroundSelected"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &[
             "chat.serviceMessage.components.withCustomWp.primaryText",
             "chat.serviceMessage.components.withDefaultWp.primaryText",
+            "chat.serviceMessage.dateText.withWp",
+            "chat.serviceMessage.dateText.withoutWp",
         ],
-        &["chat_serviceText"],
+        &["chat_serviceText", "chat_serviceIcon", "chat_serviceLink"],
     );
     apply_color(
         &mut out,
@@ -1119,7 +1503,7 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &["chat_unreadMessagesStartText"],
     );
 
-    // 11. Chat input panel
+    // 11. Chat input panel, media panel, bot buttons & scroll-to-bottom button
     apply_color(
         &mut out,
         &kv,
@@ -1151,20 +1535,97 @@ pub fn convert_ios_theme_to_attheme(raw: &str) -> Result<String, String> {
         &mut out,
         &kv,
         &["chat.inputPanel.panelControl_v2", "chat.inputPanel.panelControl"],
-        &["chat_messagePanelIcons"],
+        &["chat_messagePanelIcons", "chat_replyPanelIcons"],
     );
     apply_color(
         &mut out,
         &kv,
         &["chat.inputPanel.panelControlAccent", "chat.inputPanel.actionControlBg"],
-        &["chat_messagePanelSend"],
+        &["chat_messagePanelSend", "chat_messagePanelCursor"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputPanel.mediaRecordDot"],
+        &["chat_recordedVoiceDot"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputPanel.mediaRecordControl.button"],
+        &["chat_messagePanelVoiceBackground", "chat_messagePanelVoicePressed"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputMediaPanel.stickersBg", "chat.inputMediaPanel.gifsBg"],
+        &["chat_emojiPanelBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputMediaPanel.panelSeparator"],
+        &["chat_emojiPanelShadowLine"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputMediaPanel.panelIcon"],
+        &["chat_emojiPanelIcon", "chat_emojiSearchIcon", "chat_emojiPanelEmptyText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputMediaPanel.stickersSearchBg"],
+        &["chat_emojiSearchBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputButtonPanel.buttonBg"],
+        &["chat_botKeyboardButtonBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputButtonPanel.buttonHighlightedBg"],
+        &["chat_botKeyboardButtonBackgroundPressed"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.inputButtonPanel.buttonText"],
+        &["chat_botKeyboardButtonText"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.historyNav.bg"],
+        &["chat_goDownButton"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.historyNav.badgeBg"],
+        &["chat_goDownButtonCounterBackground"],
+    );
+    apply_color(
+        &mut out,
+        &kv,
+        &["chat.historyNav.badgeText"],
+        &["chat_goDownButtonCounter"],
     );
 
-    let mut result = String::with_capacity(out.len() * 34);
+    let mut result = String::with_capacity(out.len() * 34 + 128);
     for (k, v) in out {
         result.push_str(k);
         result.push('=');
         result.push_str(&v.to_string());
+        result.push('\n');
+    }
+    if let Some(link) = wallpaper_link {
+        result.push_str("WLS=");
+        result.push_str(&link);
         result.push('\n');
     }
     Ok(result)
@@ -1277,13 +1738,90 @@ chat:
         assert_eq!(map.get("actionBarDefault"), Some(&(0xFFF5_F8FAu32 as i32)));
         assert_eq!(map.get("windowBackgroundWhiteBlueText"), Some(&(0xFF00_A884u32 as i32)));
         assert_eq!(map.get("chat_wallpaper"), Some(&(0xFFDB_DDBBu32 as i32)));
-        assert_eq!(map.get("chat_wallpaper_gradient_to1"), Some(&(0xFF6B_A587u32 as i32)));
-        assert_eq!(map.get("chat_wallpaper_gradient_to2"), Some(&(0xFFD5_D88Du32 as i32)));
+        assert_eq!(map.get("chat_wallpaper_gradient_to"), Some(&(0xFF6B_A587u32 as i32)));
+        assert_eq!(map.get("key_chat_wallpaper_gradient_to2"), Some(&(0xFFD5_D88Du32 as i32)));
         assert_eq!(map.get("chat_wallpaper_gradient_rotation"), Some(&45));
         assert_eq!(map.get("chat_outBubble"), Some(&(0xFFD9_FDD3u32 as i32)));
         assert_eq!(map.get("chat_outBubbleGradient"), Some(&(0xFFC2_F0BCu32 as i32)));
         // Missing input panel inherits Day base palette.
         assert_eq!(map.get("chat_messagePanelText"), Some(&(0xFF00_0000u32 as i32)));
+    }
+
+    #[test]
+    fn converts_pattern_slug_wallpaper_to_wls_and_omits_solid_wallpaper_keys() {
+        let input = r#"
+name: Pattern Sky
+basedOn: night
+dark: true
+chat:
+  defaultWallpaper: abcd-efgh_12345 1a2b3c 65 4d5e6f 7a8b9c 135 motion blur
+  historyNav:
+    bg: 101214
+    badgeBg: 3ea6ff
+    badgeText: ffffff
+contextMenu:
+  background: c6252525
+  primary: ffffff
+"#;
+        let out = convert_ios_theme_to_attheme(input).expect("should convert pattern theme");
+        let map = parse_attheme(&out);
+        let wls = out
+            .lines()
+            .find_map(|l| l.strip_prefix("WLS="))
+            .expect("should emit WLS= for slug wallpaper");
+        assert_eq!(
+            wls,
+            "https://attheme.org?slug=abcd-efgh_12345&intensity=65&bg_color=1a2b3c~4d5e6f~7a8b9c&rotation=135&mode=blur%20motion"
+        );
+        // Must omit chat_wallpaper* so Theme.createBackgroundDrawable uses WLS=.
+        assert!(!map.contains_key("chat_wallpaper"));
+        assert!(!map.contains_key("chat_wallpaper_gradient_to"));
+        assert!(!map.contains_key("key_chat_wallpaper_gradient_to2"));
+        assert_eq!(map.get("chat_goDownButton"), Some(&(0xFF10_1214u32 as i32)));
+        assert_eq!(map.get("chat_goDownButtonCounterBackground"), Some(&(0xFF3E_A6FFu32 as i32)));
+        assert_eq!(map.get("actionBarDefaultSubmenuBackground"), Some(&(0xC625_2525u32 as i32)));
+        assert_eq!(map.get("actionBarDefaultSubmenuItem"), Some(&(0xFFFF_FFFFu32 as i32)));
+    }
+
+    #[test]
+    fn converts_photo_slug_only_wallpaper_to_wls() {
+        let input = r#"
+name: Photo Theme
+basedOn: night
+dark: true
+chat:
+  defaultWallpaper: myWallpaperSlug99 blur
+"#;
+        let out = convert_ios_theme_to_attheme(input).expect("should convert photo slug theme");
+        let wls = out
+            .lines()
+            .find_map(|l| l.strip_prefix("WLS="))
+            .expect("should emit WLS=");
+        assert_eq!(
+            wls,
+            "https://attheme.org?slug=myWallpaperSlug99&intensity=50&mode=blur"
+        );
+    }
+
+    #[test]
+    fn converts_multi_stop_outgoing_bubble_bg_list() {
+        let input = r#"
+name: Multi Bubble
+basedOn: night
+dark: true
+chat:
+  message:
+    outgoing:
+      bubble:
+        withWp:
+          bgList: [111111, 222222, 333333, 444444]
+"#;
+        let out = convert_ios_theme_to_attheme(input).expect("should convert multi-stop bubble");
+        let map = parse_attheme(&out);
+        assert_eq!(map.get("chat_outBubble"), Some(&(0xFF11_1111u32 as i32)));
+        assert_eq!(map.get("chat_outBubbleGradient"), Some(&(0xFF22_2222u32 as i32)));
+        assert_eq!(map.get("chat_outBubbleGradient2"), Some(&(0xFF33_3333u32 as i32)));
+        assert_eq!(map.get("chat_outBubbleGradient3"), Some(&(0xFF44_4444u32 as i32)));
     }
 
     #[test]
