@@ -264,6 +264,11 @@ jobs:
           python3 Tools/tests/launcher_icon_switch.py
           javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/uz/unnarsx/cherrygram/profile/CGGiftBubble.java Tools/tests/ProfileGiftPhysicsTest.java
           java -ea -cp "$RUNNER_TEMP" uz.unnarsx.cherrygram.profile.ProfileGiftPhysicsTest
+      - name: Verify recording and upload part boundaries
+        run: |
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/org/telegram/messenger/UploadPartPlan.java Tools/tests/UploadPartPlanTest.java
+          java -ea -cp "$RUNNER_TEMP" org.telegram.messenger.UploadPartPlanTest
+          python3 Tools/tests/file_upload_operation.py
       - name: Verify notification swipes and cancellation
         run: python3 Tools/tests/notification_overlay.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify text effects and edit recovery

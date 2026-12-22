@@ -6799,9 +6799,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         if (location == null) {
                             location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + ".mp4";
                         }
-                        FileLoader.CompletedUpload completed = getFileLoader().takeRecentCompletedUpload(location, false);
-                        if (completed != null && completed.inputFile != null) {
-                            media.file = completed.inputFile;
+                        TLRPC.InputFile completed = MessageObject.isRoundVideoDocument(document)
+                                && (message.obj.videoEditedInfo == null || !message.obj.videoEditedInfo.needConvert())
+                                ? getFileLoader().takeRoundVideoUpload(location, document.size) : null;
+                        if (completed != null) {
+                            media.file = completed;
                             if (media.thumb == null && message.photoSize != null && message.photoSize.location != null && (message.obj.videoEditedInfo == null || !message.obj.videoEditedInfo.isSticker)) {
                                 performSendDelayedMessage(message, index);
                             } else {
@@ -6902,6 +6904,11 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             }
                         }));
                     } else {
+                        if (media.file != null && MessageObject.isRoundVideoMessage(message.obj.messageOwner)
+                                && (media.thumb != null || message.photoSize == null || message.photoSize.location == null)) {
+                            performSendMessageRequest(message.sendRequest, message.obj, message.originalPath, message, message.parentObject, null, message.scheduled);
+                            return;
+                        }
                         String ext = "jpg";
                         if (message.obj != null && message.obj.videoEditedInfo != null && message.obj.videoEditedInfo.isSticker) {
                             ext = "webp";
