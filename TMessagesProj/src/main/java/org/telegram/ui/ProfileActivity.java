@@ -3683,7 +3683,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
-                if (giftsView != null) {
+                if (giftsView != null && !(giftsView instanceof CGProfileGiftsView)) {
                     final boolean wasConsumingSpin = giftsView.isConsumingSpinSequence();
                     giftsView.getLocationOnScreen(giftsScreenLocation);
                     if (giftsView.onSpinTouchEvent(ev, ev.getRawX() - giftsScreenLocation[0], ev.getRawY() - giftsScreenLocation[1])) {
@@ -6484,9 +6484,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         } else {
             giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         }
-        giftsView.setBubbles(newDesign || CherrygramAppearanceConfig.INSTANCE.getProfileDesign() == CherrygramAppearanceConfig.PROFILE_DESIGN_CHERRYGRAM);
-        // Cherrygram 254241cfe5aa1ee6b73c991c4cd6818cc2c932c4 integration,
-        // GPL v3 or later with ADDITIONAL_TERMS.md; adapted for RustGram's wrapper.
+        // The custom carousel paints its own foreground and owns its gestures.
+        giftsView.setBubbles(newDesign && !(giftsView instanceof CGProfileGiftsView));
         giftsView.onHeaderVisibilityChanged(headerTitlesAlpha > 0f);
         avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         final View giftsFrontLayer = giftsView.getFrontLayer();
