@@ -36713,9 +36713,6 @@ public class ChatActivity extends BaseFragment implements
                             builder.setTitle(LocaleController.getString(R.string.CG_AppName));
                             builder.setMessage(LocaleController.getString(R.string.IncorrectTheme));
                             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
-                            preserveDim = true;
-                            builder.setDimEnabled(false);
-                            builder.setOnPreDismissListener(di -> dimBehindView(false));
                             showDialog(builder.create());
                         });
                     } else {
