@@ -328,7 +328,7 @@ object RustThemeController {
 
     @JvmStatic
     fun showColorSchemeDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
-        fragment.presentFragment(RustThemePickerActivity())
+        fragment.presentFragment(org.telegram.ui.ThemeActivity(org.telegram.ui.ThemeActivity.THEME_TYPE_BASIC))
     }
 
     @JvmStatic
@@ -448,10 +448,13 @@ object RustThemeController {
         colors.put(Theme.key_chat_topPanelBackground, actionBar)
         colors.put(Theme.key_glass_targetMainTabs, surface)
         colors.put(Theme.key_glass_targetMainTopPanel, surface)
-        colors.put(Theme.key_chat_compact_glassOutline, Theme.multAlpha(divider, 0.55f))
-        colors.put(Theme.key_chat_compact_glassHairline, Theme.multAlpha(textPrimary, if (sheet.dark) 0.10f else 0.06f))
+        val glassHairline = if (sheet.dark) 0x2EFFFFFF else 0x1F000000
+        val glassSubtle = if (sheet.dark) 0x1EFFFFFF else 0x14000000
+        val glassInputOutline = if (sheet.dark) 0x2CFFFFFF else 0x1E000000
+        colors.put(Theme.key_chat_compact_glassOutline, glassHairline)
+        colors.put(Theme.key_chat_compact_glassHairline, glassSubtle)
         colors.put(Theme.key_chat_compact_glassShadow, if (sheet.dark) 0x28000000 else 0x16000000)
-        colors.put(Theme.key_chat_compact_inputGlassOutline, Theme.multAlpha(divider, 0.65f))
+        colors.put(Theme.key_chat_compact_inputGlassOutline, glassInputOutline)
 
         colors.put(Theme.key_windowBackgroundWhite, surface)
         colors.put(Theme.key_windowBackgroundGray, canvas)
@@ -623,12 +626,25 @@ object RustThemeController {
         colors.put(Theme.key_avatar_backgroundInProfileBlue, actionBar)
         colors.put(Theme.key_avatar_subtitleInProfileBlue, textSecondary)
 
+        val inNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(bubbleIn, canvas) < 1.35
+        val outNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(bubbleOut, canvas) < 1.35
+        val panelNeedsHairline = androidx.core.graphics.ColorUtils.calculateContrast(surface, canvas) < 1.35
+        val outIsDark = !isLightColor(bubbleOut)
+        val outTextColor = if (outIsDark) 0xFFFFFFFF.toInt() else textPrimary
+        val outSubTextColor = if (outIsDark) 0xCCFFFFFF.toInt() else textSecondary
+        // Harmonious readable link color derived from the palette accent blended for contrast on bubbleOut.
+        val outLinkColor = if (outIsDark) {
+            androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFFFFFFFF.toInt(), 0.55f)
+        } else {
+            androidx.core.graphics.ColorUtils.blendARGB(accent, 0xFF000000.toInt(), 0.25f)
+        }
+
         colors.put(Theme.key_chat_wallpaper, canvas)
         colors.put(Theme.key_chat_wallpaper_gradient_to1, wpTop)
         colors.put(Theme.key_chat_wallpaper_gradient_to2, wpBottom)
         colors.put(Theme.key_chat_wallpaper_gradient_to3, canvas)
         colors.put(Theme.key_chat_messagePanelBackground, surface)
-        colors.put(Theme.key_chat_messagePanelShadow, divider)
+        colors.put(Theme.key_chat_messagePanelShadow, if (panelNeedsHairline) glassHairline else divider)
         colors.put(Theme.key_chat_messagePanelText, textPrimary)
         colors.put(Theme.key_chat_messagePanelHint, textSecondary)
         colors.put(Theme.key_chat_messagePanelIcons, textSecondary)
@@ -638,7 +654,7 @@ object RustThemeController {
         colors.put(Theme.key_chat_emojiPanelIconSelected, accent)
         colors.put(Theme.key_chat_inBubble, bubbleIn)
         colors.put(Theme.key_chat_inBubbleSelected, Theme.multAlpha(accent, 0.24f))
-        colors.put(Theme.key_chat_inBubbleShadow, divider)
+        colors.put(Theme.key_chat_inBubbleShadow, if (inNeedsHairline) glassHairline else divider)
         colors.put(Theme.key_chat_outBubble, bubbleOut)
         colors.put(Theme.key_chat_outBubbleGradient1, bubbleOut)
         colors.put(Theme.key_chat_outBubbleGradient2, bubbleOut)
@@ -646,27 +662,27 @@ object RustThemeController {
         colors.put(Theme.key_chat_outBubbleGradientAnimated, 0)
         colors.put(Theme.key_chat_outBubbleSelected, Theme.multAlpha(accent, 0.36f))
         colors.put(Theme.key_chat_outBubbleGradientSelectedOverlay, Theme.multAlpha(accent, 0.24f))
-        colors.put(Theme.key_chat_outBubbleShadow, divider)
+        colors.put(Theme.key_chat_outBubbleShadow, if (outNeedsHairline) glassHairline else divider)
         colors.put(Theme.key_chat_messageTextIn, textPrimary)
-        colors.put(Theme.key_chat_messageTextOut, if (sheet.dark) 0xFFFFFFFF.toInt() else textPrimary)
+        colors.put(Theme.key_chat_messageTextOut, outTextColor)
         colors.put(Theme.key_chat_messageLinkIn, accent)
-        colors.put(Theme.key_chat_messageLinkOut, if (sheet.dark) 0xFFFFD0B0.toInt() else accent)
+        colors.put(Theme.key_chat_messageLinkOut, outLinkColor)
         colors.put(Theme.key_chat_inTimeText, textSecondary)
-        colors.put(Theme.key_chat_outTimeText, if (sheet.dark) 0xCCFFFFFF.toInt() else textSecondary)
+        colors.put(Theme.key_chat_outTimeText, outSubTextColor)
         colors.put(Theme.key_chat_inTimeSelectedText, textPrimary)
-        colors.put(Theme.key_chat_outTimeSelectedText, if (sheet.dark) 0xFFFFFFFF.toInt() else textPrimary)
+        colors.put(Theme.key_chat_outTimeSelectedText, outTextColor)
         colors.put(Theme.key_chat_inReplyLine, accent)
-        colors.put(Theme.key_chat_outReplyLine, accent)
+        colors.put(Theme.key_chat_outReplyLine, outLinkColor)
         colors.put(Theme.key_chat_inReplyNameText, accent)
-        colors.put(Theme.key_chat_outReplyNameText, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outReplyNameText, outTextColor)
         colors.put(Theme.key_chat_inReplyMessageText, textPrimary)
-        colors.put(Theme.key_chat_outReplyMessageText, if (sheet.dark) 0xFFE6E6E6.toInt() else textPrimary)
+        colors.put(Theme.key_chat_outReplyMessageText, if (outIsDark) 0xFFE8E8E8.toInt() else textPrimary)
         colors.put(Theme.key_chat_inPreviewLine, accent)
-        colors.put(Theme.key_chat_outPreviewLine, accent)
-        colors.put(Theme.key_chat_outSentCheck, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
-        colors.put(Theme.key_chat_outSentCheckSelected, if (sheet.dark) 0xFFFFFFFF.toInt() else accent)
+        colors.put(Theme.key_chat_outPreviewLine, outLinkColor)
+        colors.put(Theme.key_chat_outSentCheck, outTextColor)
+        colors.put(Theme.key_chat_outSentCheckSelected, outTextColor)
         colors.put(Theme.key_chat_inSiteNameText, accent)
-        colors.put(Theme.key_chat_outSiteNameText, if (sheet.dark) 0xFFFFD0B0.toInt() else accent)
+        colors.put(Theme.key_chat_outSiteNameText, outLinkColor)
 
         colors.put(Theme.key_dialogBackground, surface)
         colors.put(Theme.key_dialogBackgroundGray, canvas)

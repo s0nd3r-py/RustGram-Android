@@ -633,7 +633,7 @@ public final class RoundVideoSession {
         this.context = applicationContext == null ? context : applicationContext;
         previewView = builder.previewView;
         outputDirectory = builder.outputDirectory == null
-                ? this.context.getCacheDir()
+                ? (this.context.getExternalCacheDir() != null ? this.context.getExternalCacheDir() : this.context.getCacheDir())
                 : builder.outputDirectory;
         requestedFacing = builder.initialFacing;
         outputResolution = builder.outputResolution;

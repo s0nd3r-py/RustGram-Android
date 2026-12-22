@@ -65,6 +65,7 @@ public class MessageDrawable extends Drawable {
     private int currentBackgroundHeight;
     public Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Paint selectedPaint;
+    private Paint hairlinePaint;
     private int currentColor;
     private int currentGradientColor1;
     private int currentGradientColor2;
@@ -114,6 +115,7 @@ public class MessageDrawable extends Drawable {
             {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff},
             {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff}
     };
+    private int[][] backgroundHairlineColor = new int[4][4];
 
     public static final int TYPE_TEXT = 0;
     public static final int TYPE_MEDIA = 1;
@@ -423,8 +425,10 @@ public class MessageDrawable extends Drawable {
 
         boolean drawWithShadow = shadow && gradientShader == null && !isSelected && !isCrossfadeBackground && !isCompact();
         int shadowColor = getColor(isOut ? Theme.key_chat_outBubbleShadow : Theme.key_chat_inBubbleShadow);
-        if (lastDrawWithShadow != drawWithShadow || currentBackgroundDrawableRadius[idx2][idx] != newRad || (drawWithShadow && shadowDrawableColor[idx] != shadowColor) || backgroundDrawableColor[idx2][idx] != color) {
+        int hairlineColor = (!isSelected && !isCrossfadeBackground && !isCompact()) ? resolveLiquidGlassHairlineColor(color) : 0;
+        if (lastDrawWithShadow != drawWithShadow || currentBackgroundDrawableRadius[idx2][idx] != newRad || (drawWithShadow && shadowDrawableColor[idx] != shadowColor) || backgroundDrawableColor[idx2][idx] != color || backgroundHairlineColor[idx2][idx] != hairlineColor) {
             currentBackgroundDrawableRadius[idx2][idx] = newRad;
+            backgroundHairlineColor[idx2][idx] = hairlineColor;
             renderingBackgroundCache = true;
             try {
                 Bitmap bitmap = Bitmap.createBitmap(dp(50), dp(40), Bitmap.Config.ARGB_8888);
@@ -462,6 +466,13 @@ public class MessageDrawable extends Drawable {
                 shadowPaint.setColor(color);
                 setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
                 draw(canvas, shadowPaint);
+
+                if (hairlineColor != 0) {
+                    shadowPaint.setStyle(Paint.Style.STROKE);
+                    shadowPaint.setStrokeWidth(Math.max(1f, dp(0.75f)));
+                    shadowPaint.setColor(hairlineColor);
+                    draw(canvas, shadowPaint);
+                }
 
                 backgroundDrawable[idx2][idx] = new NinePatchDrawable(bitmap, getByteBuffer(bitmap.getWidth() / 2 - 1, bitmap.getWidth() / 2 + 1, bitmap.getHeight() / 2 - 1, bitmap.getHeight() / 2 + 1, color).array(), new Rect(), null);
                 setBounds(backupRect);
@@ -683,11 +694,42 @@ public class MessageDrawable extends Drawable {
         }
 
         canvas.drawPath(path, p);
+        if (paintToUse == null && !renderingBackgroundCache && !isSelected && !isCompact()) {
+            int hairline = resolveLiquidGlassHairlineColor(currentColor);
+            if (hairline != 0) {
+                if (hairlinePaint == null) {
+                    hairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    hairlinePaint.setStyle(Paint.Style.STROKE);
+                }
+                hairlinePaint.setStrokeWidth(Math.max(1f, dp(0.75f)));
+                int scaledAlpha = alpha > 0 && alpha < 255
+                        ? (int) (Color.alpha(hairline) * alpha / 255f)
+                        : Color.alpha(hairline);
+                hairlinePaint.setColor(ColorUtils.setAlphaComponent(hairline, scaledAlpha));
+                canvas.drawPath(path, hairlinePaint);
+            }
+        }
         if (gradientShader != null && isSelected && paintToUse == null) {
             int color = getColor(Theme.key_chat_outBubbleGradientSelectedOverlay);
             selectedPaint.setColor(ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * alpha / 255f)));
             canvas.drawPath(path, selectedPaint);
         }
+    }
+
+    private int resolveLiquidGlassHairlineColor(int bubbleColor) {
+        if (bubbleColor == 0 || Color.alpha(bubbleColor) < 200) {
+            return 0;
+        }
+        int wallpaper = getColor(Theme.key_chat_wallpaper);
+        if (wallpaper == 0 || Color.alpha(wallpaper) < 200) {
+            return 0;
+        }
+        // Only apply a subtle 1px/0.75dp Liquid Glass hairline when the bubble blends with the background.
+        if (ColorUtils.calculateContrast(bubbleColor, wallpaper) >= 1.25) {
+            return 0;
+        }
+        boolean darkBg = ColorUtils.calculateLuminance(wallpaper) < 0.45;
+        return darkBg ? 0x26FFFFFF : 0x1A000000;
     }
 
     public Path makePath() {

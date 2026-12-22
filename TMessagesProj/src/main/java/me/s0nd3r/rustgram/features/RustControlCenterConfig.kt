@@ -550,7 +550,10 @@ object RustControlCenterConfig {
         try {
             NotificationCenter.getInstance(acc).postNotificationName(NotificationCenter.mainUserInfoChanged)
             if (reloadTheme) {
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewTheme)
+                NotificationCenter.getGlobalInstance().postNotificationName(
+                    NotificationCenter.didSetNewTheme,
+                    org.telegram.ui.ActionBar.Theme.isCurrentThemeNight()
+                )
             }
         } catch (_: Throwable) {
         }
