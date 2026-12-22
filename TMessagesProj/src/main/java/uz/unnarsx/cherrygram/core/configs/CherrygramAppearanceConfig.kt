@@ -316,6 +316,24 @@ object CherrygramAppearanceConfig {
 
     var rustgramWorkerUrl by sharedPreferences.string("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL)
 
+    var cosmeticsWorkerUrl by sharedPreferences.string("RG_CosmeticsWorkerUrl_v1", "")
+
+    var nicknameFontId: String
+        get() = sharedPreferences.getString(scopedKey("RG_NickFont_v1"), "default") ?: "default"
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_NickFont_v1"), v).apply()
+
+    var nicknameColor1: String
+        get() = sharedPreferences.getString(scopedKey("RG_NickColor1_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_NickColor1_v1"), v).apply()
+
+    var nicknameColor2: String
+        get() = sharedPreferences.getString(scopedKey("RG_NickColor2_v1"), "") ?: ""
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_NickColor2_v1"), v).apply()
+
+    var bannerParticleEffect: String
+        get() = sharedPreferences.getString(scopedKey("RG_BannerEffect_v1"), "none") ?: "none"
+        set(v) = sharedPreferences.edit().putString(scopedKey("RG_BannerEffect_v1"), v).apply()
+
     var cachedWorkerTokenUid: String
         get() = sharedPreferences.getString(scopedKey("RG_WorkerTokUid_v1"), "") ?: ""
         set(v) = sharedPreferences.edit().putString(scopedKey("RG_WorkerTokUid_v1"), v).apply()

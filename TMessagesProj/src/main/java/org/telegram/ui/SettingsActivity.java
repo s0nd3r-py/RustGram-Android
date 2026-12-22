@@ -208,6 +208,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private View navigationBar;
     private View actionBarFadeView;
     private me.s0nd3r.rustgram.presence.RustBannerHeaderRenderer rustBannerRenderer;
+    private me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView bannerParticlesView;
 
     private int versionViewPressCount = 0;
 
@@ -555,6 +556,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView.setGravity(Gravity.CENTER);
         titleView.setSingleLine();
         titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setOnClickListener(v -> me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showNicknameStylePicker(
+                this,
+                () -> {
+                    setInfo();
+                    updateColors();
+                    return kotlin.Unit.INSTANCE;
+                }
+        ));
+        bannerParticlesView = new me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView(context);
+        topView.addView(bannerParticlesView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 196, Gravity.TOP | Gravity.FILL_HORIZONTAL));
         topView.addView(titleView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, 138.333f - 12, 16, 0));
 
         subtitleView = new TextView(context);
@@ -640,6 +651,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (rustBannerRenderer != null) {
             rustBannerRenderer.release();
         }
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setPaused(true);
+        }
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -678,6 +692,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarDrawable.setInfo(user);
         avatarView.setForUserOrChat(user, avatarDrawable, true);
         titleView.setText(UserObject.getUserName(user));
+        me.s0nd3r.rustgram.cosmetics.UserCosmetics selfCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getSelfCosmetics(currentAccount);
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setEffect(selfCosmetics.getBannerEffect());
+        }
+        me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.applyToTextView(
+                titleView,
+                selfCosmetics.getFont(),
+                selfCosmetics.getColor(),
+                selfCosmetics.getColor2(),
+                getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
+                InterfaceStyle.isMaterial() ? SettingsTypography.title() : AndroidUtilities.bold()
+        );
         final StringBuilder sb = new StringBuilder();
         if (hidePhoneNumber) {
             sb.append(getChatsPasswordHelper().replaceStringToSpoilers(
@@ -705,6 +731,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public void updateColors() {
         // The lower part of the banner fades to the current settings surface behind both labels.
         titleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+        me.s0nd3r.rustgram.cosmetics.UserCosmetics selfCosmetics = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getSelfCosmetics(currentAccount);
+        me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.applyToTextView(
+                titleView,
+                selfCosmetics.getFont(),
+                selfCosmetics.getColor(),
+                selfCosmetics.getColor2(),
+                getThemedColor(Theme.key_windowBackgroundWhiteBlackText),
+                InterfaceStyle.isMaterial() ? SettingsTypography.title() : AndroidUtilities.bold()
+        );
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setEffect(selfCosmetics.getBannerEffect());
+        }
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         searchItem.updateColor();
         if (InterfaceStyle.isMaterial() && actionBarFadeView != null) {
@@ -790,6 +828,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             rustBannerRenderer.bindSelf(currentAccount, listView, false, this::updateColors);
             updateColors();
         }
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setPaused(false);
+        }
         telegramSettingsHelper.updateOtherItem();
     }
 
@@ -798,6 +839,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         super.onPause();
         if (rustBannerRenderer != null) {
             rustBannerRenderer.setActive(false);
+        }
+        if (bannerParticlesView != null) {
+            bannerParticlesView.setPaused(true);
         }
     }
 

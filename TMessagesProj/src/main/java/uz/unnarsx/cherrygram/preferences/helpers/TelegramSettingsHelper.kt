@@ -212,7 +212,13 @@ class TelegramSettingsHelper(
 
     fun checkAvatarActions() {
         avatarContainer.setOnClickListener {
+            me.s0nd3r.rustgram.cosmetics.RustCosmeticsSheets.showAvatarShapePicker(fragment) {
+                avatarView.invalidate()
+            }
+        }
+        avatarContainer.setOnLongClickListener {
             openAvatar()
+            true
         }
 
         cameraButton.setOnClickListener {

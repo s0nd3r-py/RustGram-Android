@@ -388,7 +388,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         if (item.id == bannerActivityRow) {
-            CherrygramPreferencesNavigator.INSTANCE.createBannerAndActivity(this);
+            CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
             return;
         } else if (item.id == chatEffectsRow) {
             presentFragment(new RustChatEffectsEntry());

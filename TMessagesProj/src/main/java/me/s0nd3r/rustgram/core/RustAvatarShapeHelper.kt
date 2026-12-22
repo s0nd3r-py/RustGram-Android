@@ -27,14 +27,79 @@ object RustAvatarShapeHelper {
     const val SHAPE_ARCH = 11
 
     private const val CACHE_CAPACITY = 24
+    private const val SHAPE_STACK_CAPACITY = 8
     private class PathCache {
         val keys = LongArray(CACHE_CAPACITY)
         val paths = Array(CACHE_CAPACITY) { Path() }
         var cursor = 0
         val scratch = Path()
+        val shapeStack = IntArray(SHAPE_STACK_CAPACITY)
+        var shapeStackDepth = 0
     }
     private val threadCache = object : ThreadLocal<PathCache>() {
         override fun initialValue(): PathCache = PathCache()
+    }
+
+    @JvmStatic
+    fun shapeIdFromKey(key: String?): Int = when (key?.trim()?.lowercase()) {
+        "rounded", "rounded_square" -> SHAPE_ROUNDED_SQUARE
+        "squircle" -> SHAPE_SQUIRCLE
+        "cookie" -> SHAPE_COOKIE
+        "clover" -> SHAPE_CLOVER
+        "flower" -> SHAPE_FLOWER
+        "burst" -> SHAPE_BURST
+        "wave" -> SHAPE_WAVE
+        "diamond" -> SHAPE_DIAMOND
+        "hexagon" -> SHAPE_HEXAGON
+        "heart" -> SHAPE_HEART
+        "arch" -> SHAPE_ARCH
+        else -> SHAPE_CIRCLE
+    }
+
+    @JvmStatic
+    fun shapeKeyFromId(shapeId: Int): String = when (shapeId) {
+        SHAPE_ROUNDED_SQUARE -> "rounded"
+        SHAPE_SQUIRCLE -> "squircle"
+        SHAPE_COOKIE -> "cookie"
+        SHAPE_CLOVER -> "clover"
+        SHAPE_FLOWER -> "flower"
+        SHAPE_BURST -> "burst"
+        SHAPE_WAVE -> "wave"
+        SHAPE_DIAMOND -> "diamond"
+        SHAPE_HEXAGON -> "hexagon"
+        SHAPE_HEART -> "heart"
+        SHAPE_ARCH -> "arch"
+        else -> "circle"
+    }
+
+    @JvmStatic
+    fun pushShapeOverride(shapeId: Int) {
+        val cache = threadCache.get()!!
+        if (cache.shapeStackDepth < SHAPE_STACK_CAPACITY) {
+            cache.shapeStack[cache.shapeStackDepth++] = shapeId
+        }
+    }
+
+    @JvmStatic
+    fun pushUserAvatarShape(userId: Long) {
+        val synced = if (userId > 0L) {
+            me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedShapeId(userId)
+        } else {
+            -1
+        }
+        pushShapeOverride(synced)
+    }
+
+    @JvmStatic
+    fun popUserAvatarShape() {
+        val cache = threadCache.get()!!
+        if (cache.shapeStackDepth > 0) {
+            cache.shapeStackDepth--
+        }
+    }
+
+    private fun currentOverrideOrNeg(cache: PathCache): Int {
+        return if (cache.shapeStackDepth > 0) cache.shapeStack[cache.shapeStackDepth - 1] else -1
     }
 
     @JvmStatic
@@ -57,6 +122,8 @@ object RustAvatarShapeHelper {
 
     @JvmStatic
     fun isCustomShapeActive(): Boolean {
+        val override = currentOverrideOrNeg(threadCache.get()!!)
+        if (override >= 0) return override != SHAPE_CIRCLE
         return CherrygramAppearanceConfig.avatarShape != SHAPE_CIRCLE
     }
 
@@ -69,7 +136,10 @@ object RustAvatarShapeHelper {
             return
         }
         val shape = CherrygramAppearanceConfig.avatarShape
-        if (shape == SHAPE_CIRCLE) {
+        val cache = threadCache.get()!!
+        val override = currentOverrideOrNeg(cache)
+        val effectiveShape = if (override >= 0) override else shape
+        if (effectiveShape == SHAPE_CIRCLE) {
             canvas.drawRoundRect(rect, radius, radius, paint)
             return
         }
@@ -80,8 +150,7 @@ object RustAvatarShapeHelper {
         }
         // Offset the Path instead of calling canvas.translate(), because BitmapShader's
         // localMatrix already encodes view-space coordinates; translating canvas shifts the bitmap!
-        val cache = threadCache.get()!!
-        val origin = obtainOriginPath(shape, rect.width(), rect.height(), cache)
+        val origin = obtainOriginPath(effectiveShape, rect.width(), rect.height(), cache)
         val path = cache.scratch
         path.set(origin)
         if (rect.left != 0f || rect.top != 0f) {
@@ -92,13 +161,14 @@ object RustAvatarShapeHelper {
 
     @JvmStatic
     fun drawShapedCircle(canvas: Canvas, cx: Float, cy: Float, radius: Float, paint: Paint) {
-        val shape = CherrygramAppearanceConfig.avatarShape
+        val cache = threadCache.get()!!
+        val override = currentOverrideOrNeg(cache)
+        val shape = if (override >= 0) override else CherrygramAppearanceConfig.avatarShape
         if (shape == SHAPE_CIRCLE || radius <= 0f) {
             canvas.drawCircle(cx, cy, radius, paint)
             return
         }
         val size = radius * 2f
-        val cache = threadCache.get()!!
         val origin = obtainOriginPath(shape, size, size, cache)
         val path = cache.scratch
         path.set(origin)
