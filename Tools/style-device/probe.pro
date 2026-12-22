@@ -92,7 +92,7 @@
 -keep class me.s0nd3r.rustgram.design.InterfaceStyle { public static int current(); public static boolean choices(android.content.Context,java.lang.String,java.util.List,java.util.List,int,boolean,java.util.function.IntConsumer); }
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramChatsConfig { public static *** INSTANCE; public boolean getCenterChatTitle(); public boolean getIOSMessageInputField(); public boolean getUnreadBadgeOnBackButton(); public boolean getUnreadBadgeOnBackButton_iOS(); }
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { public static *** INSTANCE; public int getNavigationAnimation(); }
--keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); public *** getUser(java.lang.Long); public *** getUserFull(long); public *** profilePeerColors; boolean updateInterfaceWithMessages(long,java.util.ArrayList,int); private *** sponsoredMessages; public boolean isSponsoredDisabled(); public *** getSponsoredMessages(long); public *** getSponsoredMessagesForADSgram(long); public static void refreshLocalPremium(); }
+-keep class org.telegram.messenger.MessagesController { *** getInstance(int); boolean putUser(...); public *** getUser(java.lang.Long); public *** getUserFull(long); public *** profilePeerColors; boolean updateInterfaceWithMessages(long,java.util.ArrayList,int); private *** sponsoredMessages; public boolean isSponsoredDisabled(); public *** getSponsoredMessages(long); public static void refreshLocalPremium(); }
 -keep class org.telegram.messenger.MessagesController$SponsoredMessagesInfo { <init>(org.telegram.messenger.MessagesController); public *** messages; public long loadTime; }
 -keep class androidx.collection.LongSparseArray { public *** get(long); public void put(long,java.lang.Object); public void remove(long); }
 -keep class org.telegram.messenger.NotificationCenter { public static *** getInstance(int); public static final int localPremiumChanged; public void postNotificationName(int,java.lang.Object[]); }
@@ -116,7 +116,7 @@
     private static int value;
 }
 -keep class org.telegram.messenger.MessagesStorage { *** getInstance(int); void putMessages(java.util.ArrayList,boolean,boolean,boolean,int,int,long); void processPendingRead(long,int,int,int); }
--keep class org.telegram.messenger.MessageObject { <init>(int,org.telegram.tgnet.TLRPC$Message,boolean,boolean); long getDialogId(); int getId(); boolean isOutOwner(); public boolean isSponsored(); public byte[] sponsoredId; public boolean isAdsGram; }
+-keep class org.telegram.messenger.MessageObject { <init>(int,org.telegram.tgnet.TLRPC$Message,boolean,boolean); long getDialogId(); int getId(); boolean isOutOwner(); public boolean isSponsored(); public byte[] sponsoredId; }
 -keep class org.telegram.tgnet.TLRPC$Message { int id; int flags; boolean out; boolean unread; boolean media_unread; int send_state; int date; long dialog_id; *** from_id; *** peer_id; java.lang.String message; java.lang.String originalLanguage; }
 -keep class org.telegram.tgnet.TLRPC$TL_message { <init>(); }
 -keep class org.telegram.tgnet.TLRPC$Peer { long user_id; }

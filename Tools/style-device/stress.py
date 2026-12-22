@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Paired runs on a disposable, network-filtered GitHub AVD. Never use a physical device."""
+import collections
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import time
+
+PACKAGE = 'me.s0nd3r.rustgram'
+OUT = Path('device-results')
+SYNC = '/data/user/0/' + PACKAGE + '/files/style-device'
+SAMPLES = []
+SERIAL = ''
+
+
+def adb(*args, timeout=25, check=True, binary=False):
+    cmd = ['adb'] + (['-s', SERIAL] if SERIAL else []) + list(args)
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                         check=check, timeout=timeout)
+    return res.stdout if binary else res.stdout.decode('utf-8', errors='replace').strip()
+
+
+def sh(command, **kwargs):
+    return adb('shell', command, **kwargs)
+
+
+def require(ok, detail):
+    if not ok:
+        raise RuntimeError(detail)
+
+
+def save(name, value):
+    (OUT / name).write_text(value + '\n', encoding='utf-8')
+
+
+def setup():
+    global SERIAL
+    require(os.environ.get('GITHUB_ACTIONS') == 'true' and
+            os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted', 'Hosted Actions only')
+    SERIAL = adb('get-serialno')
+    require(re.fullmatch('emulator-[0-9]+', SERIAL), 'AVD only')
+    require('1' in (sh('getprop ro.kernel.qemu'), sh('getprop ro.boot.qemu')), 'QEMU required')
+    require(sh('getprop ro.build.version.sdk') == '36', 'API 36 required')
+    abis = sh('getprop ro.product.cpu.abilist').split(',')
+    require({'arm64-v8a', 'x86_64'}.issubset(abis), 'ARM translation required')
+    for _ in range(3):
+        adb('root', check=False)
+        adb('wait-for-device')
+        if sh('id -u', check=False) == '0':
+            break
+    require(sh('id -u') == '0', 'Need a fresh Google APIs image with root')
+    network(False)
+    for setting in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
+        sh(f'settings put global {setting} 1')
+        require(float(sh(f'settings get global {setting}')) == 1, 'Animations required')
+    sh('settings put secure show_ime_with_hard_keyboard 1')
+    save('display.txt', sh('getprop ro.build.fingerprint; wm size; wm density; dumpsys display'))
+    print(adb('install', '--abi', 'arm64-v8a', 'device-probe/app.apk', timeout=180))
+    print(adb('install', 'device-probe/probe.apk', timeout=90))
+    for perm in ('READ_CONTACTS', 'POST_NOTIFICATIONS'):
+        sh(f'pm grant {PACKAGE} android.permission.{perm}')
+    # Only the OS sees the Internet during connectivity transitions. The target UID
+    # cannot send any of the local fixtures or contact a real Telegram DC.
+    apps = sh('cmd package list packages -U ' + PACKAGE)
+    uid = re.search('^package:' + re.escape(PACKAGE) + r' uid:(\d+)$', apps, re.M)[1]
+    for tool in ('iptables', 'ip6tables'):
+        args = f'! -o lo -m owner --uid-owner {uid} -j REJECT'
+        sh(f'{tool} -I OUTPUT 1 {args}')
+        sh(f'{tool} -C OUTPUT {args}')
+    adb('logcat', '-c')
+    return [int(x) for x in re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1]]
+
+
+def network(online):
+    sh('cmd connectivity airplane-mode ' + ('disable' if online else 'enable'))
+    for radio in ['wifi', 'data']:
+        sh(f'svc {radio} ' + ('enable' if online else 'disable'))
+
+
+def screenshot(name):
+    png = adb('exec-out', 'screencap', '-p', binary=True)
+    require(png.startswith(b'\x89PNG\r\n\x1a\n') and len(png) > 4096, 'Invalid screen ' + name)
+    (OUT / (name + '.png')).write_bytes(png)
+
+
+def mem(name):
+    data = sh(f'dumpsys meminfo {PACKAGE}')
+    save(name + '.meminfo', data)
+    return {key.lower() + '_kb': int(re.search(f'TOTAL {key}:\\s+(\\d+)', data)[1]) for key in ['PSS', 'RSS']}
+
+
+def collect(name):
+    data = sh(f'dumpsys gfxinfo {PACKAGE} framestats')
+    save(name + '.gfxinfo', data)
+    screenshot(name)
+    result = dict(name=name, **mem(name))
+    result['frames'] = int(re.search(r'Total frames rendered:\s*(\d+)', data)[1])
+    result['janky'] = int(re.search(r'Janky frames:\s*(\d+)', data)[1])
+    require(result['frames'] > 0, 'No measured frames for ' + name)
+    result['janky_pct'] = round(result['janky'] * 100 / result['frames'], 2)
+    for p in [50, 90, 95, 99]:
+        result['p%d_ms' % p] = int(re.search(r'%dth percentile:\s*(\d+)ms' % p, data)[1])
+    SAMPLES.append(result)
+    print(result, flush=True)
+    save('samples.json', json.dumps(SAMPLES, indent=2))
+
+
+def summarize():
+    rows = collections.defaultdict(list)
+    for sample in SAMPLES:
+        rows[sample['name'].rsplit('-', 1)[0]].append(sample)
+    summary = {}
+    for k, samples in rows.items():
+        summary[k] = {key: statistics.median(s[key] for s in samples) for key in samples[0] if key != 'name'}
+        summary[k]['runs'] = len(samples)
+    save('median.json', json.dumps(summary, indent=2))
+    return summary
+
+
+def drive(event, width, height):
+    op, name, *coords = event.split()
+    require(re.fullmatch('[a-z0-9-]{1,68}', name) and op in
+            ('snapshot', 'start', 'end', 'memory', 'scroll', 'radius', 'offline', 'online'), event)
+    if op in ['start', 'scroll', 'radius']:
+        sh(f'dumpsys gfxinfo {PACKAGE} reset')
+    if op == 'scroll':
+        x = int(width * .64)
+        a, b = int(height * .78), int(height * .26)
+        sh(' && '.join(f'input swipe {x} {y} {x} {z} 155' for y, z in [(a, b)] * 6 + [(b, a)] * 6), timeout=55)
+    elif op == 'radius':
+        a, y, b = map(int, coords)
+        require(0 < a < b < width and 0 < y < height, event)
+        sh(' && '.join(f'input swipe {x} {y} {z} {y} 370' for x, z in [(a, b), (b, a)] * 3 + [(a, b)]))
+    elif op in ('offline', 'online'):
+        network(op == 'online')
+        time.sleep(2)
+        save(name + '.network', '\n'.join(l for l in sh('dumpsys connectivity').splitlines()
+                                        if 'Active default network' in l or 'NetworkAgentInfo{' in l))
+    elif op == 'memory':
+        save(name + '.json', json.dumps(mem(name)))
+    elif op == 'snapshot':
+        screenshot(name)
+    if op in ['scroll', 'radius', 'end']:
+        time.sleep(.7)
+        collect(name)
+    sh(f'touch {SYNC}/ack-{op}-{name}')
+
+
+def logs(uid):
+    args = ['logcat', '-d', '-v', 'threadtime']
+    # Only app diagnostics and process-specific system errors from the empty AVD.
+    owned = adb(*args, '--uid=' + uid, check=False).splitlines() if uid else []
+    system = [l for l in adb(*args, check=False).splitlines() if PACKAGE in l and
+              re.search(r'ANR in|Fatal signal|has died|FATAL EXCEPTION', l)]
+    diagnostic = re.compile(r'FATAL EXCEPTION|ANR in|NullPointerException|JNI|RUST_BACKTRACE|ffi_guard|firebase|panicked at|Fatal signal|UnsatisfiedLinkError|AndroidRuntime|StyleProbe|\b[A-Za-z]+Exception\b', re.I)
+    hits = [l[:750] for l in owned + system if diagnostic.search(l)]
+    save('filtered-logcat.txt', '\n'.join(hits))
+    repeated = collections.Counter(re.sub(r'\b\d+\b', '#', l[32:160]) for l in hits)
+    save('log-counts.json', json.dumps(repeated.most_common(40), indent=2))
+    return [l for l in hits if re.search(r'FATAL EXCEPTION|ANR in|Fatal signal \d+|JNI DETECTED ERROR|panicked at|RUST_BACKTRACE|ffi_guard.*panic', l)]
+
+
+def run():
+    size = setup()
+    uid = re.search('^package:' + re.escape(PACKAGE) + r' uid:(\d+)$',
+                    sh('cmd package list packages -U ' + PACKAGE), re.M)[1]
+    out = OUT / 'instrumentation.txt'
+    with out.open('w') as stream:
+        proc = subprocess.Popen(['adb', '-s', SERIAL, 'shell', 'am', 'instrument', '-w', '-r', '--abi',
+                                 'arm64-v8a', '-e', 'stress', '1', PACKAGE + '.styledevice/.StyleProbe'],
+                                stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
+        last = None
+        started = time.monotonic()
+        try:
+            while proc.poll() is None:
+                time.sleep(.25)
+                event = sh(f'if [ -f {SYNC}/ready ]; then cat {SYNC}/ready; fi')
+                if event and event != last:
+                    print('AVD', event, flush=True)
+                    drive(event, *size)
+                    last = event
+                    started = time.monotonic()
+                require(time.monotonic() - started < 150, 'No progress after ' + str(last))
+            require(proc.returncode == 0 and 'probe=stress-passed' in out.read_text(), 'Instrumentation failed')
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=15)
+            print(out.read_text()[-3500:])
+            if 'probe=stress-passed' not in out.read_text():
+                screenshot('failure')
+            failures = logs(uid)
+            totals = summarize()
+    require(not failures, 'Crash, ANR or native failure in filtered-logcat.txt')
+    for stage in ['dialogs', 'chat', 'settings', 'themes', 'switch', 'radius', 'profile']:
+        require(totals.get(stage, {}).get('runs') == 3, 'Incomplete ' + stage)
+    require((OUT / 'before.json').exists() and (OUT / 'after.json').exists(), 'Missing memory snapshots')
+
+
+if __name__ == '__main__':
+    run()

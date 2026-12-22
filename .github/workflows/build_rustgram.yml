@@ -23,6 +23,14 @@ on:
         description: 'Build fresh APK + StyleProbe and run KVM emulator screenshots + gfxinfo FPS/jank QA'
         type: boolean
         default: false
+      qa_stress:
+        description: 'Build a disposable APK with the AVD stress probe reflection targets and no Telegram credentials'
+        type: boolean
+        default: false
+      stress_run:
+        description: 'Replay the API 36 stress probe against a disposable manual build run ID, without rebuilding the app'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -63,7 +71,7 @@ jobs:
           if-no-files-found: error
 
   verify:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -296,7 +304,7 @@ jobs:
         run: python3 Tools/tests/avatar_shape.py
 
   verify-media:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -315,7 +323,7 @@ jobs:
           exit "$failed"
 
   verify-worker:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -334,7 +342,7 @@ jobs:
         run: npx wrangler deploy --dry-run --outdir dist
 
   warm-rust:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -444,7 +452,7 @@ jobs:
           retention-days: 1
 
   warm-wallet:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -755,7 +763,7 @@ jobs:
           retention-days: 1
 
   verify-wamr-x86:
-    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression }}
+    if: ${{ !inputs.emulator_diagnostic && !inputs.ghost_regression && !inputs.stress_run }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -890,7 +898,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Prepare Telegram API credentials for manual builds
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.qa_stress
         env:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_APP_HASH: ${{ secrets.TELEGRAM_APP_HASH }}
@@ -921,8 +929,8 @@ jobs:
           bash Tools/ci/validate_telegram_api_credentials.sh
 
       - name: Preserve the device probe's reflection targets in the disposable build
-        if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
-        run: cat Tools/style-device/probe.pro >> TMessagesProj/proguard-rules.pro
+        if: github.event_name == 'workflow_dispatch' && (inputs.qa_stress || inputs.qa_emulator || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
+        run: cat Tools/style-device/probe.pro Tools/style-device/stress.pro >> TMessagesProj/proguard-rules.pro
 
       - name: Build RustGram Release APKs
         env:
@@ -1104,6 +1112,62 @@ jobs:
           path: Tools/style-device/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 2
+
+  stress-device:
+    if: github.event_name == 'workflow_dispatch' && inputs.stress_run != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Select a disposable build from this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.stress_run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[1-9][0-9]{0,17}$ ]]
+          mkdir -p device-results
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/build.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$GITHUB_REF_NAME" '
+            .head_repository.full_name == $repo and .event == "workflow_dispatch" and
+            .path == ".github/workflows/build_rustgram.yml" and .conclusion == "success" and
+            (.head_branch == "codex/avd-baseline" or .head_branch == "feat/profile-cosmetics" or .head_branch == $ref)
+          ' "$RUNNER_TEMP/build.json"
+          jq --arg harness "$GITHUB_SHA" '{id, head_sha, head_branch, run_number, harness: $harness}' "$RUNNER_TEMP/build.json" > device-results/build.json
+          gh run download "$RUN" --name RustGram-Release-APK --dir device-app
+      - name: Sign the probe and disposable APK with a fresh temporary key
+        run: bash Tools/style-device/stress-sign.sh
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          emulator-build: '15004761'
+          target: google_apis
+          arch: x86_64
+          profile: pixel_4
+          disable-animations: false
+          emulator-options: -no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim
+          script: python3 Tools/style-device/stress.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RustGram-AVD-Stress-${{ github.run_number }}
+          path: device-results/
+          if-no-files-found: error
+          retention-days: 14
 
   style-device:
     if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')

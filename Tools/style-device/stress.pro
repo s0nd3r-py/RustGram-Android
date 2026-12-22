@@ -1,0 +1,36 @@
+# Keep only for disposable CI builds. The same reflection boundary on both APKs.
+-keep class org.telegram.ui.ThemeActivity { *** listView; *** rustPresetsRow; *** bubbleRadiusRow; void setBubbleRadius(...); }
+-keep class org.telegram.ui.ThemeActivity$BubbleRadiusCell { *** sizeBar; }
+-keep class org.telegram.ui.DialogsActivity { *** getListView(...); *** getDialogsAdapter(...); }
+-keep class org.telegram.ui.SettingsActivity { *** listView; }
+-keep class org.telegram.ui.ProfileActivity { *** giftsView; *** rustBanner*; void updateProfileData(...); }
+-keep class org.telegram.ui.Stars.ProfileGiftsView { *** update(...); *** gifts; *** animatedGifts; }
+-keep class org.telegram.ui.Stars.StarsController { public static *** getInstance(...); public *** getProfileGiftsList(...); }
+-keep class org.telegram.ui.Stars.StarsController$GiftsList { <fields>; *** notify(...); }
+-keep class org.telegram.tgnet.tl.TL_stars$*Gift* { <fields>; <init>(); }
+-keep class org.telegram.tgnet.TLRPC$*Document* { <fields>; <init>(); }
+-keep class org.telegram.tgnet.TLRPC$*essageMedia* { <fields>; <init>(); }
+-keep class org.telegram.tgnet.TLRPC$*Photo* { <fields>; <init>(); }
+-keep class org.telegram.tgnet.TLRPC$*WebPage* { <fields>; <init>(); }
+-keep class org.telegram.tgnet.TLRPC$*StickerSet* { <fields>; <init>(); }
+-keep class org.telegram.tgnet.TLRPC$*FileLocation* { <fields>; <init>(); }
+-keepclassmembers class org.telegram.tgnet.TLRPC$Message { *** media; }
+-keepclassmembers class org.telegram.tgnet.TLRPC$User { *** self; *** photo; }
+-keep class org.telegram.messenger.FileLoader { public static *** getInstance(...); public *** getPathToAttach(...); }
+-keep class org.telegram.messenger.MessagesController { *** getAllDialogs(...); *** dialogs_dict; *** sortDialogs(...); }
+-keep class org.telegram.tgnet.ConnectionsManager { public static *** getInstance(...); public *** getConnectionState(...); public *** getCurrentNetworkType(...); public *** isNetworkOnline(...); *** requests*; }
+-keep class org.telegram.messenger.ApplicationLoader { public static *** isNetworkOnline(...); public static *** getCurrentNetworkType(...); }
+-keep class org.telegram.messenger.SharedConfig { public static *** bubbleRadius; }
+-keep class androidx.recyclerview.widget.RecyclerView { public *** scrollToPosition(...); public *** findViewHolderForAdapterPosition(...); }
+-keep class uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig { public *; public *** get*(...); public *** set*(...); }
+-keep class uz.unnarsx.cherrygram.profile.CGProfileGiftsView { *** update(...); *** *ubble*; *** gifts; }
+-keep class uz.unnarsx.cherrygram.preferences.RustControlCenterEntry { <init>(); }
+-keep class uz.unnarsx.cherrygram.preferences.PluginsPreferencesEntry { <init>(); }
+-keep class uz.unnarsx.cherrygram.preferences.AppIconsPreferencesEntry { <init>(); }
+-keep class me.s0nd3r.rustgram.core.RustThemeController { *** getPickerPresetItems(...); *** applyColorScheme(...); *** selectedPickerId(...); }
+-keep class me.s0nd3r.rustgram.core.RustTheme* { *** getId(...); *** presetsList; }
+-keep class me.s0nd3r.rustgram.core.RustIosThemeBridge { public *; }
+-keep class me.s0nd3r.rustgram.plugins.** { public *; }
+-keep class me.s0nd3r.rustgram.icons.** { public *; }
+-keep class me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView { public *; }
+-keep class me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager { public static *** prepareAccount(int); }

@@ -89,8 +89,339 @@ public final class StyleProbe extends Instrumentation {
     private String argumentFailure;
     private long qaStarted;
 
+    // A standalone instrumentation APK controls the disposable AVD. There is no
+    // launcher, test account or debug command handler in the production client.
+    private boolean stress;
+    private static final String STARS = "org.telegram.tgnet.tl.TL_stars$";
+    private static final String APPEARANCE = "uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig";
+    private static final String RV = "androidx.recyclerview.widget.RecyclerView";
+    private byte[] fixturePreview;
+    private final Object[] stickerDocs = new Object[5];
+
+    private void sync(String op, String name, int... coords) throws Exception {
+        mark("avd-" + op + "-" + name);
+        File temp = new File(output, "pending"), ready = new File(output, "ready");
+        try (PrintWriter pw = new PrintWriter(temp)) {
+            pw.print(op + " " + name);
+            for (int pos : coords) pw.print(" " + pos);
+        }
+        require(temp.renameTo(ready));
+        File ack = new File(output, "ack-" + op + "-" + name);
+        long deadline = SystemClock.uptimeMillis() + 100_000;
+        while (!ack.exists()) {
+            if (SystemClock.uptimeMillis() > deadline) throw new ProbeFailure("No host acknowledgement at " + stage);
+            SystemClock.sleep(70);
+        }
+    }
+
+    private void stressClose(Object page) throws Exception {
+        main(() -> {
+            require(top() == page);
+            require((Boolean) base.getMethod("finishFragment", boolean.class).invoke(page, true));
+        });
+        awaitNavigationIdle("exit");
+        main(() -> require(top() != page));
+    }
+
+    private Object screen(String cls, Class<?> argType, Object arg) throws Exception {
+        Object[] page = new Object[1];
+        main(() -> {
+            page[0] = argType == null ? type(cls).getConstructor().newInstance()
+                    : type(cls).getConstructor(argType).newInstance(arg);
+            present(page[0]);
+        });
+        awaitNavigationIdle("enter");
+        main(() -> require(top() == page[0]));
+        return page[0];
+    }
+
+    private void stressChat() throws Exception {
+        Object[] page = new Object[2];
+        main(() -> {
+            Class<?> tabs = type(UI + "MainTabsActivity");
+            page[0] = tabs.getConstructor().newInstance();
+            page[1] = tabs.getMethod("prepareDialogsActivity", Bundle.class).invoke(page[0], new Bundle());
+            present(page[0]);
+        });
+        settle();
+        main(() -> require(hasAdaRows((View) base.getMethod("getFragmentView").invoke(page[1]), false)));
+        sync("snapshot", "dialogs-initial");
+        for (int i = 1; i <= 3; i++) sync("scroll", "dialogs-" + i);
+        for (int round = 0; round <= 3; round++) {
+            if (round > 0) sync("start", "chat-" + round);
+            for (int k = 0; k < (round == 0 ? 1 : 5); k++) {
+                Bundle args = new Bundle();
+                args.putLong("user_id", ADA);
+                Object chat = screen(UI + "ChatActivity", Bundle.class, args);
+                require(awaitHistory(chat));
+                if (round == 0) sync("snapshot", "chat-media");
+                SystemClock.sleep(175);
+                stressClose(chat);
+                SystemClock.sleep(160);
+            }
+            if (round > 0) sync("end", "chat-" + round);
+        }
+        stressClose(page[0]);
+    }
+
+    private void stressThemes() throws Exception {
+        Object page = screen(UI + "ThemeActivity", int.class, 0);
+        settle();
+        sync("snapshot", "theme-initial");
+        for (int i = 1; i <= 3; i++) sync("scroll", "themes-" + i);
+        for (int i = 1; i <= 3; i++) {
+            sync("start", "switch-" + i);
+            for (String id : new String[]{"ios_coral", "ios_graphite", "ios_lavender", "ios_blue"}) {
+                main(() -> theme.getMethod("applyColorScheme", String.class, base, View.class, boolean.class)
+                        .invoke(null, id, page, null, false));
+                SystemClock.sleep(540);
+                main(() -> require(top() == page && id.equals(theme.getMethod("selectedPickerId").invoke(null))));
+            }
+            sync("end", "switch-" + i);
+        }
+        for (int i = 1; i <= 3; i++) {
+            mark("radius-prepare-" + i);
+            int[] coords = new int[3];
+            main(() -> {
+                int position = (int) field(page, "bubbleRadiusRow");
+                require(position >= 0);
+                type(RV).getMethod("scrollToPosition", int.class).invoke(field(page, "listView"), position);
+            });
+            settle();
+            main(() -> {
+                Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
+                        .invoke(field(page, "listView"), (int) field(page, "bubbleRadiusRow"));
+                Object row = type(RV + "$ViewHolder").getField("itemView").get(holder);
+                View bar = (View) field(row, "sizeBar");
+                Rect rect = new Rect();
+                require(bar.getGlobalVisibleRect(rect) && rect.width() > dp(90));
+                coords[0] = rect.left + dp(31);
+                coords[1] = rect.centerY();
+                coords[2] = rect.right - dp(30 + i * 19);
+            });
+            int before = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
+            sync("radius", "radius-" + i, coords);
+            int after = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
+            mark("radius-" + before + "-to-" + after);
+            require(after >= 0 && after <= 17 && after != before);
+        }
+        stressClose(page);
+    }
+
+    private void stressRadio(boolean online, int index) throws Exception {
+        String target = online ? "online" : "offline";
+        sync(target, target + "-" + index);
+        Class<?> loader = type(MESSENGER + "ApplicationLoader");
+        Class<?> connections = type("org.telegram.tgnet.ConnectionsManager");
+        Object cm = connections.getMethod("getInstance", int.class).invoke(null, 0);
+        long deadline = SystemClock.uptimeMillis() + 22_000;
+        do {
+            boolean active = (boolean) loader.getMethod("isNetworkOnline").invoke(null);
+            int state = (int) connections.getMethod("getConnectionState").invoke(cm);
+            if (active == online) {
+                mark("connectivity-" + target + "-" + index + "-state-" + state);
+                return;
+            }
+            SystemClock.sleep(400);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new ProbeFailure("Connectivity did not become " + target);
+    }
+
+    private void runStress() throws Exception {
+        mark("avd-start");
+        prepareFixtures();
+        apply(qaStyle);
+        generateMedia();
+        main(() -> { checkOffline(); seedHistory(false); seedHistory(true); });
+        settle();
+        main(() -> mark("display-hz-" + activity.getDisplay().getRefreshRate()));
+        sync("memory", "before");
+        stressChat();
+        mark("avd-settings");
+        Object center = screen(PREFS + "RustControlCenterEntry", null, null);
+        settle();
+        sync("snapshot", "settings-initial");
+        for (int i = 1; i <= 3; i++) sync("scroll", "settings-" + i);
+        stressClose(center);
+        stressThemes();
+        withOfflineSelf(this::stressProfile);
+        main(this::checkOffline);
+        stressRadio(true, 1);
+        stressRadio(false, 2);
+        stressRadio(true, 3);
+        stressRadio(false, 4);
+        settle();
+        main(() -> require(top() == settings));
+        sync("snapshot", "settings-returned");
+        sync("memory", "after");
+    }
+
+    private Object photoDoc;
+    private Object themeDoc;
+
+    private byte[] imageBytes(Bitmap bitmap, Bitmap.CompressFormat format) throws Exception {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        require(bitmap.compress(format, 90, bytes));
+        bitmap.recycle();
+        return bytes.toByteArray();
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Object cacheDoc(int id, byte[] data, String mime, String filename) throws Exception {
+        Object doc = type(TL + "TL_document").getConstructor().newInstance();
+        set(doc, "id", 680000L + id);
+        set(doc, "date", (int) (System.currentTimeMillis() / 1000));
+        set(doc, "file_reference", new byte[0]);
+        set(doc, "dc_id", 2);
+        set(doc, "size", (long) data.length);
+        set(doc, "mime_type", mime);
+        set(doc, "flags", 1);
+        Object thumb = type(TL + "TL_photoCachedSize").getConstructor().newInstance();
+        set(thumb, "type", "m");
+        set(thumb, "w", 128);
+        set(thumb, "h", 128);
+        byte[] preview = mime.equals("image/webp") ? data : fixturePreview;
+        set(thumb, "bytes", preview);
+        set(thumb, "size", preview.length);
+        ((List) doc.getClass().getField("thumbs").get(doc)).add(thumb);
+        List attrs = (List) doc.getClass().getField("attributes").get(doc);
+        Object name = type(TL + "TL_documentAttributeFilename").getConstructor().newInstance();
+        set(name, "file_name", filename);
+        attrs.add(name);
+        if (mime.equals("image/webp")) {
+            Object info = type(TL + "TL_documentAttributeSticker").getConstructor().newInstance();
+            set(info, "alt", "⭐");
+            set(info, "stickerset", type(TL + "TL_inputStickerSetEmpty").getConstructor().newInstance());
+            attrs.add(info);
+        }
+        if (mime.startsWith("image/")) {
+            Object dims = type(TL + "TL_documentAttributeImageSize").getConstructor().newInstance();
+            set(dims, "w", 128);
+            set(dims, "h", 128);
+            attrs.add(dims);
+        }
+        Class<?> loader = type(MESSENGER + "FileLoader");
+        Object instance = loader.getMethod("getInstance", int.class).invoke(null, 0);
+        for (java.lang.reflect.Method method : loader.getMethods()) {
+            if (method.getName().equals("getPathToAttach") && method.getParameterCount() == 2
+                    && method.getParameterTypes()[1] == boolean.class && method.getParameterTypes()[0].isInstance(doc)) {
+                for (boolean force : new boolean[]{false, true}) {
+                    File target = (File) method.invoke(instance, doc, force);
+                    if (!target.isAbsolute()) continue;
+                    File parent = target.getParentFile();
+                    require(parent.isDirectory() || parent.mkdirs());
+                    try (FileOutputStream file = new FileOutputStream(target)) { file.write(data); }
+                }
+                return doc;
+            }
+        }
+        throw new ProbeFailure("Missing FileLoader.getPathToAttach");
+    }
+
+    private void generateMedia() throws Exception {
+        mark("avd-media-cache");
+        Bitmap banner = Bitmap.createBitmap(1080, 620, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(banner);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 1080, 620,
+                new int[]{0xff172764, 0xff006b9c, 0xff33b991}, null, android.graphics.Shader.TileMode.CLAMP));
+        canvas.drawPaint(p);
+        p.setShader(null);
+        p.setColor(0x27ffffff);
+        for (int i = 0; i < 4; i++) canvas.drawCircle(900 - i * 200, i * 153, 200, p);
+        fixturePreview = imageBytes(Bitmap.createScaledBitmap(banner, 128, 128, true), Bitmap.CompressFormat.JPEG);
+        try (FileOutputStream file = new FileOutputStream(new File(output, "banner.jpg"))) {
+            file.write(imageBytes(banner, Bitmap.CompressFormat.JPEG));
+        }
+        for (int i = 0; i < stickerDocs.length; i++) {
+            Bitmap sticker = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(sticker);
+            p.setColor(Color.HSVToColor(new float[]{i * 64f, .73f, .98f}));
+            c.drawCircle(64, 64, 59, p);
+            p.setColor(Color.WHITE);
+            p.setTextSize(77);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(new String[]{"★", "✿", "♥", "✦", "☀"}[i], 64, 90, p);
+            stickerDocs[i] = cacheDoc(i, imageBytes(sticker, Bitmap.CompressFormat.WEBP_LOSSLESS), "image/webp", "star" + i + ".webp");
+        }
+        photoDoc = cacheDoc(8, fixturePreview, "image/jpeg", "Lake.jpg");
+        themeDoc = cacheDoc(9, ("chat_wallpaper=-1098545\nchat_outBubble=-4663564\nchat_inBubble=-1\n"
+                + "actionBarDefault=-14647082\n").getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "application/x-tgtheme-android", "Lake.attheme");
+    }
+
+    private void addMedia(Object message, int j) throws Exception {
+        if (j != 2 && j != 4 && j != 5) return;
+        Object media = type(TL + "TL_messageMediaDocument").getConstructor().newInstance();
+        set(media, "document", j == 2 ? photoDoc : j == 4 ? stickerDocs[1] : themeDoc);
+        set(media, "flags", 1);
+        set(message, "flags", message.getClass().getField("flags").getInt(message) | (1 << 9));
+        set(message, "media", media);
+        set(message, "message", "");
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void stressProfile() throws Exception {
+        mark("avd-profile-fixture");
+        main(() -> {
+            Class<?> controller = type(MESSENGER + "MessagesController");
+            set(localUser, "self", true);
+            controller.getMethod("putUser", type(TL + "User"), boolean.class)
+                    .invoke(controller.getMethod("getInstance", int.class).invoke(null, 0), localUser, false);
+            Class<?> appearance = type(APPEARANCE);
+            Object cfg = appearance.getField("INSTANCE").get(null);
+            appearance.getMethod("setProfileDesign", int.class).invoke(cfg, 1);
+            appearance.getMethod("setProfileBannerMode", int.class).invoke(cfg, 1);
+            appearance.getMethod("setBannerLocalCachePath", String.class).invoke(cfg, new File(output, "banner.jpg").getAbsolutePath());
+            appearance.getMethod("setShowOtherBannersEnabled", boolean.class).invoke(cfg, true);
+            appearance.getMethod("setBannerParticleEffect", String.class).invoke(cfg, "snow");
+            try {
+                Class<?> cache = type("me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager");
+                cache.getMethod("prepareAccount", int.class).invoke(null, 0);
+            } catch (NoSuchMethodException | ClassNotFoundException olderClient) { mark("legacy-profile-cache"); }
+            Class<?> stars = type(UI + "Stars.StarsController");
+            Object list = stars.getMethod("getProfileGiftsList", long.class, boolean.class)
+                    .invoke(stars.getMethod("getInstance", int.class).invoke(null, 0), 800100L, true);
+            List saved = (List) list.getClass().getField("gifts").get(list);
+            saved.clear();
+            for (int i = 0; i < stickerDocs.length; i++) {
+                Object row = type(STARS + "TL_savedStarGift").getConstructor().newInstance();
+                set(row, "pinned_to_top", true);
+                set(row, "unsaved", false);
+                Object gift = type(STARS + "TL_starGiftUnique").getConstructor().newInstance();
+                set(gift, "id", 99000L + i);
+                set(gift, "slug", "Lake-" + i);
+                set(gift, "title", "Lake");
+                set(gift, "sticker", stickerDocs[i]);
+                Object colors = type(STARS + "starGiftAttributeBackdrop").getConstructor().newInstance();
+                set(colors, "center_color", 0x64afb6);
+                set(colors, "edge_color", 0x135061);
+                set(colors, "text_color", 0xffffff);
+                set(colors, "pattern_color", 0x4ea3c1);
+                ((List) gift.getClass().getField("attributes").get(gift)).add(colors);
+                set(row, "gift", gift);
+                saved.add(row);
+            }
+        });
+        Bundle args = new Bundle();
+        args.putLong("user_id", 800100L);
+        Object page = screen(UI + "ProfileActivity", Bundle.class, args);
+        settle();
+        main(() -> {
+            Object gifts = field(page, "giftsView");
+            type(UI + "Stars.ProfileGiftsView").getMethod("update").invoke(gifts);
+            require((boolean) field(page, "rustBannerVisible"));
+            mark("profile-gifts-" + gifts.getClass().getSimpleName());
+        });
+        settle();
+        sync("snapshot", "profile-nft");
+        for (int i = 1; i <= 3; i++) sync("scroll", "profile-" + i);
+        stressClose(page);
+    }
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        stress = args != null && "1".equals(args.getString("stress"));
         restartPhase = args == null ? null : args.getString("restart");
         try {
             if (args != null && args.containsKey("qaLane")) {
@@ -139,6 +470,12 @@ public final class StyleProbe extends Instrumentation {
             theme = type("me.s0nd3r.rustgram.core.RustThemeController");
             mark("offline-identity-guard");
             main(this::checkOffline);
+            if (stress) {
+                runStress();
+                result.putString("probe", "stress-passed");
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             if (restartPhase != null) {
                 checkRestart(app);
                 main(this::checkOffline);
@@ -184,7 +521,7 @@ public final class StyleProbe extends Instrumentation {
         } catch (Throwable failure) {
             if (failureStage != null) stage = failureStage;
             recordFailure(stage, failure);
-            if (qaLane > 0) result.putString("failureStack", android.util.Log.getStackTraceString(failure));
+            if (qaLane > 0 || stress) result.putString("failureStack", android.util.Log.getStackTraceString(failure));
             failure = appFailure(failure);
             result.putString("probe", (qaLane > 0 && !stage.startsWith(qaPrefix()) ? qaPrefix() : "")
                     + stage + "-" + failure.getClass().getSimpleName()
@@ -1353,12 +1690,12 @@ public final class StyleProbe extends Instrumentation {
         int now = (int) (System.currentTimeMillis() / 1000) - 60;
         Object self = type(TL + "TL_peerUser").getConstructor().newInstance(); // No signed-in user, id 0.
         String[] more = {"Eva", "Felix", "Grace", "Hugo", "Iris", "Jonas", "Kai", "Lena", "Marco", "Nora", "Owen", "Pia"};
-        for (int i = extra ? NAMES.length : 0; i < NAMES.length + (extra ? more.length : 0); i++) {
+        for (int i = extra ? NAMES.length : 0; i < NAMES.length + (extra ? (stress ? 60 : more.length) : 0); i++) {
             long uid = ADA + i;
             if (extra) {
                 Object user = type(TL + "TL_user").getConstructor().newInstance();
                 set(user, "id", uid);
-                set(user, "first_name", more[i - NAMES.length]);
+                set(user, "first_name", more[(i - NAMES.length) % more.length] + (stress ? " " + i : ""));
                 set(user, "last_name", "River");
                 controller.getMethod("putUser", type(TL + "User"), boolean.class).invoke(mc, user, true);
             }
@@ -1381,6 +1718,7 @@ public final class StyleProbe extends Instrumentation {
                 set(message, "peer_id", peer);
                 set(message, "date", now - i * 3600 - (texts.length - 1 - j) * 30);
                 set(message, "message", texts[j]);
+                if (stress && i == 0) addMedia(message, j);
                 // API 31's ARM64 translator aborts in ML Kit's FPCR writer. Exercise
                 // the normal persisted-language popup path there; API 36 stays uncached.
                 if (android.os.Build.VERSION.SDK_INT == 31) set(message, "originalLanguage", texts[j].startsWith("Буду ждать") ? "ru" : "en");
@@ -1808,22 +2146,21 @@ public final class StyleProbe extends Instrumentation {
                 });
                 require(effects.edit().putBoolean("local_premium", false).commit());
                 main(notify);
-                int nativeId = ++incomingId, adsGramId = ++incomingId;
-                main(() -> { injectIncoming(nativeId); injectIncoming(adsGramId); });
+                int nativeId = ++incomingId, secondPlacementId = ++incomingId;
+                main(() -> { injectIncoming(nativeId); injectIncoming(secondPlacementId); });
                 settle();
                 main(() -> {
                     android.util.SparseArray<?>[] dict = (android.util.SparseArray<?>[]) type(UI + "ChatActivity").getField("messagesDict").get(chat);
-                    Object nativeAd = dict[0].get(nativeId), adsGram = dict[0].get(adsGramId);
-                    require(nativeAd != null && adsGram != null);
+                    Object nativeAd = dict[0].get(nativeId), secondPlacement = dict[0].get(secondPlacementId);
+                    require(nativeAd != null && secondPlacement != null);
                     decorated.add(nativeAd);
-                    decorated.add(adsGram);
+                    decorated.add(secondPlacement);
                     // Explicit placement metadata on two synthetic incoming rows;
                     // use production cache lookup and localPremiumChanged removal.
                     wrapper.getField("sponsoredId").set(nativeAd, new byte[]{1, 2, 3});
-                    wrapper.getField("sponsoredId").set(adsGram, new byte[]{4, 5, 6});
-                    wrapper.getField("isAdsGram").setBoolean(adsGram, true);
+                    wrapper.getField("sponsoredId").set(secondPlacement, new byte[]{4, 5, 6});
                     wrapper.getField("forceUpdate").setBoolean(nativeAd, true);
-                    wrapper.getField("forceUpdate").setBoolean(adsGram, true);
+                    wrapper.getField("forceUpdate").setBoolean(secondPlacement, true);
                     privateSet(chat, "sponsoredMessagesAdded", true);
                     Object info = type(MESSENGER + "MessagesController$SponsoredMessagesInfo").getConstructor(controller).newInstance(mc);
                     type(MESSENGER + "MessagesController$SponsoredMessagesInfo").getField("messages").set(info, new ArrayList<>(decorated));
@@ -1836,9 +2173,9 @@ public final class StyleProbe extends Instrumentation {
                 settle();
                 main(() -> {
                     assertVisibleSponsored(chat, nativeId);
-                    assertVisibleSponsored(chat, adsGramId);
+                    assertVisibleSponsored(chat, secondPlacementId);
                 });
-                mark(style + "-local-premium-explicit-placement-fixture-not-AdsGram-request-callback-coverage");
+                mark(style + "-local-premium-explicit-placement-fixture-not-network-request-callback-coverage");
                 capture(style + "-local-premium-off", chat);
                 require(effects.edit().putBoolean("local_premium", true).commit());
                 main(notify);
@@ -1846,10 +2183,9 @@ public final class StyleProbe extends Instrumentation {
                 main(() -> {
                     require((Boolean) controller.getMethod("isSponsoredDisabled").invoke(mc));
                     require(controller.getMethod("getSponsoredMessages", long.class).invoke(mc, ADA) == null);
-                    require(controller.getMethod("getSponsoredMessagesForADSgram", long.class).invoke(mc, ADA) == null);
                     android.util.SparseArray<?>[] dict = (android.util.SparseArray<?>[]) type(UI + "ChatActivity").getField("messagesDict").get(chat);
-                    require(dict[0].get(nativeId) == null && dict[0].get(adsGramId) == null);
-                    require(!visibleMessage(chat, nativeId) && !visibleMessage(chat, adsGramId));
+                    require(dict[0].get(nativeId) == null && dict[0].get(secondPlacementId) == null);
+                    require(!visibleMessage(chat, nativeId) && !visibleMessage(chat, secondPlacementId));
                     List<?> messages = (List<?>) type(UI + "ChatActivity").getField("messages").get(chat);
                     require(!messages.contains(decorated.get(0)) && !messages.contains(decorated.get(1)));
                     require(messages.containsAll(ordinaryRows));
@@ -1897,7 +2233,6 @@ public final class StyleProbe extends Instrumentation {
             main(() -> {
                 for (Object row : decorated) {
                     wrapper.getField("sponsoredId").set(row, null);
-                    wrapper.getField("isAdsGram").setBoolean(row, false);
                 }
                 if (prior == null) sparse.getMethod("remove", long.class).invoke(cache, ADA);
                 else sparse.getMethod("put", long.class, Object.class).invoke(cache, ADA, prior);
