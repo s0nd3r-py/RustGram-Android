@@ -236,6 +236,44 @@ class FileLoadOperation {
             check(old.cancelled && story.cancelledRequestInfos.isEmpty() && story.sends.isEmpty(), "obsolete callback restarted download or lost waiter");
         }
     }
+    static void redirectsAndEof() throws Exception {
+        FileLoadOperation op = new FileLoadOperation(); op.datacenterId = 4;
+        RequestInfo info = new RequestInfo(); info.offset = 0; info.chunkSize = CHUNK; info.sentDatacenterId = 4;
+        check(!op.canFinishAtEof(info), "empty file accepted");
+        op.downloadedBytes = CHUNK; op.requestedBytesCount = 2L * CHUNK;
+        check(!op.canFinishAtEof(info), "out of order EOF");
+        info.offset = CHUNK;
+        check(op.canFinishAtEof(info), "unknown length at chunk boundary");
+        op.totalBytesCount = CHUNK + 1;
+        check(!op.canFinishAtEof(info), "accepted truncated known file");
+        op.totalBytesCount = CHUNK;
+        check(op.canFinishAtEof(info), "exact length");
+        op.totalBytesCount = 4L * CHUNK;
+        for (String error : List.of("FILE_MIGRATE_", "FILE_MIGRATE_0", "FILE_MIGRATE_4", "FILE_MIGRATE_2x", "FILE_MIGRATE_-1", "FILE_MIGRATE_2147483648"))
+            check(!op.retryInDatacenter(info, error), "invalid destination " + error);
+        op.pending(2, 2L * CHUNK, CHUNK);
+        check(op.retryInDatacenter(info, "FILE_MIGRATE_12") && op.datacenterId == 12 && op.downloadedBytes == CHUNK
+                && op.sends.equals(List.of((long) CHUNK)) && op.requestInfos.isEmpty(), "redirect lost committed bytes");
+        info.sentDatacenterId = 12;
+        check(op.retryInDatacenter(info, "FILE_MIGRATE_2"), "second redirect");
+        info.sentDatacenterId = 2;
+        check(!op.retryInDatacenter(info, "FILE_MIGRATE_12"), "redirect loop");
+        op.clearOperation(null, false, false);
+        check(op.downloadedBytes == CHUNK && op.requestedBytesCount == CHUNK, "empty reset lost cursor");
+        op.ranged(); op.notLoadedBytesRanges.add(new Range(0, CHUNK)); op.totalBytesCount = CHUNK;
+        check(!op.canFinishAtEof(info), "sparse file accepted");
+        class Writer implements java.nio.channels.WritableByteChannel {
+            int written; boolean stalled;
+            public int write(java.nio.ByteBuffer b) { if (stalled) return 0; b.get(); written++; return 1; }
+            public boolean isOpen() { return true; }
+            public void close() {}
+        }
+        Writer writer = new Writer(); writeFully(writer, java.nio.ByteBuffer.allocate(15));
+        check(writer.written == 15, "partial channel write truncated file");
+        writer.stalled = true;
+        try { writeFully(writer, java.nio.ByteBuffer.allocate(1)); throw new AssertionError("zero write accepted"); }
+        catch (IOException expected) {}
+    }
     static void recovery() {
         FileLoadOperation op = new FileLoadOperation(); op.totalBytesCount = 1234;
         RequestInfo only = op.priorityRequestInfo = op.pending(1, 0, CHUNK);
@@ -330,7 +368,7 @@ class FileLoadOperation {
         check(complete.finishes == 1 && complete.preloads == 0, "confirmed complete ranges were stranded");
     }
     public static void main(String[] args) throws Exception {
-        policyChecks(); queue(); recovery(); lateStoryChunk(); completion(Path.of(args[0]));
+        policyChecks(); queue(); recovery(); redirectsAndEof(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
 }
