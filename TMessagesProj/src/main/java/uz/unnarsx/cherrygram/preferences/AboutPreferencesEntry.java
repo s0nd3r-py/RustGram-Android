@@ -45,6 +45,8 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     private static final int ROW_GITHUB = 3;
     private static final int ROW_SUPPORT = 4;
     private static final int ROW_POLICY = 5;
+    private static final int ROW_EXTERA = 6;
+    private static final String EXTERA_SOURCE = "https://github.com/exteraSquad/exteraGram";
 
     private LauncherIconController.LauncherIcon currentIcon;
     private LauncherIconDrawable appIcon;
@@ -79,6 +81,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
 
         items.add(UItem.asHeader(getString(R.string.CGP_About_Project)));
         items.add(UItem.asButton(ROW_GITHUB, R.drawable.github_cat, getString(R.string.CGP_Source), "GitHub"));
+        items.add(UItem.asButton(ROW_EXTERA, R.drawable.github_cat, "Based on exteraGram"));
         items.add(UItem.asButton(ROW_SUPPORT, R.drawable.filled_star_plus, getString(R.string.DP_SupportBtn)));
         items.add(UItem.asButton(ROW_POLICY, R.drawable.msg_policy_solar, getString(R.string.PrivacyPolicy)));
         items.add(UItem.asShadow(null));
@@ -101,6 +104,8 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
             checkForUpdates();
         } else if (item.id == ROW_GITHUB) {
             Browser.openInTelegramBrowser(getContext(), Constants.CG_GITHUB_URL, null);
+        } else if (item.id == ROW_EXTERA) {
+            Browser.openInTelegramBrowser(getContext(), EXTERA_SOURCE, null);
         } else if (item.id == ROW_SUPPORT) {
             CherrygramPreferencesNavigator.INSTANCE.createDonate(this);
         } else if (item.id == ROW_POLICY) {
@@ -122,6 +127,7 @@ public class AboutPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         String link = item.id == ROW_GITHUB ? Constants.CG_GITHUB_URL
+                : item.id == ROW_EXTERA ? EXTERA_SOURCE
                 : item.id == ROW_POLICY ? Constants.CG_PRIVACY_URL
                 : item.id == ROW_UPDATES ? Constants.CG_APKS_CHANNEL_URL : null;
         if (link == null) return false;

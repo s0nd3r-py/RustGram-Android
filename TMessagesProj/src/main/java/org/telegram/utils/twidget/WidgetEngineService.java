@@ -99,7 +99,7 @@ public class WidgetEngineService extends Service {
             }
             processName = name;
         }
-        return name.contains(PROCESS_SUFFIX);
+        return name.contains(PROCESS_SUFFIX) || name.contains(":rgplugin");
     }
 
     private final IWidgetEngine.Stub engine = new IWidgetEngine.Stub() {

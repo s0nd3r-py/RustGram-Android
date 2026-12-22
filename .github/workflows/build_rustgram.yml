@@ -270,6 +270,7 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/org/telegram/messenger/UploadPartPlan.java Tools/tests/UploadPartPlanTest.java
           java -ea -cp "$RUNNER_TEMP" org.telegram.messenger.UploadPartPlanTest
+          python3 Tools/tests/isolated_plugins.py
           python3 Tools/tests/file_upload_operation.py
       - name: Verify notification swipes and cancellation
         run: python3 Tools/tests/notification_overlay.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
@@ -824,7 +825,7 @@ jobs:
         run: |
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${SDK_MANAGER}" --licenses > /dev/null || true
-          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "${SDK_MANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
 
       - name: Download prebuilt Rust jniLibs
         uses: actions/download-artifact@v4
@@ -1037,6 +1038,9 @@ jobs:
                       raise SystemExit("Release certificate mismatch: " + str(apk))
                   print("Verified release certificate:", apk)
           PY
+
+      - name: Verify isolated plugin runtime
+        run: python3 Tools/ci/plugin_runtime.py --verify TMessagesProj_App/build/outputs/apk
 
       - name: Verify chat effect labels inside release APKs
         run: python3 Tools/tests/chat_effects_localization.py --apk-dir TMessagesProj_App/build/outputs/apk
