@@ -126,8 +126,8 @@ object RustThemePreview {
             stream.channel.position(offset.toLong())
             BitmapFactory.decodeStream(stream, null, options)
             if (options.outWidth <= 0 || options.outHeight <= 0) return null
-            val width = AndroidUtilities.dp(112)
-            val height = AndroidUtilities.dp(134)
+            val width = AndroidUtilities.dp(112f)
+            val height = AndroidUtilities.dp(134f)
             var sample = 1
             // Cap both dimensions even for very narrow, untrusted embedded images.
             while (options.outWidth / sample > 1024 || options.outHeight / sample > 1024 ||
