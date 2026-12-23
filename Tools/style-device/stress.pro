@@ -30,6 +30,7 @@
 -keep class me.s0nd3r.rustgram.core.RustThemeController { *** getPickerPresetItems(...); *** applyColorScheme(...); *** selectedPickerId(...); }
 -keep class me.s0nd3r.rustgram.core.RustTheme* { *** getId(...); *** presetsList; }
 -keep class me.s0nd3r.rustgram.core.RustIosThemeBridge { public *; }
+-keep class me.s0nd3r.rustgram.core.RustThemeRequest { public *; }
 -keep class me.s0nd3r.rustgram.plugins.** { public *; }
 -keep class me.s0nd3r.rustgram.icons.** { public *; }
 -keep class me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView { public *; }

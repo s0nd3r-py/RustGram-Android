@@ -482,8 +482,10 @@ public final class StyleProbe extends Instrumentation {
             require(target.isShown() && target.isEnabled() && target.isClickable()
                     && target.isAttachedToWindow() && target.getLocalVisibleRect(visible));
             target.getLocationOnScreen(xy);
-            xy[0] += visible.centerX();
-            xy[1] += visible.centerY();
+            // A single-line TextView can use a very large scrolling layout for centered text.
+            xy[0] += visible.centerX() - target.getScrollX();
+            xy[1] += visible.centerY() - target.getScrollY();
+            require(xy[0] >= 0 && xy[0] < target.getRootView().getWidth());
             if (excluded != null) {
                 int[] pos = new int[2];
                 excluded.getLocationOnScreen(pos);
@@ -714,7 +716,11 @@ public final class StyleProbe extends Instrumentation {
         }
         mark("ios-wallpaper");
         CountDownLatch loaded = new CountDownLatch(1);
-        main(() -> bridge.getMethod("prepareWallpaper", info, Runnable.class).invoke(null, prepared, (Runnable) loaded::countDown));
+        main(() -> {
+            Class<?> request = type("me.s0nd3r.rustgram.core.RustThemeRequest");
+            Object owner = request.getConstructor(int.class).newInstance(0);
+            request.getMethod("prepareWallpaper", info, Runnable.class).invoke(owner, prepared, (Runnable) loaded::countDown);
+        });
         if (!loaded.await(15, TimeUnit.SECONDS)) throw new ProbeFailure("Bundled pattern timed out");
         try {
             main(() -> colors.getMethod("applyThemePreview", info).invoke(null, prepared));
