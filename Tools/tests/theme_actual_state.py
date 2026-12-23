@@ -522,9 +522,13 @@ cloud_methods = '\n'.join(method(theme_engine, signature) for signature in (
     'public static int getWallpaperColor(', 'private static long wallpaperOverride(',
     'public static boolean accentEquals(', 'public static void fillAccentValues(',
     'private static boolean updateAccentValues(', 'public static void applyPreviousTheme('))
+launch = (java / 'org/telegram/ui/LaunchActivity.java').read_text()
+assert launch.count('wallPaper = parseWallpaperLink(data, ') == 2
+cloud_methods += '\n' + method(launch, 'private static TLRPC.TL_wallPaper parseWallpaperLink(')
 cloud_test = '''
 import java.util.*;
 class ThemeCloud {
+ static class Uri extends HashMap<String, String> { String getQueryParameter(String key) { return get(key); } }
  static class TLRPC {
   static class TL_theme { List<ThemeSettings> settings = new ArrayList<>(); }
   static class TL_baseThemeClassic {} static class TL_baseThemeDay {} static class TL_baseThemeArctic {}
@@ -536,9 +540,11 @@ class ThemeCloud {
   }
   static class WallPaper { String slug; boolean pattern; WallPaperSettings settings; }
   static class TL_wallPaperNoFile extends WallPaper {}
+  static class TL_wallPaper extends WallPaper {}
+  static class TL_wallPaperSettings extends WallPaperSettings {}
   static class WallPaperSettings {
    int flags, background_color, second_background_color, third_background_color, fourth_background_color;
-   int intensity, rotation; boolean motion;
+   int intensity, rotation; boolean motion, blur;
   }
  }
  static class ThemeInfo {
@@ -605,7 +611,28 @@ class ThemeCloud {
   accent.pattern = dark.wallpaper; dark.wallpaper = null; fillAccentValues(accent, dark);
   require(accentEquals(accent, dark) && accent.pattern == null && accent.patternSlug.isEmpty());
   require(accent.backgroundOverrideColor == 0 && accent.backgroundGradientOverrideColor3 == 0);
-  System.out.println("PASS: multi-variant theme links, stable resync, pattern removal and gradient flags");
+  Uri link = new Uri(); require(parseWallpaperLink(link, null) == null);
+  link.put("rotation", "-90");
+  String stops = "112233~aabbcc~334455~ffeedd";
+  var web = parseWallpaperLink(link, stops + "/");
+  link.put("gradient", stops); var tg = parseWallpaperLink(link, null);
+  for (var wallpaper : List.of(web, tg)) {
+   var settings = wallpaper.settings;
+   require(wallpaper.slug == null && settings.rotation == 270 && settings.background_color == 0xff112233);
+   require(settings.second_background_color == 0xffaabbcc && settings.third_background_color == 0xff334455);
+   require(settings.fourth_background_color == 0xffffeedd);
+  }
+  link.put("gradient", "112233-44556X"); require(parseWallpaperLink(link, null) == null);
+  link.clear(); link.put("color", "000000");
+  require(parseWallpaperLink(link, null).settings.background_color == 0xff000000);
+  link.put("slug", "pattern-A_11"); require(parseWallpaperLink(link, null) == null);
+  link.remove("color"); require(parseWallpaperLink(link, null).settings.intensity == 50);
+  link.put("bg_color", "010101-ff1234"); link.put("mode", "blur+motion"); link.put("intensity", "-80");
+  var pattern = parseWallpaperLink(link, null);
+  require(pattern.slug.equals("pattern-A_11") && pattern.settings.second_background_color == 0xffff1234);
+  require(pattern.settings.intensity == -80 && pattern.settings.blur && pattern.settings.motion);
+  link.put("bg_color", "bad"); require(parseWallpaperLink(link, null) == null);
+  System.out.println("PASS: theme variants, stable resync, pattern removal, web and tg wallpaper links");
  }
 }
 '''.replace('METHODS', cloud_methods)

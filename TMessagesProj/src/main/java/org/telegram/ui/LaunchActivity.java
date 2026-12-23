@@ -1721,6 +1721,83 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return overlayPasscodeViews.isEmpty() && this.passcodeDialog != null ? passcodeView == this.passcodeDialog.passcodeView : overlayPasscodeViews.get(overlayPasscodeViews.size() - 1) == passcodeView;
     }
 
+    private static TLRPC.TL_wallPaper parseWallpaperLink(Uri data, String path) {
+        String slug = path;
+        String colors = null;
+        if (path == null) {
+            slug = data.getQueryParameter("slug");
+            colors = data.getQueryParameter("color");
+            String gradient = data.getQueryParameter("gradient");
+            if (gradient != null) {
+                if (colors != null || gradient.length() < 13) {
+                    return null;
+                }
+                colors = gradient;
+            }
+            if ((slug == null) == (colors == null)) {
+                return null;
+            }
+        }
+        // The web path and older tg: links can contain the colors in place of a slug.
+        String colorPattern = "[0-9a-fA-F]{6}([-~][0-9a-fA-F]{6}){0,3}";
+        if (slug != null) {
+            if (slug.endsWith("/")) {
+                slug = slug.substring(0, slug.length() - 1);
+            }
+            if (slug.matches(colorPattern)) {
+                colors = slug;
+                slug = null;
+            } else if (!slug.matches("[a-zA-Z0-9_-]{1,256}")) {
+                return null;
+            }
+        }
+        String background = data.getQueryParameter("bg_color");
+        if (background != null) {
+            if (slug == null) {
+                return null;
+            }
+            colors = background;
+        }
+        TLRPC.TL_wallPaper result = new TLRPC.TL_wallPaper();
+        TLRPC.TL_wallPaperSettings settings = new TLRPC.TL_wallPaperSettings();
+        result.settings = settings;
+        result.slug = slug;
+        if (colors == null) {
+            settings.background_color = 0xffffffff;
+        } else {
+            if (!colors.matches(colorPattern)) {
+                return null;
+            }
+            settings.background_color = 0xff000000 | Integer.parseInt(colors.substring(0, 6), 16);
+            if (colors.length() >= 13) {
+                settings.second_background_color = 0xff000000 | Integer.parseInt(colors.substring(7, 13), 16);
+            }
+            if (colors.length() >= 20) {
+                settings.third_background_color = 0xff000000 | Integer.parseInt(colors.substring(14, 20), 16);
+            }
+            if (colors.length() == 27) {
+                settings.fourth_background_color = 0xff000000 | Integer.parseInt(colors.substring(21), 16);
+            }
+        }
+        String rotation = data.getQueryParameter("rotation");
+        if (rotation != null && rotation.matches("-?[0-9]{1,4}")) {
+            settings.rotation = (Integer.parseInt(rotation) % 360 + 360) % 360;
+        }
+        if (slug != null) {
+            String intensity = data.getQueryParameter("intensity");
+            settings.intensity = intensity != null && intensity.matches("-?[0-9]{1,3}")
+                    ? Math.max(-100, Math.min(100, Integer.parseInt(intensity))) : 50;
+            String mode = data.getQueryParameter("mode");
+            if (mode != null && mode.length() <= 32) {
+                for (String part : mode.split("[ +]")) {
+                    settings.motion |= "motion".equalsIgnoreCase(part);
+                    settings.blur |= "blur".equalsIgnoreCase(part);
+                }
+            }
+        }
+        return result;
+    }
+
     private boolean handleIntent(Intent intent, boolean isNew, boolean restore, boolean fromPassword) {
         return handleIntent(intent, isNew, restore, fromPassword, null, true, false);
     }
@@ -2216,91 +2293,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                             } else if (path.startsWith("nft/")) {
                                                 uniqueGiftSlug = path.substring(path.indexOf('/') + 1);
                                             } else if (path.startsWith("bg/")) {
-                                                wallPaper = new TLRPC.TL_wallPaper();
-                                                wallPaper.settings = new TLRPC.TL_wallPaperSettings();
-                                                wallPaper.slug = path.replace("bg/", "");
-                                                boolean ok = false;
-                                                if (wallPaper.slug != null && wallPaper.slug.length() == 6) {
-                                                    try {
-                                                        wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug, 16) | 0xff000000;
-                                                        wallPaper.slug = null;
-                                                        ok = true;
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                } else if (wallPaper.slug != null && wallPaper.slug.length() >= 13 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(6))) {
-                                                    try {
-                                                        wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug.substring(0, 6), 16) | 0xff000000;
-                                                        wallPaper.settings.second_background_color = Integer.parseInt(wallPaper.slug.substring(7, 13), 16) | 0xff000000;
-                                                        if (wallPaper.slug.length() >= 20 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(13))) {
-                                                            wallPaper.settings.third_background_color = Integer.parseInt(wallPaper.slug.substring(14, 20), 16) | 0xff000000;
-                                                        }
-                                                        if (wallPaper.slug.length() == 27 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(20))) {
-                                                            wallPaper.settings.fourth_background_color = Integer.parseInt(wallPaper.slug.substring(21), 16) | 0xff000000;
-                                                        }
-                                                        try {
-                                                            String rotation = data.getQueryParameter("rotation");
-                                                            if (!TextUtils.isEmpty(rotation)) {
-                                                                wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                            }
-                                                        } catch (Exception ignore) {
-
-                                                        }
-                                                        wallPaper.slug = null;
-                                                        ok = true;
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                }
-                                                if (!ok) {
-                                                    String mode = data.getQueryParameter("mode");
-                                                    if (mode != null) {
-                                                        mode = mode.toLowerCase();
-                                                        String[] modes = mode.split(" ");
-                                                        if (modes != null && modes.length > 0) {
-                                                            for (int a = 0; a < modes.length; a++) {
-                                                                if ("blur".equals(modes[a])) {
-                                                                    wallPaper.settings.blur = true;
-                                                                } else if ("motion".equals(modes[a])) {
-                                                                    wallPaper.settings.motion = true;
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    String intensity = data.getQueryParameter("intensity");
-                                                    if (!TextUtils.isEmpty(intensity)) {
-                                                        wallPaper.settings.intensity = Utilities.parseInt(intensity);
-                                                    } else {
-                                                        wallPaper.settings.intensity = 50;
-                                                    }
-                                                    try {
-                                                        String bgColor = data.getQueryParameter("bg_color");
-                                                        if (!TextUtils.isEmpty(bgColor)) {
-                                                            wallPaper.settings.background_color = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                                            if (bgColor.length() >= 13) {
-                                                                wallPaper.settings.second_background_color = Integer.parseInt(bgColor.substring(7, 13), 16) | 0xff000000;
-                                                                if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                                                    wallPaper.settings.third_background_color = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                                                }
-                                                                if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                                                    wallPaper.settings.fourth_background_color = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                                                }
-                                                            }
-                                                        } else {
-                                                            wallPaper.settings.background_color = 0xffffffff;
-                                                        }
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                    try {
-                                                        String rotation = data.getQueryParameter("rotation");
-                                                        if (!TextUtils.isEmpty(rotation)) {
-                                                            wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                        }
-                                                    } catch (Exception ignore) {
-
-                                                    }
-                                                }
+                                                wallPaper = parseWallpaperLink(data, path.substring(3));
                                             } else if (path.startsWith("login/")) {
                                                 int intCode = Utilities.parseInt(path.replace("login/", ""));
                                                 if (intCode != 0) {
@@ -2660,87 +2653,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                     } else if (url.startsWith("tg:bg") || url.startsWith("tg://bg")) {
                                         url = url.replace("tg:bg", "tg://telegram.org").replace("tg://bg", "tg://telegram.org");
                                         data = Uri.parse(url);
-                                        wallPaper = new TLRPC.TL_wallPaper();
-                                        wallPaper.settings = new TLRPC.TL_wallPaperSettings();
-                                        wallPaper.slug = data.getQueryParameter("slug");
-                                        if (wallPaper.slug == null) {
-                                            wallPaper.slug = data.getQueryParameter("color");
-                                        }
-                                        boolean ok = false;
-                                        if (wallPaper.slug != null && wallPaper.slug.length() == 6) {
-                                            try {
-                                                wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug, 16) | 0xff000000;
-                                                wallPaper.slug = null;
-                                                ok = true;
-                                            } catch (Exception ignore) {
-
-                                            }
-                                        } else if (wallPaper.slug != null && wallPaper.slug.length() >= 13 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(6))) {
-                                            try {
-                                                wallPaper.settings.background_color = Integer.parseInt(wallPaper.slug.substring(0, 6), 16) | 0xff000000;
-                                                wallPaper.settings.second_background_color = Integer.parseInt(wallPaper.slug.substring(7, 13), 16) | 0xff000000;
-                                                if (wallPaper.slug.length() >= 20 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(13))) {
-                                                    wallPaper.settings.third_background_color = Integer.parseInt(wallPaper.slug.substring(14, 20), 16) | 0xff000000;
-                                                }
-                                                if (wallPaper.slug.length() == 27 && AndroidUtilities.isValidWallChar(wallPaper.slug.charAt(20))) {
-                                                    wallPaper.settings.fourth_background_color = Integer.parseInt(wallPaper.slug.substring(21), 16) | 0xff000000;
-                                                }
-                                                try {
-                                                    String rotation = data.getQueryParameter("rotation");
-                                                    if (!TextUtils.isEmpty(rotation)) {
-                                                        wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                    }
-                                                } catch (Exception ignore) {
-
-                                                }
-                                                wallPaper.slug = null;
-                                                ok = true;
-                                            } catch (Exception ignore) {
-
-                                            }
-                                        }
-                                        if (!ok) {
-                                            String mode = data.getQueryParameter("mode");
-                                            if (mode != null) {
-                                                mode = mode.toLowerCase();
-                                                String[] modes = mode.split(" ");
-                                                if (modes != null && modes.length > 0) {
-                                                    for (int a = 0; a < modes.length; a++) {
-                                                        if ("blur".equals(modes[a])) {
-                                                            wallPaper.settings.blur = true;
-                                                        } else if ("motion".equals(modes[a])) {
-                                                            wallPaper.settings.motion = true;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            wallPaper.settings.intensity = Utilities.parseInt(data.getQueryParameter("intensity"));
-                                            try {
-                                                String bgColor = data.getQueryParameter("bg_color");
-                                                if (!TextUtils.isEmpty(bgColor)) {
-                                                    wallPaper.settings.background_color = Integer.parseInt(bgColor.substring(0, 6), 16) | 0xff000000;
-                                                    if (bgColor.length() >= 13) {
-                                                        wallPaper.settings.second_background_color = Integer.parseInt(bgColor.substring(8, 13), 16) | 0xff000000;
-                                                        if (bgColor.length() >= 20 && AndroidUtilities.isValidWallChar(bgColor.charAt(13))) {
-                                                            wallPaper.settings.third_background_color = Integer.parseInt(bgColor.substring(14, 20), 16) | 0xff000000;
-                                                        }
-                                                        if (bgColor.length() == 27 && AndroidUtilities.isValidWallChar(bgColor.charAt(20))) {
-                                                            wallPaper.settings.fourth_background_color = Integer.parseInt(bgColor.substring(21), 16) | 0xff000000;
-                                                        }
-                                                    }
-                                                }
-                                            } catch (Exception ignore) {
-
-                                            }
-                                            try {
-                                                String rotation = data.getQueryParameter("rotation");
-                                                if (!TextUtils.isEmpty(rotation)) {
-                                                    wallPaper.settings.rotation = Utilities.parseInt(rotation);
-                                                }
-                                            } catch (Exception ignore) {
-
-                                            }
-                                        }
+                                        wallPaper = parseWallpaperLink(data, null);
                                     } else if (url.startsWith("tg:join") || url.startsWith("tg://join")) {
                                         url = url.replace("tg:join", "tg://telegram.org").replace("tg://join", "tg://telegram.org");
                                         data = Uri.parse(url);
@@ -5645,32 +5558,28 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             }));
         } else if (wallPaper != null) {
-            boolean ok = false;
             if (TextUtils.isEmpty(wallPaper.slug)) {
-                try {
-                    WallpapersListActivity.ColorWallpaper colorWallpaper;
-                    if (wallPaper.settings.third_background_color != 0) {
-                        colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, wallPaper.settings.third_background_color, wallPaper.settings.fourth_background_color);
-                    } else {
-                        colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, AndroidUtilities.getWallpaperRotation(wallPaper.settings.rotation, false));
-                    }
-                    ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(colorWallpaper, null, true, false);
-                    AndroidUtilities.runOnUIThread(() -> presentFragment(wallpaperActivity));
-                    ok = true;
-                } catch (Exception e) {
-                    FileLog.e(e);
+                WallpapersListActivity.ColorWallpaper colorWallpaper;
+                if (wallPaper.settings.third_background_color != 0) {
+                    colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, wallPaper.settings.third_background_color, wallPaper.settings.fourth_background_color);
+                } else {
+                    colorWallpaper = new WallpapersListActivity.ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, wallPaper.settings.background_color, wallPaper.settings.second_background_color, AndroidUtilities.getWallpaperRotation(wallPaper.settings.rotation, false));
                 }
-            }
-            if (!ok) {
+                ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(colorWallpaper, null, true, false);
+                AndroidUtilities.runOnUIThread(() -> presentFragment(wallpaperActivity));
+            } else {
                 TL_account.getWallPaper req = new TL_account.getWallPaper();
                 TLRPC.TL_inputWallPaperSlug inputWallPaperSlug = new TLRPC.TL_inputWallPaperSlug();
                 inputWallPaperSlug.slug = wallPaper.slug;
                 req.wallpaper = inputWallPaperSlug;
-                requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                requestId[0] = ConnectionsManager.getInstance(intentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     try {
                         dismissLoading.run();
                     } catch (Exception e) {
                         FileLog.e(e);
+                    }
+                    if (currentAccount != intentAccount || isFinishing() || isDestroyed()) {
+                        return;
                     }
                     if (response instanceof TLRPC.TL_wallPaper) {
                         TLRPC.TL_wallPaper res = (TLRPC.TL_wallPaper) response;
@@ -5683,10 +5592,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             object = res;
                         }
                         ThemePreviewActivity wallpaperActivity = new ThemePreviewActivity(object, null, true, false);
-                        wallpaperActivity.setInitialModes(wallPaper.settings.blur, wallPaper.settings.motion, wallPaper.settings.intensity);
+                        wallpaperActivity.setInitialModes(wallPaper.settings.blur, wallPaper.settings.motion, 0f);
                         presentFragment(wallpaperActivity);
                     } else {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text));
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred)));
                     }
                 }));
             }
