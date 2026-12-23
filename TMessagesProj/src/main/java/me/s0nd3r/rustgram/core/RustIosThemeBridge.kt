@@ -120,11 +120,6 @@ object RustIosThemeBridge {
     }
 
     @JvmStatic
-    fun prepareWallpaper(info: Theme.ThemeInfo, onDone: Runnable) {
-        RustThemeRequest(info.account).prepareWallpaper(info) { onDone.run() }
-    }
-
-    @JvmStatic
     fun openThemeFilePreview(fragment: BaseFragment, rawFile: File?, originalName: String?, onFail: Runnable?) {
         localPreview?.cancel()
         val account = fragment.currentAccount

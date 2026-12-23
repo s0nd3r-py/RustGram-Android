@@ -18,7 +18,7 @@ object RustThemePreview {
 
     @JvmStatic
     fun invalidate(info: Theme.ThemeInfo) {
-        pending.remove(info)?.callbacks?.clear()
+        pending.remove(info)?.cancel()
         info.previewParsed = false
         info.themeLoaded = true
     }
@@ -35,11 +35,12 @@ object RustThemePreview {
             current.callbacks.add(done)
             return
         }
+        current?.cancel()
         val job = Job(info, path)
         pending[info] = job
         job.callbacks.add(done)
         info.themeLoaded = false
-        job.read(File(path), true)
+        job.read(File(path))
     }
 
     private class Job(private val info: Theme.ThemeInfo, private val path: String) {
@@ -47,28 +48,23 @@ object RustThemePreview {
         private val account = info.account
         private val theme = info.info
         private val document = theme?.document
+        private var wallpaperRequest: RustThemeRequest? = null
+
+        fun cancel() {
+            wallpaperRequest?.cancel()
+            callbacks.clear()
+        }
 
         fun matches() = info.account == account && info.info === theme &&
             info.info?.document === document && info.pathToFile == path
 
-        private fun valid(): Boolean {
-            if (pending[info] !== this) return false
-            if (matches() && !info.previewParsed) return true
-            pending.remove(info)
-            return false
-        }
-
-        fun read(file: File, fetchIfMissing: Boolean) {
+        fun read(file: File) {
             Utilities.themeQueue.postRunnable {
                 val parsed = try {
                     if (file.isFile && file.length() > 0L) {
                         RustFormatsStage8.parse(file)?.let { data ->
-                            Parsed().also {
-                                it.account = account
-                                RustFormatsStage8.applyPreviewTheme(it, data)
-                                it.previewParsed = true
-                                it.themeLoaded = true
-                            }
+                            Parsed().also { it.account = account }
+                                .takeIf { RustFormatsStage8.applyPreviewTheme(it, data) }
                         }
                     } else null
                 } catch (e: Exception) {
@@ -76,24 +72,27 @@ object RustThemePreview {
                     null
                 }
                 AndroidUtilities.runOnUIThread {
-                    if (!valid()) return@runOnUIThread
-                    if (parsed != null) {
-                        if (parsed.pathToWallpaper != null) {
-                            RustThemeRequest(account).prepareWallpaper(parsed) { finish(parsed) }
-                        } else finish(parsed)
-                    } else if (fetchIfMissing && theme != null && document != null) {
-                        info.fetchThemeDocument { downloaded ->
-                            if (downloaded != null && valid()) read(downloaded, false) else finish(null)
-                        }
-                    } else finish(null)
+                    if (pending[info] !== this) return@runOnUIThread
+                    if (!matches() || info.previewParsed) {
+                        finish(null)
+                    } else if (parsed?.pathToWallpaper != null) {
+                        val request = RustThemeRequest(account)
+                        wallpaperRequest = request
+                        request.prepareWallpaper(parsed) { finish(parsed) }
+                    } else if (parsed == null && theme != null && document != null) {
+                        // The shared installer validates the file, resolves WLS and publishes
+                        // the preview before notifying us. Do not re-read or fetch it again.
+                        info.fetchThemeDocument { finish(null) }
+                    } else finish(parsed)
                 }
             }
         }
 
         private fun finish(parsed: Parsed?) {
-            if (!valid()) return
+            if (pending[info] !== this) return
             pending.remove(info)
-            if (parsed != null) info.copyPreviewFrom(parsed)
+            if (!matches()) return
+            if (parsed != null && !info.previewParsed) info.copyPreviewFrom(parsed)
             callbacks.forEach { it.run() }
         }
     }

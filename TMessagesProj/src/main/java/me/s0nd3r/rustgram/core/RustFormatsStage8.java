@@ -1,8 +1,7 @@
 package me.s0nd3r.rustgram.core;
 
-import android.graphics.Color;
+import android.util.SparseIntArray;
 
-import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeColors;
 
@@ -131,64 +130,46 @@ public final class RustFormatsStage8 {
         return decodeAtthemeProtocol(parseAtthemeJavaProtocol(input));
     }
 
-    /** Apply the Android-owned wallpaper URI and preview-color semantics. */
-    public static void applyPreviewTheme(Theme.ThemeInfo themeInfo, AtthemeFile parsed) {
-        if (themeInfo == null || parsed == null) {
-            return;
-        }
-        themeInfo.previewWallpaperOffset = parsed.getWallpaperFileOffset();
-        themeInfo.setWallpaperLink(null);
-        themeInfo.setPreviewInColor(Theme.getDefaultColor(Theme.key_chat_inBubble));
-        themeInfo.setPreviewOutColor(Theme.getDefaultColor(Theme.key_chat_outBubble));
-        themeInfo.setPreviewBackgroundColor(0);
-        themeInfo.previewBackgroundGradientColor1 = 0;
-        themeInfo.previewBackgroundGradientColor2 = 0;
-        themeInfo.previewBackgroundGradientColor3 = 0;
-        themeInfo.previewBackgroundGradientRotation = 45;
+    /** Keep the cold cache path small, but resolve values exactly as an installed theme does. */
+    public static boolean applyPreviewTheme(Theme.ThemeInfo info, AtthemeFile parsed) {
+        if (info == null || parsed == null) return false;
+        SparseIntArray colors = new SparseIntArray(8);
+        String link = null;
+        boolean recognized = false;
         for (AtthemeLine line : parsed.getLines()) {
             if (line.isWallpaperLink()) {
-                themeInfo.setWallpaperLink(line.getValue());
+                link = line.getValue();
             } else if (!line.isWallpaperMarker() && line.hasAssignment()) {
                 int key = ThemeColors.stringKeyToInt(line.getKey());
+                if (key < 0) continue;
+                recognized = true;
                 if (key == Theme.key_chat_inBubble || key == Theme.key_chat_outBubble || key == Theme.key_chat_wallpaper
                         || key == Theme.key_chat_wallpaper_gradient_to1 || key == Theme.key_chat_wallpaper_gradient_to2
                         || key == Theme.key_chat_wallpaper_gradient_to3 || key == Theme.key_chat_wallpaper_gradient_rotation) {
-                    String param = line.getValue().trim();
-                    int value;
-                    if (param.length() > 0 && param.charAt(0) == '#') {
-                        try {
-                            value = Color.parseColor(param);
-                        } catch (Exception ignored) {
-                            value = Utilities.parseInt(param);
-                        }
-                    } else {
-                        value = Utilities.parseInt(param);
-                    }
-                    if (key == Theme.key_chat_inBubble) {
-                        themeInfo.setPreviewInColor(value);
-                    } else if (key == Theme.key_chat_outBubble) {
-                        themeInfo.setPreviewOutColor(value);
-                    } else if (key == Theme.key_chat_wallpaper) {
-                        themeInfo.setPreviewBackgroundColor(value);
-                    } else if (key == Theme.key_chat_wallpaper_gradient_to1) {
-                        themeInfo.previewBackgroundGradientColor1 = value;
-                    } else if (key == Theme.key_chat_wallpaper_gradient_to2) {
-                        themeInfo.previewBackgroundGradientColor2 = value;
-                    } else if (key == Theme.key_chat_wallpaper_gradient_to3) {
-                        themeInfo.previewBackgroundGradientColor3 = value;
-                    } else {
-                        themeInfo.previewBackgroundGradientRotation = value;
-                    }
+                    colors.put(key, Theme.parseThemeColor(line.getValue(), false));
                 }
             }
         }
-        if (themeInfo.patternBgColor != 0) {
-            themeInfo.setPreviewBackgroundColor(themeInfo.patternBgColor);
-            themeInfo.previewBackgroundGradientColor1 = themeInfo.patternBgGradientColor1;
-            themeInfo.previewBackgroundGradientColor2 = themeInfo.patternBgGradientColor2;
-            themeInfo.previewBackgroundGradientColor3 = themeInfo.patternBgGradientColor3;
-            themeInfo.previewBackgroundGradientRotation = themeInfo.patternBgGradientRotation;
-        }
+        info.setWallpaperLink(link);
+        if (!recognized && parsed.getWallpaperFileOffset() <= 0 && info.slug == null) return false;
+        colors.put(Theme.key_wallpaperFileOffset, parsed.getWallpaperFileOffset());
+        applyPreviewColors(info, colors);
+        return true;
+    }
+
+    /** Both paths have already resolved WLS. Pattern colors override the plain wallpaper. */
+    public static void applyPreviewColors(Theme.ThemeInfo info, SparseIntArray colors) {
+        info.previewWallpaperOffset = colors.get(Theme.key_wallpaperFileOffset, -1);
+        info.setPreviewInColor(colors.get(Theme.key_chat_inBubble, Theme.getDefaultColor(Theme.key_chat_inBubble)));
+        info.setPreviewOutColor(colors.get(Theme.key_chat_outBubble, Theme.getDefaultColor(Theme.key_chat_outBubble)));
+        boolean pattern = info.patternBgColor != 0;
+        info.setPreviewBackgroundColor(pattern ? info.patternBgColor : colors.get(Theme.key_chat_wallpaper));
+        info.previewBackgroundGradientColor1 = pattern ? info.patternBgGradientColor1 : colors.get(Theme.key_chat_wallpaper_gradient_to1);
+        info.previewBackgroundGradientColor2 = pattern ? info.patternBgGradientColor2 : colors.get(Theme.key_chat_wallpaper_gradient_to2);
+        info.previewBackgroundGradientColor3 = pattern ? info.patternBgGradientColor3 : colors.get(Theme.key_chat_wallpaper_gradient_to3);
+        info.previewBackgroundGradientRotation = pattern ? info.patternBgGradientRotation : colors.get(Theme.key_chat_wallpaper_gradient_rotation, 45);
+        info.previewParsed = true;
+        info.themeLoaded = true;
     }
 
     /** Exact Java reference implementation used by fallback and differential tests. */

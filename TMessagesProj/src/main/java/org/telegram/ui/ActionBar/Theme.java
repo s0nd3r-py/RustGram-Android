@@ -1592,6 +1592,7 @@ public class Theme {
             private final TLRPC.TL_theme update;
             private final TLRPC.Document document;
             private final RustThemeRequest request = new RustThemeRequest(owner);
+            private File pendingFile;
             private final ArrayList<Utilities.Callback<File>> callbacks = new ArrayList<>();
 
             ThemeDownload(TLRPC.TL_theme update) {
@@ -1608,6 +1609,8 @@ public class Theme {
                 if (pendingDocument != this) return;
                 pendingDocument = null;
                 request.cancel();
+                if (result == null && pendingFile != null) pendingFile.delete();
+                pendingFile = null;
                 for (Utilities.Callback<File> callback : callbacks) {
                     callback.run(result);
                 }
@@ -1628,17 +1631,20 @@ public class Theme {
                                 finish(null);
                                 return;
                             }
-                            me.s0nd3r.rustgram.core.RustIosThemeBridge.prepareWallpaper(staged, () -> commit(staged));
+                            pendingFile = new File(staged.pathToFile);
+                            request.prepareWallpaper(staged, () -> commit(staged));
                         });
                     });
                 });
             }
 
             private void commit(ThemeInfo staged) {
-                File pending = new File(staged.pathToFile);
-                File target = new File(pending.getParentFile(), staged.getKey() + ".attheme");
-                if (!current() || !pending.renameTo(target)) {
-                    pending.delete();
+                if (!current()) {
+                    finish(null);
+                    return;
+                }
+                File target = new File(pendingFile.getParentFile(), staged.getKey() + ".attheme");
+                if (!pendingFile.renameTo(target)) {
                     finish(null);
                     return;
                 }
@@ -5561,6 +5567,7 @@ public class Theme {
             if (colors.size() <= 1 && colors.get(key_wallpaperFileOffset, -1) <= 0 && themeInfo.slug == null) {
                 return null;
             }
+            RustFormatsStage8.applyPreviewColors(themeInfo, colors);
             themeInfo.preparedColors = colors;
             checkIsDark(colors, themeInfo);
             return themeInfo;
@@ -5632,6 +5639,7 @@ public class Theme {
             installed.account = staged.account;
             installed.loaded = true;
             installed.isDark = staged.isDark;
+            installed.copyPreviewFrom(staged);
             installed.preparedColors = staged.preparedColors;
             installed.preparedWallpaperLink = staged.preparedWallpaperLink;
         }
@@ -7479,6 +7487,21 @@ public class Theme {
         return getThemeFileValues(file, assetName, wallpaperLink, false);
     }
 
+    public static int parseThemeColor(String raw, boolean monetAmoled) {
+        String param = raw.trim();
+        if (param.startsWith("#")) {
+            try {
+                return Color.parseColor(param);
+            } catch (IllegalArgumentException ignored) {
+                return Utilities.parseInt(param);
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (param.startsWith("a") || param.startsWith("n") || param.startsWith("monet"))) {
+            return MonetHelper.getColor(param, monetAmoled);
+        }
+        return Utilities.parseInt(param);
+    }
+
     public static SparseIntArray getThemeFileValues(File file, String assetName, String[] wallpaperLink, boolean monetAmoled) {
         SparseIntArray stringMap = new SparseIntArray();
         RustFormatsStage8.AtthemeFile parsed = null;
@@ -7493,22 +7516,9 @@ public class Theme {
                         wallpaperLink[0] = line.getValue();
                     }
                 } else if (!line.isWallpaperMarker() && line.hasAssignment()) {
-                    String param = line.getValue().trim();
-                    int value;
-                    if (param.length() > 0 && param.charAt(0) == '#') {
-                        try {
-                            value = Color.parseColor(param);
-                        } catch (Exception ignore) {
-                            value = Utilities.parseInt(param);
-                        }
-                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (param.startsWith("a") || param.startsWith("n") || param.startsWith("monet"))) {
-                        value = MonetHelper.getColor(param, monetAmoled);
-                    } else {
-                        value = Utilities.parseInt(param);
-                    }
-                    int keyFromString = ThemeColors.stringKeyToInt(line.getKey());
-                    if (keyFromString >= 0) {
-                        stringMap.put(keyFromString, value);
+                    int key = ThemeColors.stringKeyToInt(line.getKey());
+                    if (key >= 0) {
+                        stringMap.put(key, parseThemeColor(line.getValue(), monetAmoled));
                     }
                 }
             }

@@ -434,18 +434,20 @@ class ThemeInstall {
   String pathToFile, name, preparedWallpaperLink; boolean loaded, isDark; int account; Integer preparedColors;
   TLRPC.TL_theme info;
   ThemeDownload pendingDocument;
-  void copyPreviewFrom(ThemeInfo staged) {}
+  int preview;
+  void copyPreviewFrom(ThemeInfo staged) { preview = staged.preview; }
   SYNC_METHODS
   String getKey() { return info == null ? name : "remote" + info.id; }
  }
- static int requests, refreshes, switches, callbacks;
+ static int requests, refreshes, switches, callbacks, wallpapers, cancellations;
  static ThemeInfo currentNightTheme;
  static Runnable onWallpaper;
  static Utilities.Callback<File> downloaded;
  static class RustThemeRequest {
   RustThemeRequest(int owner) { if (owner != 2) throw new AssertionError(); }
   void downloadTheme(TLRPC.Document document, Utilities.Callback<File> done) { requests++; downloaded = done; }
-  void cancel() {}
+  void prepareWallpaper(ThemeInfo theme, Runnable done) { wallpapers++; onWallpaper = done; }
+  void cancel() { cancellations++; }
  }
  static class NotificationCenter {
   static int themeListUpdated = 1;
@@ -462,7 +464,6 @@ class ThemeInstall {
  static class ApplicationLoader { static File getFilesDirFixed() { return dir; } }
  static class RustIosThemeBridge {
   static String normalizeThemeName(String title) { return title; }
-  static void prepareWallpaper(ThemeInfo theme, Runnable done) { onWallpaper = done; }
  }
  static class RustThemeController {
   static void clearCustomSchemeForStockTheme() { clears++; }
@@ -482,7 +483,7 @@ class ThemeInstall {
   if (first == 0) return null;
   ThemeInfo info = new ThemeInfo();
   info.pathToFile = file.getAbsolutePath(); info.name = name; info.info = remote;
-  info.preparedColors = (int) first; info.isDark = first == 3;
+  info.preparedColors = (int) first; info.preview = first; info.isDark = first == 3;
   return info;
  }
  static void sortThemes() {}
@@ -520,7 +521,7 @@ class ThemeInstall {
       Files.readAllBytes(local.toPath())[0] != 2 || Files.readAllBytes(remote.toPath())[0] != 8)
    throw new AssertionError("local import replaced a remote file");
   start(3, false); onUi.run();
-  if (result != installed || invalidations != 1 || result.preparedColors != 3 || !result.isDark || themes.size() != 1)
+  if (result != installed || invalidations != 1 || result.preparedColors != 3 || result.preview != 3 || !result.isDark || themes.size() != 1)
    throw new AssertionError("stale preview on replacement");
   start(4, true); onUi.run();
   if (result == installed || themes.size() != 2 || saves != 3 || clears != 3 || previousTheme != null ||
@@ -537,7 +538,9 @@ class ThemeInstall {
   if (active.pendingDocument != null || active.info != original) throw new AssertionError("short file persisted");
   Files.write(source.toPath(), new byte[]{7, 8, 9});
   active.loadThemeDocument(replacement); downloaded.run(source); onUi.run();
-  active.cancelThemeDocument(); onWallpaper.run();
+  active.cancelThemeDocument();
+  if (dir.list().length != 3 || cancellations != 3) throw new AssertionError("cancelled theme retained pending file or request");
+  onWallpaper.run();
   if (active.info != original || Files.readAllBytes(remote.toPath())[0] != 4 || dir.list().length != 3)
    throw new AssertionError("late wallpaper callback replaced a cancelled update");
   active.loadThemeDocument(replacement); downloaded.run(source); onUi.run();
@@ -545,10 +548,14 @@ class ThemeInstall {
   if (active.info != original || Files.readAllBytes(remote.toPath())[0] != 4 || dir.list().length != 3)
    throw new AssertionError("removed theme was reinstated");
   active.loadThemeDocument(replacement);
-  active.fetchThemeDocument(file -> { if (!remote.equals(file)) throw new AssertionError(); callbacks++; });
-  active.fetchThemeDocument(file -> { if (!remote.equals(file)) throw new AssertionError(); callbacks++; });
+  Utilities.Callback<File> subscribed = file -> {
+   if (!remote.equals(file) || active.preview != 7) throw new AssertionError("preview was not published before completion");
+   callbacks++;
+  };
+  active.fetchThemeDocument(subscribed); active.fetchThemeDocument(subscribed);
   downloaded.run(source); onUi.run(); onWallpaper.run();
-  if (requests != 5 || callbacks != 2 || switches != 1 || refreshes != 1 || active.info != replacement ||
+  if (requests != 5 || callbacks != 2 || wallpapers != 3 || cancellations != 5 ||
+      switches != 1 || refreshes != 1 || active.info != replacement ||
       active.preparedColors != 7 || Files.readAllBytes(remote.toPath())[0] != 7 || dir.list().length != 3)
    throw new AssertionError("failed shared download or atomic theme replacement");
   System.out.println("PASS: remote theme sync, short download, removal, late wallpaper and shared subscribers");

@@ -176,7 +176,8 @@ class RustThemeRequest(private val account: Int) {
     }
 
     /** A missing wallpaper must never prevent opening a valid palette. Patterns keep their gradient. */
-    internal fun prepareWallpaper(info: Theme.ThemeInfo, done: () -> Unit) {
+    fun prepareWallpaper(info: Theme.ThemeInfo, onDone: Runnable) {
+        val done = onDone::run
         val slug = info.slug
         if (slug.isNullOrBlank()) {
             done()
