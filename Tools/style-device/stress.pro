@@ -34,3 +34,51 @@
 -keep class me.s0nd3r.rustgram.icons.** { public *; }
 -keep class me.s0nd3r.rustgram.cosmetics.RustBannerParticlesView { public *; }
 -keep class me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager { public static *** prepareAccount(int); }
+
+# Synthetic profile gestures. For the instrumented build only, in addition to probe.pro and stress.pro.
+-keepclassmembers class org.telegram.ui.SettingsActivity {
+    private *** avatarTouchView;
+    private *** cameraButton;
+    public void setInfo();
+}
+-keepclassmembers class org.telegram.ui.ActionBar.BaseFragment { public *** getVisibleDialog(); }
+-keepclassmembers class org.telegram.ui.Cells.ThemePreviewMessagesCell {
+    public static final int TYPE_COSMETICS;
+    public *** getCells();
+}
+-keepclassmembers class org.telegram.ui.Cells.ChatMessageCell { *** nameLayout; }
+-keep class me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager {
+    public static *** prepareAccount(int);
+    public static *** getSelfCosmetics(int);
+}
+-keep class me.s0nd3r.rustgram.cosmetics.UserCosmetics {
+    public java.lang.String getAvatarShape();
+    public java.lang.String getFont();
+}
+
+# Converted iOS themes are opened through the same chat and Android wallpaper code as normal files.
+-keep class org.telegram.tgnet.TLRPC$TL_theme
+-keepclassmembers class org.telegram.ui.ActionBar.Theme {
+    public static *** key_chat_wallpaper*;
+    public static *** key_chat_outBubble*;
+    public static *** wallpaperLoadTask;
+    public static *** fillThemeValues(...);
+    public static *** createBackgroundDrawable(...);
+    public static *** applyThemePreview(...);
+    public static *** isCurrentThemeDark(...);
+    public static *** isWallpaperMotion(...);
+    public static *** isPatternWallpaper(...);
+    public static *** getColor(...);
+    public static *** getCachedWallpaperNonBlocking(...);
+    public static *** applyPreviousTheme(...);
+}
+-keepclassmembers class org.telegram.ui.ActionBar.Theme$BackgroundDrawableSettings { *** wallpaper; }
+-keepclassmembers class org.telegram.ui.ActionBar.Theme$ThemeInfo {
+    *** preparedColors;
+    *** isMotion;
+    *** slug;
+    *** pattern*;
+}
+-keepclassmembers class org.telegram.ui.ChatActivity { *** contentView; }
+-keepclassmembers class org.telegram.ui.Components.SizeNotifierFrameLayout { *** getBackgroundImage(); }
+-keep class org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable { public *; }

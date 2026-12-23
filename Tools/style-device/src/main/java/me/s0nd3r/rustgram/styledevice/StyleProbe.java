@@ -93,6 +93,7 @@ public final class StyleProbe extends Instrumentation {
     // A standalone instrumentation APK controls the disposable AVD. There is no
     // launcher, test account or debug command handler in the production client.
     private boolean stress;
+    private boolean baseline;
     private static final String STARS = "org.telegram.tgnet.tl.TL_stars$";
     private static final String APPEARANCE = "uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig";
     private static final String RV = "androidx.recyclerview.widget.RecyclerView";
@@ -291,7 +292,6 @@ public final class StyleProbe extends Instrumentation {
         stressClose(center);
         stressThemes();
         withOfflineSelf(this::stressProfile);
-        stressProfileCustomization();
         main(this::checkOffline);
         stressRadio(true, 1);
         stressRadio(false, 2);
@@ -301,6 +301,10 @@ public final class StyleProbe extends Instrumentation {
         main(() -> require(top() == settings));
         sync("snapshot", "settings-returned");
         sync("memory", "after");
+        if (!baseline) {
+            stressIosTheme();
+            stressProfileCustomization();
+        }
     }
 
     private void tapProfileControl(View target, View excluded) throws Exception {
@@ -359,8 +363,7 @@ public final class StyleProbe extends Instrumentation {
             cache.getMethod("prepareAccount", int.class);
             type(UI + "Cells.ThemePreviewMessagesCell").getField("TYPE_COSMETICS");
         } catch (NoSuchMethodException | NoSuchFieldException | ClassNotFoundException olderClient) {
-            mark("legacy-profile-gestures-unavailable");
-            return;
+            throw new ProbeFailure("Missing profile controls or R8 probe rules: " + olderClient);
         }
         // Preserve the absence of each key too. Do not publish, open a bot, or change a real identity.
         Map<String, String> original = new HashMap<>();
@@ -475,6 +478,143 @@ public final class StyleProbe extends Instrumentation {
             original.forEach((key, value) -> require(java.util.Objects.equals(value, config.getString(key, null))));
             mark("avd-profile-gestures-restored");
         }
+    }
+
+    // Use real files, the Android JNI bridge and the bundled Telegram pattern. No account or network is required.
+    private void stressIosTheme() throws Exception {
+        mark("ios-import");
+        final Class<?> bridge = type("me.s0nd3r.rustgram.core.RustIosThemeBridge");
+        final Class<?> colors = type(UI + "ActionBar.Theme");
+        final Class<?> info = type(UI + "ActionBar.Theme$ThemeInfo");
+        final String slug = "fqv01SQemVIBAAAApND8LDRUhRU";
+        final int[] stops = {0xff223344, 0xff567890, 0xff678901, 0xffabcdef};
+        final File source = File.createTempFile("avd-", ".tgios-theme", getTargetContext().getCacheDir());
+        final String[] inputs = {
+            "{\"chat\":[",
+            "{\"basedOn\":\"classic\",\"chat\":{\"defaultWallpaper\":\"#332211-ccbbaa 0\"}}",
+            "name: AVD Amber\nbasedOn: nightTinted\ndark: true\nchat:\n  defaultWallpaper: " + slug +
+            " 223344 -64 567890 678901 abcdef 270 motion\n  message:\n    outgoing:\n      bubble:\n" +
+            "        withWp:\n          bgList:\n            0: c0112233\n            1: 223344\n            2: 334455\n            3: 445566\n"
+        };
+        Object parsed = null;
+        try {
+            for (int i = 0; i < inputs.length; i++) {
+                try (FileOutputStream stream = new FileOutputStream(source)) {
+                    stream.write(inputs[i].getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                File output = (File) bridge.getMethod("convertIfIosTheme", File.class, String.class)
+                        .invoke(null, source, source.getName());
+                if (i == 0) {
+                    if (output != null) throw new ProbeFailure("Truncated iOS theme accepted");
+                    continue;
+                }
+                if (output == null || !output.isFile() || !output.getName().endsWith(".attheme")) {
+                    throw new ProbeFailure("iOS conversion failed for input " + i);
+                }
+                parsed = colors.getMethod("fillThemeValues", File.class, String.class, type(TL + "TL_theme"))
+                        .invoke(null, output, "AVD Amber.attheme", null);
+                if (parsed == null) throw new ProbeFailure("Android did not parse converted theme " + i);
+                if (i == 1) {
+                    android.util.SparseIntArray values = (android.util.SparseIntArray) field(parsed, "preparedColors");
+                    String[] names = {"wallpaper", "wallpaper_gradient_to1", "wallpaper_gradient_rotation"};
+                    int[] expected = {0xff332211, 0xffccbbaa, 0};
+                    for (int j = 0; j < names.length; j++) {
+                        int key = colors.getField("key_chat_" + names[j]).getInt(null);
+                        if (values.get(key, -1) != expected[j]) throw new ProbeFailure("Lost JSON " + names[j]);
+                    }
+                    Object rendered = colors.getMethod("createBackgroundDrawable", info, android.util.SparseIntArray.class,
+                            String.class, int.class, boolean.class).invoke(null, parsed, values, null, 0, true);
+                    android.graphics.drawable.Drawable gradient = (android.graphics.drawable.Drawable) field(rendered, "wallpaper");
+                    Bitmap sample = Bitmap.createBitmap(48, 96, Bitmap.Config.ARGB_8888);
+                    try {
+                        gradient.setBounds(0, 0, 48, 96);
+                        gradient.draw(new android.graphics.Canvas(sample));
+                        int top = android.graphics.Color.red(sample.getPixel(24, 3));
+                        int bottom = android.graphics.Color.red(sample.getPixel(24, 92));
+                        int left = android.graphics.Color.red(sample.getPixel(3, 48));
+                        int right = android.graphics.Color.red(sample.getPixel(44, 48));
+                        if (top - bottom < 110 || Math.abs(left - right) > 8) {
+                            throw new ProbeFailure("Wrong orientation of the rendered iOS gradient " + top + "/" + bottom);
+                        }
+                    } finally {
+                        sample.recycle();
+                    }
+                }
+            }
+        } finally {
+            source.delete();
+        }
+        final Object prepared = parsed;
+        require(slug.equals(field(prepared, "slug")) && (boolean) field(prepared, "isMotion") &&
+                (int) field(prepared, "patternIntensity") == -64 && (int) field(prepared, "patternBgGradientRotation") == 270);
+        for (int i = 0; i < stops.length; i++) {
+            String key = i == 0 ? "patternBgColor" : "patternBgGradientColor" + i;
+            if ((int) field(prepared, key) != stops[i]) throw new ProbeFailure("Wrong WLS " + key);
+        }
+        mark("ios-wallpaper");
+        CountDownLatch loaded = new CountDownLatch(1);
+        main(() -> bridge.getMethod("prepareWallpaper", info, Runnable.class).invoke(null, prepared, (Runnable) loaded::countDown));
+        if (!loaded.await(15, TimeUnit.SECONDS)) throw new ProbeFailure("Bundled pattern timed out");
+        try {
+            main(() -> colors.getMethod("applyThemePreview", info).invoke(null, prepared));
+            boolean[] ready = new boolean[1];
+            long deadline = SystemClock.uptimeMillis() + 20000;
+            do {
+                main(() -> ready[0] = colors.getField("wallpaperLoadTask").get(null) == null);
+                if (ready[0]) break;
+                SystemClock.sleep(50);
+            } while (SystemClock.uptimeMillis() < deadline);
+            if (!ready[0]) throw new ProbeFailure("Preview wallpaper timed out");
+            mark("ios-chat");
+            Bundle args = new Bundle();
+            args.putLong("user_id", ADA);
+            Object chat = screen(UI + "ChatActivity", Bundle.class, args);
+            try {
+                require(awaitHistory(chat));
+                settle();
+                main(() -> {
+                    require(colors.getMethod("getActiveTheme").invoke(null) == prepared);
+                    require((boolean) colors.getMethod("isCurrentThemeDark").invoke(null));
+                    require((boolean) colors.getMethod("isWallpaperMotion").invoke(null));
+                    require((boolean) colors.getMethod("isPatternWallpaper").invoke(null));
+                    int[] expected = {0xc0112233, 0xff223344, 0xff334455, 0xff445566};
+                    for (int i = 0; i < expected.length; i++) {
+                        String key = "key_chat_outBubble" + (i == 0 ? "" : "Gradient" + i);
+                        int value = (int) colors.getMethod("getColor", int.class).invoke(null, colors.getField(key).getInt(null));
+                        if (value != expected[i]) throw new ProbeFailure(key + " was " + Integer.toHexString(value));
+                    }
+                    Object wallpaper = colors.getMethod("getCachedWallpaperNonBlocking").invoke(null);
+                    Object content = field(chat, "contentView");
+                    if (wallpaper == null || wallpaper != content.getClass().getMethod("getBackgroundImage").invoke(content)) {
+                        throw new ProbeFailure("Chat did not display the imported wallpaper");
+                    }
+                    if (wallpaper instanceof android.graphics.drawable.BitmapDrawable) {
+                        // Lite mode renders the gradient and mask into one bitmap before displaying it.
+                        Bitmap bitmap = ((android.graphics.drawable.BitmapDrawable) wallpaper).getBitmap();
+                        int sample = bitmap.getPixel(0, 0);
+                        boolean varied = false;
+                        for (int i = 1; i < 16; i++) {
+                            varied |= sample != bitmap.getPixel(i * bitmap.getWidth() / 16, i * bitmap.getHeight() / 16);
+                        }
+                        if (!varied) throw new ProbeFailure("Flat lite-mode wallpaper");
+                    } else {
+                        Class<?> motion = type("org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable");
+                        require(motion.isInstance(wallpaper));
+                        require(java.util.Arrays.equals(stops, (int[]) motion.getMethod("getColors").invoke(wallpaper)));
+                        require((int) motion.getMethod("getIntensity").invoke(wallpaper) == -64);
+                        Bitmap pattern = (Bitmap) motion.getMethod("getPatternBitmap").invoke(wallpaper);
+                        if (pattern == null || pattern.isRecycled()) throw new ProbeFailure("Missing bundled pattern");
+                    }
+                });
+                sync("snapshot", "ios-theme-chat");
+            } finally {
+                stressClose(chat);
+            }
+        } finally {
+            main(() -> colors.getMethod("applyPreviousTheme").invoke(null));
+            settle();
+        }
+        mark("ios-import-ok");
     }
 
     private Object photoDoc;
@@ -642,6 +782,7 @@ public final class StyleProbe extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        baseline = args != null && "1".equals(args.getString("baseline"));
         stress = args != null && "1".equals(args.getString("stress"));
         restartPhase = args == null ? null : args.getString("restart");
         try {

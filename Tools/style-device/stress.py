@@ -198,7 +198,9 @@ def run():
     out = OUT / 'instrumentation.txt'
     with out.open('w') as stream:
         proc = subprocess.Popen(['adb', '-s', SERIAL, 'shell', 'am', 'instrument', '-w', '-r', '--abi',
-                                 'arm64-v8a', '-e', 'stress', '1', PACKAGE + '.styledevice/.StyleProbe'],
+                                 'arm64-v8a', '-e', 'stress', '1', '-e', 'baseline',
+                             '1' if json.loads((OUT / 'build.json').read_text())['head_branch'] == 'codex/avd-baseline' else '0',
+                             PACKAGE + '.styledevice/.StyleProbe'],
                                 stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
         last = None
         started = time.monotonic()

@@ -294,6 +294,10 @@ jobs:
         run: python3 Tools/tests/pending_messages.py
       - name: Verify Python module Application context
         run: python3 Tools/tests/bot_runtime_context.py
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/rustgram-linkage
+          key: rustgram-linkage-kotlin-2.2.0-65d12d85
       - name: Verify downloaded Python dependencies survive host R8
         run: python3 Tools/tests/bot_runtime_linkage.py
       - name: Verify stripped JPEG reconstruction with real decoding
