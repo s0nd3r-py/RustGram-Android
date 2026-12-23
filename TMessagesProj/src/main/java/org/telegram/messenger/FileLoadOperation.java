@@ -269,7 +269,7 @@ public class FileLoadOperation {
     private File cacheFileFinal;
     private File cacheIvTemp;
     private File cacheFileParts;
-    private boolean cacheFileFinalReady;
+    private volatile boolean cacheFileFinalReady;
 
     private String ext;
     private RandomAccessFile fileOutputStream;
@@ -873,7 +873,7 @@ public class FileLoadOperation {
 
     private final Runnable cancelAfterNoStreamListeners = () -> {
         pause();
-        FileLoader.getInstance(currentAccount).cancelLoadFile(getFileName());
+        FileLoader.getInstance(currentAccount).cancel(this);
     };
 
     private void copyNotLoadedRanges() {
@@ -1504,7 +1504,7 @@ public class FileLoadOperation {
     }
 
     private void cancelOnStage(boolean deleteFiles) {
-        if (state != stateFinished && state != stateFailed) {
+        if (state == stateIdle || state == stateDownloading) {
             state = stateCancelling;
             cancelRequests(() -> {
                 if (state == stateCancelling) {
@@ -1562,48 +1562,58 @@ public class FileLoadOperation {
     }
 
     private void cancelRequests(Runnable fullyCancelled) {
-        FileLog.d("cancelRequests" + (fullyCancelled != null ? " with callback" : ""));
-        if (requestInfos != null) {
-            int[] waitingForCancelledCount = new int[1];
-            int[] waitingDownloadSize = new int[ConnectionsManager.DownloadConnectionsCount];
-            for (int a = 0; a < requestInfos.size(); a++) {
-                RequestInfo requestInfo = requestInfos.get(a);
-                if (requestInfo.requestToken != 0) {
-                    requestInfo.cancelling = true;
-                    if (fullyCancelled == null) {
-                        requestInfo.cancelled = true;
-                        FileLog.d("cancelRequests cancel " + requestInfo.requestToken);
-                        ConnectionsManager.getInstance(currentAccount).cancelRequest(requestInfo.requestToken, true);
-                    } else {
-                        requestInfo.whenCancelled = () -> {
-                            requestInfo.whenCancelled = null;
-                            requestInfo.cancelled = true;
-                            waitingForCancelledCount[0]--;
-                            if (waitingForCancelledCount[0] == 0) {
-                                fullyCancelled.run();
-                            }
-                        };
-                        waitingForCancelledCount[0]++;
-                        FileLog.d("cancelRequests cancel " + requestInfo.requestToken + " with callback");
-                        ConnectionsManager.getInstance(currentAccount).cancelRequest(requestInfo.requestToken, true, () -> {
-                            if (requestInfo.whenCancelled != null) {
-                                requestInfo.whenCancelled.run();
-                            }
-                        });
-                    }
-                    int index = requestInfo.connectionType >>> 16;
-                    waitingDownloadSize[index] += requestInfo.chunkSize;
-                }
+        if (requestInfos == null || requestInfos.isEmpty()) {
+            if (fullyCancelled != null) fullyCancelled.run();
+            return;
+        }
+        // Keep one reference until every listener is registered, even on synchronous completion.
+        int[] remaining = {1};
+        for (int a = 0; a < requestInfos.size(); a++) {
+            RequestInfo info = requestInfos.get(a);
+            if (info.requestToken == 0) continue;
+            info.cancelling = true;
+            if (fullyCancelled == null) {
+                info.cancelled = true;
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(info.requestToken, true);
+            } else {
+                remaining[0]++;
+                info.whenCancelled = () -> {
+                    info.whenCancelled = null;
+                    info.cancelled = true;
+                    if (--remaining[0] == 0) fullyCancelled.run();
+                };
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(info.requestToken, true, () -> {
+                    if (info.whenCancelled != null) info.whenCancelled.run();
+                });
             }
-            for (int i = 0; i < waitingDownloadSize.length; i++) {
-                int connectionType = ConnectionsManager.ConnectionTypeDownload | (i << 16);
-                if (waitingDownloadSize[i] > getMaxCancelledBytesPerConnection())  {
-                    int datacenterId = isCdn ? cdnDatacenterId : this.datacenterId;
-                    ConnectionsManager.getInstance(currentAccount).discardConnection(datacenterId, connectionType);
-                }
+        }
+        discardBackloggedDownloads(null);
+        if (fullyCancelled != null && --remaining[0] == 0) fullyCancelled.run();
+    }
+
+    private void discardBackloggedDownloads(RequestInfo except) {
+        if (requestInfos.isEmpty()) return;
+        // FILE_MIGRATE and CDN redirects can leave outstanding reads in more than one DC.
+        HashMap<Integer, long[]> waitingByDc = new HashMap<>();
+        for (RequestInfo info : requestInfos) {
+            if (info == except || info.requestToken == 0 || info.sentDatacenterId <= 0) continue;
+            int index = info.connectionType >>> 16;
+            if (index >= ConnectionsManager.DownloadConnectionsCount) continue;
+            long[] waiting = waitingByDc.get(info.sentDatacenterId);
+            if (waiting == null) {
+                waiting = new long[ConnectionsManager.DownloadConnectionsCount];
+                waitingByDc.put(info.sentDatacenterId, waiting);
             }
-            if (fullyCancelled != null && waitingForCancelledCount[0] == 0) {
-                fullyCancelled.run();
+            waiting[index] += info.chunkSize;
+        }
+        int limit = getMaxCancelledBytesPerConnection();
+        for (java.util.Map.Entry<Integer, long[]> entry : waitingByDc.entrySet()) {
+            long[] waiting = entry.getValue();
+            for (int i = 0; i < waiting.length; i++) {
+                if (waiting[i] > limit) {
+                    int type = ConnectionsManager.ConnectionTypeDownload | (i << 16);
+                    ConnectionsManager.getInstance(currentAccount).discardConnection(entry.getKey(), type);
+                }
             }
         }
     }
@@ -2357,7 +2367,6 @@ public class FileLoadOperation {
 
     private void clearOperation(RequestInfo currentInfo, boolean preloadChanged, boolean acceptChunksAfterCancel) {
         long minOffset = Long.MAX_VALUE;
-        int[] waitingDownloadSize = new int[ConnectionsManager.DownloadConnectionsCount];
         for (int a = 0; a < requestInfos.size(); a++) {
             RequestInfo info = requestInfos.get(a);
             minOffset = Math.min(info.offset, minOffset);
@@ -2387,20 +2396,9 @@ public class FileLoadOperation {
                     ConnectionsManager.getInstance(currentAccount).cancelRequest(info.requestToken, true);
                     info.cancelled = true;
                 }
-                // Counted to reconnect connections held up by cancelled responses, see getMaxCancelledBytesPerConnection().
-                // On a fast connection they arrive soon, and a paused preload still keeps them.
-                if (!DownloadSpeedEstimator.isFast()) {
-                    waitingDownloadSize[info.connectionType >>> 16] += info.chunkSize;
-                }
             }
         }
-        for (int i = 0; i < waitingDownloadSize.length; i++) {
-            int connectionType = ConnectionsManager.ConnectionTypeDownload | (i << 16);
-            if (waitingDownloadSize[i] > getMaxCancelledBytesPerConnection())  {
-                int datacenterId = isCdn ? cdnDatacenterId : this.datacenterId;
-                ConnectionsManager.getInstance(currentAccount).discardConnection(datacenterId, connectionType);
-            }
-        }
+        if (!DownloadSpeedEstimator.isFast()) discardBackloggedDownloads(currentInfo);
         requestInfos.clear();
         AndroidUtilities.runOnUIThread(() -> uiRequestTokens.clear());
         for (int a = 0; a < delayedRequestInfos.size(); a++) {
@@ -2711,7 +2709,11 @@ public class FileLoadOperation {
                     for (int i = 0; i < requestInfos.size(); ++i) {
                         RequestInfo r = requestInfos.get(i);
                         if (r != null && r != requestInfo && r.offset == requestInfo.offset && r.chunkSize == requestInfo.chunkSize) {
-                            FileLog.e("received cancelled chunk faster than new one! received=" + requestInfo.requestToken + " new=" + r.requestToken);
+                            // This reservation is now satisfied by the late chunk. Release its network slot too.
+                            r.cancelled = true;
+                            if (r.requestToken != 0) {
+                                ConnectionsManager.getInstance(currentAccount).cancelRequest(r.requestToken, true);
+                            }
                             AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) r.requestToken));
                             if (priorityRequestInfo == r) {
                                 priorityRequestInfo = null;
@@ -2907,6 +2909,10 @@ public class FileLoadOperation {
 
     public boolean isFinished() {
         return state == stateFinished;
+    }
+
+    boolean hasFailed() {
+        return state == stateFailed;
     }
 
     // While its requests keep the link busy, consecutive chunks of a file arrive at the link's speed.

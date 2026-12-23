@@ -69,9 +69,14 @@ class ConnectionsManager {
     static final int DownloadConnectionsCount = 4, ConnectionTypeDownload = 2;
     static final DispatchQueue2 cancellations = new DispatchQueue2();
     static ConnectionsManager getInstance(int account) { return new ConnectionsManager(); }
-    void cancelRequest(int token, boolean notify) {}
-    void cancelRequest(int token, boolean notify, Runnable done) { cancellations.postRunnable(done, 0); }
-    void discardConnection(int dc, int type) {}
+    static final List<Integer> dropped = new ArrayList<>();
+    static final List<String> discarded = new ArrayList<>();
+    static boolean immediate;
+    void cancelRequest(int token, boolean notify) { dropped.add(token); }
+    void cancelRequest(int token, boolean notify, Runnable done) {
+        if (immediate) done.run(); else cancellations.postRunnable(done, 0);
+    }
+    void discardConnection(int dc, int type) { discarded.add(dc + "/" + (type >>> 16)); }
 }
 class TLRPC {
     static class TL_error { int code = -2000; String text = "CANCELLED_REQUEST"; }
@@ -84,6 +89,7 @@ class FileLoadOperation {
     __STATES__
     __RANGES__
     __RECOVERY__
+    __CANCEL__
     __FLOOR__
     static final int CHUNK = 32768, FINISH_CODE_FILE_ALREADY_EXIST = 1;
     static final boolean FULL_LOGS = false;
@@ -98,7 +104,8 @@ class FileLoadOperation {
     RandomAccessFile filePartsStream;
     ArrayList<Range> notLoadedBytesRanges, notRequestedBytesRanges;
     final HashMap<Long,Integer> requestedPreloadedBytesRanges = new HashMap<>();
-    final ArrayList<RequestInfo> requestInfos = new ArrayList<>(), cancelledRequestInfos = new ArrayList<>(), delayedRequestInfos = new ArrayList<>();
+    ArrayList<RequestInfo> requestInfos = new ArrayList<>();
+    final ArrayList<RequestInfo> cancelledRequestInfos = new ArrayList<>(), delayedRequestInfos = new ArrayList<>();
     final ArrayList<Integer> uiRequestTokens = new ArrayList<>();
     RequestInfo priorityRequestInfo;
     int starts, cancels, finishes, preloads;
@@ -200,6 +207,43 @@ class FileLoadOperation {
         limited.checkLoadingOperations(); worker.drain();
         check(second.starts == 1, "updated typed queue limit ignored");
     }
+    static void cancellationOwnership() {
+        FileLoadOperation idle = new FileLoadOperation();
+        int[] finished = {0};
+        idle.requestInfos = null;
+        idle.cancelRequests(() -> finished[0]++);
+        check(finished[0] == 1, "cancel before start never completed");
+        for (boolean immediate : new boolean[]{false, true}) {
+            ConnectionsManager.immediate = immediate;
+            ConnectionsManager.discarded.clear();
+            FileLoadOperation op = new FileLoadOperation();
+            op.datacenterId = 12;
+            RequestInfo a = op.pending(6, 0, 700000);
+            RequestInfo b = op.pending(7, 700000, 700000);
+            RequestInfo c = op.pending(8, 1400000, 700000);
+            a.sentDatacenterId = b.sentDatacenterId = 4; c.sentDatacenterId = 12;
+            a.connectionType = b.connectionType = c.connectionType = (2 << 16) | 2;
+            finished[0] = 0;
+            op.cancelRequests(() -> {
+                check(a.cancelled && b.cancelled && c.cancelled, "cancel completion overtook a listener");
+                finished[0]++;
+            });
+            check(finished[0] == (immediate ? 1 : 0), "wrong completion timing");
+            ConnectionsManager.cancellations.drain();
+            check(finished[0] == 1, "duplicate or missing cancellation");
+            check(ConnectionsManager.discarded.equals(List.of("4/2")), "discarded new DC instead of original connection");
+        }
+        ConnectionsManager.immediate = false;
+        ConnectionsManager.discarded.clear();
+        FileLoadOperation op = new FileLoadOperation();
+        op.datacenterId = 4; op.downloadedBytes = CHUNK; op.requestedBytesCount = 2L * CHUNK;
+        RequestInfo speculative = op.pending(9, 2L * CHUNK, 2 << 20);
+        speculative.sentDatacenterId = 4;
+        RequestInfo failed = new RequestInfo(); failed.sentDatacenterId = 4; failed.offset = CHUNK; failed.chunkSize = CHUNK;
+        check(op.retryInDatacenter(failed, "FILE_MIGRATE_12"), "redirect rejected");
+        check(ConnectionsManager.discarded.equals(List.of("4/0")) && op.datacenterId == 12,
+                "redirect cancelled a socket on its destination DC");
+    }
     static void lateStoryChunk() {
         for (boolean resumeFirst : new boolean[]{false, true}) {
             FileLoadOperation story = new FileLoadOperation(); story.ranged(); story.isStory = true;
@@ -213,11 +257,14 @@ class FileLoadOperation {
             story.paused = false; story.startDownloadRequest(-1);
             check(story.sends.equals(List.of((long)CHUNK)), "resume lost the cancelled range");
             story.notRequestedBytesRanges.clear(); // the single range is now reserved
+            ConnectionsManager.dropped.clear();
             RequestInfo replacement = story.priorityRequestInfo = story.pending(22, CHUNK, CHUNK);
             if (resumeFirst) story.callback(old, null);
             story.callback(replacement, null);
             ConnectionsManager.cancellations.drain();
             check(story.accepted.equals(List.of(resumeFirst ? 21 : 22)), "range must be admitted exactly once");
+            check(ConnectionsManager.dropped.equals(resumeFirst ? List.of(22) : List.of())
+                    && replacement.cancelled == resumeFirst, "replacement socket slot was not released exactly once");
             check(old.cancelled && story.cancelledRequestInfos.isEmpty() && story.requestInfos.isEmpty(), "stale request still active");
             check(story.priorityRequestInfo == null && story.uiRequestTokens.isEmpty(), "superseded request still owns stream priority or UI token");
         }
@@ -368,7 +415,7 @@ class FileLoadOperation {
         check(complete.finishes == 1 && complete.preloads == 0, "confirmed complete ranges were stranded");
     }
     public static void main(String[] args) throws Exception {
-        policyChecks(); queue(); recovery(); redirectsAndEof(); lateStoryChunk(); completion(Path.of(args[0]));
+        policyChecks(); queue(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
 }
@@ -382,6 +429,7 @@ pieces = {
     'STATES': section('    private final static int stateIdle', '    private int downloadChunkSize ='),
     'RANGES': section('    private void removePart(', '    long totalTime;'),
     'RECOVERY': source[failure_end:source.index('    private void requestReference(')],
+    'CANCEL': section('    private void cancelRequests(', '    private void cleanup()'),
     'FLOOR': section('    public static long floorDiv(', '\n    }\n') + '\n    }',
     'OFFSET': section('            } else {', '            if (!isPreloadVideoOperation && notRequestedBytesRanges', 'preloadNotRequestedBytesCount -= currentDownloadChunkSize;'),
     'CALLBACK': section('                if (requestInfo.cancelled)', '                    requestReference(requestInfo);', 'sendRequestSync(request,'),
