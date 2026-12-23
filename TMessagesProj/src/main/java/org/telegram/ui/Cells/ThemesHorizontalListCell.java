@@ -12,7 +12,6 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -61,6 +60,7 @@ public class ThemesHorizontalListCell extends RecyclerListView {
     private boolean drawDivider;
     private LinearLayoutManager horizontalLayoutManager;
     private Theme.ThemeInfo prevThemeInfo;
+    private int prevThemeIndex = -1;
     private ThemesListAdapter adapter;
 
     private ArrayList<Theme.ThemeInfo> customThemes;
@@ -107,11 +107,11 @@ public class ThemesHorizontalListCell extends RecyclerListView {
         }
     }
 
-    private class InnerThemeView extends FrameLayout {
+    private class InnerThemeView extends FrameLayout implements Theme.Colorable {
 
         private RadioButton button;
         private Theme.ThemeInfo themeInfo;
-        private RectF rect = new RectF();
+        private final RectF rect = new RectF();
         private Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Drawable optionsDrawable;
 
@@ -142,11 +142,11 @@ public class ThemesHorizontalListCell extends RecyclerListView {
 
         private Drawable backgroundDrawable;
         private Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private BitmapShader bitmapShader;
         private int selectorBackground;
+        private int lastSurface, lastRadio, outlineColor;
         private String title;
         private float titleWidth;
-        private Matrix shaderMatrix = new Matrix();
+        private Matrix shaderMatrix;
 
         private Drawable loadingDrawable;
         private int loadingColor;
@@ -183,27 +183,24 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             if (optionsDrawable == null || themeInfo == null || themeInfo.info != null && !themeInfo.themeLoaded || currentType != ThemeActivity.THEME_TYPE_BASIC) {
                 return super.onTouchEvent(event);
             }
-            int action = event.getAction();
-            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
-                float x = event.getX();
-                float y = event.getY();
-                if (x > rect.centerX() && y < rect.centerY() - AndroidUtilities.dp(10)) {
-                    if (action == MotionEvent.ACTION_DOWN) {
-                        pressed = true;
-                    } else {
-                        if (!CherrygramChatsConfig.INSTANCE.getDisableVibration()) {
-                            try {
-                                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                            } catch (Exception ignored) {}
-                        }
-                        showOptionsForTheme(themeInfo);
+            int action = event.getActionMasked();
+            boolean inside = event.getX() > rect.centerX() && event.getX() < rect.right + AndroidUtilities.dp(7)
+                    && event.getY() < rect.centerY() - AndroidUtilities.dp(10);
+            if (action == MotionEvent.ACTION_DOWN) {
+                pressed = inside;
+                return pressed;
+            }
+            if (!pressed) return false;
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                pressed = false;
+                if (action == MotionEvent.ACTION_UP && inside) {
+                    if (!CherrygramChatsConfig.INSTANCE.getDisableVibration()) {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     }
-                }
-                if (action == MotionEvent.ACTION_UP) {
-                    pressed = false;
+                    showOptionsForTheme(themeInfo);
                 }
             }
-            return pressed;
+            return true;
         }
 
         private int generation;
@@ -229,7 +226,6 @@ public class ThemesHorizontalListCell extends RecyclerListView {
         private void updateWallpaper() {
             final Theme.ThemeInfo info = themeInfo;
             final int token = ++generation;
-            bitmapShader = null;
             bitmapPaint.setShader(null);
             backgroundDrawable = null;
             photoColor = 0;
@@ -275,9 +271,7 @@ public class ThemesHorizontalListCell extends RecyclerListView {
                 RustThemePreview.thumbnail(info, bitmap -> {
                     InnerThemeView view = owner.get();
                     if (bitmap == null || view == null || view.generation != token || view.themeInfo != info) return;
-                    view.backgroundDrawable = new BitmapDrawable(view.getResources(), bitmap);
-                    view.bitmapShader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                    view.bitmapPaint.setShader(view.bitmapShader);
+                    view.setThumbnail(bitmap);
                     view.photoColor = bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() * 3 / 4);
                     view.selectorBackground = view.photoColor;
                     view.accentColorChanged = true;
@@ -287,17 +281,38 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             invalidate();
         }
 
+        private void setThumbnail(Bitmap bitmap) {
+            backgroundDrawable = null;
+            BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            float scale = Math.max(rect.width() / bitmap.getWidth(), rect.height() / bitmap.getHeight());
+            if (shaderMatrix == null) shaderMatrix = new Matrix();
+            shaderMatrix.setScale(scale, scale);
+            shaderMatrix.postTranslate(rect.centerX() - bitmap.getWidth() * scale * 0.5f,
+                    rect.centerY() - bitmap.getHeight() * scale * 0.5f);
+            shader.setLocalMatrix(shaderMatrix);
+            bitmapPaint.setShader(shader);
+        }
+
         public void setTheme(Theme.ThemeInfo theme, boolean last, boolean first) {
             themeInfo = theme;
             title = TextUtils.ellipsize(getThemeName(), textPaint, AndroidUtilities.dp(76), TextUtils.TruncateAt.END).toString();
             titleWidth = textPaint.measureText(title);
             button.setChecked(themeInfo == getSelectedTheme(), false);
+            boolean widthChanged = isFirst != first || isLast != last;
             isFirst = first;
             isLast = last;
             accentId = theme.currentAccentId;
+            int x = first ? AndroidUtilities.dp(22) : 0;
+            int y = AndroidUtilities.dp(11);
+            rect.set(x, y, x + AndroidUtilities.dp(76), y + AndroidUtilities.dp(97));
             FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) button.getLayoutParams();
-            layoutParams.leftMargin = AndroidUtilities.dp(isFirst ? 22 + 27 : 27);
-            button.setLayoutParams(layoutParams);
+            int leftMargin = x + AndroidUtilities.dp(27);
+            if (layoutParams.leftMargin != leftMargin) {
+                layoutParams.leftMargin = leftMargin;
+                button.setLayoutParams(layoutParams);
+            } else if (widthChanged) {
+                requestLayout();
+            }
             placeholderAlpha = 0.0f;
 
             ++generation;
@@ -323,7 +338,6 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             placeholderAlpha = 1.0f;
             optionsDrawable = null;
             backgroundDrawable = null;
-            bitmapShader = null;
             bitmapPaint.setShader(null);
             loadingDrawable = getResources().getDrawable(R.drawable.msg_theme).mutate();
             Theme.setDrawableColor(loadingDrawable, loadingColor = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText7));
@@ -340,6 +354,7 @@ public class ThemesHorizontalListCell extends RecyclerListView {
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
+            refreshAccent(false);
             button.setChecked(themeInfo == getSelectedTheme(), false);
         }
 
@@ -353,9 +368,20 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             super.onDetachedFromWindow();
         }
 
-        public void updateCurrentThemeCheck() {
-            Theme.ThemeInfo t = getSelectedTheme();
-            button.setChecked(themeInfo == t, true);
+        public void updateCurrentThemeCheck(Theme.ThemeInfo selected) {
+            refreshAccent(isShown());
+            button.setChecked(themeInfo == selected, true);
+        }
+
+        @Override
+        public void updateColors() {
+            refreshAccent(isShown());
+        }
+
+        private void refreshAccent(boolean animate) {
+            if (themeInfo == null || accentId == themeInfo.currentAccentId || themeInfo.pathToFile != null) return;
+            updateColors(animate);
+            updateWallpaper();
         }
 
         void updateColors(boolean animate) {
@@ -424,14 +450,8 @@ public class ThemesHorizontalListCell extends RecyclerListView {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            if (accentId != themeInfo.currentAccentId) {
-                updateColors(true);
-                updateWallpaper();
-            }
-
-            int x = isFirst ? AndroidUtilities.dp(22) : 0;
-            int y = AndroidUtilities.dp(11);
-            rect.set(x, y, x + AndroidUtilities.dp(76), y + AndroidUtilities.dp(97));
+            int x = (int) rect.left;
+            int y;
 
             textPaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
             canvas.drawText(title, x + (AndroidUtilities.dp(76) - titleWidth) / 2, AndroidUtilities.dp(131), textPaint);
@@ -441,7 +461,8 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             if (drawContent) {
                 paint.setColor(blend(oldBackColor, backColor));
 
-                if (accentColorChanged) {
+                boolean changed = accentColorChanged;
+                if (changed) {
                     int incoming = blend(oldInColor, inColor);
                     int outgoing = blend(oldOutColor, outColor);
                     inDrawable.setTint(incoming);
@@ -453,48 +474,36 @@ public class ThemesHorizontalListCell extends RecyclerListView {
                     accentColorChanged = false;
                 }
 
-                if (backgroundDrawable != null) {
-                    if (bitmapShader != null) {
-                        BitmapDrawable bitmapDrawable = (BitmapDrawable) backgroundDrawable;
-                        float bitmapW = bitmapDrawable.getBitmap().getWidth();
-                        float bitmapH = bitmapDrawable.getBitmap().getHeight();
-                        float scaleW = bitmapW / rect.width();
-                        float scaleH = bitmapH / rect.height();
-
-                        shaderMatrix.reset();
-                        float scale = 1.0f / Math.min(scaleW, scaleH);
-                        if (bitmapW / scaleH > rect.width()) {
-                            bitmapW /= scaleH;
-                            shaderMatrix.setTranslate(x - (bitmapW - rect.width()) / 2, y);
-                        } else {
-                            bitmapH /= scaleW;
-                            shaderMatrix.setTranslate(x, y - (bitmapH - rect.height()) / 2);
-                        }
-                        shaderMatrix.preScale(scale, scale);
-                        bitmapShader.setLocalMatrix(shaderMatrix);
-                        canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), bitmapPaint);
-                    } else {
-                        backgroundDrawable.setBounds((int) rect.left, (int) rect.top, (int) rect.right, (int) rect.bottom);
-                        backgroundDrawable.draw(canvas);
-                    }
+                boolean photo = bitmapPaint.getShader() != null;
+                if (photo) {
+                    canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), bitmapPaint);
+                } else if (backgroundDrawable != null) {
+                    backgroundDrawable.setBounds((int) rect.left, (int) rect.top, (int) rect.right, (int) rect.bottom);
+                    backgroundDrawable.draw(canvas);
                 } else {
                     canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), paint);
                 }
 
-                int underneath = backgroundDrawable == null ? paint.getColor() : selectorBackground;
-                int ink = ThemeHairline.selectionMark(0, 0, underneath);
-                int circle = ink == 0xffffffff ? 0x66ffffff : 0xffb3b3b3;
-                int selected = ThemeHairline.selectionMark(blend(oldOutColor, outColor),
-                        Theme.getColor(Theme.key_radioBackgroundChecked), underneath);
-                if (button.getColor() != circle || button.getCheckedColor() != selected) {
-                    button.setColor(circle, selected);
-                }
+                int radio = Theme.getColor(Theme.key_radioBackgroundChecked);
                 int surface = Theme.getColor(currentType == ThemeActivity.THEME_TYPE_OTHER
                         ? Theme.key_dialogBackground : Theme.key_windowBackgroundWhite);
-                int line = photoColor != 0 ? ThemeHairline.between(photoColor, surface) : ThemeHairline.onWallpaper(
-                        surface, wallpaperBase, stop1, stop2, stop3);
-                if (line != 0) {
-                    outlinePaint.setColor(line);
+                if (changed || lastRadio != radio) {
+                    lastRadio = radio;
+                    int underneath = photo || backgroundDrawable != null ? selectorBackground : paint.getColor();
+                    int ink = ThemeHairline.selectionMark(0, 0, underneath);
+                    int circle = ink == 0xffffffff ? 0x66ffffff : 0xffb3b3b3;
+                    int selected = ThemeHairline.selectionMark(blend(oldOutColor, outColor), radio, underneath);
+                    if (button.getColor() != circle || button.getCheckedColor() != selected) {
+                        button.setColor(circle, selected);
+                    }
+                }
+                if (changed || lastSurface != surface) {
+                    lastSurface = surface;
+                    outlineColor = photoColor != 0 ? ThemeHairline.between(photoColor, surface) : ThemeHairline.onWallpaper(
+                            surface, wallpaperBase, stop1, stop2, stop3);
+                }
+                if (outlineColor != 0) {
+                    outlinePaint.setColor(outlineColor);
                     canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), outlinePaint);
                 }
                 drawBubble(canvas, inDrawable, inOutline, inOutlineColor, x + AndroidUtilities.dp(6), AndroidUtilities.dp(22));
@@ -675,11 +684,15 @@ public class ThemesHorizontalListCell extends RecyclerListView {
     }
 
     public void updateCurrentThemeChecks() {
+        updateCurrentThemeChecks(getSelectedTheme());
+    }
+
+    private void updateCurrentThemeChecks(Theme.ThemeInfo selected) {
         int count = getChildCount();
         for (int a = 0; a < count; a++) {
             View child = getChildAt(a);
             if (child instanceof InnerThemeView) {
-                ((InnerThemeView) child).updateCurrentThemeCheck();
+                ((InnerThemeView) child).updateCurrentThemeCheck(selected);
             }
         }
     }
@@ -689,14 +702,29 @@ public class ThemesHorizontalListCell extends RecyclerListView {
     }
 
     public void notifyDataSetChanged(int width) {
-        if (prevCount != adapter.getItemCount()) {
-            prevCount = adapter.getItemCount();
+        notifyDataSetChanged(width, false);
+    }
+
+    public void notifyDataSetChanged(int width, boolean contentsChanged) {
+        int count = adapter.getItemCount();
+        Theme.ThemeInfo selected = getSelectedTheme();
+        if (contentsChanged || count != prevCount) {
+            prevCount = count;
             adapter.notifyDataSetChanged();
+        } else {
+            updateCurrentThemeChecks(selected);
         }
-        Theme.ThemeInfo t = getSelectedTheme();
-        if (prevThemeInfo != t) {
-            scrollToCurrentTheme(width, false);
+        int index = themeIndex(selected);
+        if (prevThemeInfo != selected || prevThemeIndex != index) {
+            scrollToTheme(selected, index, width, false);
         }
+    }
+
+    private int themeIndex(Theme.ThemeInfo selected) {
+        int index = defaultThemes.indexOf(selected);
+        if (index >= 0) return index;
+        index = customThemes.indexOf(selected);
+        return index < 0 ? -1 : index + defaultThemes.size();
     }
 
     @Override
@@ -725,6 +753,11 @@ public class ThemesHorizontalListCell extends RecyclerListView {
     }
 
     public void scrollToCurrentTheme(int width, boolean animated) {
+        Theme.ThemeInfo selected = getSelectedTheme();
+        scrollToTheme(selected, themeIndex(selected), width, animated);
+    }
+
+    private void scrollToTheme(Theme.ThemeInfo selected, int index, int width, boolean animated) {
         if (width == 0) {
             View parent = (View) getParent();
             if (parent != null) {
@@ -734,15 +767,9 @@ public class ThemesHorizontalListCell extends RecyclerListView {
         if (width == 0) {
             return;
         }
-        prevThemeInfo = getSelectedTheme();
-        int index = defaultThemes.indexOf(prevThemeInfo);
-        if (index < 0) {
-            index = customThemes.indexOf(prevThemeInfo);
-            if (index < 0) {
-                return;
-            }
-            index += defaultThemes.size();
-        }
+        prevThemeInfo = selected;
+        prevThemeIndex = index;
+        if (index < 0) return;
         if (animated) {
             smoothScrollToPosition(index);
         } else {

@@ -70,6 +70,8 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
 
     private final ArrayList<Theme.ThemeInfo> displayThemes = new ArrayList<>();
     private final ArrayList<Theme.ThemeInfo> stockThemes;
+    private final ArrayList<Theme.ThemeInfo> importedThemes;
+    private final ArrayList<Theme.ThemeInfo> displayImported = new ArrayList<>();
     private final ThemesHorizontalListCell presetsList;
     private final RecyclerListView accentsList;
     private final BaseFragment parentFragment;
@@ -77,7 +79,7 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
     private List<PickerPresetItem> entries;
     private Theme.ThemeInfo lastBase;
     private Theme.OverrideWallpaperInfo lastOverride;
-    private int lastAccentId;
+    private int lastAccentId, lastRevision;
 
     public RustThemePresetsRowCell(Context context, BaseFragment fragment,
                                    ArrayList<Theme.ThemeInfo> defaults, ArrayList<Theme.ThemeInfo> imported,
@@ -85,10 +87,11 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         super(context);
         this.parentFragment = fragment;
         this.stockThemes = defaults;
+        this.importedThemes = imported;
         this.onUpdated = onUpdated;
         setOrientation(VERTICAL);
         setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-        presetsList = new ThemesHorizontalListCell(context, fragment, ThemeActivity.THEME_TYPE_BASIC, displayThemes, imported) {
+        presetsList = new ThemesHorizontalListCell(context, fragment, ThemeActivity.THEME_TYPE_BASIC, displayThemes, displayImported) {
             @Override protected Theme.ThemeInfo getSelectedTheme() {
                 String selected = RustThemeController.selectedPickerId();
                 if (!TextUtils.isEmpty(selected)) {
@@ -141,14 +144,15 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         return presetsList;
     }
 
-    public void reload() {
+    public void reload(int revision) {
         Theme.ThemeInfo base = Theme.getActiveTheme();
         ArrayList<PickerPresetItem> next = new ArrayList<>();
         next.add(RustThemeController.getAutoPickerItem());
         next.addAll(RustThemeController.getPickerPresetItems());
-        if (!next.equals(entries) || base != lastBase || base.currentAccentId != lastAccentId
+        boolean changed = !next.equals(entries) || base != lastBase || base.currentAccentId != lastAccentId
                 || base.overrideWallpaper != lastOverride || displayThemes.size() != next.size() + stockThemes.size()
-                || !displayThemes.subList(next.size(), displayThemes.size()).equals(stockThemes)) {
+                || !displayThemes.subList(next.size(), displayThemes.size()).equals(stockThemes);
+        if (changed) {
             lastBase = base;
             lastOverride = base.overrideWallpaper;
             lastAccentId = base.currentAccentId;
@@ -156,10 +160,15 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
             displayThemes.clear();
             for (PickerPresetItem item : next) displayThemes.add(new PresetInfo(item));
             displayThemes.addAll(stockThemes);
-            presetsList.getAdapter().notifyDataSetChanged();
         }
-        presetsList.updateCurrentThemeChecks();
-        presetsList.notifyDataSetChanged(getWidth());
+        // updateRows() repopulates the same source lists, even when two files trade places.
+        if (!displayImported.equals(importedThemes)) {
+            displayImported.clear();
+            displayImported.addAll(importedThemes);
+            changed = true;
+        }
+        presetsList.notifyDataSetChanged(getWidth(), changed || revision != lastRevision);
+        lastRevision = revision;
         updateAccents(false);
     }
 
@@ -169,9 +178,13 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
     }
 
     private void updateAccents(boolean animated) {
-        accentsList.setVisibility(RustThemeController.hasCustomRustScheme() ? VISIBLE : GONE);
+        final boolean visible = RustThemeController.hasCustomRustScheme();
+        accentsList.setVisibility(visible ? VISIBLE : GONE);
+        final int active = visible ? CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() : 0;
         for (int i = 0; i < accentsList.getChildCount(); i++) {
-            ((AccentCircleView) accentsList.getChildAt(i)).updateChecked(animated);
+            AccentCircleView child = (AccentCircleView) accentsList.getChildAt(i);
+            if (visible) child.updateChecked(active, animated);
+            else child.finishAnimation();
         }
     }
 
@@ -220,17 +233,29 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         }
 
         void setColor(int argb) {
-            accentArgb = argb;
-            checkColor = ThemeHairline.selectionMark(0, 0, argb);
-            updateChecked(false);
+            if (accentArgb != argb) {
+                accentArgb = argb;
+                checkColor = ThemeHairline.selectionMark(0, 0, argb);
+                invalidate();
+            }
+            updateChecked(CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb(), false);
         }
 
-        void updateChecked(boolean animated) {
-            boolean selected = CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() == accentArgb;
-            if (animated && selected == isSelected()) return;
-            setSelected(selected);
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            // RecyclerView can reattach a cached swatch without binding it again.
+            updateChecked(CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb(), false);
+        }
+
+        void updateChecked(int active, boolean animated) {
+            boolean selected = active == accentArgb;
             float target = selected ? 1f : 0f;
-            if (anim != null) anim.cancel();
+            if (selected == isSelected() && (checked == target || anim != null && anim.isRunning())) return;
+            setSelected(selected);
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
             if (!animated || !isShown() || checked == target) {
                 checked = target;
                 invalidate();
@@ -245,9 +270,16 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
             anim.start();
         }
 
-        @Override protected void onDetachedFromWindow() {
-            if (anim != null) anim.cancel();
+        private void finishAnimation() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
             checked = isSelected() ? 1f : 0f;
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            finishAnimation();
             super.onDetachedFromWindow();
         }
 

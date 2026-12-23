@@ -165,6 +165,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private int appearanceHeaderRow;
     private int uiStyleRow;
     private int rustPresetsRow;
+    private int themeListRevision;
     private int customFontRow;
     private int textSizeHeaderRow;
     @Keep
@@ -834,8 +835,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             }
         }
 
-        if (themesHorizontalListCell != null) {
-            themesHorizontalListCell.notifyDataSetChanged(listView.getWidth());
+        if (themesHorizontalListCell != null && currentType != THEME_TYPE_BASIC) {
+            themesHorizontalListCell.notifyDataSetChanged(listView.getWidth(), notify);
         }
 
         if (listAdapter != null) {
@@ -972,11 +973,23 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         Theme.saveAutoNightThemeConfig();
     }
 
+    private void refreshPresetRow() {
+        if (rustPresetsRow < 0 || listAdapter == null || listView == null) return;
+        RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(rustPresetsRow);
+        if (holder != null && holder.itemView instanceof RustThemePresetsRowCell) {
+            ((RustThemePresetsRowCell) holder.itemView).reload(themeListRevision);
+        } else {
+            // The row can be cached off screen when a wallpaper or day/night mode changes.
+            listAdapter.notifyItemChanged(rustPresetsRow);
+        }
+    }
+
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.locationPermissionGranted) {
             updateSunTime(null, true);
         } else if (id == NotificationCenter.didSetNewWallpapper || id == NotificationCenter.emojiLoaded) {
+            if (id == NotificationCenter.didSetNewWallpapper) refreshPresetRow();
             if (listView != null) {
                 listView.invalidateViews();
             }
@@ -990,6 +1003,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 listAdapter.notifyItemChanged(themeAccentListRow, new Object());
             }
         } else if (id == NotificationCenter.themeListUpdated) {
+            // A cloud document can be updated in place without replacing its ThemeInfo.
+            themeListRevision++;
             updateRows(true);
         } else if (id == NotificationCenter.themeUploadedToServer) {
             Theme.ThemeInfo themeInfo = (Theme.ThemeInfo) args[0];
@@ -1025,14 +1040,13 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         } else if (id == NotificationCenter.didSetNewTheme) {
             if (currentType == THEME_TYPE_BASIC && listAdapter != null) {
                 updateRows(false);
+                refreshPresetRow();
                 updateMenuItem();
             }
             if (listView != null) {
                 for (int i = 0; i < listView.getChildCount(); i++) {
                     View child = listView.getChildAt(i);
-                    if (child instanceof RustThemePresetsRowCell) {
-                        ((RustThemePresetsRowCell) child).reload();
-                    } else if (child instanceof DefaultThemesPreviewCell) {
+                    if (child instanceof DefaultThemesPreviewCell) {
                         ((DefaultThemesPreviewCell) child).updateDayNightMode();
                     }
                 }
@@ -2860,7 +2874,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     RustThemePresetsRowCell cell = (RustThemePresetsRowCell) holder.itemView;
                     themesHorizontalListCell = cell.getPresetsList();
                     themesHorizontalListCell.setDrawDivider(hasThemeAccents);
-                    cell.reload();
+                    cell.reload(themeListRevision);
                     break;
                 }
             }

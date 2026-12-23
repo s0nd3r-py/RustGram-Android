@@ -37,6 +37,10 @@ row = (JAVA / 'me/s0nd3r/rustgram/core/RustThemePresetsRowCell.java').read_text(
 intercept = 'public boolean onInterceptTouchEvent(MotionEvent e)'
 page = picker[picker.index('listView = new RecyclerListView('):picker.index('listView.setSections();')]
 accents = block(row, 'private class AccentsAdapter extends RecyclerListView.SelectionAdapter')
+swatch = block(row, 'private static class AccentCircleView extends View')
+card = block(strip, 'private class InnerThemeView extends FrameLayout')
+paint = block(card, 'protected void onDraw(Canvas canvas)')
+assert all(token not in paint for token in ('setLocalMatrix(', 'updateWallpaper(', 'new BitmapShader(', 'loadPreview('))
 presets = block(strip, 'private class ThemesListAdapter extends RecyclerListView.SelectionAdapter')
 palette = row[row.index('private static final int[] QUICK_ACCENTS'):row.index('private static final class PresetInfo')]
 strings = {s.get('name'): s.text for s in ElementTree.parse(JAVA.parent / 'res/values/strings.xml').findall('string')}
@@ -83,6 +87,12 @@ class View {
     boolean enabled = true, disallowed, selected;
     boolean isSelected() { return selected; }
     void setSelected(boolean value) { selected = value; }
+    int invalidations;
+    void invalidate() { invalidations++; }
+    boolean isShown() { return true; }
+    protected void onAttachedToWindow() {}
+    protected void onDetachedFromWindow() {}
+    public boolean onTouchEvent(MotionEvent event) { return false; }
     int getLeft() { return 0; }
     int getRight() { return 76; }
     View getParent() { return parent; }
@@ -166,8 +176,13 @@ class RadioButton {
 }
 class RustThemePresetsRowCell extends View {}
 class Theme {
+    static final ThemeInfo active = new ThemeInfo("Blue");
+    static ThemeInfo getActiveTheme() { return active; }
     static class ThemeInfo {
         String name;
+        int currentAccentId;
+        Object overrideWallpaper, info;
+        boolean themeLoaded = true;
         ThemeInfo(String name) { this.name = name; }
         String getName() { return name; }
     }
@@ -193,7 +208,10 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         int accent;
         int getEffectiveCustomAccentArgb() { return accent; }
     }
+    record PickerPresetItem(String id, String name) {}
     static class RustThemeController {
+        static PickerPresetItem getAutoPickerItem() { return new PickerPresetItem("rust_auto", "Auto"); }
+        static java.util.List<PickerPresetItem> getPickerPresetItems() { return java.util.List.of(); }
         static String selectedPickerId() { return CherrygramAppearanceConfig.INSTANCE.scheme; }
         static void applyColorScheme(String id, ThemeScroll page, View anchor, boolean reveal) {
             page.selections++;
@@ -210,6 +228,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
     static class PresetInfo extends Theme.ThemeInfo {
         String id;
         PresetInfo(String id, String name) { super(name); this.id = id; }
+        PresetInfo(PickerPresetItem item) { this(item.id(), item.name()); }
     }
     final ArrayList<Theme.ThemeInfo> displayThemes = new ArrayList<>(java.util.List.of(
         new PresetInfo("material_violet", "Dynamic Violet"), new PresetInfo("rust_auto", "System colors"),
@@ -220,13 +239,24 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
     ThemeScroll parentFragment = this;
     Runnable onUpdated = () -> {};
     void updateAccents(boolean animated) {}
+    static class ValueAnimator {
+        boolean running;
+        boolean isRunning() { return running; }
+        void cancel() { running = false; }
+        void start() { running = true; }
+        void setDuration(int ms) {}
+        static ValueAnimator ofFloat(float from, float to) { return new ValueAnimator(); }
+        void addUpdateListener(java.util.function.Consumer<ValueAnimator> update) {}
+        Object getAnimatedValue() { return 0f; }
+    }
+    static class ThemeHairline { static int selectionMark(int a, int b, int c) { return 0; } }
     class AccentCircleView extends View {
-        int accentArgb;
-        void setColor(int argb) { accentArgb = argb; updateChecked(false); }
-        void updateChecked(boolean animated) {
-            setSelected(CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() == accentArgb);
-        }
-''' + block(row, node) + r'''
+        int accentArgb, checkColor;
+        float checked;
+        ValueAnimator anim;
+''' + block(swatch, 'void setColor(int argb)') + block(swatch, 'void updateChecked(') + block(
+    swatch, 'protected void onAttachedToWindow()') + block(swatch, 'private void finishAnimation()') + block(
+    swatch, 'protected void onDetachedFromWindow()') + block(swatch, node) + r'''
     }
     class Accents extends RecyclerListView.SelectionAdapter {
 ''' + block(accents, 'public boolean isEnabled(') + block(accents, 'public void onBindViewHolder(') + r'''
@@ -248,8 +278,19 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         Presets() { ''' + click + r''' }
 ''' + selected + choice + block(presets, 'public int getItemCount()') + block(presets, 'public void onBindViewHolder(') + r'''
     }
+    static class ThemeActivity { static final int THEME_TYPE_BASIC = 0; }
+    static class HapticFeedbackConstants { static final int KEYBOARD_TAP = 0; }
+    enum CherrygramChatsConfig { INSTANCE; boolean getDisableVibration() { return true; } }
     class InnerThemeView extends View {
         final Presets adapter;
+        final Object optionsDrawable = new Object();
+        static class Bounds { int right = 76; int centerX() { return 38; } int centerY() { return 59; } }
+        final Bounds rect = new Bounds();
+        boolean pressed;
+        int currentType, options;
+        void performHapticFeedback(int key) {}
+        void showOptionsForTheme(Theme.ThemeInfo theme) { options++; }
+        void refreshAccent(boolean animate) {}
         Theme.ThemeInfo themeInfo;
         RadioButton button = new RadioButton();
         Theme.ThemeInfo getSelectedTheme() { return adapter.getSelectedTheme(); }
@@ -259,7 +300,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
             ''' + check + r'''
             click = view -> adapter.click.accept(view, 0);
         }
-''' + block(row, 'protected boolean hasOptionsForTheme(') + block(strip, 'private String getThemeName()') + block(strip, 'public void updateCurrentThemeCheck()') + card_node + r'''
+''' + block(row, 'protected boolean hasOptionsForTheme(') + block(strip, 'private String getThemeName()') + block(card, 'public void updateCurrentThemeCheck(') + block(card, 'public boolean onTouchEvent(') + card_node + r'''
     }
 ''' + adapter[adapter.index('private final static int TYPE_'):adapter.index('private Context mContext')] + block(
     adapter, 'public boolean isEnabled(RecyclerView.ViewHolder holder)') + r'''
@@ -326,6 +367,56 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
                 .append(", got ").append(label).append(" checked=").append(info.checked).append('\n');
         }
     }
+    class StripState {
+        final ArrayList<Theme.ThemeInfo> defaultThemes = new ArrayList<>(), customThemes = new ArrayList<>();
+        final StripState adapter = this;
+        int prevCount, prevThemeIndex = -1, refreshes, scrolls;
+        Theme.ThemeInfo selected, prevThemeInfo;
+        Theme.ThemeInfo getSelectedTheme() { return selected; }
+        void notifyDataSetChanged() { refreshes++; }
+        void updateCurrentThemeChecks(Theme.ThemeInfo theme) {}
+        void scrollToTheme(Theme.ThemeInfo theme, int index, int width, boolean animate) {
+            prevThemeInfo = theme;
+            prevThemeIndex = index;
+            if (index >= 0) scrolls++;
+        }
+''' + block(presets, 'public int getItemCount()') + block(strip, 'public void notifyDataSetChanged(int width, boolean') + block(
+    strip, 'private int themeIndex(') + r'''
+    }
+    class RowState extends StripState {
+        final StripState presetsList = this;
+        final ArrayList<Theme.ThemeInfo> displayThemes = defaultThemes, displayImported = customThemes;
+        final ArrayList<Theme.ThemeInfo> stockThemes = new ArrayList<>(), importedThemes = new ArrayList<>();
+        java.util.List<PickerPresetItem> entries;
+        Theme.ThemeInfo lastBase;
+        Object lastOverride;
+        int lastAccentId, lastRevision;
+        int getWidth() { return 300; }
+''' + block(row, 'public void reload(') + r'''
+    }
+    void checkRefresh() {
+        RowState row = new RowState();
+        Theme.ThemeInfo local = new Theme.ThemeInfo("Local");
+        row.importedThemes.add(new Theme.ThemeInfo("Old"));
+        row.importedThemes.add(row.selected = local);
+        row.reload(0);
+        row.reload(0);
+        if (row.refreshes != 1 || row.scrolls != 1 || row.prevThemeIndex != 2) errors.append("redundant initial refresh\n");
+        row.importedThemes.set(0, new Theme.ThemeInfo("New"));
+        row.reload(0);
+        if (row.refreshes != 2 || row.customThemes.get(0) != row.importedThemes.get(0) || row.scrolls != 1)
+            errors.append("same-size import replacement was missed or reset scroll\n");
+        java.util.Collections.swap(row.importedThemes, 0, 1);
+        row.reload(0);
+        if (row.refreshes != 3 || row.scrolls != 2 || row.prevThemeIndex != 1) errors.append("lost moved selection\n");
+        local.name = "Updated in place";
+        row.reload(1);
+        row.reload(1);
+        if (row.refreshes != 4 || row.scrolls != 2) errors.append("in-place cloud update\n");
+        Theme.active.overrideWallpaper = new Object();
+        row.reload(1);
+        if (row.refreshes != 5 || row.scrolls != 2) errors.append("stale wallpaper preview\n");
+    }
     void checkReuse() {
         CherrygramAppearanceConfig.INSTANCE.scheme = "material_violet";
         Presets presets = new Presets();
@@ -336,7 +427,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         presets.onBindViewHolder(card, 1);
         checkNode(view, "System colors", false);
         CherrygramAppearanceConfig.INSTANCE.scheme = "rust_auto";
-        view.updateCurrentThemeCheck();
+        view.updateCurrentThemeCheck(presets.getSelectedTheme());
         checkNode(view, "System colors", true);
         for (int i = 0; i < 2; i++) {
             String id = ((PresetInfo) displayThemes.get(i)).id;
@@ -353,6 +444,15 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         checkNode(view, "Blue", false);
         presets.onBindViewHolder(card, 3);
         checkNode(view, "Local", false);
+        MotionEvent down = new MotionEvent(MotionEvent.ACTION_DOWN, 70, 20);
+        MotionEvent up = new MotionEvent(MotionEvent.ACTION_UP, 70, 20);
+        view.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 20, 60));
+        view.onTouchEvent(up);
+        view.onTouchEvent(down);
+        view.onTouchEvent(new MotionEvent(MotionEvent.ACTION_CANCEL, 70, 20));
+        view.onTouchEvent(up);
+        if (view.options != 0) errors.append("stray options on cancelled gesture\n");
+        if (!view.onTouchEvent(down) || !view.onTouchEvent(up) || view.options != 1) errors.append("missing options tap\n");
         view.click.accept(view);
         if (!"Local.attheme".equals(appliedId)) errors.append("lost native selection after recycling\n");
         Accents accents = new Accents();
@@ -363,8 +463,16 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         accents.onBindViewHolder(dot, 2);
         checkNode(swatch, "Accent Color: Blue iOS", false);
         swatch.click.accept(swatch);
-        swatch.updateChecked(false);
+        swatch.updateChecked(CherrygramAppearanceConfig.INSTANCE.accent, true);
         checkNode(swatch, "Accent Color: Blue iOS", true);
+        swatch.onDetachedFromWindow();
+        if (swatch.anim != null) errors.append("detached swatch animating\n");
+        CherrygramAppearanceConfig.INSTANCE.accent = 0;
+        swatch.onAttachedToWindow();
+        checkNode(swatch, "Accent Color: Blue iOS", false);
+        int redraws = swatch.invalidations;
+        swatch.updateChecked(0, false);
+        if (swatch.invalidations != redraws) errors.append("unchanged accent redrawn\n");
         java.util.Set<String> labels = new java.util.HashSet<>();
         for (int i = 0; i < QUICK_ACCENTS.length; i++) {
             accents.onBindViewHolder(dot, i);
@@ -391,6 +499,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         }
         test.check(TYPE_TEXT, -48, 12, "page");
         test.checkReuse();
+        test.checkRefresh();
         if (test.errors.length() > 0) throw new AssertionError(test.errors.toString());
         System.out.println("Theme picker gestures and accessible choices passed");
     }
