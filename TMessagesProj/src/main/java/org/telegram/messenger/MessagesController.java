@@ -65,6 +65,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.support.LongSparseLongArray;
 import org.telegram.messenger.utils.EphemeralMessagesHelper;
+import org.telegram.messenger.utils.PhotoUtilities;
 import org.telegram.messenger.voip.GroupCallMessagesController;
 import org.telegram.messenger.voip.VoIPDebugToSend;
 import org.telegram.messenger.voip.VoIPPreNotificationService;
@@ -4291,42 +4292,32 @@ public class MessagesController extends BaseController implements NotificationCe
                 TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
                 req.file = file;
                 req.flags |= 1;
-                sendStorageRequest(req, (response, error) -> {
-                    if (error == null) {
-                        TLRPC.User user = getUser(getUserConfig().getClientUserId());
-                        if (user == null) {
-                            user = getUserConfig().getCurrentUser();
-                            putUser(user, true);
-                        } else {
-                            getUserConfig().setCurrentUser(user);
-                        }
-                        if (user == null) {
-                            return;
-                        }
-                        TLRPC.TL_photos_photo photo = (TLRPC.TL_photos_photo) response;
-                        ArrayList<TLRPC.PhotoSize> sizes = photo.photo.sizes;
-                        TLRPC.PhotoSize smallSize = FileLoader.getClosestPhotoSizeWithSize(sizes, 100);
-                        TLRPC.PhotoSize bigSize = FileLoader.getClosestPhotoSizeWithSize(sizes, 1000);
-                        user.photo = new TLRPC.TL_userProfilePhoto();
-                        user.photo.photo_id = photo.photo.id;
-                        if (smallSize != null) {
-                            user.photo.photo_small = smallSize.location;
-                        }
-                        if (bigSize != null) {
-                            user.photo.photo_big = bigSize.location;
-                        }
-                        getDialogPhotos(user.id).reset();
-                        getDialogPhotos(user.id).load(0, DialogPhotos.STEP);
-                        ArrayList<TLRPC.User> users = new ArrayList<>();
-                        users.add(user);
-                        getMessagesStorage().putUsersAndChats(users, null, false, true);
-                        AndroidUtilities.runOnUIThread(() -> {
-                            getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
-                            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_AVATAR);
-                            getUserConfig().saveConfig(true);
-                        });
+                final long avatarOwnerId = getUserConfig().getClientUserId();
+                uploadingAvatar = null;
+                sendStorageRequest(req, (response, error) -> runOnStorageUiThread(() -> {
+                    if (error != null || !(response instanceof TLRPC.TL_photos_photo) || avatarOwnerId == 0 ||
+                            avatarOwnerId != getUserConfig().getClientUserId()) return;
+                    TLRPC.TL_photos_photo result = (TLRPC.TL_photos_photo) response;
+                    if (!(result.photo instanceof TLRPC.TL_photo)) return;
+                    putUsers(result.users, false);
+                    TLRPC.User user = getUser(avatarOwnerId);
+                    if (user == null) user = getUserConfig().getCurrentUser();
+                    if (user == null || user.id != avatarOwnerId) return;
+                    PhotoUtilities.applyPhotoToUser(result.photo, user, false);
+                    getUserConfig().setCurrentUser(user);
+                    putUser(user, false);
+                    getMessagesStorage().putUsersAndChats(Collections.singletonList(user), null, false, true);
+                    TLRPC.UserFull full = getUserFull(avatarOwnerId);
+                    if (full != null) {
+                        full.flags |= 4;
+                        full.profile_photo = result.photo;
+                        getMessagesStorage().updateUserInfo(full, false);
                     }
-                });
+                    getDialogPhotos(user.id).addPhotoAtStart(result.photo);
+                    getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
+                    getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, UPDATE_MASK_AVATAR);
+                    getUserConfig().saveConfig(true);
+                }));
             } else if (uploadingWallpaper != null && uploadingWallpaper.equals(location)) {
                 TL_account.uploadWallPaper req = new TL_account.uploadWallPaper();
                 req.file = file;
@@ -4736,6 +4727,7 @@ public class MessagesController extends BaseController implements NotificationCe
         dialogs_read_outbox_max.clear();
         exportedChats.clear();
         fullUsers.clear();
+        dialogPhotos.clear();
         fullChats.clear();
         activeVoiceChatsMap.clear();
         loadingGroupCalls.clear();
@@ -6732,239 +6724,240 @@ public class MessagesController extends BaseController implements NotificationCe
         });
     }
 
-    private LongSparseArray<DialogPhotos> dialogPhotos = new LongSparseArray<>();
+    private final LongSparseArray<DialogPhotos> dialogPhotos = new LongSparseArray<>();
 
     public DialogPhotos getDialogPhotos(long dialogId) {
         DialogPhotos photos = dialogPhotos.get(dialogId);
-        if (photos == null) {
+        if (photos == null || photos.ownerId != getUserConfig().getClientUserId()) {
             dialogPhotos.put(dialogId, photos = new DialogPhotos(dialogId));
         }
         return photos;
     }
 
     public class DialogPhotos {
-
+        public static final int STEP = 80;
+        // Both views and the pager allocate per slot. Ignore implausible counts from a broken cache or reply.
+        static final int MAX_SLOTS = 100_000;
         public final long dialogId;
         public final ArrayList<TLRPC.Photo> photos = new ArrayList<>();
         public boolean fromCache = true;
-        public boolean loaded = false;
+        public boolean loaded;
 
-        public final static int STEP = 80;
+        private final long ownerId = getUserConfig().getClientUserId();
+        // Search offsets count service messages, including removed and repeated photos. Keep those
+        // slots for pagination but never create empty pages for them in either gallery.
+        private final ArrayList<TLRPC.Photo> slots = new ArrayList<>();
+        private final TLRPC.Photo hidden = new TLRPC.TL_photoEmpty();
+        private boolean loading, cacheLoading, hasGaps;
+        private int lastLoadOffset = -1, lastLoadCount = -1;
+        private long revision;
 
         public DialogPhotos(long dialogId) {
             this.dialogId = dialogId;
         }
 
+        private boolean isCurrent() {
+            return ownerId != 0 && ownerId == getUserConfig().getClientUserId() && dialogPhotos.get(dialogId) == this;
+        }
+
+        private void invalidateLoads() {
+            revision++;
+            loading = cacheLoading = false;
+            lastLoadOffset = lastLoadCount = -1;
+        }
+
+        private int slotAt(int visibleIndex) {
+            if (slots.size() != photos.size()) {
+                for (int i = 0; i <= visibleIndex && i < slots.size(); i++) {
+                    if (slots.get(i) == hidden) visibleIndex++;
+                }
+            }
+            return visibleIndex;
+        }
+
         public void loadAfter(int position, boolean after) {
+            if (loading || cacheLoading || !isCurrent()) return;
             if (photos.isEmpty()) {
-                load(0, STEP);
+                if (slots.isEmpty()) load(0, STEP);
                 return;
             }
-            if (position < 0) {
-                position += photos.size();
-            }
-            if (position >= photos.size()) {
-                position -= photos.size();
-            }
-            if (position < 0 || position >= photos.size()) {
-                return;
-            }
-
-            boolean hasEmpty = false;
-            for (int i = 0; i < photos.size(); ++i) {
-                if (photos.get(i) == null) {
-                    hasEmpty = true;
-                    break;
-                }
-            }
-
-            if (!hasEmpty) {
-                return;
-            }
-
-            if (after) {
-                int p = position;
-                while (photos.get(p) != null) {
-                    p++;
-                    if (p >= photos.size()) {
-                        p = 0;
+            if (!hasGaps) return;
+            int visible = position % photos.size();
+            int p = slotAt(visible < 0 ? visible + photos.size() : visible);
+            final int direction = after ? 1 : -1;
+            for (int scanned = 0; scanned < slots.size(); scanned++) {
+                if (slots.get(p) == null) {
+                    int count = 1;
+                    while (count < STEP) {
+                        int next = p + count * direction;
+                        if (next < 0 || next >= slots.size() || slots.get(next) != null) break;
+                        count++;
                     }
+                    load(after ? p : p - count + 1, count);
+                    return;
                 }
-                int count;
-                for (count = 0; count <= STEP && p + count < photos.size() && photos.get(p + count) == null; ++count);
-                if (count > 0) {
-                    load(p, count);
-                }
-            } else {
-                int p = position;
-                while (photos.get(p) != null) {
-                    p--;
-                    if (p < 0) {
-                        p = photos.size() - 1;
-                    }
-                }
-                int count;
-                for (count = 0; count <= STEP && p - count >= 0 && photos.get(p - count) == null; ++count);
-                if (count > 0) {
-                    load(p - count, count);
-                }
+                p += direction;
+                if (p < 0) p = slots.size() - 1;
+                if (p == slots.size()) p = 0;
             }
         }
 
-
-        private boolean loading;
-        private int lastLoadOffset = -1, lastLoadCount = -1;
         public void load(int offset, int count) {
-            if (loading || count <= 0 || offset < 0) {
-                return;
-            }
-            if (count == lastLoadCount && offset == lastLoadOffset) {
-                return;
-            }
-
-            loading = true;
-            lastLoadOffset = offset;
-            lastLoadCount = count;
-            int reqId;
-            if (dialogId >= 0) {
+            if (!isCurrent() || loading || count <= 0 || offset < 0 || offset >= MAX_SLOTS ||
+                    (count == lastLoadCount && offset == lastLoadOffset)) return;
+            final TLObject request;
+            if (dialogId > 0) {
                 TLRPC.User user = getUser(dialogId);
-                if (user == null) {
-                    loading = false;
-                    return;
-                }
+                if (user == null) return;
                 TLRPC.TL_photos_getUserPhotos req = new TLRPC.TL_photos_getUserPhotos();
                 req.offset = offset;
                 req.limit = count;
-                req.max_id = 0;
                 req.user_id = getInputUser(user);
-                reqId = sendStorageRequest(req, (response, error) -> {
-                    if (error == null) {
-                        final TLRPC.photos_Photos res = (TLRPC.photos_Photos) response;
-                        getMessagesStorage().putUsersAndChats(res.users, null, true, true);
-                        AndroidUtilities.runOnUIThread(() -> {
-                            putUsers(res.users, false);
-                            onLoaded(offset, count, res);
-                        });
-                    }
-                });
+                request = req;
             } else {
                 TLRPC.TL_messages_search req = new TLRPC.TL_messages_search();
                 req.filter = new TLRPC.TL_inputMessagesFilterChatPhotos();
                 req.add_offset = offset;
                 req.limit = count;
-                req.offset_id = 0;
                 req.q = "";
                 req.peer = getInputPeer(dialogId);
-                reqId = sendStorageRequest(req, (response, error) -> {
-                    if (error == null) {
-                        TLRPC.messages_Messages messages = (TLRPC.messages_Messages) response;
-                        getMessagesStorage().putUsersAndChats(messages.users, messages.chats, true, true);
-                        runOnStorageUiThread(() -> {
-                            putUsers(messages.users, false);
-                            putChats(messages.chats, false);
-                            TLRPC.photos_Photos res = new TLRPC.TL_photos_photos();
-                            res.count = messages.count;
-                            int skipped = 0;
-                            for (int a = 0; a < messages.messages.size(); a++) {
-                                TLRPC.Message message = messages.messages.get(a);
-                                if (message.action == null || !(message.action.photo instanceof TLRPC.TL_photo)) {
-                                    skipped++;
-                                    continue;
-                                }
-                                res.photos.add(message.action.photo);
-                            }
-                            // only when the whole history came in one response, so the count stays the same across pages
-                            if (offset == 0 && messages.messages.size() >= messages.count) {
-                                res.count -= skipped;
-                            }
-                            onLoaded(offset, count, res);
-                        });
+                request = req;
+            }
+
+            final long token = ++revision;
+            cacheLoading = false;
+            loading = true;
+            lastLoadOffset = offset;
+            lastLoadCount = count;
+            try {
+                sendStorageRequest(request, (response, error) -> runOnStorageUiThread(() -> {
+                    if (token != revision || !loading || !isCurrent()) return;
+                    loading = false;
+                    if (error == null && dialogId > 0 && response instanceof TLRPC.photos_Photos) {
+                        TLRPC.photos_Photos result = (TLRPC.photos_Photos) response;
+                        getMessagesStorage().putUsersAndChats(result.users, null, true, true);
+                        putUsers(result.users, false);
+                        onLoaded(offset, result.count, result.photos);
+                    } else if (error == null && dialogId < 0 && response instanceof TLRPC.messages_Messages &&
+                            !(response instanceof TLRPC.TL_messages_messagesNotModified)) {
+                        TLRPC.messages_Messages result = (TLRPC.messages_Messages) response;
+                        getMessagesStorage().putUsersAndChats(result.users, result.chats, true, true);
+                        putUsers(result.users, false);
+                        putChats(result.chats, false);
+                        ArrayList<TLRPC.Photo> page = new ArrayList<>(result.messages.size());
+                        for (TLRPC.Message message : result.messages) {
+                            page.add(message.action == null ? null : message.action.photo);
+                        }
+                        onLoaded(offset, result.count, page);
+                    } else {
+                        lastLoadOffset = lastLoadCount = -1;
                     }
-                });
+                }));
+            } catch (RuntimeException e) {
+                if (revision == token) invalidateLoads();
+                FileLog.e(e);
             }
         }
 
-        private void onLoaded(int offset, int count, TLRPC.photos_Photos res) {
-            boolean wasLoaded = loaded;
-            loading = false;
+        private boolean isOverlay(TLRPC.Photo photo, TLRPC.UserFull full) {
+            return full != null && ((full.personal_photo != null && full.personal_photo.id == photo.id) ||
+                    (dialogId == ownerId && full.fallback_photo != null && full.fallback_photo.id == photo.id));
+        }
+
+        private void onLoaded(int offset, int total, ArrayList<TLRPC.Photo> page) {
+            if (total < 0 || total > MAX_SLOTS || page.size() > MAX_SLOTS - offset) {
+                lastLoadOffset = lastLoadCount = -1;
+                return;
+            }
+            // The non-slice constructors omit count. A short final page does not invalidate its prefix.
+            if (!page.isEmpty()) total = Math.max(total, offset + page.size());
+            else if (total == 0 && offset > 0) total = Math.min(offset, slots.size());
+            boolean first = !loaded;
             loaded = true;
             fromCache = false;
-
-            res.count = Math.max(res.count, res.photos.size());
-
-            boolean reset = res.count != photos.size() || offset + count > photos.size();
-            if (!reset) {
-                for (int i = 0; i < res.photos.size(); ++i) {
-                    if (photos.get(offset + i) != null && photos.get(offset + i).id != res.photos.get(i).id) {
-                        reset = true;
+            // A changed prefix invalidates any unrefreshed tail at the old server offsets.
+            if (offset == 0 && total == slots.size()) {
+                for (int i = 0; i < page.size(); i++) {
+                    TLRPC.Photo old = slots.get(i), next = page.get(i);
+                    if (old != null && old != hidden && (next == null || next.id != old.id)) {
+                        slots.clear();
                         break;
                     }
                 }
             }
-
-            if (reset) {
-                photos.clear();
-                for (int i = 0; i < res.count; ++i) {
-                    int lindex = i - offset;
-                    photos.add(lindex >= 0 && lindex < res.photos.size() ? res.photos.get(lindex) : null);
-                }
-            } else {
-                for (int i = 0; i < res.photos.size(); ++i) {
-                    photos.set(offset + i, res.photos.get(i));
-                }
+            if (total != slots.size()) {
+                if (offset == 0) slots.clear();
+                if (slots.size() > total) slots.subList(total, slots.size()).clear();
+                while (slots.size() < total) slots.add(null);
             }
+            for (int i = 0; i < page.size(); i++) {
+                TLRPC.Photo photo = page.get(i);
+                slots.set(offset + i, photo instanceof TLRPC.TL_photo && photo.id != 0 ? photo : hidden);
+            }
+            long receivedRevision = revision;
+            publish(true);
+            if (revision == receivedRevision && first && offset == 0 && total - page.size() > STEP) {
+                load(total - STEP, STEP);
+            }
+        }
 
-            saveCache();
+        private void publish(boolean persist) {
+            TLRPC.UserFull full = dialogId > 0 ? getUserFull(dialogId) : null;
+            HashSet<Long> seen = new HashSet<>();
+            photos.clear();
+            hasGaps = false;
+            for (int i = 0; i < slots.size(); i++) {
+                TLRPC.Photo photo = slots.get(i);
+                if (photo == hidden) continue;
+                if (photo != null && (isOverlay(photo, full) || !seen.add(photo.id))) {
+                    slots.set(i, hidden);
+                    continue;
+                }
+                if (photo == null) hasGaps = true;
+                else if (photo.file_reference == null) photo.file_reference = new byte[0];
+                photos.add(photo);
+            }
+            if (persist) saveCache();
             getNotificationCenter().postNotificationName(NotificationCenter.dialogPhotosUpdate, this);
-
-            if (!wasLoaded && offset == 0 && count < photos.size() && photos.size() - count > STEP) {
-                load(photos.size() - STEP, STEP);
-            }
         }
 
         public void addPhotoAtStart(TLRPC.Photo photo) {
-            if (true) {
-                return;
-            }
-            if (photo == null || !loaded && !fromCache) {
-                return;
-            }
-
+            // Contact avatars and the owner's fallback are attached separately by both gallery views.
+            if (!isCurrent() || !(photo instanceof TLRPC.TL_photo) || photo.id == 0 ||
+                    (dialogId > 0 && (dialogId != ownerId || isOverlay(photo, getUserFull(dialogId))))) return;
+            boolean refresh = loading || cacheLoading || !loaded;
+            invalidateLoads();
             removePhotoInternal(photo.id);
-            photos.add(0, photo);
-            saveCache();
-
-            getNotificationCenter().postNotificationName(NotificationCenter.dialogPhotosUpdate, this);
+            slots.add(0, photo);
+            // A cold upload must not replace a complete on-disk history with a single picture.
+            publish(loaded);
+            if (refresh) load(0, STEP);
         }
 
         public void removePhoto(long photoId) {
+            if (!isCurrent() || photoId == 0) return;
             if (removePhotoInternal(photoId)) {
-                saveCache();
-                getNotificationCenter().postNotificationName(NotificationCenter.dialogPhotosUpdate, this);
+                invalidateLoads();
+                publish(true);
             }
         }
 
         public void moveToStart(int index) {
-            if (index < 0 || index >= photos.size()) {
-                return;
-            }
-
-            photos.add(0, photos.remove(index));
-            saveCache();
-            getNotificationCenter().postNotificationName(NotificationCenter.dialogPhotosUpdate, this);
+            if (!isCurrent() || index <= 0 || index >= photos.size() || photos.get(index) == null) return;
+            invalidateLoads();
+            slots.add(0, slots.remove(slotAt(index)));
+            publish(true);
         }
 
         private boolean removePhotoInternal(long photoId) {
-            boolean changed = false;
-            for (int i = 0; i < photos.size(); ++i) {
-                TLRPC.Photo p = photos.get(i);
-                if (p != null && p.id == photoId) {
-                    photos.remove(i);
-                    i--;
-                    changed = true;
+            for (int i = 0; i < slots.size(); i++) {
+                TLRPC.Photo photo = slots.get(i);
+                if (photo != null && photo.id == photoId) {
+                    slots.remove(i);
+                    return true;
                 }
             }
-            return changed;
+            return false;
         }
 
         public int getCount() {
@@ -6972,114 +6965,45 @@ public class MessagesController extends BaseController implements NotificationCe
         }
 
         public void loadCache() {
-            getMessagesStorage().getStorageQueue().postRunnable(() -> {
-                SQLiteDatabase database = getMessagesStorage().getDatabase();
-                SQLiteCursor cursor = null;
-                int count = 0;
-                final HashMap<Integer, TLRPC.Photo> photoEntries = new HashMap<>();
-                try {
-                    cursor = database.queryFinalized(String.format(Locale.US, "SELECT count FROM dialog_photos_count WHERE uid = %d", dialogId));
-                    if (cursor.next()) {
-                        count = cursor.intValue(0);
-                    }
-                    cursor.dispose();
-                    cursor = null;
-
-                    cursor = database.queryFinalized(String.format(Locale.US, "SELECT num, data FROM dialog_photos WHERE uid = %d", dialogId));
-                    while (cursor.next()) {
-                        int position = cursor.intValue(0);
-                        TLRPC.Photo photo = null;
-                        NativeByteBuffer data = cursor.byteBufferValue(1);
-                        if (data != null) {
-                            int magic = data.readInt32(false);
-                            if (magic == TLRPC.TL_null.constructor) {
-                                photo = null;
-                            } else {
-                                photo = TLRPC.Photo.TLdeserialize(data, magic, false);
-                            }
-                        }
-                        if (photo != null) {
-                            count = Math.max(position + 1, count);
-                            photoEntries.put(position, photo);
-                        }
-                    }
-                    cursor.dispose();
-                    cursor = null;
-                } catch (Exception e) {
-
-                } finally {
-                    if (cursor != null) {
-                        cursor.dispose();
-                        cursor = null;
-                    }
-                }
-
-                count = Math.max(count, photoEntries.size());
-                final int finalCount = count;
-                AndroidUtilities.runOnUIThread(() -> {
-                    photos.clear();
-                    lastLoadOffset = -1;
-                    lastLoadCount = -1;
-                    for (int i = 0; i < finalCount; ++i) {
-                        photos.add(null);
-                    }
-                    for (Map.Entry<Integer, TLRPC.Photo> entry : photoEntries.entrySet()) {
-                        photos.set(entry.getKey(), entry.getValue());
-                    }
-                    getNotificationCenter().postNotificationName(NotificationCenter.dialogPhotosUpdate, this);
-
+            if (!isCurrent() || cacheLoading) return;
+            if (loading || loaded || !slots.isEmpty()) {
+                getNotificationCenter().postNotificationName(NotificationCenter.dialogPhotosUpdate, this);
+                if (!loading) {
+                    lastLoadOffset = lastLoadCount = -1;
                     load(0, STEP);
+                }
+                return;
+            }
+            final long token = ++revision;
+            cacheLoading = true;
+            MessagesStorage storage = getMessagesStorage();
+            if (!storage.getStorageQueue().postRunnable(() -> {
+                ArrayList<TLRPC.Photo> cached = storage.readDialogPhotos(dialogId);
+                runOnStorageUiThread(() -> {
+                    if (!cacheLoading || revision != token || !isCurrent()) return;
+                    cacheLoading = false;
+                    slots.clear();
+                    slots.addAll(cached);
+                    lastLoadOffset = lastLoadCount = -1;
+                    publish(false);
+                    if (token == revision) load(0, STEP);
                 });
-            });
+            })) {
+                cacheLoading = false;
+                load(0, STEP);
+            }
         }
 
         private void saveCache() {
-            getMessagesStorage().getStorageQueue().postRunnable(() -> {
-                SQLiteDatabase database = getMessagesStorage().getDatabase();
-                SQLitePreparedStatement state = null;
-                try {
-                    database.executeFast("DELETE FROM dialog_photos WHERE uid = " + dialogId).stepThis().dispose();
-                    database.executeFast("DELETE FROM dialog_photos_count WHERE uid = " + dialogId).stepThis().dispose();
-
-                    database.executeFast("REPLACE INTO dialog_photos_count VALUES(" + dialogId + ", " + photos.size() + ")").stepThis().dispose();
-
-                    state = database.executeFast("REPLACE INTO dialog_photos VALUES(?, ?, ?, ?)");
-                    for (int i = 0; i < photos.size(); ++i) {
-                        TLRPC.Photo photo = photos.get(i);
-                        if (photo == null) {
-                            continue;
-                        }
-                        if (photo.file_reference == null) {
-                            photo.file_reference = new byte[0];
-                        }
-
-                        state.requery();
-                        NativeByteBuffer data = new NativeByteBuffer(photo.getObjectSize());
-                        photo.serializeToStream(data);
-                        state.bindLong(1, dialogId);
-                        state.bindLong(2, photo.id);
-                        state.bindInteger(3, i);
-                        state.bindByteBuffer(4, data);
-                        state.step();
-                        data.reuse();
-                    }
-                    state.dispose();
-                    state = null;
-                } catch (Exception e) {
-
-                } finally {
-                    if (state != null) {
-                        state.dispose();
-                        state = null;
-                    }
-                }
-            });
+            getMessagesStorage().saveDialogPhotos(dialogId, new ArrayList<>(photos));
         }
 
         public void reset() {
+            if (!isCurrent()) return;
+            invalidateLoads();
+            slots.clear();
             photos.clear();
-            lastLoadOffset = -1;
-            lastLoadCount = -1;
+            loaded = false;
             fromCache = true;
             saveCache();
         }
@@ -14846,6 +14770,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void changeChatAvatar(long chatId, TLRPC.TL_inputChatPhoto oldPhoto, TLRPC.InputFile inputPhoto, TLRPC.InputFile inputVideo, TLRPC.VideoSize emojiMarkup, double videoStartTimestamp, String videoPath, TLRPC.FileLocation smallSize, TLRPC.FileLocation bigSize, Runnable callback) {
+        final long avatarOwnerId = getUserConfig().getClientUserId();
         TLObject request;
         TLRPC.InputChatPhoto inputChatPhoto;
         if (oldPhoto != null) {
@@ -14926,7 +14851,12 @@ public class MessagesController extends BaseController implements NotificationCe
                         File src = new File(videoPath);
                         src.renameTo(destFile);
                     }
-                    getDialogPhotos(-chatId).addPhotoAtStart(photo);
+                    final TLRPC.Photo updatedPhoto = photo;
+                    runOnStorageUiThread(() -> {
+                        if (avatarOwnerId == getUserConfig().getClientUserId()) {
+                            getDialogPhotos(-chatId).addPhotoAtStart(updatedPhoto);
+                        }
+                    });
                 }
             }
             processUpdates(updates, false);
@@ -18012,9 +17942,6 @@ public class MessagesController extends BaseController implements NotificationCe
                 TL_update.TL_updateUserPhoto update = (TL_update.TL_updateUserPhoto) baseUpdate;
                 interfaceUpdateMask |= UPDATE_MASK_AVATAR;
                 getMessagesStorage().clearUserPhotos(update.user_id);
-                if (dialogPhotos.get(update.user_id) != null) {
-                    dialogPhotos.get(update.user_id).reset();
-                }
                 if (updatesOnMainThread == null) {
                     updatesOnMainThread = new ArrayList<>();
                 }
@@ -19071,6 +18998,8 @@ public class MessagesController extends BaseController implements NotificationCe
                         loadPinnedDialogs(update.folder_id, 0, order);
                     } else if (baseUpdate instanceof TL_update.TL_updateUserPhoto) {
                         TL_update.TL_updateUserPhoto update = (TL_update.TL_updateUserPhoto) baseUpdate;
+                        DialogPhotos history = dialogPhotos.get(update.user_id);
+                        if (history != null) history.reset();
                         TLRPC.User currentUser = getUser(update.user_id);
                         if (currentUser != null) {
                             currentUser.photo = update.photo;
