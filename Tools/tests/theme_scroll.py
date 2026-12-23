@@ -38,6 +38,8 @@ intercept = 'public boolean onInterceptTouchEvent(MotionEvent e)'
 page = picker[picker.index('listView = new RecyclerListView('):picker.index('listView.setSections();')]
 accents = block(row, 'private class AccentsAdapter extends RecyclerListView.SelectionAdapter')
 swatch = block(row, 'private static class AccentCircleView extends View')
+stock_dot = block(picker, 'private static class InnerAccentView extends View')
+stock_accents = block(picker, 'private class ThemeAccentsListAdapter extends')
 card = block(strip, 'private class InnerThemeView extends FrameLayout')
 paint = block(card, 'protected void onDraw(Canvas canvas)')
 assert all(token not in paint for token in ('setLocalMatrix(', 'updateWallpaper(', 'new BitmapShader(', 'loadPreview('))
@@ -178,7 +180,12 @@ class RustThemePresetsRowCell extends View {}
 class Theme {
     static final ThemeInfo active = new ThemeInfo("Blue");
     static ThemeInfo getActiveTheme() { return active; }
+    static ThemeInfo getCurrentTheme() { return active; }
+    static ThemeInfo getCurrentNightTheme() { return null; }
+    static class ThemeAccent { int id; ThemeAccent(int id) { this.id = id; } }
     static class ThemeInfo {
+        ArrayList<ThemeAccent> themeAccents;
+        ThemeAccent getAccent(boolean fallback) { return themeAccents.get(0); }
         String name;
         int currentAccentId;
         Object overrideWallpaper, info;
@@ -248,6 +255,28 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         static ValueAnimator ofFloat(float from, float to) { return new ValueAnimator(); }
         void addUpdateListener(java.util.function.Consumer<ValueAnimator> update) {}
         Object getAnimatedValue() { return 0f; }
+    }
+    static class ObjectAnimator extends ValueAnimator {
+        static ObjectAnimator ofFloat(Object view, String property, float target) { return new ObjectAnimator(); }
+    }
+    static class InnerAccentView extends View {
+        ObjectAnimator checkAnimator;
+        float checkedState;
+        Theme.ThemeInfo currentTheme;
+        Theme.ThemeAccent currentAccent;
+        boolean checked;
+''' + ''.join(block(stock_dot, sig) for sig in (
+    'void setThemeAndColor(', 'void updateCheckedState(', 'private void cancelAnimation()',
+    'public void setCheckedState(', 'protected void onDetachedFromWindow()', 'protected void onAttachedToWindow()')) + r'''
+    }
+    static class Adapter { public void notifyDataSetChanged() {} }
+    static class StockAccents extends Adapter {
+        static final int THEME_TYPE_NIGHT = 1;
+        int currentType;
+        Theme.ThemeInfo currentTheme;
+        final ArrayList<Theme.ThemeAccent> themeAccents = new ArrayList<>();
+''' + block(stock_accents, 'public void notifyDataSetChanged()') + block(
+    stock_accents, 'public int getItemCount()') + block(stock_accents, 'private int findCurrentAccent()') + r'''
     }
     static class ThemeHairline { static int selectionMark(int a, int b, int c) { return 0; } }
     class AccentCircleView extends View {
@@ -483,6 +512,43 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         }
         if (labels.size() != 10) errors.append("expected ten distinct accent choices\n");
     }
+    void checkStockAccents() {
+        StockAccents adapter = new StockAccents();
+        Theme.ThemeInfo theme = Theme.active;
+        theme.currentAccentId = 0;
+        theme.themeAccents = new ArrayList<>();
+        InnerAccentView[] dots = new InnerAccentView[5];
+        for (int i = 0; i < dots.length; i++) {
+            theme.themeAccents.add(new Theme.ThemeAccent(i));
+            dots[i] = new InnerAccentView();
+            dots[i].setThemeAndColor(theme, theme.themeAccents.get(i));
+        }
+        adapter.notifyDataSetChanged();
+        if (adapter.getItemCount() != 6 || adapter.findCurrentAccent() != 0) throw new AssertionError();
+        theme.currentAccentId = 2;
+        for (int i = 0; i < dots.length; i++) {
+            InnerAccentView dot = dots[i];
+            int redraws = dot.invalidations;
+            dot.updateCheckedState(true);
+            ObjectAnimator animation = dot.checkAnimator;
+            dot.updateCheckedState(true);
+            if (animation != dot.checkAnimator || (animation != null) != (i == 0 || i == 2)) {
+                throw new AssertionError("unexpected stock accent animation at " + i);
+            }
+            if (animation == null && redraws != dot.invalidations) throw new AssertionError("idle accent redrawn");
+            if (animation != null) dot.setCheckedState(.35f);
+            dot.onDetachedFromWindow();
+            if (dot.checkAnimator != null || animation != null && animation.isRunning()) throw new AssertionError();
+            dot.onAttachedToWindow();
+            if (dot.checkedState != (i == 2 ? 1f : 0f)) throw new AssertionError("stale stock accent");
+        }
+        theme.themeAccents = null;
+        adapter.notifyDataSetChanged();
+        if (adapter.getItemCount() != 0 || adapter.findCurrentAccent() != -1) throw new AssertionError();
+        adapter.currentType = StockAccents.THEME_TYPE_NIGHT;
+        adapter.notifyDataSetChanged();
+        if (adapter.getItemCount() != 0 || adapter.findCurrentAccent() != -1) throw new AssertionError();
+    }
     public static void main(String[] args) {
         ThemeScroll test = new ThemeScroll();
         for (int type : new int[] {TYPE_PRESETS, TYPE_ACCENTS}) {
@@ -500,6 +566,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         test.check(TYPE_TEXT, -48, 12, "page");
         test.checkReuse();
         test.checkRefresh();
+        test.checkStockAccents();
         if (test.errors.length() > 0) throw new AssertionError(test.errors.toString());
         System.out.println("Theme picker gestures and accessible choices passed");
     }

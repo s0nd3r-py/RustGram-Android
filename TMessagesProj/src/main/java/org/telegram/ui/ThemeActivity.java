@@ -1968,31 +1968,50 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }
 
         void setThemeAndColor(Theme.ThemeInfo themeInfo, Theme.ThemeAccent accent) {
+            cancelAnimation();
             currentTheme = themeInfo;
             currentAccent = accent;
-            updateCheckedState(false);
+            checked = currentTheme.currentAccentId == currentAccent.id;
+            checkedState = checked ? 1f : 0f;
+            invalidate();
         }
 
         void updateCheckedState(boolean animate) {
-            checked = currentTheme.currentAccentId == currentAccent.id;
-
-            if (checkAnimator != null) {
-                checkAnimator.cancel();
+            boolean selected = currentTheme.currentAccentId == currentAccent.id;
+            float target = selected ? 1f : 0f;
+            if (checked == selected && (checkedState == target || animate && checkAnimator != null && checkAnimator.isRunning())) {
+                return;
             }
-
-            if (animate) {
-                checkAnimator = ObjectAnimator.ofFloat(this, "checkedState", checked ? 1f : 0f);
+            checked = selected;
+            cancelAnimation();
+            if (animate && isShown() && checkedState != target) {
+                checkAnimator = ObjectAnimator.ofFloat(this, "checkedState", target);
                 checkAnimator.setDuration(200);
                 checkAnimator.start();
             } else {
-                setCheckedState(checked ? 1f : 0f);
+                setCheckedState(target);
             }
+        }
+
+        private void cancelAnimation() {
+            if (checkAnimator != null) {
+                checkAnimator.cancel();
+                checkAnimator = null;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            cancelAnimation();
+            super.onDetachedFromWindow();
         }
 
         @Keep
         public void setCheckedState(float state) {
-            checkedState = state;
-            invalidate();
+            if (checkedState != state) {
+                checkedState = state;
+                invalidate();
+            }
         }
 
         @Keep
@@ -2019,12 +2038,13 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             float cy = 0.5f * getMeasuredHeight();
 
             paint.setColor(currentAccent.accentColor);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(3));
-            paint.setAlpha(Math.round(255f * checkedState));
-            canvas.drawCircle(cx, cy, radius - 0.5f * paint.getStrokeWidth(), paint);
-
-            paint.setAlpha(255);
+            if (checkedState > 0f) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(3));
+                paint.setAlpha(Math.round(255f * checkedState));
+                canvas.drawCircle(cx, cy, radius - 0.5f * paint.getStrokeWidth(), paint);
+                paint.setAlpha(255);
+            }
             paint.setStyle(Paint.Style.FILL);
             canvas.drawCircle(cx, cy, radius - dp(5) * checkedState, paint);
 
@@ -2055,17 +2075,27 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
     private static class InnerCustomAccentView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int[] colors = new int[7];
+        private static final int[] ACCENT_IDS = {6, 4, 7, 2, 0, 5, 3};
+        private static final float SIN_60 = (float) Math.sin(Math.PI / 3);
+        private static final float[] RING_X = {0, SIN_60, SIN_60, 0, -SIN_60, -SIN_60};
+        private static final float[] RING_Y = {-1f, -.5f, .5f, 1f, .5f, -.5f};
+        private final int[] colors = new int[ACCENT_IDS.length];
 
         InnerCustomAccentView(Context context) {
             super(context);
         }
 
         private void setTheme(Theme.ThemeInfo themeInfo) {
-            if (themeInfo.defaultAccentCount >= 8) {
-                colors = new int[]{themeInfo.getAccentColor(6), themeInfo.getAccentColor(4), themeInfo.getAccentColor(7), themeInfo.getAccentColor(2), themeInfo.getAccentColor(0), themeInfo.getAccentColor(5), themeInfo.getAccentColor(3)};
-            } else {
-                colors = new int[7];
+            boolean changed = false;
+            for (int i = 0; i < colors.length; i++) {
+                int color = themeInfo.defaultAccentCount >= 8 ? themeInfo.getAccentColor(ACCENT_IDS[i]) : 0;
+                if (colors[i] != color) {
+                    colors[i] = color;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                invalidate();
             }
         }
 
@@ -2090,15 +2120,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             paint.setColor(colors[0]);
             canvas.drawCircle(centerX, centerY, radSmall, paint);
 
-            double angle = 0.0;
-            for (int a = 0; a < 6; a++) {
-                float cx = centerX + radRing * (float) Math.sin(angle);
-                float cy = centerY - radRing * (float) Math.cos(angle);
-
+            for (int a = 0; a < RING_X.length; a++) {
                 paint.setColor(colors[a + 1]);
-                canvas.drawCircle(cx, cy, radSmall, paint);
-
-                angle += Math.PI / 3;
+                canvas.drawCircle(centerX + radRing * RING_X[a], centerY + radRing * RING_Y[a], radSmall, paint);
             }
         }
 
@@ -2113,19 +2137,21 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
     private class ThemeAccentsListAdapter extends RecyclerListView.SelectionAdapter {
 
-        private Context mContext;
+        private final Context mContext;
         private Theme.ThemeInfo currentTheme;
-        private ArrayList<Theme.ThemeAccent> themeAccents;
+        private final ArrayList<Theme.ThemeAccent> themeAccents = new ArrayList<>();
 
         ThemeAccentsListAdapter(Context context) {
             mContext = context;
-            notifyDataSetChanged();
         }
 
         @Override
         public void notifyDataSetChanged() {
             currentTheme = currentType == THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
-            themeAccents = new ArrayList<>(currentTheme.themeAccents);
+            themeAccents.clear();
+            if (currentTheme != null && currentTheme.themeAccents != null) {
+                themeAccents.addAll(currentTheme.themeAccents);
+            }
             super.notifyDataSetChanged();
         }
 
@@ -2174,7 +2200,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         }
 
         private int findCurrentAccent() {
-            return themeAccents.indexOf(currentTheme.getAccent(false));
+            return themeAccents.isEmpty() ? -1 : themeAccents.indexOf(currentTheme.getAccent(false));
         }
     }
 
@@ -2445,6 +2471,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     accentsListView.setAdapter(accentsAdapter);
                     accentsListView.setOnItemClickListener((view1, position) -> {
                         Theme.ThemeInfo currentTheme = currentType == THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+                        if (currentTheme == null || currentTheme != accentsAdapter.currentTheme || position < 0 || position >= accentsAdapter.getItemCount()) {
+                            return;
+                        }
                         if (position == accentsAdapter.getItemCount() - 1) {
                             presentFragment(new ThemePreviewActivity(currentTheme, false, ThemePreviewActivity.SCREEN_TYPE_ACCENT_COLOR, false, currentType == THEME_TYPE_NIGHT));
                         } else {
@@ -2478,7 +2507,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         }
                     });
                     accentsListView.setOnItemLongClickListener((view12, position) -> {
-                        if (position < 0 || position >= accentsAdapter.themeAccents.size()) {
+                        Theme.ThemeInfo currentTheme = currentType == THEME_TYPE_NIGHT ? Theme.getCurrentNightTheme() : Theme.getCurrentTheme();
+                        if (currentTheme != accentsAdapter.currentTheme || position < 0 || position >= accentsAdapter.themeAccents.size()) {
                             return false;
                         }
                         Theme.ThemeAccent accent = accentsAdapter.themeAccents.get(position);
@@ -2520,7 +2550,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                                     builder1.setTitle(getString("DeleteThemeTitle", R.string.DeleteThemeTitle));
                                     builder1.setMessage(getString("DeleteThemeAlert", R.string.DeleteThemeAlert));
                                     builder1.setPositiveButton(getString("Delete", R.string.Delete), (dialogInterface, i) -> {
-                                        if (Theme.deleteThemeAccent(accentsAdapter.currentTheme, accent, true)) {
+                                        if (Theme.deleteThemeAccent(currentTheme, accent, true)) {
                                             Theme.refreshThemeColors();
                                             Theme.switchThemeWithReveal(Theme.getActiveTheme(), currentType == THEME_TYPE_NIGHT, -1, null);
                                         }
