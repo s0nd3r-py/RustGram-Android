@@ -254,7 +254,7 @@ class NativeByteBuffer {
     void writeBytes(byte[] bytes, int start, int count) { System.arraycopy(bytes, start, buffer, pos, count); pos += count; }
     static int reused;
     void reuse() { reused++; }
-    void writeByte(int value) { buffer[pos++] = value; }
+    void writeByte(int value) { buffer[pos++] = (byte) value; }
 }
 class TLObject {
     int networkType, file_part, file_total_parts, parts, key_fingerprint;
