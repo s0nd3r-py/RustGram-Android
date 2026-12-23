@@ -16,6 +16,22 @@ public final class ThemeHairline {
         return .2126f * LINEAR[color >>> 16 & 255] + .7152f * LINEAR[color >>> 8 & 255] + .0722f * LINEAR[color & 255];
     }
 
+    /** Pick a solid radio/check mark with at least 3:1 contrast. The outgoing
+     * bubble itself is often deliberately pastel, especially on Auto. */
+    public static int selectionMark(int preferred, int accent, int background) {
+        float bg = luminance(background) + .05f;
+        if (legible(preferred, bg)) return preferred | 0xff000000;
+        if (legible(accent, bg)) return accent | 0xff000000;
+        // Compare contrast against white (1.05/bg) and black (bg/.05).
+        return bg * bg < 1.05f * .05f ? 0xffffffff : 0xff000000;
+    }
+
+    private static boolean legible(int foreground, float bg) {
+        if ((foreground >>> 24) < 128) return false;
+        float fg = luminance(foreground) + .05f;
+        return Math.max(fg, bg) >= 3f * Math.min(fg, bg);
+    }
+
     private static int compositeChannel(int source, int background, int alpha) {
         return ((source & 255) * alpha + (background & 255) * (255 - alpha) + 127) / 255;
     }

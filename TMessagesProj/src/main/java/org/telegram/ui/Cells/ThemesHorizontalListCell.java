@@ -4,11 +4,12 @@ import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
@@ -125,13 +126,11 @@ public class ThemesHorizontalListCell extends RecyclerListView {
         private int inColor;
         private int outColor;
         private int backColor;
-        private int checkColor;
         private int accentId;
 
         private int oldInColor;
         private int oldOutColor;
         private int oldBackColor;
-        private int oldCheckColor;
 
         private boolean accentColorChanged;
 
@@ -144,7 +143,7 @@ public class ThemesHorizontalListCell extends RecyclerListView {
         private Drawable backgroundDrawable;
         private Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private BitmapShader bitmapShader;
-        private boolean hasWhiteBackground;
+        private int selectorBackground;
         private String title;
         private float titleWidth;
         private Matrix shaderMatrix = new Matrix();
@@ -221,7 +220,6 @@ public class ThemesHorizontalListCell extends RecyclerListView {
                 accentState = 1f;
                 oldInColor = inColor = info.getPreviewInColor();
                 oldOutColor = outColor = info.getPreviewOutColor();
-                oldCheckColor = checkColor = outColor;
                 oldBackColor = backColor = info.getPreviewBackgroundColor();
             }
 
@@ -246,10 +244,12 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             final String slug = custom ? accent.patternSlug : info.slug;
             final int intensity = bundled ? 34 : custom ? Math.round(accent.patternIntensity * 100f) : info.patternIntensity;
             final boolean pattern = bundled || ((custom || info.patternBgColor != 0) && !TextUtils.isEmpty(slug));
-            hasWhiteBackground = isLightBackground(bg);
+            selectorBackground = bg;
             if (pattern || stop2 != 0) {
                 final MotionBackgroundDrawable drawable = new MotionBackgroundDrawable(bg, stop1, stop2, stop3, rotation, true);
                 drawable.setRoundRadius(AndroidUtilities.dp(6));
+                Bitmap gradient = drawable.getBitmap();
+                selectorBackground = gradient.getPixel(gradient.getWidth() / 2, gradient.getHeight() * 3 / 4);
                 backgroundDrawable = drawable;
                 if (pattern) {
                     final WeakReference<InnerThemeView> owner = new WeakReference<>(this);
@@ -264,6 +264,10 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             } else if (stop1 != 0) {
                 GradientDrawable drawable = new GradientDrawable(BackgroundGradientDrawable.getGradientOrientation(rotation), new int[]{bg, stop1});
                 drawable.setCornerRadius(AndroidUtilities.dp(6));
+                Rect endpoints = BackgroundGradientDrawable.getGradientPoints(drawable.getOrientation(), 76, 97);
+                int dx = endpoints.right - endpoints.left, dy = endpoints.bottom - endpoints.top;
+                float t = ((38 - endpoints.left) * dx + (75 - endpoints.top) * dy) / (float) Math.max(1, dx * dx + dy * dy);
+                selectorBackground = ColorUtils.blendARGB(bg, stop1, Math.min(1f, Math.max(0f, t)));
                 backgroundDrawable = drawable;
             }
             if (info.previewWallpaperOffset > 0 || info.pathToWallpaper != null) {
@@ -275,16 +279,12 @@ public class ThemesHorizontalListCell extends RecyclerListView {
                     view.bitmapShader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                     view.bitmapPaint.setShader(view.bitmapShader);
                     view.photoColor = bitmap.getPixel(bitmap.getWidth() / 2, bitmap.getHeight() * 3 / 4);
-                    view.hasWhiteBackground = view.isLightBackground(view.photoColor);
+                    view.selectorBackground = view.photoColor;
                     view.accentColorChanged = true;
                     view.invalidate();
                 });
             }
             invalidate();
-        }
-
-        private boolean isLightBackground(int color) {
-            return Color.red(color) >= 224 && Color.green(color) >= 224 && Color.blue(color) >= 224;
         }
 
         public void setTheme(Theme.ThemeInfo theme, boolean last, boolean first) {
@@ -362,7 +362,6 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             oldInColor = inColor;
             oldOutColor = outColor;
             oldBackColor = backColor;
-            oldCheckColor = checkColor;
 
             Theme.ThemeAccent accent = themeInfo.getAccent(false);
 
@@ -380,7 +379,6 @@ public class ThemesHorizontalListCell extends RecyclerListView {
             backColor = accent != null && (int) accent.backgroundOverrideColor != 0
                     ? (int) accent.backgroundOverrideColor
                     : Theme.changeColorAccent(themeInfo, accentColor, themeInfo.getPreviewBackgroundColor());
-            checkColor = outColor;
             accentId = themeInfo.currentAccentId;
 
             if (accentAnimator != null) {
@@ -483,10 +481,11 @@ public class ThemesHorizontalListCell extends RecyclerListView {
                     canvas.drawRoundRect(rect, AndroidUtilities.dp(6), AndroidUtilities.dp(6), paint);
                 }
 
-                boolean light = hasWhiteBackground || (themeInfo.accentBaseColor != 0
-                        && ("Day".equals(themeInfo.name) || "Arctic Blue".equals(themeInfo.name)));
-                int circle = light ? 0xffb3b3b3 : 0x66ffffff;
-                int selected = light ? blend(oldCheckColor, checkColor) : 0xffffffff;
+                int underneath = backgroundDrawable == null ? paint.getColor() : selectorBackground;
+                int ink = ThemeHairline.selectionMark(0, 0, underneath);
+                int circle = ink == 0xffffffff ? 0x66ffffff : 0xffb3b3b3;
+                int selected = ThemeHairline.selectionMark(blend(oldOutColor, outColor),
+                        Theme.getColor(Theme.key_radioBackgroundChecked), underneath);
                 if (button.getColor() != circle || button.getCheckedColor() != selected) {
                     button.setColor(circle, selected);
                 }

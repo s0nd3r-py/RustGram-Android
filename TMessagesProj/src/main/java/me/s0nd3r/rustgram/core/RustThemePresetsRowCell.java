@@ -5,7 +5,6 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.text.TextUtils;
 import android.view.View;
@@ -222,7 +221,7 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
 
         void setColor(int argb) {
             accentArgb = argb;
-            checkColor = ColorUtils.calculateLuminance(argb) > 0.55 ? Color.BLACK : Color.WHITE;
+            checkColor = ThemeHairline.selectionMark(0, 0, argb);
             updateChecked(false);
         }
 

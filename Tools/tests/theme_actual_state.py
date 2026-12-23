@@ -203,6 +203,8 @@ assert 'position == appearanceHeaderRow || position == textSizeHeaderRow' in the
 assert 'RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()), false)' in theme
 assert 'private static final int endRadius = 24;' in theme
 radius = theme[theme.index('private boolean radiusPending;'):theme.index('private boolean setFontSize(')]
+theme_engine = (java / 'org/telegram/ui/ActionBar/Theme.java').read_text()
+sample_size = theme_engine[theme_engine.index('private static int wallpaperSampleSize('):theme_engine.index('private static Bitmap loadWallpaperBitmap(')]
 message = (java / 'org/telegram/ui/ActionBar/MessageDrawable.java').read_text()
 outline = message[message.index('private int outlineBubble,'):message.index('public Path makePath()')]
 assert 'ThemeHairline.onWallpaper(' in outline and 'calculateContrast(' not in outline
@@ -291,6 +293,7 @@ class PickerRows {
  final int[] wallpaperColors = new int[4];
  int getColor(int key) { return wallpaperColors[key]; }
  OUTLINE
+ BITMAP_SAMPLE_SIZE
  void checkAnimatedWallpaper() {
   // AVD regression: one frame before the transition completes, the background is #fef5efef.
   for (int alpha = 0; alpha <= 255; alpha++) {
@@ -307,13 +310,45 @@ class PickerRows {
   wallpaperColors[1] = 0;
   if (resolveLiquidGlassHairlineColor(0xff000000) != 0) throw new AssertionError("stale gradient");
  }
+ static double linear(int channel) {
+  double value = (channel & 255) / 255.0;
+  return value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4);
+ }
+ static double luminance(int color) {
+  return .2126 * linear(color >>> 16) + .7152 * linear(color >>> 8) + .0722 * linear(color) + .05;
+ }
+ static void verifySelection(int outgoing, int accent, int background) {
+  int ink = ThemeHairline.selectionMark(outgoing, accent, background);
+  double ratio = luminance(ink) / luminance(background);
+  if ((ink >>> 24) != 255 || Math.max(ratio, 1 / ratio) < 2.99999) {
+   throw new AssertionError("Low contrast theme selection on " + Integer.toHexString(background));
+  }
+ }
+ static void checkWallpaperSize() {
+  long cap = 8_388_608L;
+  if (wallpaperSampleSize(0, 800, cap) != 0 || wallpaperSampleSize(400, -1, cap) != 0
+      || wallpaperSampleSize(1, 1, 0) != 0 || wallpaperSampleSize(1080, 2400, cap) != 1
+      || wallpaperSampleSize(4097, 1, cap) != 2 || wallpaperSampleSize(1, 4097, cap) != 2
+      || wallpaperSampleSize(4096, 2048, cap) != 1 || wallpaperSampleSize(4096, 2049, cap) != 2
+      || wallpaperSampleSize(8191, 4097, cap) != 4 || wallpaperSampleSize(3, 3, 3) != 4
+      || wallpaperSampleSize(Integer.MAX_VALUE, 1, cap) != 524288
+      || wallpaperSampleSize(Integer.MAX_VALUE, Integer.MAX_VALUE, cap) != 1048576) {
+   throw new AssertionError("Wallpaper texture size or pixel cap");
+  }
+ }
  static void checkContrast() {
+  // Auto's peach outgoing bubble and pale canvas used to produce a nearly invisible selection ring.
+  verifySelection(0xfffbe2cf, 0xffc75310, 0xfee5e6ea);
+  if (ThemeHairline.selectionMark(0xff0067bd, 0xff000000, 0xfff7f7f7) != 0xff0067bd)
+   throw new AssertionError("Readable native selection was replaced");
   int count = 0;
   for (int style = 1; style <= 3; style++) {
    for (var preset : StylePalettes.forStyle(style)) {
     for (boolean dark : new boolean[] {false, true}) {
      var c = preset.colors(dark);
      for (int color : new int[] {c.surface, c.container, c.incoming, c.outgoing, c.primary}) {
+      verifySelection(c.outgoing, c.primary, color);
+      verifySelection(0, 0, color);
       int line = ThemeHairline.between(color, color);
       if (line == 0 || (line >>> 24) > 32 || ThemeHairline.onWallpaper(color, 0, 0, 0, color) != line
           || ThemeHairline.between(color & 0xffffff, color) != 0) throw new AssertionError(preset.id);
@@ -331,10 +366,11 @@ class PickerRows {
   new PickerRows().checkRadius();
   new PickerRows().checkAnimatedWallpaper();
   checkContrast();
-  System.out.println("PASS: unified rows, coalesced radius writes, 256 wallpaper alpha values and 84 palette variants");
+  checkWallpaperSize();
+  System.out.println("PASS: unified rows, coalesced radius writes, wallpaper texture caps, 256 alpha values and 84 palette variants");
  }
 }
-'''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius).replace('OUTLINE', outline)
+'''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius).replace('OUTLINE', outline).replace('BITMAP_SAMPLE_SIZE', sample_size)
 
 with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     root = Path(directory)
