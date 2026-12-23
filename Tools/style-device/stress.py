@@ -80,6 +80,13 @@ def setup():
     # Keep boot and cold dex optimisation out of the measured gestures.
     sh(f'cmd package compile -m speed -f {PACKAGE}', timeout=225)
     time.sleep(12)
+    for _ in range(20):
+        focus = sh('dumpsys window | grep -m1 mCurrentFocus', check=False)
+        if 'com.google.android.apps.nexuslauncher' in focus or 'com.android.launcher' in focus:
+            break
+        if 'Not Responding' in focus or 'Application Error' in focus:
+            raise RuntimeError('System dialog before instrumentation: ' + focus)
+        time.sleep(1)
     save('startup-window.txt', sh('dumpsys window displays', check=False))
     adb('logcat', '-c')
 
@@ -245,6 +252,7 @@ def run():
             if 'probe=stress-passed' not in out.read_text():
                 save('failure-focus.txt', sh('dumpsys window displays; dumpsys cpuinfo', check=False))
                 save('last-anr.txt', sh('dumpsys activity lastanr', check=False))
+                save('failure-system.txt', sh('dumpsys activity lastanr; logcat -d -b events -s am_anr am_crash', check=False))
                 screenshot('failure')
             failures = logs(uid)
             totals = summarize()

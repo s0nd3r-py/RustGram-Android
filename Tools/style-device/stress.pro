@@ -102,3 +102,89 @@
 -keepclassmembers class me.s0nd3r.rustgram.core.RustThemeController { *** INSTANCE; *** mapRustPalette(...); *** getAvailablePresets(...); }
 -keep class me.s0nd3r.rustgram.core.RustThemePreset { public *** getId(); public *** getDark(); }
 -keepclassmembers class org.telegram.ui.ActionBar.Theme { public static *** key_chat_inBubble*; public static *** key_chat_messageText*; public static *** key_chat_messageLink*; public static *** key_windowBackgroundWhite; public static *** key_windowBackgroundWhiteBlackText; public static *** key_windowBackgroundGray; public static *** key_chats_unreadCounter*; }
+
+# Offline AVC/AAC upload and profile photo resume. Test builds only.
+-keep class org.telegram.messenger.Utilities { static *** stageQueue; }
+-keep class org.telegram.messenger.DispatchQueue2 { public boolean postRunnable(java.lang.Runnable); }
+-keep class org.telegram.messenger.FileLoader {
+    static *** fileLoaderQueue;
+    *** uploadOperationPaths;
+    *** loadOperationPaths;
+    public *** takeRoundVideoUpload(java.lang.String,long);
+    public void cancelFileUpload(java.lang.String,boolean);
+    public void loadFile(org.telegram.messenger.ImageLocation,java.lang.Object,java.lang.String,int,int);
+    public void cancel(org.telegram.messenger.FileLoadOperation);
+    public boolean isLoadingFile(java.lang.String);
+}
+-keep class org.telegram.messenger.FileUploadOperation {
+    *** state;
+    *** estimatedSize;
+    *** requestTokens;
+    *** uploadChunkSize;
+    *** uploadedBytesCount;
+    *** totalFileSize;
+    *** stream;
+    *** inFlight;
+}
+-keep class org.telegram.messenger.FileLoadOperation {
+    *** state;
+    *** requestInfos;
+    *** location;
+    *** cacheFileTemp;
+    *** cacheFileFinal;
+    *** cacheFileFinalReady;
+    *** downloadedBytes;
+}
+-keep class org.telegram.messenger.FileLoadOperation$RequestInfo {
+    *** requestToken;
+    *** offset;
+    *** chunkSize;
+    *** sentDatacenterId;
+}
+-keep class org.telegram.messenger.ImageLocation { <init>(); *** location; *** photoPeer; *** photoPeerType; *** photoId; *** dc_id; *** currentSize; }
+-keep class org.telegram.tgnet.TLRPC$TL_fileLocationToBeDeprecated { <init>(); }
+-keep class org.telegram.tgnet.TLRPC$FileLocation { *** volume_id; *** local_id; }
+-keep class org.telegram.tgnet.TLRPC$TL_inputPeerSelf { <init>(); }
+-keep class org.telegram.tgnet.TLRPC$TL_inputPeerPhotoFileLocation
+-keep class org.telegram.tgnet.TLRPC$InputFile { *** parts; *** id; *** name; }
+-keep class org.telegram.tgnet.ConnectionsManager {
+    public static void onRequestComplete(int,int,long,int,java.lang.String,int,long,long,int);
+    public static native void native_cancelRequest(int,int,boolean);
+}
+-keep class org.telegram.tgnet.NativeByteBuffer {
+    <init>(int);
+    *** address;
+    public void writeInt32(int);
+    public void writeByteArray(byte[],int,int);
+    public void position(int);
+    public void reuse();
+}
+-keep class org.telegram.ui.Components.InstantCameraView { <init>(...); *** allowSendingWhileRecording; }
+-keep interface org.telegram.ui.Components.InstantCameraView$Delegate { *; }
+-keep interface org.telegram.ui.ActionBar.Theme$ResourcesProvider
+-keep class org.telegram.ui.Components.InstantCameraView$VideoRecorder {
+    <init>(...);
+    *** videoFile;
+    *** videoWidth;
+    *** videoHeight;
+    *** videoEncoder;
+    *** audioEncoder;
+    *** videoBufferInfo;
+    *** audioBufferInfo;
+    *** firstEncode;
+    *** mediaMuxer;
+    void drainEncoder(boolean);
+    void didWriteData(java.io.File,long,boolean);
+}
+-keep class org.telegram.messenger.video.Mp4Movie {
+    <init>();
+    public void setCacheFile(java.io.File);
+    public void setRotation(int);
+    public void setSize(int,int);
+}
+-keep class org.telegram.messenger.video.MP4Builder {
+    <init>();
+    *** fos;
+    public *** createMovie(org.telegram.messenger.video.Mp4Movie,boolean,boolean);
+    public void finishMovie();
+}

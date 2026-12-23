@@ -944,7 +944,9 @@ jobs:
 
       - name: Preserve the device probe's reflection targets in the disposable build
         if: github.event_name == 'workflow_dispatch' && (inputs.qa_stress || inputs.qa_emulator || github.ref == 'refs/heads/omos/qa-hardening' || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
-        run: cat Tools/style-device/probe.pro Tools/style-device/stress.pro >> TMessagesProj/proguard-rules.pro
+        run: |
+          cat Tools/style-device/probe.pro Tools/style-device/stress.pro >> TMessagesProj/proguard-rules.pro
+          cp Tools/style-device/hooks/PluginProbe.kt TMessagesProj/src/main/java/me/s0nd3r/rustgram/plugins/
 
       - name: Build RustGram Release APKs
         env:

@@ -135,10 +135,13 @@ class FileLoadOperation {
         return true;
     }
     void pause() { paused = true; }
-    void cancel() { cancels++; }
     int getMaxCancelledBytesPerConnection() { return 1024 * 1024; }
     boolean canFinishPreload() { return isStory; }
-    void onFail(boolean thread, int reason) { throw new AssertionError("unexpected failure"); }
+    void onFail(boolean thread, int reason) {
+        if (thread || reason != 1 || state != stateCancelling) throw new AssertionError("unexpected failure");
+        state = stateCanceled;
+        cancels++;
+    }
     void onFinishLoadingFile(boolean increment, int code, boolean preload) {
         if (isPreloadVideoOperation || preload) preloads++; else finishes++;
     }
@@ -289,6 +292,19 @@ class FileLoadOperation {
         idle.requestInfos = null;
         idle.cancelRequests(() -> finished[0]++);
         check(finished[0] == 1, "cancel before start never completed");
+        idle.state = stateIdle;
+        idle.cancel();
+        check(idle.state == stateCanceled && idle.cancels == 1, "idle operation leaked after cancellation");
+        FileLoadOperation active = new FileLoadOperation();
+        active.pending(5, 0, CHUNK);
+        ConnectionsManager.immediate = false;
+        active.cancel();
+        active.cancel();
+        check(active.state == stateCancelling && active.cancels == 0
+                && ConnectionsManager.cancellations.work.size() == 1, "double cancellation queued or finished early");
+        ConnectionsManager.cancellations.drain();
+        active.cancel();
+        check(active.state == stateCanceled && active.cancels == 1, "duplicate terminal callback");
         for (boolean immediate : new boolean[]{false, true}) {
             ConnectionsManager.immediate = immediate;
             ConnectionsManager.discarded.clear();
@@ -633,7 +649,7 @@ pieces = {
     'STATES': section('    private final static int stateIdle', '    private int downloadChunkSize ='),
     'RANGES': section('    private void removePart(', '    long totalTime;'),
     'RECOVERY': source[failure_end:source.index('    private void requestReference(')],
-    'CANCEL': section('    private void cancelRequests(', '    private void cleanup()'),
+    'CANCEL': section('    public void cancel()', '    private void cleanup()'),
     'FLOOR': section('    public static long floorDiv(', '\n    }\n') + '\n    }',
     'STREAM_STATE': section('    private static final class StreamState', '    public static volatile DispatchQueue2 filesQueue'),
     'STREAM_ATTACH': section('    public void setStream(', '    public int getPositionInQueue('),

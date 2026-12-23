@@ -1482,71 +1482,15 @@ public class FileLoadOperation {
     }
 
     public void cancel() {
-        cancel(false);
-    }
-
-    private void cancel(boolean deleteFiles) {
+        // Downloads are resumable. Removing cached files is a separate FileLoader action,
+        // never part of a late cancellation that could race a new owner of the same path.
         Utilities.stageQueue.postRunnable(() -> {
-            cancelOnStage(deleteFiles);
-        });
-    }
-
-    private void cancelOnStage(boolean deleteFiles) {
-        if (state == stateIdle || state == stateDownloading) {
+            if (state != stateIdle && state != stateDownloading) return;
             state = stateCancelling;
             cancelRequests(() -> {
-                if (state == stateCancelling) {
-                    onFail(false, 1);
-                }
+                if (state == stateCancelling) onFail(false, 1);
             });
-        }
-        if (deleteFiles) {
-            if (cacheFileFinal != null) {
-                try {
-                    if (!cacheFileFinal.delete()) {
-                        cacheFileFinal.deleteOnExit();
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-            if (cacheFileTemp != null) {
-                try {
-                    if (!cacheFileTemp.delete()) {
-                        cacheFileTemp.deleteOnExit();
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-            if (cacheFileParts != null) {
-                try {
-                    if (!cacheFileParts.delete()) {
-                        cacheFileParts.deleteOnExit();
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-            if (cacheIvTemp != null) {
-                try {
-                    if (!cacheIvTemp.delete()) {
-                        cacheIvTemp.deleteOnExit();
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-            if (cacheFilePreload != null) {
-                try {
-                    if (!cacheFilePreload.delete()) {
-                        cacheFilePreload.deleteOnExit();
-                    }
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
-        }
+        });
     }
 
     private void cancelRequests(Runnable fullyCancelled) {

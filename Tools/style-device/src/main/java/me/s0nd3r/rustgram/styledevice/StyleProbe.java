@@ -436,9 +436,17 @@ public final class StyleProbe extends Instrumentation {
         sync("snapshot", "settings-returned");
         sync("memory", "after");
         if (!baseline) {
+            main(this::checkOffline);
+            mark("media-" + MediaTransferProbe.run(this, activity));
+            main(this::checkOffline);
+            Class<?> plugins = type("me.s0nd3r.rustgram.plugins.PluginProbe");
+            mark("avd-plugins-" + plugins.getMethod("run").invoke(null));
+            main(this::checkOffline);
             stressIosTheme();
             stressProfileCustomization();
             PaletteProbe.run(this, this::mark);
+            mark("avd-icons-" + plugins.getMethod("icons").invoke(null));
+            main(this::checkOffline);
         }
     }
 
