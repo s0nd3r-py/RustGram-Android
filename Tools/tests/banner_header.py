@@ -226,10 +226,11 @@ public final class AnimatedFileDrawable {
     public final CopyOnWriteArraySet<ImageReceiver> parents = new CopyOnWriteArraySet<>();
     public int repeatCount;
     public boolean running;
-    public void addParent(ImageReceiver parent) { parents.add(parent); }
-    public void removeParent(ImageReceiver parent) { parents.remove(parent); }
-    public void start() { if (!parents.isEmpty()) running = true; }
-    public void stop() { running = false; }
+    public int adds, removes, starts, stops;
+    public void addParent(ImageReceiver parent) { adds++; parents.add(parent); }
+    public void removeParent(ImageReceiver parent) { removes++; parents.remove(parent); }
+    public void start() { starts++; if (!parents.isEmpty()) running = true; }
+    public void stop() { stops++; running = false; }
 """ + repeat_policy + "\n}\n",
     "BannerHeaderTest.java": """
 import android.view.View;
@@ -264,11 +265,14 @@ public final class BannerHeaderTest {
         playback.setVisible(true);
         require(!drawable.running, "Started before host attachment");
         host.attach(true);
+        for (int i = 0; i < 120; i++) playback.setVisible(true);
+        require(drawable.adds == 1 && drawable.starts == 1, "Unchanged visibility reattached a running decoder");
         wraps(drawable);
         int before = host.redraws;
         drawable.parents.iterator().next().invalidate();
         require(host.redraws > before, "Decoder tick invalidated an empty region");
-        playback.setVisible(false);
+        for (int i = 0; i < 120; i++) playback.setVisible(false);
+        require(drawable.removes == 1 && drawable.stops == 1, "Repeatedly stopped a hidden decoder");
         drawable.checkRepeat(); // An in-flight decode must not restart a hidden banner.
         require(!drawable.running && drawable.parents.isEmpty(), "Hidden banner restarted");
         playback.setVisible(true);

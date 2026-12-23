@@ -1235,7 +1235,6 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             previousStyle = style;
             particles.setEffect(style.getBannerEffect());
             particles.setBannerHeight(renderer.getBannerVisible() ? getHeight() : 0);
-            invalidate();
         }
 
         private boolean refreshAutoPalette() {
@@ -1305,7 +1304,6 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             particles.setBannerHeight(visible ? getHeight() : 0);
             if (visible) {
                 renderer.draw(canvas, getWidth(), getHeight(), Theme.getColor(Theme.key_windowBackgroundWhite, getResourceProvider()), 1f);
-                if (renderer.getNeedsAnimationFrame()) postInvalidateOnAnimation();
             }
         }
 

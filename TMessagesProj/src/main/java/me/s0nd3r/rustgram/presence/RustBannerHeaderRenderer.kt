@@ -4,9 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Movie
 import android.graphics.Paint
-import android.graphics.PorterDuff
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
@@ -60,11 +58,7 @@ class RustBannerHeaderRenderer {
     private var bannerOffsetY: Float = 0.0f
 
     private var bannerBitmap: Bitmap? = null
-    @Suppress("DEPRECATION")
-    private var bannerMovie: Movie? = null
-    private var bannerMovieBmp: Bitmap? = null
-    private var bannerMovieCanvas: Canvas? = null
-    private var bannerMovieStartMs: Long = 0L
+    private var bannerMovie: RustBannerMovie? = null
     private var bannerVideoDrawable: AnimatedFileDrawable? = null
     private var bannerPlayback: RustBannerPlayback? = null
     private var bannerVideoPath: String = ""
@@ -299,10 +293,7 @@ class RustBannerHeaderRenderer {
                     updateVideoPlayback()
                     hasCustomMedia = true
                 } else if (media.movie != null && media.bitmap != null) {
-                    bannerMovie = media.movie
-                    bannerMovieBmp = media.bitmap
-                    bannerMovieCanvas = Canvas(media.bitmap)
-                    bannerMovieStartMs = 0L
+                    bannerMovie = RustBannerMovie(host, media.movie, media.bitmap)
                     hasCustomMedia = true
                 } else {
                     bannerVideoPath = ""
@@ -318,7 +309,7 @@ class RustBannerHeaderRenderer {
             return
         }
         val hasCustomVideo = bannerVideoDrawable?.let { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 } == true
-        val hasCustomGif = !hasCustomVideo && bannerMovie != null && bannerMovieBmp?.isRecycled == false
+        val hasCustomGif = !hasCustomVideo && bannerMovie != null
         val hasCustomBmp = hasCustomVideo || hasCustomGif || bannerBitmap?.isRecycled == false
         hasCustomMedia = hasCustomBmp
 
@@ -400,26 +391,8 @@ class RustBannerHeaderRenderer {
                 bh = maxOf(1, vid.intrinsicHeight)
             } else {
                 if (hasCustomGif) {
-                    val movie = bannerMovie
-                    val movieBmp = bannerMovieBmp
-                    val movieCanvas = bannerMovieCanvas
-                    if (movie != null && movieBmp != null && !movieBmp.isRecycled && movieCanvas != null) {
-                        try {
-                            val dur = movie.duration().let { if (it <= 0) 1000 else it }
-                            val nowMs = SystemClock.uptimeMillis()
-                            if (bannerMovieStartMs == 0L) bannerMovieStartMs = nowMs
-                            movie.setTime(((nowMs - bannerMovieStartMs) % dur).toInt())
-                            movieCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                            movieCanvas.save()
-                            movieCanvas.scale(movieBmp.width / maxOf(1, movie.width()).toFloat(), movieBmp.height / maxOf(1, movie.height()).toFloat())
-                            movie.draw(movieCanvas, 0f, 0f)
-                            movieCanvas.restore()
-                            drawBmp = movieBmp
-                            if (needsAnimationFrame) hostView?.postInvalidateDelayed(33L)
-                        } catch (_: Throwable) {
-                            releaseMovie()
-                        }
-                    }
+                    val frame = bannerMovie?.frame(needsAnimationFrame, false)
+                    if (frame != null) drawBmp = frame else releaseMovie()
                 }
                 bw = maxOf(1, drawBmp?.width ?: 1)
                 bh = maxOf(1, drawBmp?.height ?: 1)
@@ -524,7 +497,9 @@ class RustBannerHeaderRenderer {
     }
 
     private fun updateVideoPlayback() {
-        bannerPlayback?.setVisible(active && drawingVisible && bannerVisible)
+        val playing = active && drawingVisible && bannerVisible
+        bannerPlayback?.setVisible(playing)
+        if (!playing) bannerMovie?.pause()
     }
 
     fun release() {
@@ -556,12 +531,9 @@ class RustBannerHeaderRenderer {
         bannerVideoPath = ""
     }
 
-    @Suppress("DEPRECATION")
     private fun releaseMovie() {
+        bannerMovie?.release()
         bannerMovie = null
-        bannerMovieCanvas = null
-        bannerMovieBmp?.takeIf { !it.isRecycled }?.recycle()
-        bannerMovieBmp = null
     }
 
     private fun hasUsableLocalCustomBanner(): Boolean {

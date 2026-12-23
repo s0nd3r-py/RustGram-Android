@@ -46,6 +46,32 @@ navigation_refresh = "    private void updateProfileNavigationBarColor() {}\n" i
 start = profile.index("    private MessagesController.PeerColor getProfileTintColor(")
 profile_tint = profile[start:profile.index("\n    private MessagesController.PeerColor resolvePeerColor", start)]
 
+# The navigation regression job supplies a pre-fix ProfileActivity with its own Movie buffer.
+movie_class = JAVA / "me/s0nd3r/rustgram/presence/RustBannerMovie.java"
+if "rustBannerMovie.frame(" in overlay:
+    movie_fields = """
+    me.s0nd3r.rustgram.presence.RustBannerMovie rustBannerMovie;
+    float mediaHeaderAnimationProgress, headerBlurFactor;
+"""
+    movie_setup = """
+            rustBannerMovie=new me.s0nd3r.rustgram.presence.RustBannerMovie(new android.view.View() {
+                public boolean postDelayed(Runnable callback,long delay) {
+                    redraws++;return super.postDelayed(callback,delay);
+                }
+            },new Movie(),new Bitmap(320,800,0xffc8dcaa));
+"""
+else:
+    movie_fields = """
+    long rustBannerMovieStartMs;
+    Bitmap rustBannerMovieBmp;
+    Movie rustBannerMovie;
+    Canvas rustBannerMovieCanvas;
+"""
+    movie_setup = """
+            rustBannerMovie=new Movie();rustBannerMovieBmp=new Bitmap(320,800,0xffc8dcaa);
+            rustBannerMovieCanvas=new Canvas(0,0,0);
+"""
+
 SOURCES = {
     "android/graphics/Color.java": """
 package android.graphics;
@@ -124,7 +150,9 @@ package android.graphics;
 public class Bitmap {
     public final int width,height,color;
     public Bitmap(int width,int height,int color) { this.width=width;this.height=height;this.color=color; }
-    public boolean isRecycled() { return false; }
+    boolean recycled;
+    public boolean isRecycled() { return recycled; }
+    public void recycle() { recycled = true; }
     public int getWidth() { return width; }
     public int getHeight() { return height; }
 }
@@ -135,13 +163,83 @@ public class Movie {
     public int duration() { return 1000; }
     public int width() { return 320; }
     public int height() { return 800; }
-    public void setTime(int time) {}
-    public void draw(Canvas canvas,float x,float y) {}
+    public int frames;
+    public boolean setTime(int time) { return true; }
+    public void draw(Canvas canvas,float x,float y) { frames++; }
 }
 """,
     "android/os/SystemClock.java": """
 package android.os;
-public class SystemClock { public static long uptimeMillis() { return 10; } }
+public class SystemClock { public static long now=10; public static long uptimeMillis() { return now; } }
+""",
+    "android/view/View.java": """
+package android.view;
+public class View {
+    public Runnable posted;
+    public int invalidations;
+    public boolean shown=true;
+    public boolean isShown() { return shown; }
+    public void invalidate() { invalidations++; }
+    public boolean postDelayed(Runnable task, long delay) {
+        if (posted != null || delay <= 0) throw new AssertionError("Duplicate/immediate GIF callback");
+        posted=task;return true;
+    }
+    public boolean removeCallbacks(Runnable task) {
+        if (posted==task) posted=null;
+        return true;
+    }
+    public void fire() { Runnable task=posted;posted=null;task.run(); }
+}
+""",
+    "BannerMovieTest.java": """
+import android.graphics.Bitmap;
+import android.graphics.Movie;
+import android.os.SystemClock;
+import android.view.View;
+import me.s0nd3r.rustgram.presence.RustBannerMovie;
+
+public class BannerMovieTest {
+    private static void require(boolean check, String message) {
+        if (!check) throw new AssertionError(message);
+    }
+    public static void main(String[] args) {
+        View host = new View();
+        Bitmap buffer = new Bitmap(10,20,0);
+        Movie gif = new Movie();
+        RustBannerMovie animation = new RustBannerMovie(host, gif, buffer);
+        SystemClock.now = 0;
+        for (int i=0;i<120;i++) require(animation.frame(true,false)==buffer, "Lost GIF frame");
+        require(gif.frames==1 && host.posted!=null,"Repeated draws decoded extra frames");
+        SystemClock.now = 33;
+        host.fire();
+        require(host.invalidations==1,"Missing GIF tick");
+        animation.frame(true,true);
+        require(gif.frames==1 && host.posted==null,"A capture advanced animation");
+        animation.frame(true,false);
+        require(gif.frames==2 && host.posted!=null,"GIF did not advance");
+        animation.pause();
+        require(host.posted==null,"Paused GIF kept its timer");
+        SystemClock.now = 500;
+        animation.frame(false,false);
+        require(gif.frames==2 && host.posted==null,"Hidden GIF kept decoding");
+        animation.frame(true,false);
+        host.shown=false;
+        host.fire();
+        require(host.invalidations==1,"Hidden GIF invalidated its parent");
+        host.shown=true;
+        animation.frame(true,false);
+        animation.release();
+        require(host.posted==null && buffer.isRecycled(),"Released GIF retained callback or buffer");
+        Movie still = new Movie() { public int duration() { return 0; } };
+        animation = new RustBannerMovie(host,still,new Bitmap(10,20,0));
+        animation.frame(true,false);
+        SystemClock.now += 1000;
+        animation.frame(true,false);
+        require(still.frames==1 && host.posted==null,"Static GIF started timer");
+        animation.release();
+        System.out.println("PASS GIF frame pacing, capture, pause/resume and release");
+    }
+}
 """,
     "android/graphics/Canvas.java": """
 package android.graphics;
@@ -153,6 +251,7 @@ public class Canvas {
     public final float x,y;
     public int layers; public float layerWidth,layerHeight;
     public boolean sampledInsideLayer; public float isolatedLayerAlpha=Float.NaN;
+    public Canvas(Bitmap bitmap) { this(0,0,bitmap.color); }
     public Canvas(float x,float y,int backdrop) { this.x=x;this.y=y;pixel=rgba(backdrop,1); }
     private static float[] rgba(int c,float alpha) {
         float a=(c>>>24)/255f*alpha;
@@ -251,10 +350,8 @@ class TopView extends Base {
     boolean rustBannerVisible=true,hasColorById=true,hasEmoji,capturing,rustBannerActive=true;
     int rustBannerGradColor1=0xff17669a,rustBannerGradColor2=0xff153c61;
     float rustBannerScale=1,rustBannerOffsetX,rustBannerOffsetY;
-    long rustBannerMovieStartMs;
-    Bitmap rustBannerBitmap, rustBannerMovieBmp;
-    Movie rustBannerMovie;
-    Canvas rustBannerMovieCanvas;
+    Bitmap rustBannerBitmap;
+""" + movie_fields + """
     Video rustBannerVideoDrawable;
     Playback rustBannerPlayback=new Playback();
     int redraws;
@@ -266,11 +363,10 @@ class TopView extends Base {
 """ + overlay + """
     }
     void media(int kind) {
-        rustBannerBitmap=null;rustBannerMovie=null;rustBannerMovieBmp=null;rustBannerVideoDrawable=null;
+        rustBannerBitmap=null;rustBannerMovie=null;rustBannerVideoDrawable=null;
         if(kind==0) rustBannerBitmap=new Bitmap(320,800,0xffc8dcaa);
         if(kind==1) {
-            rustBannerMovie=new Movie();rustBannerMovieBmp=new Bitmap(320,800,0xffc8dcaa);
-            rustBannerMovieCanvas=new Canvas(0,0,0);
+""" + movie_setup + """
         }
         if(kind==2) rustBannerVideoDrawable=new Video();
         hasColorById=kind!=3;
@@ -576,7 +672,7 @@ public class ProfileBannerSurfaceTest {
 
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
-    sources = []
+    sources = [str(movie_class)]
     for name, text in SOURCES.items():
         path = tmp / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -584,6 +680,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
         sources.append(str(path))
     subprocess.run(["javac", "--release", "17", "-d", str(tmp / "classes"), *sources], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileBannerSurfaceTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerMovieTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")
     if android_jar:
         # Compile the same production fields, constructor and drawing block against
@@ -595,7 +692,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
         target.write_text(text)
         command = ["javac", "--release", "17", "-classpath", android_jar,
                    "-d", str(tmp / "android-classes"), str(target),
-                   str(tmp / "me/s0nd3r/rustgram/presence/RustPresenceSync.java")]
+                   str(movie_class), str(tmp / "me/s0nd3r/rustgram/presence/RustPresenceSync.java")]
         print("Android API subset compile:", " ".join(command), flush=True)
         subprocess.run(command, check=True)
         print("Production banner block compiles against real android.jar; full ProfileActivity/APK not compiled here.")

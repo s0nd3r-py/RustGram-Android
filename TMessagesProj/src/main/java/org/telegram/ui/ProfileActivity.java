@@ -703,10 +703,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int liveActivityRow;
     private me.s0nd3r.rustgram.presence.RemoteProfileData rustRemoteProfile;
     private android.graphics.Bitmap rustBannerBitmap;
-    private android.graphics.Movie rustBannerMovie;
-    private android.graphics.Bitmap rustBannerMovieBmp;
-    private android.graphics.Canvas rustBannerMovieCanvas;
-    private long rustBannerMovieStartMs;
+    private me.s0nd3r.rustgram.presence.RustBannerMovie rustBannerMovie;
     private long rustBannerMovieGeneration;
     private org.telegram.ui.Components.AnimatedFileDrawable rustBannerVideoDrawable;
     private me.s0nd3r.rustgram.presence.RustBannerPlayback rustBannerPlayback;
@@ -1726,6 +1723,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private android.graphics.LinearGradient rustGradShader, rustTopScrimShader, rustBottomFadeShader;
         private int rustCachedW, rustCachedH, rustCachedBgColor, rustCachedC1, rustCachedC2;
 
+        private boolean shouldAnimateRustBanner() {
+            return rustBannerActive && rustBannerVisible && extraHeight + searchTransitionOffset > dp(1)
+                    && headerBlurFactor < 0.99f && mediaHeaderAnimationProgress < 0.99f
+                    && (playProfileAnimation == 0 || avatarAnimationProgress > 0.01f);
+        }
+
         public void setBackgroundColorId(MessagesController.PeerColor peerColor, boolean animated) {
             if (peerColor != null && CherrygramAppearanceConfig.INSTANCE.getProfileBackgroundColor()) {
                 hasColorById = true;
@@ -1867,13 +1870,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             int y1 = (int) (v * (1.0f - mediaHeaderAnimationProgress));
             if (!capturing) {
-                if (rustBannerParticles != null) {
-                    final boolean show = rustBannerActive && rustBannerVisible && extraHeight + searchTransitionOffset > dp(1)
-                            && headerBlurFactor < 0.99f && mediaHeaderAnimationProgress < 0.99f;
-                    rustBannerParticles.setBannerHeight(show ? y1 : 0);
-                }
-                final boolean bannerAnimating = (rustBannerVideoDrawable != null && rustBannerActive)
-                        || (rustBannerMovie != null && rustBannerActive);
+                final boolean show = shouldAnimateRustBanner();
+                if (rustBannerParticles != null) rustBannerParticles.setBannerHeight(show ? y1 : 0);
+                final boolean bannerAnimating = show && (rustBannerVideoDrawable != null || rustBannerMovie != null);
                 final boolean glassDirty = bannerAnimating
                         || y1 != lastGlassY1
                         || Float.isNaN(lastGlassBlur) || Math.abs(headerBlurFactor - lastGlassBlur) > 0.001f
@@ -1890,7 +1889,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     // the capture records this view's drawing, not its node
                     glassEngine.invalidate();
                 }
-                updateRustBannerPlayback();
+                if (!show) updateRustBannerPlayback();
             }
 
             final boolean fading = headerBlurFactor > 0 && y1 != 0;
@@ -1938,8 +1937,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (rustBannerVisible && y1 > 0) {
                     final boolean hasVideo = rustBannerVideoDrawable != null
                             && rustBannerVideoDrawable.getIntrinsicWidth() > 0 && rustBannerVideoDrawable.getIntrinsicHeight() > 0;
-                    final boolean hasGif = !hasVideo && rustBannerMovie != null
-                            && rustBannerMovieBmp != null && !rustBannerMovieBmp.isRecycled();
+                    final boolean hasGif = !hasVideo && rustBannerMovie != null;
                     final boolean hasMedia = hasVideo || hasGif || (rustBannerBitmap != null && !rustBannerBitmap.isRecycled());
                     if (hasMedia || (!hasColorById && !hasEmoji)) {
                         final int w = Math.max(1, getMeasuredWidth());
@@ -1973,7 +1971,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final float expanded = Utilities.clamp01((v - height) / Math.max(1f, dp(88)));
                         final float alpha = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * expanded;
                         if (!capturing && hasVideo) {
-                            rustBannerPlayback.setVisible(rustBannerActive && alpha > 0.01f);
+                            rustBannerPlayback.setVisible(shouldAnimateRustBanner() && alpha > 0.01f);
                         }
                         if (alpha > 0.01f) {
                             // Only the visible part needs an offscreen layer. Masking must
@@ -1990,21 +1988,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             }
                             if (hasMedia) {
                                 android.graphics.Bitmap bitmap = rustBannerBitmap;
-                                if (hasGif && rustBannerMovieCanvas != null) {
-                                    int duration = rustBannerMovie.duration();
-                                    if (duration <= 0) duration = 1000;
-                                    final long now = android.os.SystemClock.uptimeMillis();
-                                    if (rustBannerMovieStartMs == 0) rustBannerMovieStartMs = now;
-                                    rustBannerMovie.setTime((int) ((now - rustBannerMovieStartMs) % duration));
-                                    rustBannerMovieCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR);
-                                    rustBannerMovieCanvas.save();
-                                    rustBannerMovieCanvas.scale(
-                                            rustBannerMovieBmp.getWidth() / (float) Math.max(1, rustBannerMovie.width()),
-                                            rustBannerMovieBmp.getHeight() / (float) Math.max(1, rustBannerMovie.height()));
-                                    rustBannerMovie.draw(rustBannerMovieCanvas, 0f, 0f);
-                                    rustBannerMovieCanvas.restore();
-                                    bitmap = rustBannerMovieBmp;
-                                    if (!capturing && rustBannerActive && expanded > 0.05f) postInvalidateDelayed(33);
+                                if (hasGif) {
+                                    final android.graphics.Bitmap frame = rustBannerMovie.frame(shouldAnimateRustBanner() && expanded > 0.05f, capturing);
+                                    if (frame != null) bitmap = frame;
                                 }
                                 final int bw = hasVideo ? rustBannerVideoDrawable.getIntrinsicWidth() : (bitmap != null && !bitmap.isRecycled() ? bitmap.getWidth() : 0);
                                 final int bh = hasVideo ? rustBannerVideoDrawable.getIntrinsicHeight() : (bitmap != null && !bitmap.isRecycled() ? bitmap.getHeight() : 0);
@@ -10971,7 +10957,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private boolean shouldUseWhiteBannerForeground() {
         boolean hasBmp = (rustBannerBitmap != null && !rustBannerBitmap.isRecycled())
                 || (rustBannerVideoDrawable != null && rustBannerVideoDrawable.getIntrinsicWidth() > 0)
-                || (rustBannerMovie != null && rustBannerMovieBmp != null && !rustBannerMovieBmp.isRecycled());
+                || rustBannerMovie != null;
         if (!rustBannerVisible || !hasBmp || extraHeight + searchTransitionOffset <= dp(8)) {
             return false;
         }
@@ -11192,13 +11178,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             rustBannerVideoDrawable = null;
         }
         rustBannerVideoPath = "";
-        rustBannerMovie = null;
-        rustBannerMovieCanvas = null;
-        if (rustBannerMovieBmp != null) {
-            rustBannerMovieBmp.recycle();
-            rustBannerMovieBmp = null;
+        if (rustBannerMovie != null) {
+            rustBannerMovie.release();
+            rustBannerMovie = null;
         }
-        rustBannerMovieStartMs = 0L;
         final View host = topView;
         if (animFile == null || host == null) return;
         rustBannerVideoPath = animFile.getAbsolutePath();
@@ -11215,9 +11198,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 rustBannerPlayback = new me.s0nd3r.rustgram.presence.RustBannerPlayback(host, media.drawable);
                 updateRustBannerPlayback();
             } else if (media.movie != null && media.bitmap != null) {
-                rustBannerMovie = media.movie;
-                rustBannerMovieBmp = media.bitmap;
-                rustBannerMovieCanvas = new android.graphics.Canvas(media.bitmap);
+                rustBannerMovie = new me.s0nd3r.rustgram.presence.RustBannerMovie(host, media.movie, media.bitmap);
             } else {
                 rustBannerVideoPath = "";
             }
@@ -11242,10 +11223,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void updateRustBannerPlayback() {
-        if (rustBannerPlayback != null) {
-            rustBannerPlayback.setVisible(rustBannerActive && rustBannerVisible
-                    && extraHeight + searchTransitionOffset > dp(1) && mediaHeaderAnimationProgress < 1f);
-        }
+        final boolean visible = topView != null && topView.shouldAnimateRustBanner();
+        if (rustBannerPlayback != null) rustBannerPlayback.setVisible(visible);
+        if (!visible && rustBannerMovie != null) rustBannerMovie.pause();
     }
 
     private void fetchRustProfileBannerAndPresence(boolean force) {
