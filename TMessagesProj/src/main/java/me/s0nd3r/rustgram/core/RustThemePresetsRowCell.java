@@ -80,6 +80,7 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
     private Theme.ThemeInfo lastBase;
     private Theme.OverrideWallpaperInfo lastOverride;
     private int lastAccentId, lastRevision;
+    private int defaultAccent;
 
     public RustThemePresetsRowCell(Context context, BaseFragment fragment,
                                    ArrayList<Theme.ThemeInfo> defaults, ArrayList<Theme.ThemeInfo> imported,
@@ -177,8 +178,19 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         if (w != oldW && w > 0) presetsList.scrollToCurrentTheme(w, false);
     }
 
+    private int resolveDefaultAccent(String selected) {
+        if (entries != null) {
+            for (PickerPresetItem entry : entries) {
+                if (selected.equals(entry.getId())) return entry.getAccentArgb();
+            }
+        }
+        return Theme.getColor(Theme.key_windowBackgroundWhiteBlueText);
+    }
+
     private void updateAccents(boolean animated) {
-        final boolean visible = RustThemeController.hasCustomRustScheme();
+        final String selected = RustThemeController.selectedPickerId();
+        final boolean visible = !TextUtils.isEmpty(selected);
+        if (visible) defaultAccent = resolveDefaultAccent(selected);
         accentsList.setVisibility(visible ? VISIBLE : GONE);
         final int active = visible ? CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() : 0;
         for (int i = 0; i < accentsList.getChildCount(); i++) {
@@ -221,9 +233,9 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         @Override public int getItemCount() { return QUICK_ACCENTS.length; }
     }
 
-    private static class AccentCircleView extends View {
+    private class AccentCircleView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int accentArgb;
+        private int accentArgb, displayArgb;
         private int checkColor;
         private float checked;
         private ValueAnimator anim;
@@ -233,11 +245,7 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         }
 
         void setColor(int argb) {
-            if (accentArgb != argb) {
-                accentArgb = argb;
-                checkColor = ThemeHairline.selectionMark(0, 0, argb);
-                invalidate();
-            }
+            accentArgb = argb;
             updateChecked(CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb(), false);
         }
 
@@ -248,6 +256,12 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
         }
 
         void updateChecked(int active, boolean animated) {
+            int color = accentArgb == 0 ? defaultAccent : accentArgb;
+            if (color != displayArgb) {
+                displayArgb = color;
+                checkColor = ThemeHairline.selectionMark(0, 0, color);
+                invalidate();
+            }
             boolean selected = active == accentArgb;
             float target = selected ? 1f : 0f;
             if (selected == isSelected() && (checked == target || anim != null && anim.isRunning())) return;
@@ -300,24 +314,25 @@ public final class RustThemePresetsRowCell extends LinearLayout implements Theme
             float cy = getHeight() * 0.5f;
             float outerR = dp(15);
 
-            int drawColor = accentArgb == 0
-                    ? Theme.getColor(Theme.key_windowBackgroundWhiteBlueText)
-                    : accentArgb;
+            int drawColor = displayArgb;
 
             if (accentArgb == 0) {
                 // Default / reset swatch: ring + subtle center dot
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(dp(2));
-                paint.setColor(Theme.isCurrentThemeDark() ? 0x66FFFFFF : 0x55000000);
+                int neutral = Theme.isCurrentThemeDark() ? 0x66FFFFFF : 0x55000000;
+                paint.setColor(ColorUtils.blendARGB(neutral, drawColor, checked));
                 canvas.drawCircle(cx, cy, outerR - dp(2), paint);
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(drawColor);
                 canvas.drawCircle(cx, cy, outerR - dp(6) - dp(1.5f) * checked, paint);
             } else {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(2.5f));
-                paint.setColor(ColorUtils.setAlphaComponent(drawColor, Math.round(255f * checked)));
-                canvas.drawCircle(cx, cy, outerR - dp(1.25f), paint);
+                if (checked > 0f) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(dp(2.5f));
+                    paint.setColor(ColorUtils.setAlphaComponent(drawColor, Math.round(255f * checked)));
+                    canvas.drawCircle(cx, cy, outerR - dp(1.25f), paint);
+                }
 
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(drawColor);

@@ -37,7 +37,7 @@ row = (JAVA / 'me/s0nd3r/rustgram/core/RustThemePresetsRowCell.java').read_text(
 intercept = 'public boolean onInterceptTouchEvent(MotionEvent e)'
 page = picker[picker.index('listView = new RecyclerListView('):picker.index('listView.setSections();')]
 accents = block(row, 'private class AccentsAdapter extends RecyclerListView.SelectionAdapter')
-swatch = block(row, 'private static class AccentCircleView extends View')
+swatch = block(row, 'private class AccentCircleView extends View')
 stock_dot = block(picker, 'private static class InnerAccentView extends View')
 stock_accents = block(picker, 'private class ThemeAccentsListAdapter extends')
 card = block(strip, 'private class InnerThemeView extends FrameLayout')
@@ -178,6 +178,8 @@ class RadioButton {
 }
 class RustThemePresetsRowCell extends View {}
 class Theme {
+    static final int key_windowBackgroundWhiteBlueText = 0xff225588;
+    static int getColor(int key) { return key; }
     static final ThemeInfo active = new ThemeInfo("Blue");
     static ThemeInfo getActiveTheme() { return active; }
     static ThemeInfo getCurrentTheme() { return active; }
@@ -215,7 +217,10 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         int accent;
         int getEffectiveCustomAccentArgb() { return accent; }
     }
-    record PickerPresetItem(String id, String name) {}
+    record PickerPresetItem(String id, String name) {
+        String getId() { return id; }
+        int getAccentArgb() { return 0xffabcdef; }
+    }
     static class RustThemeController {
         static PickerPresetItem getAutoPickerItem() { return new PickerPresetItem("rust_auto", "Auto"); }
         static java.util.List<PickerPresetItem> getPickerPresetItems() { return java.util.List.of(); }
@@ -279,8 +284,9 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
     stock_accents, 'public int getItemCount()') + block(stock_accents, 'private int findCurrentAccent()') + r'''
     }
     static class ThemeHairline { static int selectionMark(int a, int b, int c) { return 0; } }
+    int defaultAccent = 0xffabcdef;
     class AccentCircleView extends View {
-        int accentArgb, checkColor;
+        int accentArgb, displayArgb, checkColor;
         float checked;
         ValueAnimator anim;
 ''' + block(swatch, 'void setColor(int argb)') + block(swatch, 'void updateChecked(') + block(
@@ -421,7 +427,7 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         Object lastOverride;
         int lastAccentId, lastRevision;
         int getWidth() { return 300; }
-''' + block(row, 'public void reload(') + r'''
+''' + block(row, 'public void reload(') + block(row, 'private int resolveDefaultAccent(') + r'''
     }
     void checkRefresh() {
         RowState row = new RowState();
@@ -430,6 +436,9 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         row.importedThemes.add(row.selected = local);
         row.reload(0);
         row.reload(0);
+        if (row.resolveDefaultAccent("rust_auto") != 0xffabcdef ||
+                row.resolveDefaultAccent("missing") != Theme.key_windowBackgroundWhiteBlueText)
+            errors.append("reset swatch lost preset color\n");
         if (row.refreshes != 1 || row.scrolls != 1 || row.prevThemeIndex != 2) errors.append("redundant initial refresh\n");
         row.importedThemes.set(0, new Theme.ThemeInfo("New"));
         row.reload(0);
@@ -489,6 +498,13 @@ class ThemeScroll extends RecyclerListView.SelectionAdapter {
         RecyclerView.ViewHolder dot = new RecyclerView.ViewHolder(0, swatch);
         accents.onBindViewHolder(dot, 0);
         checkNode(swatch, "Accent Color: Default", true);
+        if (swatch.displayArgb != defaultAccent) errors.append("reset swatch shows wrong color\n");
+        swatch.onDetachedFromWindow();
+        CherrygramAppearanceConfig.INSTANCE.accent = QUICK_ACCENTS[1];
+        defaultAccent = 0xffcc4050;
+        swatch.onAttachedToWindow();
+        checkNode(swatch, "Accent Color: Default", false);
+        if (swatch.displayArgb != defaultAccent) errors.append("reset swatch inherited a custom accent\n");
         accents.onBindViewHolder(dot, 2);
         checkNode(swatch, "Accent Color: Blue iOS", false);
         swatch.click.accept(swatch);
