@@ -558,14 +558,19 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                     byte[] buf = new byte[16 * 1024];
                     int n;
                     long total = 0;
-                    while ((n = is.read(buf)) > 0 && total < 64L * 1024L * 1024L) {
+                    final long maxBytes = requestCode == REQ_IMPORT_EMOJI
+                            ? 64L * 1024L * 1024L : RustFontController.MAX_CUSTOM_FONT_BYTES;
+                    while ((n = is.read(buf)) != -1) {
+                        if (n > maxBytes - total) {
+                            throw new java.io.IOException();
+                        }
                         os.write(buf, 0, n);
                         total += n;
                     }
                     os.flush();
                     ok = requestCode == REQ_IMPORT_EMOJI
                             ? RustEmojiManager.importCustomEmojiFile(temp)
-                            : RustFontController.importCustomFontFile(temp);
+                            : RustFontController.installCustomFontFile(temp);
                 }
             } catch (Throwable ignored) {
                 ok = false;
@@ -575,6 +580,13 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             }
             final boolean imported = ok;
             AndroidUtilities.runOnUIThread(() -> {
+                if (imported && requestCode == REQ_IMPORT_FONT) {
+                    RustFontController.applyCustomFont(RustFontController.FONT_CUSTOM_FILE);
+                    if (!isFinished && getParentLayout() != null) {
+                        getParentLayout().rebuildAllFragmentViews(true, true);
+                    }
+                }
+                if (isFinished || getParentLayout() == null) return;
                 if (imported) {
                     org.telegram.ui.Components.BulletinFactory.of(this)
                             .createSuccessBulletin(requestCode == REQ_IMPORT_EMOJI ? getString(R.string.RGEmojiImported) : getString(R.string.RGFontImported))

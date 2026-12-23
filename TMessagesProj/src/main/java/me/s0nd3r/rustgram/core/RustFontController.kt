@@ -2,6 +2,9 @@ package me.s0nd3r.rustgram.core
 
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Looper
+import android.system.Os
+import java.io.File
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.LocaleController.getString
@@ -23,6 +26,8 @@ object RustFontController {
     const val FONT_GOOGLE_SANS = 8
     const val FONT_CUSTOM_FILE = 99
 
+    const val MAX_CUSTOM_FONT_BYTES = 32L * 1024L * 1024L
+
     private const val FAST_CACHE_SIZE = 576
     private val fastCache = AtomicReferenceArray<Typeface?>(FAST_CACHE_SIZE)
     private val customCache = ConcurrentHashMap<Int, Typeface>()
@@ -34,29 +39,23 @@ object RustFontController {
     }
 
     @JvmStatic
-    fun importCustomFontFile(source: java.io.File): Boolean {
-        if (!source.isFile || source.length() < 16L || source.length() > 32L * 1024L * 1024L) {
-            return false
-        }
+    fun installCustomFontFile(source: File): Boolean {
+        if (!source.isFile || source.length() !in 16L..MAX_CUSTOM_FONT_BYTES) return false
         val dest = getCustomFontFile() ?: return false
+        val directory = dest.parentFile ?: return false
+        if (!directory.mkdirs() && !directory.isDirectory) return false
+        var stagingFile: File? = null
         return try {
-            dest.parentFile?.mkdirs()
-            val tmp = java.io.File(dest.parentFile, "user_font.tmp")
-            source.copyTo(tmp, overwrite = true)
-            val test = Typeface.createFromFile(tmp)
-            if (test == null) {
-                tmp.delete()
-                return false
-            }
-            if (dest.exists()) dest.delete()
-            if (!tmp.renameTo(dest)) {
-                tmp.copyTo(dest, overwrite = true)
-                tmp.delete()
-            }
-            applyCustomFont(FONT_CUSTOM_FILE)
+            val staged = File.createTempFile("user_font-", ".tmp", directory)
+            stagingFile = staged
+            source.copyTo(staged, overwrite = true)
+            Typeface.createFromFile(staged)
+            Os.rename(staged.absolutePath, dest.absolutePath)
             true
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
+        } finally {
+            stagingFile?.delete()
         }
     }
 
@@ -232,6 +231,7 @@ object RustFontController {
 
     @JvmStatic
     fun applyCustomFont(fontId: Int) {
+        check(Looper.myLooper() == Looper.getMainLooper())
         CherrygramAppearanceConfig.customFont = fontId
         for (i in 0 until FAST_CACHE_SIZE) {
             fastCache.set(i, null)
@@ -258,30 +258,27 @@ object RustFontController {
         if (view == null || CherrygramAppearanceConfig.customFont == FONT_DEFAULT) return
         val regular = getRegularTypefaceOrNull() ?: return
         val bold = getBoldTypefaceOrNull() ?: regular
+        val current = when (view) {
+            is android.widget.TextView -> view.typeface
+            is org.telegram.ui.ActionBar.SimpleTextView -> view.typeface
+            else -> return
+        }
+        if (current === Typeface.MONOSPACE || current === regular || current === bold) return
+        val target = when {
+            current?.isBold == true && current.isItalic ->
+                resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC) ?: bold
+            current?.isBold == true -> bold
+            current?.isItalic == true ->
+                resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_ITALIC) ?: regular
+            else -> regular
+        }
+        if (current === target) return
         when (view) {
-            is android.widget.TextView -> {
-                val cur = view.typeface
-                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold) return
-                val isBold = cur != null && cur.isBold
-                val isItalic = cur != null && cur.isItalic
-                val target = when {
-                    isBold && isItalic -> resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC) ?: bold
-                    isBold -> bold
-                    isItalic -> resolveCustomTypeface(AndroidUtilities.TYPEFACE_ROBOTO_ITALIC) ?: regular
-                    else -> regular
-                }
-                if (cur !== target) {
-                    view.typeface = target
-                }
-            }
+            is android.widget.TextView -> view.typeface = target
             is org.telegram.ui.ActionBar.SimpleTextView -> {
-                val cur = view.getTypeface()
-                if (cur === Typeface.MONOSPACE || cur === regular || cur === bold) return
-                val target = if (cur != null && cur.isBold) bold else regular
-                if (cur !== target) {
-                    view.setTypeface(target)
-                    view.invalidate()
-                }
+                view.typeface = target
+                view.requestLayout()
+                view.invalidate()
             }
         }
     }
