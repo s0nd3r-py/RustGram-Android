@@ -1825,15 +1825,19 @@ public class Theme {
                 if (TextUtils.isEmpty(toPath)) {
                     return false;
                 }
-                Bitmap bitmap = loadScreenSizedBitmap(new FileInputStream(file), 0);
-                if (bitmap == null) {
-                    return false;
+                Bitmap image = isBlured ? loadWallpaperBitmap(new FileInputStream(file), 0, 4L * 450 * 450)
+                        : loadScreenSizedBitmap(new FileInputStream(file), 0);
+                if (image == null) return false;
+                // Both buffers are private to this transfer. Never retain full-size pixels after compression.
+                Bitmap output = image;
+                try {
+                    if (isBlured) output = Utilities.blurWallpaper(image);
+                    return output != null && WallpaperFiles.saveBitmap(output, Bitmap.CompressFormat.JPEG, 87, new File(toPath));
+                } finally {
+                    if (output != null && output != image) output.recycle();
+                    image.recycle();
                 }
-                if (isBlured) {
-                    bitmap = Utilities.blurWallpaper(bitmap);
-                }
-                return bitmap != null && WallpaperFiles.saveBitmap(bitmap, Bitmap.CompressFormat.JPEG, 87, new File(toPath));
-            } catch (Exception e) {
+            } catch (Exception | OutOfMemoryError e) {
                 FileLog.e(e);
                 return false;
             }
@@ -7245,56 +7249,27 @@ public class Theme {
                 wallpaperDrawable.setBounds(0, 120, bitmap.getWidth(), bitmap.getHeight() - 120);
                 wallpaperDrawable.draw(canvas);
                 hasBackground = true;
-            } else if (wallpaperFileOffset >= 0 || !TextUtils.isEmpty(wallpaperLink[0])) {
-                FileInputStream stream = null;
-                File pathToWallpaper = null;
+            } else if (wallpaperFileOffset > 0 || !TextUtils.isEmpty(wallpaperLink[0])) {
+                boolean embedded = TextUtils.isEmpty(wallpaperLink[0]);
+                File source = embedded ? new File(pathToFile) : WallpaperFiles.themePicture(wallpaperLink[0]);
+                Bitmap image = null;
                 try {
-                    BitmapFactory.Options options = new BitmapFactory.Options();
-                    options.inJustDecodeBounds = true;
-                    if (!TextUtils.isEmpty(wallpaperLink[0])) {
-                        pathToWallpaper = WallpaperFiles.themePicture(wallpaperLink[0]);
-                        BitmapFactory.decodeFile(pathToWallpaper.getAbsolutePath(), options);
-                    } else {
-                        stream = new FileInputStream(pathToFile);
-                        stream.getChannel().position(wallpaperFileOffset);
-                        BitmapFactory.decodeStream(stream, null, options);
+                    if (source.isFile()) {
+                        image = loadWallpaperBitmap(new FileInputStream(source), embedded ? wallpaperFileOffset : 0,
+                                4L * bitmap.getWidth() * bitmap.getHeight());
                     }
-                    if (options.outWidth > 0 && options.outHeight > 0) {
-                        float scale = Math.min(options.outWidth / 560.0f, options.outHeight / 560.0f);
-                        options.inSampleSize = 1;
-                        if (scale > 1.0f) {
-                            do {
-                                options.inSampleSize *= 2;
-                            } while (options.inSampleSize < scale);
-                        }
-                        options.inJustDecodeBounds = false;
-                        Bitmap wallpaper;
-                        if (pathToWallpaper != null) {
-                            wallpaper = BitmapFactory.decodeFile(pathToWallpaper.getAbsolutePath(), options);
-                        } else {
-                            stream.getChannel().position(wallpaperFileOffset);
-                            wallpaper = BitmapFactory.decodeStream(stream, null, options);
-                        }
-                        if (wallpaper != null) {
-                            Paint bitmapPaint = new Paint();
-                            bitmapPaint.setFilterBitmap(true);
-                            scale = Math.min(wallpaper.getWidth() / 560.0f, wallpaper.getHeight() / 560.0f);
-                            rect.set(0, 0, wallpaper.getWidth() / scale, wallpaper.getHeight() / scale);
-                            rect.offset((bitmap.getWidth() - rect.width()) / 2, (bitmap.getHeight() - rect.height()) / 2);
-                            canvas.drawBitmap(wallpaper, null, rect, bitmapPaint);
-                            hasBackground = true;
-                        }
+                    if (image != null) {
+                        float scale = Math.max(bitmap.getWidth() / (float) image.getWidth(),
+                                (bitmap.getHeight() - 240f) / image.getHeight());
+                        rect.set(0, 0, image.getWidth() * scale, image.getHeight() * scale);
+                        rect.offset((bitmap.getWidth() - rect.width()) / 2, (bitmap.getHeight() - rect.height()) / 2);
+                        canvas.drawBitmap(image, null, rect, new Paint(Paint.FILTER_BITMAP_FLAG));
+                        hasBackground = true;
                     }
-                } catch (Throwable e) {
+                } catch (Exception e) {
                     FileLog.e(e);
                 } finally {
-                    try {
-                        if (stream != null) {
-                            stream.close();
-                        }
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
+                    if (image != null) image.recycle();
                 }
             }
             if (!hasBackground) {
@@ -9297,7 +9272,7 @@ public class Theme {
                     settings = createBackgroundDrawable(theme, overrideWallpaper, colors, patternSlug, link,
                             offset, intensity, phase, defaultTheme, preview, applyingAccent, wallpaperMotion, document, false);
                     serviceColors = AndroidUtilities.calcDrawableColor(settings.wallpaper);
-                } catch (RuntimeException e) {
+                } catch (RuntimeException | OutOfMemoryError e) {
                     FileLog.e(e);
                     settings = new BackgroundDrawableSettings();
                     settings.wallpaper = new ColorDrawable(placeholderColor);
@@ -9663,19 +9638,25 @@ public class Theme {
         return loadWallpaperBitmap(stream, offset, Math.min(8_388_608L, Math.max(720 * 1280L, 2 * screen)));
     }
 
+    // A panorama can fit the pixel budget while exceeding the texture limit on older GPUs.
+    private static int wallpaperSampleSize(int width, int height, long maxPixels) {
+        if (width <= 0 || height <= 0 || maxPixels <= 0) return 0;
+        for (int sample = 1; sample > 0; sample <<= 1) {
+            long w = (width - 1L) / sample + 1;
+            long h = (height - 1L) / sample + 1;
+            if (w <= 4096 && h <= 4096 && w * h <= maxPixels) return sample;
+        }
+        return 0;
+    }
+
     private static Bitmap loadWallpaperBitmap(FileInputStream stream, int offset, long maxPixels) {
         try (FileInputStream input = stream) {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inJustDecodeBounds = true;
             input.getChannel().position(offset);
             BitmapFactory.decodeStream(input, null, opts);
-            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
-            int sample = 1;
-            // Round both dimensions up: a very wide one-pixel-high image still has to fit the budget.
-            while (((opts.outWidth - 1L) / sample + 1) * ((opts.outHeight - 1L) / sample + 1) > maxPixels) {
-                if (sample >= (1 << 29)) return null;
-                sample *= 2;
-            }
+            int sample = wallpaperSampleSize(opts.outWidth, opts.outHeight, maxPixels);
+            if (sample == 0) return null;
             opts.inJustDecodeBounds = false;
             opts.inSampleSize = sample;
             input.getChannel().position(offset);

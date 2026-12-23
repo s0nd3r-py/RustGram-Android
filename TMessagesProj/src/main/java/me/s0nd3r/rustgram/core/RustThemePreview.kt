@@ -111,6 +111,10 @@ object RustThemePreview {
                 val file = File(path)
                 val key = "$account:$path:$offset:" + file.lastModified() + ":" + file.length()
                 thumbnails.get(key) ?: decode(file, offset)?.also { thumbnails.put(key, it) }
+            } catch (e: OutOfMemoryError) {
+                thumbnails.evictAll()
+                FileLog.e(e)
+                null
             } catch (e: Exception) {
                 FileLog.e(e)
                 null
@@ -130,7 +134,7 @@ object RustThemePreview {
             val height = AndroidUtilities.dp(134f)
             var sample = 1
             // Cap both dimensions even for very narrow, untrusted embedded images.
-            while (options.outWidth / sample > 1024 || options.outHeight / sample > 1024 ||
+            while ((options.outWidth - 1) / sample >= 1024 || (options.outHeight - 1) / sample >= 1024 ||
                 (options.outWidth / sample >= 2 * width && options.outHeight / sample >= 2 * height)) {
                 sample *= 2
             }
