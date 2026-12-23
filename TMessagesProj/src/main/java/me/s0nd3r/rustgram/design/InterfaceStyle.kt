@@ -1,5 +1,7 @@
 package me.s0nd3r.rustgram.design
 
+import me.s0nd3r.rustgram.plugins.IconPacks
+
 import android.content.Context
 import android.util.SparseIntArray
 import android.view.View
@@ -432,7 +434,7 @@ internal fun RustDesign(content: @Composable () -> Unit) {
                 Icons.Default.List -> R.drawable.tabs_news_24
                 else -> null
             }
-            original?.let(IconPackResolver::resolve)
+            if (IconPacks.hasCustom) original else original?.let(IconPackResolver::resolve)
         }
     }
     // MIUIX 0.8.7 remembers a copy of its text styles without observing replacements.

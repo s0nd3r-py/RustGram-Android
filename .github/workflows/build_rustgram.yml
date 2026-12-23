@@ -279,6 +279,8 @@ jobs:
           javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/org/telegram/messenger/UploadPartPlan.java Tools/tests/UploadPartPlanTest.java
           java -ea -cp "$RUNNER_TEMP" org.telegram.messenger.UploadPartPlanTest
           python3 Tools/tests/isolated_plugins.py
+          javac -d "$RUNNER_TEMP" TMessagesProj/src/main/java/me/s0nd3r/rustgram/plugins/IconPackZip.java Tools/tests/IconPackZipTest.java
+          java -ea -cp "$RUNNER_TEMP" me.s0nd3r.rustgram.plugins.IconPackZipTest
           python3 Tools/tests/file_upload_operation.py
           python3 Tools/tests/video_note_delivery.py
       - name: Verify notification swipes and cancellation
@@ -320,7 +322,7 @@ jobs:
       - name: Verify media delivery and Android controls
         run: |
           failed=0
-          for suite in display_refresh request_callbacks download_recovery peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes material_tones; do
+          for suite in display_refresh request_callbacks download_recovery download_ownership peer_avatar story_load reaction_load emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes material_tones; do
             echo "::group::$suite"
             python3 "Tools/tests/$suite.py" || failed=1
             echo '::endgroup::'

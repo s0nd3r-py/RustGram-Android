@@ -84,7 +84,7 @@ class PluginsPreferencesEntry : BaseCGPreferencesEntry() {
             2 -> RustPluginInstallSheet.fromLink(this)
             3 -> PluginDialogs.input(this, getString(R.string.RGPluginSource), multi = true,
                 limit = 128 * 1024, button = R.string.Open) { RustPluginInstallSheet.preview(this, it.toByteArray()) }
-            4 -> presentFragment(AppIconsPreferencesEntry())
+            4 -> presentFragment(IconPacksPreferencesEntry())
             else -> plugins.getOrNull(item.id - 100)?.let { presentFragment(RustPluginSettingsActivity(it)) }
         }
     }

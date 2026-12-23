@@ -23,7 +23,6 @@ import android.view.View;
 import android.widget.ImageView;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
@@ -451,32 +450,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
 
             LauncherIconController.applySplashTheme(getParentActivity(), LauncherIconController.getCurrentIcon());
         } else if (item.id == iconPackRow) {
-            ArrayList<String> configStringKeys = new ArrayList<>();
-            ArrayList<Integer> configValues = new ArrayList<>();
-
-            configStringKeys.add(getString(R.string.Default));
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_NONE);
-
-            configStringKeys.add(getString(R.string.AP_IconReplacement_Solar));
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_SOLAR);
-
-            configStringKeys.add("Material Rounded");
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED);
-
-            configStringKeys.add("Material Filled");
-            configValues.add(CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_FILLED);
-
-            PopupHelper.show(configStringKeys, getString(R.string.AP_IconReplacements), configValues.indexOf(CherrygramAppearanceConfig.INSTANCE.getIconReplacement()), getContext(), i -> {
-                CherrygramAppearanceConfig.INSTANCE.setIconReplacement(configValues.get(i));
-                SettingsHelper.updateButtonValue(view, getIconPackValueText());
-
-                if (getParentActivity() instanceof LaunchActivity) {
-                    ((LaunchActivity) getParentActivity()).reloadResources();
-                }
-                Theme.reloadAllResources(getContext() != null ? getContext() : ApplicationLoader.applicationContext);
-
-                getParentLayout().rebuildAllFragmentViews(false, false);
-            });
+            presentFragment(new IconPacksPreferencesEntry());
         } else if (item.id == oneUISwitchesRow) {
             CherrygramAppearanceConfig.INSTANCE.setOneUI_SwitchStyle(!CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle());
             SettingsHelper.updateCheckState(view, CherrygramAppearanceConfig.INSTANCE.getOneUI_SwitchStyle());
@@ -557,7 +531,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
                         presentFragment(new me.s0nd3r.rustgram.core.AnimatedWallpaperEditorActivity());
                     } else {
                         org.telegram.ui.Components.BulletinFactory.of(this)
-                                .createErrorBulletin("Не удалось загрузить обои (MP4 / GIF / WebM до 48 МБ)")
+                                .createErrorBulletin(getString(R.string.RGWallpaperReadError))
                                 .show();
                     }
                 });
@@ -598,12 +572,12 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             AndroidUtilities.runOnUIThread(() -> {
                 if (imported) {
                     org.telegram.ui.Components.BulletinFactory.of(this)
-                            .createSuccessBulletin(requestCode == REQ_IMPORT_EMOJI ? "Эмодзи-пак импортирован" : "Шрифт импортирован")
+                            .createSuccessBulletin(requestCode == REQ_IMPORT_EMOJI ? getString(R.string.RGEmojiImported) : getString(R.string.RGFontImported))
                             .show();
                     updateRows(true);
                 } else {
                     org.telegram.ui.Components.BulletinFactory.of(this)
-                            .createErrorBulletin("Неверный файл (.ttf / .otf)")
+                            .createErrorBulletin(getString(R.string.RGFontReadError))
                             .show();
                 }
             });
@@ -772,7 +746,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         };
     }
 
-    private String getIconPackValueText()  {
+    private String getIconPackValueText() {
+        String pack = me.s0nd3r.rustgram.plugins.IconPacks.getActiveName();
+        if (pack != null) return pack;
         return switch (CherrygramAppearanceConfig.INSTANCE.getIconReplacement()) {
             case CherrygramAppearanceConfig.ICON_REPLACE_SOLAR -> getString(R.string.AP_IconReplacement_Solar);
             case CherrygramAppearanceConfig.ICON_REPLACE_MATERIAL_ROUNDED -> "Material Rounded";

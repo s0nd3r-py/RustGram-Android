@@ -1,6 +1,8 @@
 package me.s0nd3r.rustgram.core
 
 import android.net.Uri
+import me.s0nd3r.rustgram.plugins.IconPackSheet
+import me.s0nd3r.rustgram.plugins.IconPackZip
 import me.s0nd3r.rustgram.plugins.PluginDialogs
 import me.s0nd3r.rustgram.plugins.PluginHost
 import me.s0nd3r.rustgram.plugins.PluginImport
@@ -16,13 +18,20 @@ import java.io.File
 
 /** Read metadata in a disposable isolated process. Installation never executes plugin source. */
 object RustPluginInstallSheet {
-    private val extensions = setOf("plugin", "py", "rgplugin", "rgp")
+    private val extensions = setOf("plugin", "py", "rgplugin", "rgp", "icons")
 
     @JvmStatic fun isPluginFileName(name: String?): Boolean =
         name?.substringAfterLast('.', "")?.lowercase() in extensions
 
     @JvmStatic fun showFromFile(fragment: BaseFragment, file: File, displayName: String?, onInstalled: Runnable?) {
-        if (!isPluginFileName(displayName ?: file.name)) return
+        val name = displayName ?: file.name
+        if (!isPluginFileName(name)) return
+        if (name.endsWith(".icons", true)) {
+            PluginImport.bytes(fragment, { file.inputStream().use { it.bounded(IconPackZip.MAX_BYTES) } }) {
+                IconPackSheet.preview(fragment, it, onInstalled)
+            }
+            return
+        }
         PluginImport.bytes(fragment, { file.inputStream().use { it.bounded() } }) {
             preview(fragment, it, onInstalled)
         }
@@ -31,7 +40,8 @@ object RustPluginInstallSheet {
     @JvmStatic fun intercept(fragment: BaseFragment?, uri: Uri): Boolean {
         if (fragment?.parentActivity == null || fragment.isFinished || uri.scheme != "https") return false
         if (!isPluginFileName(uri.lastPathSegment) || uri.lastPathSegment?.endsWith(".py", true) == true) return false
-        fromLink(fragment, uri.toString())
+        if (uri.lastPathSegment?.endsWith(".icons", true) == true) IconPackSheet.link(fragment, uri.toString())
+        else fromLink(fragment, uri.toString())
         return true
     }
 

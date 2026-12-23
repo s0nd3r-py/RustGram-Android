@@ -138,15 +138,19 @@ public final class PluginBridge implements ServiceConnection, AutoCloseable {
 
     // Treat even a response from our own interpreter as untrusted. JSONObject(String) has no depth bound.
     static JSONObject decode(byte[] bytes) throws IOException, JSONException {
+        return decode(bytes, false);
+    }
+
+    static JSONObject decode(byte[] bytes, boolean pack) throws IOException, JSONException {
         try (JsonReader in = new JsonReader(new InputStreamReader(new ByteArrayInputStream(bytes),
                 StandardCharsets.UTF_8.newDecoder()))) {
-            Object value = read(in, 0);
+            Object value = read(in, 0, pack);
             if (!(value instanceof JSONObject) || in.peek() != JsonToken.END_DOCUMENT) throw new IOException("Reply");
             return (JSONObject) value;
         }
     }
 
-    private static Object read(JsonReader in, int depth) throws IOException, JSONException {
+    private static Object read(JsonReader in, int depth, boolean pack) throws IOException, JSONException {
         if (depth > 14) throw new IOException("Reply too deep");
         switch (in.peek()) {
             case BEGIN_OBJECT:
@@ -154,8 +158,8 @@ public final class PluginBridge implements ServiceConnection, AutoCloseable {
                 JSONObject object = new JSONObject();
                 while (in.hasNext()) {
                     String key = in.nextName();
-                    if (key.length() > 128 || object.has(key) || object.length() >= 256) throw new IOException("Key");
-                    object.put(key, read(in, depth + 1));
+                    if (key.length() > 128 || object.has(key) || object.length() >= (pack && depth == 1 ? IconPackZip.MAX_ENTRIES : 256)) throw new IOException("Key");
+                    object.put(key, read(in, depth + 1, pack && depth == 0 && key.equals("icons")));
                 }
                 in.endObject();
                 return object;
@@ -164,7 +168,7 @@ public final class PluginBridge implements ServiceConnection, AutoCloseable {
                 JSONArray array = new JSONArray();
                 while (in.hasNext()) {
                     if (array.length() >= 512) throw new IOException("Array");
-                    array.put(read(in, depth + 1));
+                    array.put(read(in, depth + 1, false));
                 }
                 in.endArray();
                 return array;

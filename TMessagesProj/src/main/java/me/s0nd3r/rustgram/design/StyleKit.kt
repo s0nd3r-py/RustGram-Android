@@ -1,5 +1,9 @@
 package me.s0nd3r.rustgram.design
 
+import me.s0nd3r.rustgram.plugins.IconPacks
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+
 import android.content.Context
 import android.os.Build
 import androidx.core.view.WindowCompat
@@ -256,7 +260,10 @@ internal fun DestinationIcon(icon: ImageVector, description: String?, modifier: 
                               miuix: Boolean = false) {
     if (LocalDestinationContent.current?.invoke(icon, modifier) == true) return
     val resource = LocalDestinationIconResource.current(icon)
-    if (resource != null) {
+    val custom = resource?.let { IconPacks.bitmap(it) }
+    if (custom != null) {
+        Icon(remember(custom) { BitmapPainter(custom.asImageBitmap()) }, description, modifier, tint = tint)
+    } else if (resource != null && !IconPacks.hasCustom) {
         Icon(painterResource(resource), description, modifier, tint = tint)
     } else if (miuix) {
         MiIcon(icon, description, modifier, tint = tint)

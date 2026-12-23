@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RGWallpaperReadError">Could not load wallpaper. Choose an MP4, GIF or WebM up to 48 MB.</string>
+    <string name="RGFontReadError">Could not open the font file.</string>
+    <string name="RGFontImported">Font added</string>
+    <string name="RGEmojiImported">Emoji added</string>
+    <string name="RGIconPackError">Could not open this icon pack.</string>
+    <string name="RGIconPackRemove">Delete this icon pack?</string>
+    <string name="RGIconPackRemoveHint">Touch and hold a pack to delete it.</string>
+</resources>
