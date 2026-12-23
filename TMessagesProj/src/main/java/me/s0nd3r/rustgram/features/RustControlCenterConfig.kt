@@ -19,7 +19,6 @@ import uz.unnarsx.cherrygram.preferences.boolean
 import uz.unnarsx.cherrygram.preferences.int
 import uz.unnarsx.cherrygram.preferences.long
 import uz.unnarsx.cherrygram.preferences.string
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Central state manager for RustGram Vanilla Mode, 1-tap Presets, Per-Chat Overrides,
@@ -197,77 +196,87 @@ object RustControlCenterConfig {
         }
     }
 
-    private val chatOverrideCache = ConcurrentHashMap<Long, ChatOverride>()
+    private val defaultOverride = ChatOverride()
+    // Keep only explicit overrides. Visiting a chat or starting to type must not grow the map.
+    @Volatile private var overrides: Map<Long, ChatOverride>? = null
+
+    private fun overridesSnapshot(): Map<Long, ChatOverride> = overrides ?: synchronized(overridePrefs) {
+        overrides ?: buildMap<Long, ChatOverride> {
+            for ((key, raw) in overridePrefs.all) {
+                if (!key.startsWith("dlg_") || raw !is String) continue
+                val id = key.substring(4).toLongOrNull() ?: continue
+                if (id == 0L) continue
+                try {
+                    val value = ChatOverride.fromJson(JSONObject(raw))
+                    if (!value.isDefault()) put(id, value)
+                } catch (_: org.json.JSONException) {
+                    // A damaged entry must not hide overrides for other chats.
+                }
+            }
+        }.also { overrides = it }
+    }
 
     @JvmStatic
-    fun getChatOverride(dialogId: Long): ChatOverride {
-        if (dialogId == 0L) return ChatOverride()
-        return chatOverrideCache.getOrPut(dialogId) {
-            val raw = overridePrefs.getString("dlg_$dialogId", null)
-            if (raw.isNullOrEmpty()) ChatOverride()
-            else try {
-                ChatOverride.fromJson(JSONObject(raw))
-            } catch (_: Throwable) {
-                ChatOverride()
-            }
-        }
-    }
+    fun getChatOverride(dialogId: Long): ChatOverride =
+        if (dialogId == 0L) defaultOverride else overridesSnapshot()[dialogId] ?: defaultOverride
 
     @JvmStatic
     fun setChatOverride(dialogId: Long, value: ChatOverride) {
         if (dialogId == 0L) return
-        chatOverrideCache[dialogId] = value
-        overridePrefs.edit().apply {
-            if (value.isDefault()) remove("dlg_$dialogId")
-            else putString("dlg_$dialogId", value.toJson().toString())
-        }.apply()
+        synchronized(overridePrefs) {
+            val current = overridesSnapshot()
+            if ((current[dialogId] ?: defaultOverride) == value) return
+            overrides = if (value.isDefault()) current - dialogId else current + (dialogId to value)
+            overridePrefs.edit().apply {
+                if (value.isDefault()) remove("dlg_$dialogId")
+                else putString("dlg_$dialogId", value.toJson().toString())
+            }.apply()
+        }
         recordChange("chat_$dialogId", "Chat override ($dialogId)", "", if (value.isDefault()) "default" else "custom")
     }
 
     @JvmStatic
-    fun listOverriddenDialogIds(): List<Long> {
-        return overridePrefs.all.keys
-            .filter { it.startsWith("dlg_") }
-            .mapNotNull { it.removePrefix("dlg_").toLongOrNull() }
-    }
+    fun listOverriddenDialogIds(): List<Long> = overridesSnapshot().keys.toList()
+
+    @JvmStatic
+    fun overrideCount(): Int = overridesSnapshot().size
 
     // ---- Text Macros & Snippets ----
 
-    @JvmStatic
-    fun expandTextMacroIfMatched(input: String): String? {
-        if (!enableTextMacros || vanillaModeEnabled || input.isEmpty()) return null
-        return try {
-            val obj = JSONObject(textMacrosJson)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                if (k.isNotEmpty() && input.endsWith(k)) {
-                    val beforeIdx = input.length - k.length
-                    if (beforeIdx == 0 || input[beforeIdx - 1].isWhitespace()) {
-                        return input.substring(0, beforeIdx) + obj.optString(k, "")
-                    }
-                }
-            }
-            null
-        } catch (_: Throwable) {
-            null
+    class Macro(val trigger: String, val replacement: String)
+    private class MacroSnapshot(val raw: String, val entries: Array<Macro>)
+    @Volatile private var cachedMacros: MacroSnapshot? = null
+
+    private fun macros(): Array<Macro> {
+        val raw = textMacrosJson
+        cachedMacros?.let { if (it.raw == raw) return it.entries }
+        val entries = try {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().filter { it.isNotBlank() }.map { Macro(it, obj.optString(it, "")) }.toList().toTypedArray()
+        } catch (_: org.json.JSONException) {
+            emptyArray<Macro>()
         }
+        cachedMacros = MacroSnapshot(raw, entries)
+        return entries
     }
 
     @JvmStatic
-    fun getMacrosMap(): LinkedHashMap<String, String> {
-        val out = LinkedHashMap<String, String>()
-        try {
-            val obj = JSONObject(textMacrosJson)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                out[k] = obj.optString(k, "")
-            }
-        } catch (_: Throwable) {
+    fun findTextMacro(input: CharSequence): Macro? {
+        if (input.isEmpty() || vanillaModeEnabled || !enableTextMacros) return null
+        for (macro in macros()) {
+            val start = input.length - macro.trigger.length
+            if (start < 0 || (start > 0 && !input[start - 1].isWhitespace())) continue
+            if (input.endsWith(macro.trigger)) return macro.takeIf { it.trigger != it.replacement }
         }
-        return out
+        return null
     }
+
+    @JvmStatic
+    fun getMacrosMap(): LinkedHashMap<String, String> =
+        macros().associateTo(LinkedHashMap()) { it.trigger to it.replacement }
+
+    @JvmStatic
+    fun macroCount(): Int = macros().size
 
     @JvmStatic
     fun saveMacrosMap(map: Map<String, String>) {

@@ -205,6 +205,8 @@ jobs:
           python3 Tools/tests/vault_identity.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify per-style palette migration and day/night persistence
         run: python3 Tools/tests/palette_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
+      - name: Verify bounded chat overrides and cached macro matching
+        run: python3 Tools/tests/control_settings.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify production theme persistence and live state
         run: python3 Tools/tests/theme_actual_state.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc" --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
       - name: Verify message interaction anchors during incoming updates

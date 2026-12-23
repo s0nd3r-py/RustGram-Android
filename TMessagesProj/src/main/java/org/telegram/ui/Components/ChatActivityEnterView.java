@@ -9262,15 +9262,20 @@ public class ChatActivityEnterView extends FrameLayout implements
                     isReplacing = false;
                 }
 
-                if (me.s0nd3r.rustgram.features.RustControlCenterConfig.getEnableTextMacros()
-                        && !me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()
-                        && !isReplacing && editable.length() >= 2) {
-                    String expanded = me.s0nd3r.rustgram.features.RustControlCenterConfig.expandTextMacroIfMatched(editable.toString());
-                    if (expanded != null && !expanded.equals(editable.toString())) {
+                if (!isReplacing && innerTextChange == 0 && !ignoreTextChange && prevText == null
+                        && editable.length() >= 2 && Selection.getSelectionStart(editable) == editable.length()
+                        && Selection.getSelectionEnd(editable) == editable.length()) {
+                    me.s0nd3r.rustgram.features.RustControlCenterConfig.Macro macro =
+                            me.s0nd3r.rustgram.features.RustControlCenterConfig.findTextMacro(editable);
+                    if (macro != null) {
                         isReplacing = true;
-                        editable.replace(0, editable.length(), expanded);
-                        Selection.setSelection(editable, editable.length());
-                        isReplacing = false;
+                        try {
+                            int start = editable.length() - macro.getTrigger().length();
+                            editable.replace(start, editable.length(), macro.getReplacement());
+                            Selection.setSelection(editable, editable.length());
+                        } finally {
+                            isReplacing = false;
+                        }
                         return;
                     }
                 }
