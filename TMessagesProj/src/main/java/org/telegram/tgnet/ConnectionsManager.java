@@ -20,6 +20,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter;
 
 import org.json.JSONArray;
+import me.s0nd3r.rustgram.plugins.PluginHost;
 import org.json.JSONObject;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.AndroidUtilities;
@@ -456,6 +457,7 @@ public class ConnectionsManager extends BaseController {
             }
             buffer = new NativeByteBuffer(object.getObjectSize());
             object.serializeToStream(buffer);
+            PluginHost.request(currentAccount, object, false, 0);
             objectReleased = true;
             object.freeResources();
 
@@ -534,6 +536,7 @@ public class ConnectionsManager extends BaseController {
                                     if (!isCurrentRequest(callbacks)) {
                                         return;
                                     }
+                                    PluginHost.request(currentAccount, object, true, finalError == null ? 0 : finalError.code);
                                     if (onComplete != null) {
                                         onComplete.run(finalResponse, finalError);
                                     } else if (onCompleteTimestamp != null) {

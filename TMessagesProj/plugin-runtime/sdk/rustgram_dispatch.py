@@ -128,7 +128,8 @@ def _hook(req):
         elif op == 'pre':
             result = _instance.pre_request_hook(name, account, payload)
         elif op == 'post':
-            result = _instance.post_request_hook(name, account, payload, req.get('error'))
+            err = SimpleNamespace(**req['error']) if req.get('error') else None
+            result = _instance.post_request_hook(name, account, payload if err is None else None, err)
         elif op == 'update':
             result = _instance.on_update_hook(name, account, payload)
         else:

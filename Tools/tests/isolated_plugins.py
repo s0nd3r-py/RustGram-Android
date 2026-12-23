@@ -24,6 +24,7 @@ class Example(BasePlugin):
     def on_plugin_load(self):
         self.add_on_send_message_hook(priority=40)
         self.add_hook('messages_', True)
+        self.add_hook('TL_update', True)
         self.add_menu_item(MenuItemData(MenuItemType.MAIN_MENU, 'Demo', self.menu))
         self.register_cleanup(lambda: self.set_setting('closed', True))
         run_on_queue(lambda: BulletinHelper.show_info('ok'), delay=100)
@@ -59,6 +60,16 @@ class Example(BasePlugin):
     def pre_request_hook(self, name, account, request):
         request.message = request.message.upper()
         return HookResult(strategy=HookStrategy.MODIFY, request=request)
+
+    def post_request_hook(self, name, account, response, error):
+        assert get_hook_account() == account == 2
+        self.set_setting('post', error.code if error else response.type)
+
+    def on_update_hook(self, name, account, update):
+        self.set_setting('update', update.type)
+
+    def on_updates_hook(self, name, account, updates):
+        self.set_setting('count', updates.count)
 '''.encode()
 
 
@@ -96,6 +107,11 @@ class IsolationProtocol(unittest.TestCase):
         self.assertEqual(rpc('send', peer=1, text='🦀')['text'], '✅ 🦀')
         self.assertEqual(rpc('pre', name='messages_sendMessage', data={'message': 'test'})['data']['message'], 'TEST')
         self.assertEqual(rpc('pre', name='auth_signIn')['strategy'], 'DEFAULT')
+        name = 'TL_messages_getHistory'
+        self.assertEqual(rpc('post', name=name, data={'type': name})['settings']['post'], name)
+        self.assertEqual(rpc('post', name=name, error={'code': 429})['settings']['post'], 429)
+        self.assertEqual(rpc('update', name='TL_updateNewMessage', data={'type': 'new'})['settings']['update'], 'new')
+        self.assertEqual(rpc('updates', name='TL_updates', data={'count': 8})['settings']['count'], 8)
         page = rpc('settings')
         self.assertEqual(len(page['rows']), 7)
         rev = page['revision']

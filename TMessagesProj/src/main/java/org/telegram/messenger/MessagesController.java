@@ -16804,6 +16804,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void processUpdatesForGeneration(final TLRPC.Updates updates, boolean fromQueue, long storageGeneration) {
+        if (!fromQueue && updates != null) {
+            me.s0nd3r.rustgram.plugins.PluginHost.update(currentAccount, updates, updates.updates == null ? 0 : updates.updates.size());
+        }
         if (updates instanceof TLRPC.TL_updates || updates instanceof TLRPC.TL_updatesCombined) {
             boolean hasMessageIdUpdates = false;
             for (int i = 0; i < updates.updates.size(); i++) {
@@ -17451,6 +17454,7 @@ public class MessagesController extends BaseController implements NotificationCe
 
         for (int c = 0, size3 = updates.size(); c < size3; c++) {
             TLRPC.Update baseUpdate = updates.get(c);
+            me.s0nd3r.rustgram.plugins.PluginHost.update(currentAccount, baseUpdate, -1);
             if (BuildVars.LOGS_ENABLED && baseUpdate != null) {
                 FileLog.d("process update " + baseUpdate.getClass().getSimpleName());
             }

@@ -297,6 +297,75 @@ object PluginHost {
             .put("value", value).put("revision", revision).put("long", long))
     }
 
+    // Never capture a TLObject, message body, peer, file reference, key or auth payload here.
+    // These notifications are observational. Only send() can propose edits to a user draft.
+    private val pendingEvents = java.util.concurrent.atomic.AtomicInteger()
+    private fun observe(op: String, account: Int, name: String, errorCode: Int, count: Int) {
+        val snapshot = routes
+        if (snapshot.none { it.accepts(name) }) return
+        val owner = UserConfig.getInstance(account).clientUserId
+        if (owner == 0L) return
+        if (pendingEvents.incrementAndGet() > 24) {
+            pendingEvents.decrementAndGet()
+            return
+        }
+        val until = SystemClock.uptimeMillis() + 550L
+        val queued = worker.post {
+            try {
+                if (SystemClock.uptimeMillis() >= until) return@post
+                val sent = HashSet<String>()
+                for (route in snapshot) {
+                    if (!route.accepts(name) || !sent.add(route.plugin)) continue
+                    val session = sessions[route.plugin]?.takeIf { it.token === route.token } ?: continue
+                    if (owner != UserConfig.getInstance(account).clientUserId || SystemClock.uptimeMillis() >= until) break
+                    val data = JSONObject().put("type", name)
+                    if (count >= 0) data.put("count", count)
+                    val request = command(op, account).put("name", name).put("data", data)
+                    if (errorCode != 0) request.put("error", JSONObject().put("code", errorCode))
+                    val reply = call(session, request, 400L) ?: continue
+                    // CANCEL/FINAL end the plugin chain without suppressing transport delivery.
+                    when (reply.optString("strategy")) {
+                        "MODIFY_FINAL", "CANCEL" -> break
+                    }
+                }
+            } finally {
+                pendingEvents.decrementAndGet()
+            }
+        }
+        if (!queued) pendingEvents.decrementAndGet()
+    }
+
+    @JvmStatic fun request(account: Int, source: Any, complete: Boolean, errorCode: Int) {
+        if (routes.isEmpty()) return
+        val name = source.javaClass.simpleName
+        when (name) {
+            "TL_messages_getHistory", "TL_messages_getDialogs", "TL_messages_getMessages",
+            "TL_messages_getStickerSet", "TL_messages_getAllStickers", "TL_messages_getEmojiStickers",
+            "TL_messages_getAvailableReactions", "TL_messages_getFeaturedStickers",
+            "TL_messages_readHistory", "TL_messages_sendMessage", "TL_messages_sendMedia",
+            "TL_messages_sendMultiMedia", "TL_messages_editMessage", "TL_messages_deleteMessages",
+            "TL_channels_getMessages", "TL_channels_readHistory", "TL_photos_getUserPhotos",
+            "TL_account_getWallPapers", "TL_account_getTheme", "TL_account_getThemes" ->
+                observe(if (complete) "post" else "pre", account, name, errorCode, -1)
+        }
+    }
+
+    @JvmStatic fun update(account: Int, value: Any?, count: Int) {
+        if (routes.isEmpty() || value == null) return
+        val name = value.javaClass.simpleName
+        when (name) {
+            "TL_updates", "TL_updatesCombined", "TL_updateShort", "TL_updateShortMessage",
+            "TL_updateShortChatMessage", "TL_updateShortSentMessage", "TL_updatesTooLong" ->
+                observe("updates", account, name, 0, count)
+            "TL_updateNewMessage", "TL_updateNewChannelMessage", "TL_updateNewScheduledMessage",
+            "TL_updateEditMessage", "TL_updateEditChannelMessage", "TL_updateMessageReactions",
+            "TL_updateDeleteMessages", "TL_updateDeleteChannelMessages", "TL_updateReadHistoryInbox",
+            "TL_updateReadHistoryOutbox", "TL_updateStickerSets", "TL_updateNewStickerSet",
+            "TL_updateTheme", "TL_updateDialogPinned", "TL_updatePinnedDialogs" ->
+                observe("update", account, name, 0, -1)
+        }
+    }
+
     @JvmStatic fun menus(type: String): List<Menu> = menuItems.filter { it.type == type }
 
     @JvmStatic fun invokeMenu(item: Menu, account: Int, peer: Long, messageId: Int, long: Boolean) {
