@@ -47,6 +47,10 @@ class RustBannerHeaderRenderer {
         private set
     var hasCustomMedia: Boolean = false
         private set
+    var contentHeight: Int = 0
+        private set
+    var useDarkStatusBarIcons: Boolean = false
+        private set
 
     private var gradColor1: Int = Color.parseColor("#2C6FB8")
     private var gradColor2: Int = Color.parseColor("#163B66")
@@ -311,6 +315,7 @@ class RustBannerHeaderRenderer {
     }
 
     fun draw(canvas: Canvas, width: Int, bannerH: Int, bgTarget: Int, layerAlpha: Float = 1f) {
+        contentHeight = 0
         if (!bannerVisible || width <= 0 || bannerH <= 0 || layerAlpha <= 0.01f) {
             return
         }
@@ -323,12 +328,18 @@ class RustBannerHeaderRenderer {
         // Keep the account labels on the themed surface even over a very bright or dark image.
         val fadeEnd = maxOf(1f, bannerH.toFloat() - AndroidUtilities.dp(62f))
         val bottomStart = fadeEnd * 0.55f
+        contentHeight = fadeEnd.toInt()
+        if (hasCustomBmp) {
+            useDarkStatusBarIcons = false
+        } else if (cachedHasBmp || gradShader == null || cachedC1 != gradColor1 || cachedC2 != gradColor2) {
+            useDarkStatusBarIcons = minOf(ColorUtils.calculateLuminance(gradColor1), ColorUtils.calculateLuminance(gradColor2)) > 0.30
+        }
 
-        if (hasCustomBmp && topScrimShader == null) {
+        if (!useDarkStatusBarIcons && topScrimShader == null) {
             topScrimShader = LinearGradient(
                 0f, 0f, 0f, 1f,
-                intArrayOf(0x52000000, 0x16000000, 0x00000000),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+                intArrayOf(0x90000000.toInt(), 0x76000000, 0x00000000),
+                floatArrayOf(0f, 0.34f, 1f), Shader.TileMode.CLAMP
             )
         }
         if (bottomFadeShader == null || cachedBgColor != bgTarget || cachedHasBmp != hasCustomBmp) {
@@ -416,6 +427,7 @@ class RustBannerHeaderRenderer {
             drawFade(canvas, width, topScrimEnd, 0f, topScrimEnd, topScrimShader)
             val wideFit = bw.toLong() * bannerH > bh.toLong() * width
             if (wideFit && imageBottom >= 1f && imageBottom < fadeEnd) {
+                contentHeight = imageBottom.toInt()
                 val fadeTop = maxOf(bannerRect.top, imageBottom - maxOf(AndroidUtilities.dp(56f).toFloat(), bannerRect.height() * 0.36f))
                 if (wideFadeShader == null || wideCachedBgColor != bgTarget) {
                     wideFadeShader = LinearGradient(
@@ -440,6 +452,7 @@ class RustBannerHeaderRenderer {
         } else {
             drawBackdrop(canvas, width, bannerH, layerAlpha)
             scrimPaint.alpha = (0xFF * layerAlpha).toInt()
+            if (!useDarkStatusBarIcons) drawFade(canvas, width, topScrimEnd, 0f, topScrimEnd, topScrimShader)
             drawFade(canvas, width, bannerH.toFloat(), bottomStart, fadeEnd, bottomFadeShader)
         }
         scrimPaint.alpha = 0xFF

@@ -253,6 +253,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
         val drift = dp(9f)
         val edge = dp(8f)
         val wrap = dp(6f)
+        val fade = minOf(h * 0.25f, dp(32f).toFloat()).coerceAtLeast(1f)
 
         for (i in 0 until count) {
             if (animate) {
@@ -267,7 +268,9 @@ class RustBannerParticlesView(context: Context) : View(context) {
                 }
             }
 
-            var a = alpha[i]
+            // Disappear with the banner instead of floating over the account labels.
+            if (py[i] >= h || py[i] + sz[i] < 0f) continue
+            var a = alpha[i] * ((h - py[i]) / fade).coerceAtMost(1f)
             if (effectId == EFFECT_STARS) {
                 a *= 0.55f + 0.45f * sin(tSec * 3.2f + phase[i])
             }

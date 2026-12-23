@@ -399,7 +399,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                         && first != null && getChildAdapterPosition(first) == 0
                         && rustBannerRenderer.getBannerVisible() && !searchItem.isSearchFieldVisible2();
                 rustBannerRenderer.setDrawingVisible(visible);
-                if (bannerParticlesView != null) bannerParticlesView.setBannerHeight(visible ? bannerH : 0);
                 if (visible) {
                     // The list extends above the viewport to provide overscan for the glass effect.
                     canvas.save();
@@ -407,6 +406,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                     rustBannerRenderer.draw(canvas, getWidth(), bannerH, getThemedColor(Theme.key_windowBackgroundGray), 1f);
                     canvas.restore();
                 }
+                bannerContentHeight = visible ? rustBannerRenderer.getContentHeight() : 0;
+                if (bannerParticlesView != null) bannerParticlesView.setBannerHeight(bannerContentHeight);
+                updateBannerStatusBar();
             }
         };
         listView.setCaptureSectionsDecoratorAllowed(true);
@@ -648,6 +650,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     public void onFragmentDestroy() {
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         super.onFragmentDestroy();
+        if (listView != null) listView.removeCallbacks(refreshStatusBar);
         if (rustBannerRenderer != null) {
             rustBannerRenderer.release();
         }
@@ -758,6 +761,29 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         listView.invalidate();
     }
 
+    private int bannerContentHeight;
+    private Boolean bannerLightStatusBar;
+    private final Runnable refreshStatusBar = () -> NotificationCenter.getGlobalInstance()
+            .postNotificationName(NotificationCenter.needCheckSystemBarColors, true);
+
+    private void updateBannerStatusBar() {
+        final boolean overBanner = rustBannerRenderer != null && materialBarFactor < 0.5f
+                && bannerContentHeight > AndroidUtilities.statusBarHeight + dp(16);
+        final Boolean next = overBanner ? Boolean.valueOf(rustBannerRenderer.getUseDarkStatusBarIcons()) : null;
+        if (next == bannerLightStatusBar) return;
+        bannerLightStatusBar = next;
+        // Avoid changing the window in the middle of the list's draw pass.
+        if (listView != null) {
+            listView.removeCallbacks(refreshStatusBar);
+            listView.postOnAnimation(refreshStatusBar);
+        }
+    }
+
+    @Override
+    public boolean isLightStatusBar() {
+        return bannerLightStatusBar != null ? bannerLightStatusBar : super.isLightStatusBar();
+    }
+
     private boolean actionBarVisible;
     private ValueAnimator actionBarVisibleAnimator;
     private float top() {
@@ -844,6 +870,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void setActionBarVisibilityFactor(float factor) {
         materialBarFactor = factor;
+        updateBannerStatusBar();
         if (simpleActionBar != null) {
             simpleActionBar.setTitlesAlpha(factor);
         }

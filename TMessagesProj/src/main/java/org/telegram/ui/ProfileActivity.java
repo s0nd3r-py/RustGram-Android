@@ -1927,7 +1927,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             int y1 = (int) (v * (1.0f - mediaHeaderAnimationProgress));
             if (!capturing) {
                 final boolean show = shouldAnimateRustBanner();
-                if (rustBannerParticles != null) rustBannerParticles.setBannerHeight(show ? y1 : 0);
+                if (rustBannerParticles != null) rustBannerParticles.setBannerHeight(show ? Math.round(y1 * 0.62f) : 0);
                 final boolean bannerAnimating = show && (rustBannerVideoDrawable != null || rustBannerMovie != null);
                 final boolean glassDirty = bannerAnimating
                         || y1 != lastGlassY1
@@ -1948,10 +1948,6 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (!show) updateRustBannerPlayback();
             }
 
-            final boolean fading = headerBlurFactor > 0 && y1 != 0;
-            if (fading) {
-                canvas.saveLayerAlpha(0, 0, getMeasuredWidth(), y1, (int) (0xFF * (1f - headerBlurFactor)));
-            }
             // the colours of the whole screen, also with the header collapsed over the media (a gift worn from them)
             updateBackgroundPaint();
             final float colorProgress = hasColorAnimated.set(hasColorById);
@@ -1966,7 +1962,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             backdropColorProgress = colorProgress;
             backdropProgress = progressToGradient;
-            if (y1 != 0) {
+            final int headerAlpha = (int) (0xFF * (1f - headerBlurFactor));
+            final boolean fading = headerAlpha > 0 && headerAlpha < 255 && y1 > 0;
+            if (fading) {
+                canvas.saveLayerAlpha(0, 0, getMeasuredWidth(), y1, headerAlpha);
+            }
+            if (headerAlpha > 0 && y1 > 0) {
                 paint.setColor(currentColor);
                 if (progressToGradient < 1) {
                     // the header's colour (faded in by the transition already) only where the profile's colours aren't
@@ -2074,9 +2075,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         canvas.restore();
                     }
                 }
-                if (previousTransitionFragment != null) {
+                if (previousTransitionFragment != null && avatarAnimationProgress < 1f) {
                     ActionBar actionBar = previousTransitionFragment.getActionBar();
-                    ActionBarMenu menu = actionBar.menu;
+                    ActionBarMenu menu = actionBar != null ? actionBar.menu : null;
                     // where the chat shows its menu: the menu is deeper in its header than a child of the action bar
                     final View previousHeaderParent = actionBar != null ? (View) actionBar.getParent() : null;
                     if (menu != null && previousHeaderParent != null

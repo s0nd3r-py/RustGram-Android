@@ -31,6 +31,9 @@ start = profile.index("            peerResourcesProvider.profileCanvas = Interfa
 surface = profile[start:profile.index("            listView.invalidate();", start)]
 start = profile.index("            public void setTextColor(int color) {", profile.index("        onlineTextView = new AnimatedClickableSmallTextView"))
 status_setter = profile[start:profile.index("\n        };", start)]
+settings = (JAVA / "org/telegram/ui/SettingsActivity.java").read_text()
+start = settings.index("    private int bannerContentHeight;")
+banner_status = settings[start:settings.index("    private boolean actionBarVisible;", start)]
 android_utilities = (JAVA / "org/telegram/messenger/AndroidUtilities.java").read_text()
 start = android_utilities.index("    public static float computePerceivedBrightness(int color) {")
 brightness = android_utilities[start:android_utilities.index("\n    }", start) + 6]
@@ -371,6 +374,55 @@ public class RustPresenceSync {
     // A supplied decoded rectangle, not a replacement test for crop geometry.
     public static void computeBannerDrawRect(float w,float h,int bw,int bh,float scale,
             float x,float y,float parallax,RectF out) { out.set(0,0,w,h); }
+}
+""",
+    "SettingsBannerStatusTest.java": """
+class SettingsBase {
+    boolean lightTheme = true;
+    public boolean isLightStatusBar() { return lightTheme; }
+}
+class SettingsBannerStatusTest extends SettingsBase {
+    static class AndroidUtilities { static int statusBarHeight = 24; }
+    static class NotificationCenter {
+        static final int needCheckSystemBarColors = 1;
+        static final NotificationCenter instance = new NotificationCenter();
+        static NotificationCenter getGlobalInstance() { return instance; }
+        void postNotificationName(int id, boolean current) { }
+    }
+    static class Banner {
+        boolean darkIcons;
+        boolean getUseDarkStatusBarIcons() { return darkIcons; }
+    }
+    static class ListView {
+        int posts;
+        void postOnAnimation(Runnable task) { posts++; }
+        void removeCallbacks(Runnable task) { }
+    }
+    final ListView listView = new ListView();
+    final Banner rustBannerRenderer = new Banner();
+    float materialBarFactor;
+    int dp(int value) { return value; }
+""" + banner_status + """
+    void check(int height, float opacity, boolean darkIcons, int expectedPosts) {
+        bannerContentHeight = height;
+        materialBarFactor = opacity;
+        updateBannerStatusBar();
+        if (isLightStatusBar() != darkIcons || listView.posts != expectedPosts) {
+            throw new AssertionError("Wrong status icon contrast or redundant window refresh at height " + height);
+        }
+    }
+    public static void main(String[] args) {
+        SettingsBannerStatusTest page = new SettingsBannerStatusTest();
+        page.check(0, 0f, true, 0);
+        page.check(180, 0f, false, 1);
+        page.check(160, 0.3f, false, 1);
+        page.check(140, 0.6f, true, 2);
+        page.check(40, 0f, true, 2);
+        page.lightTheme = false;
+        page.rustBannerRenderer.darkIcons = true;
+        page.check(180, 0f, true, 3);
+        page.check(0, 0f, false, 4);
+    }
 }
 """,
     "ProfileBannerSurfaceTest.java": """
@@ -809,6 +861,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
     subprocess.run(["javac", "--release", "17", "-d", str(tmp / "classes"), *sources], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileBannerSurfaceTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerMovieTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "SettingsBannerStatusTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")
     if android_jar:
         # Compile the same production fields, constructor and drawing block against
