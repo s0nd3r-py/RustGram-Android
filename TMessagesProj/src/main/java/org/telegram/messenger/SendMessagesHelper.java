@@ -12094,37 +12094,45 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         return createVideoThumbnailAtTime(filePath, time, null, false);
     }
 
+    /** Precise editor positions are in milliseconds. Ordinary thumbnail callers pass microseconds. */
     public static Bitmap createVideoThumbnailAtTime(String filePath, long time, int[] orientation, boolean precise) {
-        Bitmap bitmap = null;
         if (precise) {
-            AnimatedFileDrawable fileDrawable = new AnimatedFileDrawable(new File(filePath), true, 0, 0, null, null, null, 0, 0, true, null);
-            bitmap = fileDrawable.getFrameAtTime(time, precise);
-            if (orientation != null) {
-                orientation[0] = fileDrawable.getOrientation();
-            }
-            fileDrawable.recycle();
-            if (bitmap == null) {
-                return createVideoThumbnailAtTime(filePath, time, orientation, false);
-            }
-        } else {
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            AnimatedFileDrawable drawable = null;
             try {
-                retriever.setDataSource(filePath);
-                bitmap = retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_NEXT_SYNC);
-                if (bitmap == null) {
-                    bitmap = retriever.getFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST);
+                drawable = new AnimatedFileDrawable(new File(filePath), true, 0, 0, null, null, null, 0, 0, true, null);
+                Bitmap frame = drawable.getFrameAtTime(time, true);
+                if (frame != null) {
+                    if (orientation != null && orientation.length != 0) orientation[0] = drawable.getOrientation();
+                    return frame;
                 }
-            } catch (Exception ignore) {
-                // Assume this is a corrupt video file.
+            } catch (RuntimeException ignored) {
+                // The platform decoder can still handle a file unsupported by the native decoder.
             } finally {
+                if (drawable != null) drawable.recycle();
+            }
+            time = TimeUnit.MILLISECONDS.toMicros(time);
+        }
+
+        // MediaMetadataRetriever applies rotation before returning the frame.
+        if (orientation != null && orientation.length != 0) orientation[0] = 0;
+        MediaMetadataRetriever retriever = null;
+        try {
+            retriever = new MediaMetadataRetriever();
+            retriever.setDataSource(filePath);
+            Bitmap frame = retriever.getFrameAtTime(time, precise ? MediaMetadataRetriever.OPTION_CLOSEST : MediaMetadataRetriever.OPTION_NEXT_SYNC);
+            if (frame != null) return frame;
+            return retriever.getFrameAtTime(time, precise ? MediaMetadataRetriever.OPTION_CLOSEST_SYNC : MediaMetadataRetriever.OPTION_CLOSEST);
+        } catch (RuntimeException ignored) {
+            return null;
+        } finally {
+            if (retriever != null) {
                 try {
                     retriever.release();
-                } catch (Throwable ex) {
+                } catch (Exception ignored) {
                     // Ignore failures while cleaning up.
                 }
             }
         }
-        return bitmap;
     }
 
     private static VideoEditedInfo createCompressionSettings(String videoPath, long videoOffset) {

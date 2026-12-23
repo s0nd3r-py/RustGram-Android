@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 TELEGRAM = Path(__file__).resolve().parents[2] / 'TMessagesProj/src/main/java/org/telegram'
 PHOTO = (TELEGRAM / 'messenger/utils/PhotoUtilities.java').read_text(encoding='utf-8')
 UPDATER = (TELEGRAM / 'ui/Components/ImageUpdater.java').read_text(encoding='utf-8')
+SENDER = (TELEGRAM / 'messenger/SendMessagesHelper.java').read_text(encoding='utf-8')
 
 
 def method(source, signature):
@@ -35,9 +36,15 @@ photo = '\n'.join(method(PHOTO, signature) for signature in (
 # The Android bulletin requires a screen. Run all cache, history and persistence work preceding it.
 photo += '\n' + method(PHOTO, 'private static void applyUploadedAvatar(').split('BaseFragment fragment = layout')[0] + '}'
 
+thumbnail = '\n'.join(method(SENDER, signature) for signature in (
+    'public static Bitmap createVideoThumbnailAtTime(String filePath, long time)',
+    'public static Bitmap createVideoThumbnailAtTime(String filePath, long time, int[] orientation, boolean precise)',
+))
+
 harness = r'''
 import java.io.File;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class AvatarUploadTest {
@@ -171,12 +178,34 @@ public class AvatarUploadTest {
         }
         void cancelVideoConvert(MessageObject message) { cancelled = true; }
     }
-    static class SendMessagesHelper {
-        static Bitmap createVideoThumbnailAtTime(String path, long ms, Object orientation, boolean precise) {
-            assert PATH.equals(path) && ms == 1500 && precise;
+    static boolean noNativeFrame, noPlatformFrame, platformError;
+    static int nativeReleased, platformReleased;
+    static long nativeMs, platformUs;
+    static final List<Integer> captureModes = new ArrayList<>();
+    static class AnimatedFileDrawable {
+        AnimatedFileDrawable(File file, Object... options) { assert file.getPath().equals(PATH); }
+        Bitmap getFrameAtTime(long ms, boolean precise) {
+            assert precise;
+            nativeMs = ms;
             if (thumbnailError) throw new IllegalArgumentException("missing frame");
-            return new Bitmap();
+            return noNativeFrame ? null : new Bitmap();
         }
+        int getOrientation() { return 90; }
+        void recycle() { nativeReleased++; }
+    }
+    static class MediaMetadataRetriever {
+        static final int OPTION_CLOSEST = 3, OPTION_NEXT_SYNC = 1, OPTION_CLOSEST_SYNC = 2;
+        void setDataSource(String path) { assert path.equals(PATH); }
+        Bitmap getFrameAtTime(long us, int mode) {
+            platformUs = us;
+            captureModes.add(mode);
+            if (platformError) throw new IllegalStateException("decode failed");
+            return noPlatformFrame && captureModes.size() == 1 ? null : new Bitmap();
+        }
+        void release() { platformReleased++; }
+    }
+    static class SendMessagesHelper {
+        THUMBNAIL_METHODS
     }
     static class ImageLoader {
         static ImageLoader getInstance() { return new ImageLoader(); }
@@ -258,6 +287,10 @@ public class AvatarUploadTest {
         done = applied = recycled = files.started = files.finalChunks = rpc.calls = 0;
         history = persisted = interfaceUpdates = 0;
         noBitmap = decodeError = scaleError = thumbnailError = media.busy = media.cancelled = rpc.reject = false;
+        noNativeFrame = noPlatformFrame = platformError = false;
+        nativeReleased = platformReleased = 0;
+        nativeMs = platformUs = -1;
+        captureModes.clear();
         files.path = files.cancelled = null; rpc.request = null; rpc.reply = null;
     }
     static ImageUpdater select(boolean video, boolean emoji) {
@@ -281,6 +314,22 @@ public class AvatarUploadTest {
         updater.didReceivedNotification(events.fileNewChunkAvailable, ACCOUNT, owner, PATH, 80L, 80L, 1f, 1500000L);
     }
     public static void main(String[] args) throws Exception {
+        reset(); int[] rotation = {-1};
+        assert SendMessagesHelper.createVideoThumbnailAtTime(PATH, 1500, rotation, true) != null;
+        assert nativeMs == 1500 && nativeReleased == 1 && rotation[0] == 90 && platformUs == -1;
+        reset(); noNativeFrame = true;
+        assert SendMessagesHelper.createVideoThumbnailAtTime(PATH, 1500, rotation, true) != null;
+        assert nativeReleased == 1 && platformReleased == 1 && rotation[0] == 0;
+        assert platformUs == 1_500_000 && captureModes.equals(Arrays.asList(3));
+        reset(); thumbnailError = noPlatformFrame = true;
+        assert SendMessagesHelper.createVideoThumbnailAtTime(PATH, 1500, null, true) != null;
+        assert nativeReleased == 1 && platformReleased == 1;
+        assert platformUs == 1_500_000 && captureModes.equals(Arrays.asList(3, 2));
+        reset(); noPlatformFrame = true;
+        assert SendMessagesHelper.createVideoThumbnailAtTime(PATH, 1_500_000) != null;
+        assert nativeReleased == 0 && platformReleased == 1;
+        assert platformUs == 1_500_000 && captureModes.equals(Arrays.asList(1, 3));
+
         reset(); noBitmap = true; select(false, false); terminal(0, 0);
         reset(); decodeError = true; select(false, false); terminal(0, 0);
         reset(); scaleError = true; select(false, false); terminal(0, 0); assert recycled == 1;
@@ -332,8 +381,10 @@ public class AvatarUploadTest {
             chunk(u, owner); chunk(u, owner);
             if (order == 1) ack(u);
             assert rpc.calls == 0 && u.isUploadingImage() && files.started == 1 && files.finalChunks == 1;
-            thumbnailError = order == 0; scaleError = order == 1;
+            thumbnailError = platformError = order == 0; scaleError = order == 1;
             Utilities.globalQueue.pending.remove().run();
+            assert nativeMs == 1500 && nativeReleased == 1;
+            assert order != 0 || (platformReleased == 1 && platformUs == 1_500_000);
             assert (u.smallPhoto == preview) == (order != 2);
             if (order == 2) ack(u);
             assert rpc.request.flags == 6 && rpc.request.video_start_ts == 1.5;
@@ -356,6 +407,6 @@ fields = UPDATER[UPDATER.index('public BaseFragment parentFragment;'):UPDATER.in
 with TemporaryDirectory() as tmp:
     source = Path(tmp) / 'AvatarUploadTest.java'
     source.write_text(harness.replace('UPDATER_FIELDS', fields).replace('UPDATER_METHODS', updater)
-                      .replace('PHOTO_METHODS', photo), encoding='utf-8')
+                      .replace('THUMBNAIL_METHODS', thumbnail).replace('PHOTO_METHODS', photo), encoding='utf-8')
     run(['javac', '-encoding', 'UTF-8', '-d', tmp, source], check=True)
     run(['java', '-ea', '-cp', tmp, 'AvatarUploadTest'], check=True, cwd=tmp)
