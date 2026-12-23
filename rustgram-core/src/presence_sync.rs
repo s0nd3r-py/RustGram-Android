@@ -91,9 +91,11 @@ fn agent_builder() -> ureq::AgentBuilder {
 
 // Ordinary downloads can still follow CDN redirects. Keep Worker credentials,
 // profile updates and image bodies on their configured origin only.
-pub(crate) fn http_agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| agent_builder().build())
+pub(crate) fn http_agent(https_only: bool) -> &'static ureq::Agent {
+    static HTTP: OnceLock<ureq::Agent> = OnceLock::new();
+    static HTTPS: OnceLock<ureq::Agent> = OnceLock::new();
+    let agent = if https_only { &HTTPS } else { &HTTP };
+    agent.get_or_init(|| agent_builder().https_only(https_only).build())
 }
 
 fn worker_agent() -> &'static ureq::Agent {

@@ -157,23 +157,37 @@ pub fn download_file_verified(
     }
 
     // Reuse the shared connection-pooled ureq::Agent directly without spawning an extra Tokio blocking hop.
-    let agent = crate::presence_sync::http_agent();
-    let resp = match agent.get(url).set("User-Agent", "RustGram-Core/0.3").call() {
-        Ok(r) => r,
-        Err(ureq::Error::Transport(_)) => agent
-            .get(url)
-            .set("User-Agent", "RustGram-Core/0.3")
-            .call()
-            .map_err(|e| RustGramError::Network {
-                reason: e.to_string(),
-            })?,
-        Err(e) => {
-            return Err(RustGramError::Network {
-                reason: e.to_string(),
-            });
-        }
-    };
-
+    let agent = crate::presence_sync::http_agent(url.starts_with("https://"));
+    let request = || agent.get(url).set("Accept-Encoding", "identity").call();
+    let resp = match request() {
+        Err(ureq::Error::Transport(_)) => request(),
+        result => result,
+    }
+    .map_err(|err| RustGramError::Network {
+        // Transport errors can contain the original URL and its signed query.
+        reason: match err {
+            ureq::Error::Status(code, _) => format!("HTTP status {code}"),
+            ureq::Error::Transport(error) => format!("Download failed ({:?})", error.kind()),
+        },
+    })?;
+    // We never send Range. A successful fragment must not replace a complete
+    // destination, even on downloads that have no externally supplied digest.
+    if resp.status() != 200 || resp.header("Content-Range").is_some() {
+        return Err(RustGramError::Network {
+            reason: format!("Expected a complete HTTP response (status {})", resp.status()),
+        });
+    }
+    if resp.header("Content-Encoding").is_some_and(|v| !v.eq_ignore_ascii_case("identity")) {
+        return Err(RustGramError::Network {
+            reason: "Unsupported download encoding".into(),
+        });
+    }
+    let length = resp.header("Content-Length")
+        .map(str::parse::<u64>)
+        .transpose()
+        .map_err(|_| RustGramError::Network {
+            reason: "Invalid download length".into(),
+        })?;
     let mut reader = resp.into_reader();
     let (staging, file) = DownloadStaging::create(dest)?;
     let mut writer = BufWriter::with_capacity(32 * 1024, file);
@@ -183,7 +197,7 @@ pub fn download_file_verified(
 
     loop {
         let n = reader.read(&mut buf).map_err(|e| RustGramError::Network {
-            reason: e.to_string(),
+            reason: format!("Reading download failed ({:?})", e.kind()),
         })?;
         if n == 0 {
             break;
@@ -198,6 +212,12 @@ pub fn download_file_verified(
     if total == 0 {
         return Err(RustGramError::Network {
             reason: "Downloaded file was empty".to_string(),
+        });
+    }
+
+    if length.is_some_and(|expected| total != expected) {
+        return Err(RustGramError::Network {
+            reason: "Incomplete download".into(),
         });
     }
 
@@ -351,6 +371,14 @@ mod download_regression_tests {
     }
 
     fn serve(body: &[u8], declared_length: usize) -> (String, std::thread::JoinHandle<()>) {
+        serve_status("200 OK", body, declared_length)
+    }
+
+    fn serve_status(
+        status: &'static str,
+        body: &[u8],
+        declared_length: usize,
+    ) -> (String, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/payload", listener.local_addr().unwrap());
         let body = body.to_vec();
@@ -365,14 +393,45 @@ mod download_regression_tests {
                 socket.read_exact(&mut byte).unwrap();
                 request.push(byte[0]);
             }
-            write!(
-                socket,
-                "HTTP/1.1 200 OK\r\nContent-Length: {declared_length}\r\nConnection: close\r\n\r\n"
+            let mut response = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {declared_length}\r\nConnection: close\r\n\r\n"
             )
-            .unwrap();
-            socket.write_all(&body).unwrap();
+            .into_bytes();
+            response.extend_from_slice(&body);
+            socket.write_all(&response).unwrap();
         });
         (url, thread)
+    }
+
+    #[test]
+    fn incomplete_or_unsupported_http_responses_do_not_replace_a_file_or_log_the_url() {
+        let dir = TestDir::new();
+        let dest = dir.0.join("runtime.apk");
+        std::fs::write(&dest, b"previous").unwrap();
+        for status in [
+            "206 Partial Content",
+            "200 OK\r\nContent-Range: bytes 0-2/9",
+            "200 OK\r\nContent-Encoding: unknown",
+            "302 Found",
+            "404 Not Found",
+        ] {
+            let (url, server) = serve_status(status, b"abc", 3);
+            let url = format!("{url}?token=test-redaction");
+            let error = download_file_verified(&url, dest.to_str().unwrap(), "").unwrap_err();
+            server.join().unwrap();
+            assert!(!error.to_string().contains("test-redaction"));
+            assert_eq!(std::fs::read(&dest).unwrap(), b"previous");
+            assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn https_download_pool_rejects_cleartext() {
+        let error = crate::presence_sync::http_agent(true)
+            .get("http://127.0.0.1:1/")
+            .call()
+            .unwrap_err();
+        assert_eq!(error.kind(), ureq::ErrorKind::InsecureRequestHttpsOnly);
     }
 
     #[test]
