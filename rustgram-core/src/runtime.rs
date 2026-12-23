@@ -1,9 +1,10 @@
 use crate::error::{RustGramError, RustResult};
+use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::runtime::Runtime;
-use tokio::sync::{watch, Mutex};
+use tokio::sync::watch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, uniffi::Enum)]
 pub enum TaskPriority {
@@ -32,9 +33,12 @@ static TOKIO_RUNTIME_INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static RAYON_POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
 static UI_SCROLLING: AtomicBool = AtomicBool::new(false);
 static SCROLL_WATCH: OnceLock<(watch::Sender<bool>, watch::Receiver<bool>)> = OnceLock::new();
-static EVENT_CALLBACK: OnceLock<Mutex<Option<Box<dyn RustCoreEventCallback>>>> = OnceLock::new();
-static EVENT_QUEUE: OnceLock<Mutex<Vec<RustCoreEvent>>> = OnceLock::new();
-static FLUSH_SCHEDULED: AtomicBool = AtomicBool::new(false);
+static EVENTS: EventDispatcher = EventDispatcher(Mutex::new(EventQueue {
+    callback: None,
+    pending: VecDeque::new(),
+    scheduled: false,
+}));
+const EVENT_BATCH_SIZE: usize = 128;
 
 pub fn tokio_runtime() -> RustResult<&'static Runtime> {
     initialize_tokio_runtime(&TOKIO_RUNTIME, &TOKIO_RUNTIME_INIT)
@@ -148,55 +152,96 @@ where
     Ok(())
 }
 
+#[derive(Default)]
+struct EventQueue {
+    callback: Option<Arc<dyn RustCoreEventCallback>>,
+    pending: VecDeque<RustCoreEvent>,
+    scheduled: bool,
+}
+
+#[derive(Default)]
+struct EventDispatcher(Mutex<EventQueue>);
+
+impl EventDispatcher {
+    fn replace_callback(&self, callback: Option<Arc<dyn RustCoreEventCallback>>) {
+        let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        let previous = std::mem::replace(&mut state.callback, callback);
+        let discarded = std::mem::take(&mut state.pending);
+        // A batch already being delivered owns its original callback. Leave the
+        // single worker scheduled across replacement so callbacks cannot overlap.
+        drop(state);
+        drop(discarded);
+        // Releasing a UniFFI callback may itself enter foreign code.
+        drop(previous);
+    }
+
+    // The producer holding the transfer lock enqueues progress before completion.
+    // Spawning a Tokio task per producer here would lose that ordering.
+    fn enqueue(&self, event: RustCoreEvent) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        if state.callback.is_none() {
+            return false;
+        }
+        if event.notification_id == 1006 && event.tag == "file_progress" {
+            if let Some(last) = state.pending.back_mut() {
+                if last.notification_id == event.notification_id && last.account == event.account
+                    && last.arg0 == event.arg0 && last.tag == event.tag && last.arg1 <= event.arg1
+                {
+                    *last = event;
+                    return false;
+                }
+            }
+        }
+        state.pending.push_back(event);
+        !std::mem::replace(&mut state.scheduled, true)
+    }
+
+    fn dispatch_batch(&self) {
+        let (callback, batch) = {
+            let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+            let Some(callback) = state.callback.clone() else { return };
+            let count = state.pending.len().min(EVENT_BATCH_SIZE);
+            if count == 0 { return; }
+            (callback, state.pending.drain(..count).collect())
+        };
+        callback.on_event_batch(batch);
+    }
+
+    fn reschedule(&self) -> bool {
+        let mut state = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        state.scheduled = !state.pending.is_empty();
+        state.scheduled
+    }
+}
+
 pub fn register_event_callback(callback: Box<dyn RustCoreEventCallback>) -> RustResult<()> {
-    let holder = EVENT_CALLBACK.get_or_init(|| Mutex::new(None));
-    let rt = tokio_runtime()?;
-    rt.block_on(async {
-        let mut guard = holder.lock().await;
-        *guard = Some(callback);
-    });
+    tokio_runtime()?;
+    EVENTS.replace_callback(Some(Arc::from(callback)));
     Ok(())
 }
 
 pub fn clear_event_callback() {
-    if let Some(holder) = EVENT_CALLBACK.get() {
-        if let Ok(rt) = tokio_runtime() {
-            rt.spawn(async move {
-                let mut guard = holder.lock().await;
-                *guard = None;
-            });
-        }
-    }
+    EVENTS.replace_callback(None);
 }
 
 pub fn emit_event(event: RustCoreEvent) {
-    let queue = EVENT_QUEUE.get_or_init(|| Mutex::new(Vec::with_capacity(64)));
-    let Ok(rt) = tokio_runtime() else {
-        return;
-    };
-    rt.spawn(async move {
-        {
-            let mut q = queue.lock().await;
-            q.push(event);
-        }
-        if !FLUSH_SCHEDULED.swap(true, Ordering::AcqRel) {
-            tokio::time::sleep(std::time::Duration::from_millis(4)).await;
-            FLUSH_SCHEDULED.store(false, Ordering::Release);
-            let batch = {
-                let mut q = queue.lock().await;
-                if q.is_empty() {
-                    return;
+    // Registration initializes the process runtime before installing the callback.
+    let Some(rt) = TOKIO_RUNTIME.get() else { return };
+    if EVENTS.enqueue(event) {
+        rt.spawn(async {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(4)).await;
+                // Keep synchronous JNA calls off network workers. A panicking
+                // callback cannot strand future batches behind a stale flag.
+                if tokio::task::spawn_blocking(|| EVENTS.dispatch_batch()).await.is_err() {
+                    log::warn!("Event callback did not complete");
                 }
-                std::mem::take(&mut *q)
-            };
-            if let Some(holder) = EVENT_CALLBACK.get() {
-                let guard = holder.lock().await;
-                if let Some(cb) = guard.as_ref() {
-                    cb.on_event_batch(batch);
+                if !EVENTS.reschedule() {
+                    break;
                 }
             }
-        }
-    });
+        });
+    }
 }
 
 pub fn emit_notification(account: i32, notification_id: i32, arg0: i64, arg1: i64, tag: &str) {
@@ -211,9 +256,95 @@ pub fn emit_notification(account: i32, notification_id: i32, arg0: i64, arg1: i6
 }
 
 #[cfg(test)]
+mod event_tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Recorder(Mutex<Vec<Vec<RustCoreEvent>>>);
+
+    impl RustCoreEventCallback for Recorder {
+        fn on_event_batch(&self, batch: Vec<RustCoreEvent>) {
+            self.0.lock().unwrap().push(batch);
+        }
+    }
+
+    fn event(account: i32, id: i32, file: i64, bytes: i64) -> RustCoreEvent {
+        RustCoreEvent {
+            account, notification_id: id, arg0: file, arg1: bytes, payload: Vec::new(),
+            tag: if id == 1006 { "file_progress" } else { "file_completed" }.into(),
+        }
+    }
+
+    #[test]
+    fn coalescing_preserves_order_across_file_account_and_completion_boundaries() {
+        let dispatcher = EventDispatcher::default();
+        let callback = Arc::new(Recorder::default());
+        dispatcher.replace_callback(Some(callback.clone()));
+        assert!(dispatcher.enqueue(event(0, 1006, 1, 2)));
+        assert!(!dispatcher.enqueue(event(0, 1006, 1, 3)));
+        assert!(!dispatcher.enqueue(event(0, 1006, 2, 4)));
+        assert!(!dispatcher.enqueue(event(1, 1006, 2, 5)));
+        assert!(!dispatcher.enqueue(event(1, 1005, 2, 6)));
+        assert!(!dispatcher.enqueue(event(1, 1006, 2, 1)));
+        dispatcher.dispatch_batch();
+        assert!(!dispatcher.reschedule());
+        let batches = callback.0.lock().unwrap();
+        assert_eq!(batches.len(), 1);
+        let bytes: Vec<_> = batches[0].iter().map(|e| e.arg1).collect();
+        assert_eq!(bytes, [3, 4, 5, 6, 1]);
+    }
+
+    #[test]
+    fn replacing_a_listener_never_delivers_an_old_batch_to_a_new_registration() {
+        let dispatcher = EventDispatcher::default();
+        let old = Arc::new(Recorder::default());
+        let current = Arc::new(Recorder::default());
+        assert!(!dispatcher.enqueue(event(0, 1005, 0, 0)));
+        dispatcher.replace_callback(Some(old.clone()));
+        assert!(dispatcher.enqueue(event(0, 1005, 1, 1)));
+        dispatcher.replace_callback(None);
+        dispatcher.replace_callback(Some(current.clone()));
+        assert!(!dispatcher.enqueue(event(0, 1005, 2, 2)));
+        dispatcher.dispatch_batch();
+        assert!(!dispatcher.reschedule());
+        assert!(old.0.lock().unwrap().is_empty());
+        let batches = current.0.lock().unwrap();
+        assert_eq!(batches[0].len(), 1);
+        assert_eq!(batches[0][0].arg0, 2);
+    }
+
+    #[test]
+    fn a_single_worker_drains_bounded_batches_and_allows_callback_reentry() {
+        struct Reentrant(std::sync::Weak<EventDispatcher>);
+        impl RustCoreEventCallback for Reentrant {
+            fn on_event_batch(&self, batch: Vec<RustCoreEvent>) {
+                assert_eq!(batch.len(), EVENT_BATCH_SIZE);
+                let dispatcher = self.0.upgrade().unwrap();
+                assert!(dispatcher.0.try_lock().is_ok());
+                assert!(!dispatcher.enqueue(event(0, 1005, 1, 1)));
+            }
+        }
+        let dispatcher = Arc::new(EventDispatcher::default());
+        dispatcher.replace_callback(Some(Arc::new(Reentrant(Arc::downgrade(&dispatcher)))));
+        for i in 0..=EVENT_BATCH_SIZE {
+            assert_eq!(dispatcher.enqueue(event(0, 1005, i as i64, 0)), i == 0);
+        }
+        dispatcher.dispatch_batch();
+        assert!(dispatcher.reschedule());
+        let state = dispatcher.0.lock().unwrap();
+        assert_eq!(state.pending.len(), 2);
+        assert_eq!(state.pending[0].arg0, EVENT_BATCH_SIZE as i64);
+        assert_eq!(state.pending[1].arg1, 1);
+        drop(state);
+        dispatcher.replace_callback(None);
+        assert!(!dispatcher.reschedule());
+    }
+}
+
+#[cfg(test)]
 mod initialization_tests {
     use super::*;
-    use std::sync::{Arc, Barrier};
+    use std::sync::Barrier;
 
     #[test]
     fn concurrent_first_async_callers_share_one_runtime_without_dropping_a_loser() {

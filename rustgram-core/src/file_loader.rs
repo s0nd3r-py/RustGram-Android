@@ -1,7 +1,7 @@
 use crate::error::{RustGramError, RustResult};
 use crate::mtproto::MtprotoEngine;
 use crate::net_core::CancelToken;
-use crate::runtime::{emit_notification, throttle_for_priority, tokio_runtime, TaskPriority};
+use crate::runtime::{emit_event, throttle_for_priority, tokio_runtime, RustCoreEvent, TaskPriority};
 use crate::tl::{build_upload_get_file, TlReader};
 use dashmap::DashMap;
 use sha2::{Digest, Sha256};
@@ -265,6 +265,13 @@ impl ParallelFileLoader {
         if Path::new(&transfer.meta_path).exists() {
             let _ = std::fs::remove_file(&transfer.meta_path);
         }
+        // Expose a usable file only after rename succeeds. Queue this notification
+        // before releasing the id to a possible new transfer.
+        emit_event(RustCoreEvent {
+            account: self.account, notification_id: 1008, arg0: file_id,
+            arg1: transfer.total_bytes as i64, payload: final_path.as_bytes().to_vec(),
+            tag: "file_finalized".into(),
+        });
         drop(_chunks);
         entry.remove();
         Ok(())
@@ -307,8 +314,8 @@ impl ParallelFileLoader {
         *transfer.network_cancel.lock().unwrap_or_else(|e| e.into_inner()) = cancel.clone();
         if transfer.completed.load(Ordering::SeqCst) {
             transfer.running.store(false, Ordering::SeqCst);
+            emit_event(transfer_event(self.account, file_id, total_bytes, total_bytes));
             drop(committed);
-            emit_notification(self.account, 1005, file_id, total_bytes as i64, "file_completed");
             return Ok(());
         }
         drop(committed);
@@ -371,7 +378,7 @@ impl ParallelFileLoader {
             if let Some(error) = first_error {
                 if !transfer.canceled.load(Ordering::SeqCst) {
                     transfer.completed.store(false, Ordering::SeqCst);
-                    crate::runtime::emit_event(crate::runtime::RustCoreEvent {
+                    emit_event(RustCoreEvent {
                         account, notification_id: 1007, arg0: file_id,
                         arg1: transfer.downloaded_bytes.load(Ordering::SeqCst) as i64,
                         payload: error.to_string().into_bytes(), tag: "file_failed".into(),
@@ -534,6 +541,18 @@ fn progress(file_id: i64, transfer: &ActiveTransfer) -> FileTransferProgress {
     }
 }
 
+// 1005 means all chunks have been committed, including a complete resume.
+// The caller can now finalize. Only 1008 carries the published file path.
+fn transfer_event(account: i32, file_id: i64, done: u64, total: u64) -> RustCoreEvent {
+    let complete = done == total;
+    RustCoreEvent {
+        account, notification_id: if complete { 1005 } else { 1006 },
+        arg0: file_id, arg1: done as i64,
+        payload: if complete { Vec::new() } else { total.to_le_bytes().to_vec() },
+        tag: if complete { "file_completed" } else { "file_progress" }.into(),
+    }
+}
+
 fn write_transfer_chunk(account: i32, file_id: i64, transfer: &ActiveTransfer,
     index: u32, offset: u64, data: &[u8], from_scheduler: bool) -> RustResult<FileTransferProgress>
 {
@@ -586,8 +605,7 @@ fn write_transfer_chunk(account: i32, file_id: i64, transfer: &ActiveTransfer,
     let done = transfer.downloaded_bytes.fetch_add(len, Ordering::SeqCst) + len;
     let complete = done == transfer.total_bytes;
     transfer.completed.store(complete, Ordering::SeqCst);
-    emit_notification(account, if complete { 1005 } else { 1006 }, file_id, done as i64,
-        if complete { "file_completed" } else { "file_progress" });
+    emit_event(transfer_event(account, file_id, done, transfer.total_bytes));
     Ok(progress(file_id, transfer))
 }
 
@@ -705,6 +723,19 @@ mod regression_tests {
     use super::*;
     use crate::tl::TlWriter;
     use std::path::PathBuf;
+    #[test]
+    fn progress_preserves_full_file_size_and_chunk_completion_is_not_publication() {
+        let total = 4 * 1024 * 1024 * 1024_u64;
+        let partial = transfer_event(1, 42, total - 1, total);
+        assert_eq!((partial.account, partial.notification_id, partial.arg0), (1, 1006, 42));
+        assert_eq!(partial.arg1, total as i64 - 1);
+        assert_eq!(partial.payload, total.to_le_bytes());
+        let complete = transfer_event(1, 42, total, total);
+        assert_eq!(complete.notification_id, 1005);
+        assert_eq!(complete.arg1, total as i64);
+        assert!(complete.payload.is_empty());
+    }
+
 
     struct TestDir(PathBuf);
     impl TestDir {
