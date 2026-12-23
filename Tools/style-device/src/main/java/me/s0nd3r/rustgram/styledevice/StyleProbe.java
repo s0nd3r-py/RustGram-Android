@@ -255,6 +255,139 @@ public final class StyleProbe extends Instrumentation {
         stressClose(page);
     }
 
+    // Run only from the disposable stress AVD. The host rejects this UID's
+    // non-loopback IPv4 and IPv6 traffic before instrumentation starts.
+    private void stressRadioRequests() throws Exception {
+        if (baseline) {
+            stressRadio(true, 1);
+            stressRadio(false, 2);
+            stressRadio(true, 3);
+            stressRadio(false, 4);
+            return;
+        }
+        main(this::checkOffline);
+        RadioProbe probe = new RadioProbe();
+        probe.cycle(1, true);
+        probe.cycle(3, false);
+        main(this::checkOffline);
+    }
+
+    private final class RadioProbe {
+        private final Object cm;
+        private final Map<?, ?> callbacks;
+        private final java.lang.reflect.Constructor<?> request;
+        private final java.lang.reflect.Method stats, send, cancel;
+        private static final int LOGIN = 9, QUEUED = 3, RUNNING = 5; // bit 0 is the native lease
+
+        RadioProbe() throws Exception {
+            String pkg = "org.telegram.tgnet.";
+            Class<?> connections = type(pkg + "ConnectionsManager");
+            cm = connections.getMethod("getInstance", int.class).invoke(null, 0);
+            callbacks = (Map<?, ?>) field(cm, "requestCallbacks");
+            stats = connections.getDeclaredMethod("native_getTransportStats", int.class, int.class);
+            stats.setAccessible(true);
+            request = type(pkg + "TLRPC$TL_help_getConfig").getConstructor();
+            send = connections.getMethod("sendRequest", type(pkg + "TLObject"),
+                    type(pkg + "RequestDelegate"), int.class);
+            cancel = connections.getMethod("cancelRequest", int.class, boolean.class, Runnable.class);
+        }
+
+        // [online, type, socket starts, Java admissions, live leases, token bits,
+        //  queued, running, waiting for login, reconnect timers]. Count background
+        // work separately. Never assume an empty account has no bootstrap RPCs.
+        private long[] read(int token) throws Exception {
+            long[] sample = (long[]) stats.invoke(null, 0, token);
+            if (sample == null || sample.length != 10) throw new ProbeFailure("No tgnet snapshot");
+            return sample;
+        }
+
+        private void log(String phase, long[] s) {
+            mark("tgnet-" + phase + "-online-" + s[0] + "-type-" + s[1] + "-starts-" + s[2]
+                    + "-admitted-" + s[3] + "-live-" + s[4] + "-token-bits-" + s[5]
+                    + "-queued-" + s[6] + "-running-" + s[7] + "-login-" + s[8]
+                    + "-timers-" + s[9] + "-callbacks-" + callbacks.size());
+        }
+
+        private long[] awaitState(int token, int state, boolean online) throws Exception {
+            long deadline = SystemClock.uptimeMillis() + 6_000;
+            long[] sample;
+            do {
+                sample = read(token);
+                if (sample[0] == (online ? 1 : 0) && sample[5] == state
+                        && (token == 0 || callbacks.containsKey(token) == (state != 0))) return sample;
+                SystemClock.sleep(100);
+            } while (SystemClock.uptimeMillis() < deadline);
+            log("timeout", sample);
+            throw new ProbeFailure("tgnet did not reach token state " + state + ", online=" + online);
+        }
+
+        private void retire(int token, boolean online, String phase) throws Exception {
+            CountDownLatch done = new CountDownLatch(1);
+            cancel.invoke(cm, token, false, (Runnable) done::countDown);
+            if (!done.await(5, TimeUnit.SECONDS)) throw new ProbeFailure("No cancellation callback at " + phase);
+            log(phase, awaitState(token, 0, online));
+        }
+
+        private void observe(int token, int state, long[] before, boolean online, int index) throws Exception {
+            stressRadio(online, index);
+            long[] first = awaitState(token, state, online);
+            log("start-" + index, first);
+            long start = SystemClock.uptimeMillis();
+            long lastType = first[1];
+            int changes = 0;
+            long[] s;
+            do {
+                SystemClock.sleep(250);
+                s = read(token);
+                if (s[1] != lastType) { changes++; lastType = s[1]; }
+                if (s[0] != (online ? 1 : 0) || (s[5] != state && !(state == QUEUED && s[5] == RUNNING))
+                        || !callbacks.containsKey(token)) {
+                    log("lost-" + index, s);
+                    throw new ProbeFailure("tgnet dropped fixture or network at transition " + index);
+                }
+                if (!online && (s[2] != first[2] || s[9] != 0)) {
+                    log("offline-retry-" + index, s);
+                    throw new ProbeFailure("tgnet started or scheduled a socket offline");
+                }
+            } while (SystemClock.uptimeMillis() - start < (online ? 4_250 : 1_750));
+            log("end-" + index, s);
+            long elapsed = SystemClock.uptimeMillis() - start;
+            // First connect plus 1s, 2s, 4s backoff on this logged-out DC.
+            // Allow an immediate attempt when Android changes default networks.
+            long budget = 1 + (elapsed + 999) / 1000 + changes;
+            if (online && (s[2] <= before[2] || s[2] - first[2] > budget
+                    || first[2] - before[2] > 8)) {
+                throw new ProbeFailure("Missing reconnect or retry burst at " + index);
+            }
+        }
+
+        void cycle(int index, boolean cancelLoginFirst) throws Exception {
+            long[] before = awaitState(0, 0, false);
+            log("before-" + index, before);
+            int login = 0, active = 0;
+            try {
+                login = (int) send.invoke(cm, request.newInstance(), null, 0);
+                active = (int) send.invoke(cm, request.newInstance(), null, 8); // RequestFlagWithoutLogin
+                require(login > 0 && active > 0 && login != active);
+                log("wait-" + index, awaitState(login, LOGIN, false));
+                long[] queued = awaitState(active, QUEUED, false);
+                log("queued-" + index, queued);
+                require(queued[2] == before[2] && queued[3] >= before[3] + 2 && queued[4] >= 2);
+                observe(active, QUEUED, queued, true, index);
+                awaitState(login, LOGIN, true);
+                int first = cancelLoginFirst ? login : active;
+                int second = cancelLoginFirst ? active : login;
+                retire(first, true, "online-cancel-" + index);
+                observe(second, cancelLoginFirst ? QUEUED : LOGIN, read(second), false, index + 1);
+                retire(second, false, "offline-cancel-" + index);
+                awaitState(first, 0, false);
+            } finally {
+                if (login > 0 && callbacks.containsKey(login)) cancel.invoke(cm, login, false, null);
+                if (active > 0 && callbacks.containsKey(active)) cancel.invoke(cm, active, false, null);
+            }
+        }
+    }
+
     private void stressRadio(boolean online, int index) throws Exception {
         String target = online ? "online" : "offline";
         sync(target, target + "-" + index);
@@ -293,10 +426,7 @@ public final class StyleProbe extends Instrumentation {
         stressThemes();
         withOfflineSelf(this::stressProfile);
         main(this::checkOffline);
-        stressRadio(true, 1);
-        stressRadio(false, 2);
-        stressRadio(true, 3);
-        stressRadio(false, 4);
+        stressRadioRequests();
         settle();
         main(() -> require(top() == settings));
         sync("snapshot", "settings-returned");

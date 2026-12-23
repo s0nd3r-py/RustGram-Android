@@ -82,3 +82,12 @@
 -keepclassmembers class org.telegram.ui.ChatActivity { *** contentView; }
 -keepclassmembers class org.telegram.ui.Components.SizeNotifierFrameLayout { *** getBackgroundImage(); }
 -keep class org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable { public *; }
+-keepclassmembers class org.telegram.tgnet.ConnectionsManager {
+    *** requestCallbacks;
+    private static native long[] native_getTransportStats(int,int);
+    public int sendRequest(org.telegram.tgnet.TLObject,org.telegram.tgnet.RequestDelegate,int);
+    public void cancelRequest(int,boolean,java.lang.Runnable);
+}
+-keep class org.telegram.tgnet.TLObject
+-keep interface org.telegram.tgnet.RequestDelegate { *; }
+-keep class org.telegram.tgnet.TLRPC$TL_help_getConfig { public <init>(); }
