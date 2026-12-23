@@ -30,6 +30,9 @@ assert CAMERA.count('cancelRecordingUpload(cameraFile);') == 2
 assert CAMERA.count('cancelRecordingUpload(videoFile);') == 2
 assert CAMERA.count('.cancelFileUpload(') == 1
 assert 'String location = videoThumbLocation(message);' in SENDER
+preparation_failed = SENDER.index('} else if (id == NotificationCenter.filePreparingFailed)')
+http_loaded = SENDER.index('} else if (id == NotificationCenter.httpFileDidLoad)', preparation_failed)
+assert 'failVideoPreparation(messageObject, finalPath);' in SENDER[preparation_failed:http_loaded]
 
 harness = r'''
 import java.io.File;
@@ -59,7 +62,8 @@ public class VideoNoteDelivery {
             assert active.contains(encrypted + path);
             if (length > 0) active.remove(encrypted + path);
         }
-        void cancelFileUpload(String path, boolean encrypted) { active.remove(encrypted + path); }
+        int cancels;
+        void cancelFileUpload(String path, boolean encrypted) { ++cancels; active.remove(encrypted + path); }
     }
     private static final class TLRPC {
         static class InputMedia { int flags; Object file, thumb; }
@@ -67,14 +71,21 @@ public class VideoNoteDelivery {
         static class TL_messages_sendMedia { InputMedia media = new TL_inputMediaUploadedDocument(); }
     }
     private static class Edit { boolean isSticker; }
+    private FileLoader getFileLoader() { return FileLoader.getInstance(currentAccount); }
+    private static class DialogObject {
+        static boolean isEncryptedDialog(long dialog) { return dialog == 22; }
+    }
     private static class MessageObject {
         boolean messageOwner = true;
+        long dialog;
+        long getDialogId() { return dialog; }
         static boolean isRoundVideoMessage(boolean round) { return round; }
         Edit videoEditedInfo;
     }
     private static class Location { long volume_id = -200; int local_id = 3; }
     private static class Photo { Location location = new Location(); }
     private class DelayedMessage {
+        ArrayList<MessageObject> messageObjects = new ArrayList<>();
         MessageObject obj = new MessageObject();
         Object sendRequest = new TLRPC.TL_messages_sendMedia(), sendEncryptedRequest, parentObject;
         String originalPath = "file.mp4";
@@ -124,6 +135,32 @@ public class VideoNoteDelivery {
         assert loader.active.isEmpty();
         assert loader.closedFileUploads == before + (length == 0 && !streamed ? 1 : 0);
     }
+    void failConversion(boolean encrypted, boolean album) {
+        String path = "growing.mp4";
+        FileLoader loader = getFileLoader();
+        int before = loader.cancels;
+        DelayedMessage failed = new DelayedMessage();
+        DelayedMessage other = new DelayedMessage();
+        MessageObject owner = new MessageObject();
+        owner.dialog = encrypted ? 22 : 1;
+        if (album) {
+            failed.type = 4;
+            failed.messageObjects.add(failed.obj);
+            failed.messageObjects.add(owner);
+        } else failed.obj = owner;
+        putToDelayedMessages(path, other);
+        putToDelayedMessages(path, failed);
+        loader.active.add(encrypted + path);
+        loader.active.add(!encrypted + path);
+        failVideoPreparation(new MessageObject(), path);
+        failVideoPreparation(owner, "stale.mp4");
+        assert loader.cancels == before && loader.active.size() == 2;
+        failVideoPreparation(owner, path);
+        failVideoPreparation(owner, path);
+        assert loader.cancels == before + 1 && failed.failed && !other.failed;
+        assert loader.active.size() == 1 && loader.active.remove(!encrypted + path);
+        assert delayedMessages.remove(path).equals(Collections.singletonList(other));
+    }
     void failThumb() {
         for (int scenario = 0; scenario < 13; scenario++) {
             DelayedMessage msg = expected = new DelayedMessage();
@@ -171,6 +208,10 @@ public class VideoNoteDelivery {
             }
         }
         test.failThumb();
+        for (boolean secret : new boolean[]{false, true}) {
+            test.failConversion(secret, false);
+            test.failConversion(secret, true);
+        }
         System.out.println("Video note cancellation and thumbnail delivery passed");
     }
 }
@@ -179,6 +220,7 @@ production = '\n'.join([
     method(CAMERA, 'private void didWriteData('),
     method(CAMERA, 'private void cancelRecordingUpload('),
     method(SENDER, 'private void putToDelayedMessages('),
+    method(SENDER, 'private void failVideoPreparation('),
     method(SENDER, 'private static String videoThumbLocation('),
     method(SENDER, 'private boolean sendRoundVideoWithoutFailedThumb('),
     'private void failure(String location, boolean enc) {', SENDER[start:end], '}',

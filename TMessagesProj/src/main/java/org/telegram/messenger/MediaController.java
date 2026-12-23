@@ -1103,7 +1103,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     public final static String VIDEO_MIME_TYPE = "video/avc";
     public final static String AUDIO_MIME_TYPE = "audio/mp4a-latm";
 
-    private final Object videoConvertSync = new Object();
 
     private SensorManager sensorManager;
     private boolean ignoreProximity;
@@ -1157,10 +1156,24 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         public int currentAccount;
         public boolean foreground;
         public boolean foregroundConversion;
+        private final File output;
+        private boolean started;
+        private boolean preparingStarted;
+        private volatile boolean canceled;
+
+        private boolean isCanceled() {
+            return canceled || videoEditedInfo.canceled;
+        }
+
+        private void cancel() {
+            canceled = true;
+            videoEditedInfo.canceled = true;
+        }
 
         public VideoConvertMessage(MessageObject object, VideoEditedInfo info, boolean foreground, boolean conversion) {
             messageObject = object;
             currentAccount = messageObject.currentAccount;
+            output = new File(object.messageOwner.attachPath);
             videoEditedInfo = info;
             this.foreground = foreground;
             this.foregroundConversion = conversion;
@@ -1168,7 +1181,6 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     private ArrayList<VideoConvertMessage> videoConvertQueue = new ArrayList<>();
-    private final Object videoQueueSync = new Object();
     private HashMap<String, MessageObject> generatingWaveform = new HashMap<>();
 
     private boolean voiceMessagesPlaylistUnread;
@@ -1736,13 +1748,17 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             DownloadController.getInstance(a).cleanup();
         }
-        videoConvertQueue.clear();
+        if (!videoConvertQueue.isEmpty()) {
+            videoConvertQueue.get(0).cancel();
+            videoConvertQueue.clear();
+            foregroundConvertingMessages.clear();
+            checkForegroundConvertMessage(true);
+        }
         generatingWaveform.clear();
         savedMusicPlaylistState = null;
         voiceMessagesPlaylist = null;
         voiceMessagesPlaylistMap = null;
         clearPlaylist();
-        cancelVideoConvert(null);
     }
 
     private void clearPlaylist() {
@@ -6742,13 +6758,12 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
     public boolean scheduleVideoConvert(MessageObject messageObject, VideoEditedInfo videoEditedInfo, boolean isEmpty, boolean withForeground, boolean forConversion) {
-        if (messageObject == null || videoEditedInfo == null) {
+        if (messageObject == null || messageObject.messageOwner == null || videoEditedInfo == null
+                || TextUtils.isEmpty(messageObject.messageOwner.attachPath)) {
             return false;
         }
         if (isEmpty && !videoConvertQueue.isEmpty()) {
             return false;
-        } else if (isEmpty) {
-            new File(messageObject.messageOwner.attachPath).delete();
         }
         VideoConvertMessage videoConvertMessage = new VideoConvertMessage(messageObject, videoEditedInfo, withForeground, forConversion);
         videoConvertQueue.add(videoConvertMessage);
@@ -6770,9 +6785,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     MessageObject object = videoConvertMessage.messageObject;
                     if (object.equals(messageObject) && object.currentAccount == messageObject.currentAccount) {
                         if (a == 0) {
-                            synchronized (videoConvertSync) {
-                                videoConvertMessage.videoEditedInfo.canceled = true;
-                            }
+                            videoConvertMessage.cancel();
                         } else {
                             VideoConvertMessage convertMessage = videoConvertQueue.remove(a);
                             foregroundConvertingMessages.remove(convertMessage);
@@ -6796,19 +6809,18 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
     }
 
-    private boolean startVideoConvertFromQueue() {
-        if (!videoConvertQueue.isEmpty()) {
-            VideoConvertMessage videoConvertMessage = videoConvertQueue.get(0);
-            VideoEditedInfo videoEditedInfo = videoConvertMessage.videoEditedInfo;
-            synchronized (videoConvertSync) {
-                if (videoEditedInfo != null) {
-                    videoEditedInfo.canceled = false;
-                }
-            }
-            VideoConvertRunnable.runConversion(videoConvertMessage);
-            return true;
+    private void startVideoConvertFromQueue() {
+        if (videoConvertQueue.isEmpty()) return;
+        VideoConvertMessage message = videoConvertQueue.get(0);
+        if (message.started) return;
+        message.started = true;
+        message.videoEditedInfo.canceled = false;
+        try {
+            new Thread(() -> runVideoConversion(message), "VideoConvertRunnable").start();
+        } catch (Throwable failure) {
+            FileLog.e(failure);
+            didWriteData(message, true, 0, 0, true, 0f);
         }
-        return false;
     }
 
     @SuppressLint("NewApi")
@@ -6899,33 +6911,40 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return false;
     }
 
-    private void didWriteData(final VideoConvertMessage message, final File file, final boolean last, final long lastFrameTimestamp, long availableSize, final boolean error, final float progress) {
-        final boolean firstWrite = message.videoEditedInfo.videoConvertFirstWrite;
-        if (firstWrite) {
-            message.videoEditedInfo.videoConvertFirstWrite = false;
-        }
+    private void didWriteData(VideoConvertMessage message, boolean last, long lastFrameTimestamp,
+                              long availableSize, boolean error, float progress) {
         AndroidUtilities.runOnUIThread(() -> {
-            if (error || last) {
-                boolean cancelled = message.videoEditedInfo.canceled;
-                synchronized (videoConvertSync) {
-                    message.videoEditedInfo.canceled = false;
-                }
-                videoConvertQueue.remove(message);
+            // A previous conversion may still have callbacks posted after cleanup or cancellation.
+            if (videoConvertQueue.isEmpty() || videoConvertQueue.get(0) != message) return;
+            boolean canceled = message.isCanceled();
+            if (!last && !error && canceled) return;
+            boolean failed = error || canceled || (last && availableSize <= 0);
+            boolean terminal = last || failed;
+            if (terminal) {
+                videoConvertQueue.remove(0);
                 foregroundConvertingMessages.remove(message);
-                checkForegroundConvertMessage(cancelled || error);
-                if (message.foregroundConversion) {
-                    // nothing is uploaded after conversion-only messages, so the service won't get fileUploaded for it
-                    VideoEncodingService.onConversionFinished(message);
-                }
-                startVideoConvertFromQueue();
+                message.videoEditedInfo.canceled = false;
             }
-            if (error) {
-                NotificationCenter.getInstance(message.currentAccount).postNotificationName(NotificationCenter.filePreparingFailed, message.messageObject, file.toString(), progress, lastFrameTimestamp);
-            } else {
-                if (firstWrite) {
-                    NotificationCenter.getInstance(message.currentAccount).postNotificationName(NotificationCenter.filePreparingStarted, message.messageObject, file.toString(), progress, lastFrameTimestamp);
+            try {
+                if (terminal) {
+                    checkForegroundConvertMessage(failed);
+                    if (message.foregroundConversion) VideoEncodingService.onConversionFinished(message);
                 }
-                NotificationCenter.getInstance(message.currentAccount).postNotificationName(NotificationCenter.fileNewChunkAvailable, message.messageObject, file.toString(), availableSize, last ? file.length() : 0, progress, lastFrameTimestamp);
+                NotificationCenter center = NotificationCenter.getInstance(message.currentAccount);
+                String path = message.output.toString();
+                if (failed) {
+                    center.postNotificationName(NotificationCenter.filePreparingFailed, message.messageObject, path, progress, lastFrameTimestamp);
+                    return;
+                }
+                if (!message.preparingStarted) {
+                    message.preparingStarted = true;
+                    center.postNotificationName(NotificationCenter.filePreparingStarted, message.messageObject, path, progress, lastFrameTimestamp);
+                }
+                // Use the length observed by the worker immediately after a successful close.
+                center.postNotificationName(NotificationCenter.fileNewChunkAvailable, message.messageObject, path,
+                        availableSize, last ? availableSize : 0L, progress, lastFrameTimestamp);
+            } finally {
+                if (terminal) startVideoConvertFromQueue();
             }
         });
     }
@@ -6949,40 +6968,27 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     }
 
 
-    private static class VideoConvertRunnable implements Runnable {
-
-        private VideoConvertMessage convertMessage;
-
-        private VideoConvertRunnable(VideoConvertMessage message) {
-            convertMessage = message;
-        }
-
-        @Override
-        public void run() {
-            MediaController.getInstance().convertVideo(convertMessage);
-        }
-
-        public static void runConversion(final VideoConvertMessage obj) {
-            new Thread(() -> {
-                try {
-                    VideoConvertRunnable wrapper = new VideoConvertRunnable(obj);
-                    Thread th = new Thread(wrapper, "VideoConvertRunnable");
-                    th.start();
-                    th.join();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }).start();
+    private void runVideoConversion(VideoConvertMessage message) {
+        boolean error = true;
+        long timestamp = 0;
+        long length = 0;
+        try {
+            MediaCodecVideoConvertor converter = new MediaCodecVideoConvertor();
+            error = convertVideo(message, converter);
+            timestamp = converter.getLastFrameTimestamp();
+            length = message.output.length();
+        } catch (Throwable failure) {
+            error = true;
+            FileLog.e(failure);
+        } finally {
+            didWriteData(message, true, timestamp, length, error, 1f);
         }
     }
 
-
-    private boolean convertVideo(final VideoConvertMessage convertMessage) {
+    private boolean convertVideo(final VideoConvertMessage convertMessage, MediaCodecVideoConvertor videoConvertor) throws IOException {
         MessageObject messageObject = convertMessage.messageObject;
         VideoEditedInfo info = convertMessage.videoEditedInfo;
-        if (messageObject == null || info == null) {
-            return false;
-        }
+        if (convertMessage.isCanceled()) return true;
         String videoPath = info.originalPath;
         long videoOffset = info.videoOffset;
         long startTime = info.startTime;
@@ -6997,13 +7003,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         int bitrate = info.bitrate;
         int originalBitrate = info.originalBitrate;
         boolean isSecret = DialogObject.isEncryptedDialog(messageObject.getDialogId()) || info.forceFragmenting;
-        final File cacheFile = new File(messageObject.messageOwner.attachPath);
-        if (cacheFile.exists()) {
-            cacheFile.delete();
+        final File cacheFile = convertMessage.output;
+        if (videoPath != null && cacheFile.getCanonicalFile().equals(new File(videoPath).getCanonicalFile())) {
+            throw new IOException("Video conversion output matches its source");
         }
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("begin convert " + videoPath + " startTime = " + startTime + " avatarStartTime = " + avatarStartTime + " endTime " + endTime + " rWidth = " + resultWidth + " rHeight = " + resultHeight + " rotation = " + rotationValue + " oWidth = " + originalWidth + " oHeight = " + originalHeight + " framerate = " + framerate + " bitrate = " + bitrate + " originalBitrate = " + originalBitrate);
-        }
+        if (cacheFile.exists() && !cacheFile.delete()) throw new IOException("Cannot replace video output");
 
         if (videoPath == null) {
             videoPath = "";
@@ -7020,7 +7024,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             duration = info.originalDuration;
         }
 
-        if (framerate == 0) {
+        if (framerate <= 0) {
             framerate = 25;
         } else if (framerate > 59) {
             framerate = 59;
@@ -7040,40 +7044,33 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 resultWidth != originalWidth || resultHeight != originalHeight || rotationValue != 0 || info.roundVideo || startTime != -1 || !info.mixedSoundInfos.isEmpty();
 
 
-        SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("videoconvert", Activity.MODE_PRIVATE);
-
-        long time = System.currentTimeMillis();
-
         VideoConvertorListener callback = new VideoConvertorListener() {
 
             private long lastAvailableSize = 0;
 
             @Override
             public boolean checkConversionCanceled() {
-                return info.canceled;
+                return convertMessage.isCanceled();
             }
 
             @Override
             public void didWriteData(long availableSize, float progress) {
-                if (info.canceled) {
+                if (convertMessage.isCanceled()) {
                     return;
                 }
                 if (availableSize < 0) {
                     availableSize = cacheFile.length();
                 }
 
-                if (!info.needUpdateProgress && lastAvailableSize == availableSize) {
+                if (availableSize < lastAvailableSize || (!info.needUpdateProgress && availableSize == lastAvailableSize)) {
                     return;
                 }
 
                 lastAvailableSize = availableSize;
-                MediaController.this.didWriteData(convertMessage, cacheFile, false, 0, availableSize, false, progress);
+                MediaController.this.didWriteData(convertMessage, false, 0, availableSize, false, progress);
             }
         };
 
-        info.videoConvertFirstWrite = true;
-
-        MediaCodecVideoConvertor videoConvertor = new MediaCodecVideoConvertor();
         MediaCodecVideoConvertor.ConvertVideoParams convertVideoParams = MediaCodecVideoConvertor.ConvertVideoParams.of(
                 videoPath, cacheFile, videoOffset,
                 rotationValue, isSecret,
@@ -7086,24 +7083,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 info
         );
         convertVideoParams.soundInfos.addAll(info.mixedSoundInfos);
-        boolean error = videoConvertor.convertVideo(convertVideoParams);
-
-
-        boolean canceled = info.canceled;
-        if (!canceled) {
-            synchronized (videoConvertSync) {
-                canceled = info.canceled;
-            }
-        }
-
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("time=" + (System.currentTimeMillis() - time) + " canceled=" + canceled);
-        }
-
-        preferences.edit().putBoolean("isPreviousOk", true).apply();
-        didWriteData(convertMessage, cacheFile, true, videoConvertor.getLastFrameTimestamp(), cacheFile.length(), error || canceled, 1f);
-
-        return true;
+        return videoConvertor.convertVideo(convertVideoParams);
     }
 
     public static int getVideoBitrate(String path) {

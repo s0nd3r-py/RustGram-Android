@@ -1289,6 +1289,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     DelayedMessage message = arr.get(a);
                     if (message.type == 4) {
                         int index = message.messageObjects.indexOf(messageObject);
+                        if (index < 0) continue;
                         message.photoSize = (TLRPC.PhotoSize) message.extraHashMap.get(messageObject.messageOwner.attachPath + "_t");
                         if (message.extraHashMap.containsKey(messageObject.messageOwner.attachPath + "_ct")) {
                             message.coverPhotoSize = (TLRPC.PhotoSize) message.extraHashMap.get(messageObject.messageOwner.attachPath + "_ct");
@@ -1328,9 +1329,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             for (int b = 0; b < message.messageObjects.size(); b++) {
                                 MessageObject obj = message.messageObjects.get(b);
                                 if (obj == messageObject) {
-                                    message.obj.shouldRemoveVideoEditedInfo = true;
-                                    obj.messageOwner.params.remove("ve");
-                                    TLRPC.Document document = message.obj.getDocument();
+                                    obj.shouldRemoveVideoEditedInfo = true;
+                                    if (obj.messageOwner.params != null) obj.messageOwner.params.remove("ve");
+                                    TLRPC.Document document = obj.getDocument();
                                     if (document != null) {
                                         document.size = finalSize;
                                     }
@@ -1354,7 +1355,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             }
                         } else if (message.obj == messageObject) {
                             message.obj.shouldRemoveVideoEditedInfo = true;
-                            message.obj.messageOwner.params.remove("ve");
+                            if (message.obj.messageOwner.params != null) message.obj.messageOwner.params.remove("ve");
                             TLRPC.Document document = message.obj.getDocument();
                             if (document != null) {
                                 document.size = finalSize;
@@ -1385,29 +1386,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             }
             String finalPath = (String) args[1];
 
-            ArrayList<DelayedMessage> arr = delayedMessages.get(finalPath);
-            if (arr != null) {
-                for (int a = 0; a < arr.size(); a++) {
-                    DelayedMessage message = arr.get(a);
-                    if (message.type == 4) {
-                        for (int b = 0; b < message.messages.size(); b++) {
-                            if (message.messageObjects.get(b) == messageObject) {
-                                message.markAsError();
-                                arr.remove(a);
-                                a--;
-                                break;
-                            }
-                        }
-                    } else if (message.obj == messageObject) {
-                        message.markAsError();
-                        arr.remove(a);
-                        a--;
-                    }
-                }
-                if (arr.isEmpty()) {
-                    delayedMessages.remove(finalPath);
-                }
-            }
+            failVideoPreparation(messageObject, finalPath);
         } else if (id == NotificationCenter.httpFileDidLoad) {
             final String path = (String) args[0];
             ArrayList<DelayedMessage> arr = delayedMessages.get(path);
@@ -6762,6 +6741,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 TLRPC.Document document = message.obj.getDocument(); // TODO: paid media
                 if (location == null) {
                     location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + "." + (message.videoEditedInfo.isSticker ? "webm" : "mp4");
+                    message.obj.messageOwner.attachPath = location;
                 }
                 putToDelayedMessages(location, message);
                 if (!message.videoEditedInfo.alreadyScheduledConverting) {
@@ -7088,6 +7068,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         String location = messageObject.messageOwner.attachPath;
                         if (location == null) {
                             location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + document.id + ".mp4";
+                            messageObject.messageOwner.attachPath = location;
                         }
                         putToDelayedMessages(location, message);
                         message.extraHashMap.put(messageObject, location);
@@ -9252,6 +9233,35 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             }
         } else if (sentMessage.media instanceof TLRPC.TL_messageMediaPoll) {
             newMsg.media = sentMessage.media;
+        }
+    }
+
+    private void failVideoPreparation(MessageObject owner, String path) {
+        ArrayList<DelayedMessage> pending = delayedMessages.get(path);
+        if (pending == null) return;
+        boolean canceled = false;
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            DelayedMessage message = pending.get(i);
+            boolean matches = message.obj == owner;
+            if (message.type == 4) {
+                matches = false;
+                for (MessageObject item : message.messageObjects) {
+                    if (item == owner) {
+                        matches = true;
+                        break;
+                    }
+                }
+            }
+            if (!matches) continue;
+            // A growing upload has no final size after conversion fails. Remove its
+            // owner before cancelFileUpload can post the fileUploadFailed event.
+            pending.remove(i);
+            if (pending.isEmpty()) delayedMessages.remove(path);
+            if (!canceled) {
+                canceled = true;
+                getFileLoader().cancelFileUpload(path, DialogObject.isEncryptedDialog(owner.getDialogId()));
+            }
+            message.markAsError();
         }
     }
 
