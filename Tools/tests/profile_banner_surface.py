@@ -741,8 +741,8 @@ public class ProfileBannerSurfaceTest {
             require(render(view,base,probe.layerHeight).color()==base,"Content escaped integer layer edge");
         }
     }
-    static void hardwarePhotoCases() {
-        TopView view=new TopView(new Context());view.media(0);
+    static void hardwareBannerCases(int kind) {
+        TopView view=new TopView(new Context());view.media(kind);
         int base=0xff31547e;
         int textures=BitmapShader.created,compositions=ComposeShader.created;
         for(int h:new int[]{420,320,181,124,782,420}) {
@@ -753,11 +753,24 @@ public class ProfileBannerSurfaceTest {
                     float y=h*fraction;
                     Canvas soft=render(view,base,y),fast=new Canvas(160,y,base);
                     fast.accelerated=true;view.draw(fast);
-                    require(soft.layers==1 && fast.balanced() && fast.layers==0,"Photo used an extra layer");
-                    require(near(soft.color(),fast.color()),"Photo mask or scrim changed at "+y+" / "+h);
-                    require(Math.abs(BitmapShader.last.sy-h/800f)<.0001f,"Stale photo scale");
+                    require(soft.layers==1 && fast.balanced() && fast.layers==0,"Banner used an extra layer for kind "+kind);
+                    require(near(soft.color(),fast.color()),"Mask or scrim changed for kind "+kind+" at "+y+" / "+h);
+                    if(kind==0) require(Math.abs(BitmapShader.last.sy-h/800f)<.0001f,"Stale photo scale");
                 }
             }
+        }
+        android.os.Build.VERSION.SDK_INT=27;
+        Canvas legacy=new Canvas(160,64,base);legacy.accelerated=true;view.draw(legacy);
+        require(legacy.layers==1,"Unsupported shader composition before API 28");
+        android.os.Build.VERSION.SDK_INT=35;
+        if(kind==3) {
+            require(BitmapShader.created==textures && ComposeShader.created==compositions+1,
+                    "Resizing recreated a gradient shader");
+            view.rustBannerGradColor1=0xffeb2897;
+            Canvas updated=new Canvas(160,0,base);updated.accelerated=true;view.draw(updated);
+            require(updated.color()==view.rustBannerGradColor1 && ComposeShader.created==compositions+2,
+                    "An old theme gradient stayed in the mask");
+            return;
         }
         require(BitmapShader.created==textures+1 && ComposeShader.created==compositions+2,
                 "Resizing recreated a photo shader");
@@ -765,10 +778,6 @@ public class ProfileBannerSurfaceTest {
         Canvas replaced=new Canvas(160,64,base);replaced.accelerated=true;view.draw(replaced);
         require(near(replaced.color(),render(view,base,64).color()) && BitmapShader.created==textures+2,
                 "Previous photo retained");
-        android.os.Build.VERSION.SDK_INT=27;
-        Canvas legacy=new Canvas(160,64,base);legacy.accelerated=true;view.draw(legacy);
-        require(legacy.layers==1,"Nested shaders used before API 28");
-        android.os.Build.VERSION.SDK_INT=35;
         var photo=new me.s0nd3r.rustgram.presence.RustBannerPhoto();
         RectF crop=new RectF();crop.set(-10,2,350,500);
         require(!photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255),
@@ -804,7 +813,8 @@ public class ProfileBannerSurfaceTest {
     }
     public static void main(String[] args) {
         navigationCases();
-        if (""" + ("true" if "drawRustStaticPhoto(" in overlay else "false") + """) hardwarePhotoCases();
+        if (""" + ("true" if "drawRustStaticPhoto(" in overlay else "false") + """) hardwareBannerCases(0);
+        if (""" + ("true" if "rustFadedGradient" in fields else "false") + """) hardwareBannerCases(3);
         if (""" + ("true" if "drawRustBannerMask(" in overlay else "false") + """) repeatedScroll();
         statusCases();
         transparentTailCases();
