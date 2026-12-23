@@ -29,6 +29,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
@@ -88,6 +89,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.utils.Choreographer60FpsContent;
 import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
@@ -270,7 +272,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     };
 
     private Path thumbPath;
-    private SpoilerEffect thumbSpoiler;
+    private SpoilerEffect[] thumbSpoilers;
     private boolean drawForwardIcon, drawGiftIcon;
     private boolean visibleOnScreen = true;
     private boolean updateLayout;
@@ -325,6 +327,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     public void setRightFragmentOpenedProgress(float rightFragmentOpenedProgress) {
         if (this.rightFragmentOpenedProgress != rightFragmentOpenedProgress) {
             this.rightFragmentOpenedProgress = rightFragmentOpenedProgress;
+            if (rightFragmentOpenedProgress == 1f) {
+                updateHelper.setWaitingForMessage(false);
+            }
             invalidate();
         }
     }
@@ -355,8 +360,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return;
         }
         this.visibleOnScreen = visibleOnScreen;
+        lastUpdateTime = 0;
         if (visibleOnScreen) {
             invalidate();
+        } else {
+            updateHelper.setWaitingForMessage(false);
         }
     }
 
@@ -998,6 +1006,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         isSliding = false;
         drawRevealBackground = false;
         currentRevealProgress = 0.0f;
+        currentRevealBounceProgress = 0.0f;
+        lastUpdateTime = 0;
+        updateHelper.setWaitingForMessage(false);
         attachedToWindow = false;
         reorderIconProgress = getIsPinned() && drawReorder ? 1.0f : 0.0f;
         avatarImage.onDetachedFromWindow();
@@ -1063,6 +1074,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         reorderIconProgress = getIsPinned() && drawReorder ? 1.0f : 0.0f;
         attachedToWindow = true;
         cornerProgress = 0.0f;
+        lastUpdateTime = 0;
         setTranslationX(0);
         setTranslationY(0);
         if (emojiStatus != null && attachedToWindow) {
@@ -3906,7 +3918,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         if (!animated) {
-            dialogMutedProgress = (dialogMuted || drawUnmute) ? 1f : 0f;
+            dialogMutedProgress = (dialogMuted || drawUnmute || isHiddenInCommunity) ? 1f : 0f;
             if (countAnimator != null) {
                 countAnimator.cancel();
             }
@@ -3976,6 +3988,40 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private GradientDrawable archiveFadeGradientDrawable;
     private int archiveFadeGradientDrawableColor;
 
+    // A row can be drawn more than once per vsync (e.g. while recording blur).
+    // Use the view's drawing timestamp so each transition advances only once.
+    private boolean advanceRowAnimations(long frameTime, boolean muted, boolean canDrawMute) {
+        long elapsed = lastUpdateTime == 0 ? 0 : Math.max(0, frameTime - lastUpdateTime);
+        if (frameTime == 0 || rightFragmentOpenedProgress == 1f) {
+            // A detached preview or a fully covered row needs no animation ticks.
+            elapsed = 300;
+        }
+        boolean swiping = translationX != 0;
+        cornerProgress = rowProgress(cornerProgress, swiping, elapsed, 150);
+        reorderIconProgress = rowProgress(reorderIconProgress, drawReorder, elapsed, 170);
+        dialogMutedProgress = rowProgress(dialogMutedProgress, muted, canDrawMute ? elapsed : 150, 150);
+        currentRevealProgress = rowProgress(currentRevealProgress, drawRevealBackground, elapsed, 300);
+        currentRevealBounceProgress = drawRevealBackground
+                ? rowProgress(currentRevealBounceProgress, true, elapsed, 170) : 0f;
+        boolean running = updateHelper.updateAnimationValues(elapsed)
+                || cornerProgress != (swiping ? 1f : 0f)
+                || reorderIconProgress != (drawReorder ? 1f : 0f)
+                || dialogMutedProgress != (muted ? 1f : 0f)
+                || currentRevealProgress != (drawRevealBackground ? 1f : 0f)
+                || (drawRevealBackground && currentRevealBounceProgress < 1f);
+        lastUpdateTime = running ? frameTime : 0;
+        return running;
+    }
+
+    private static float rowProgress(float value, boolean showing, long elapsed, int duration) {
+        if (elapsed == 0 || value == (showing ? 1f : 0f)) {
+            return value;
+        }
+        int playTime = Math.round(value * duration);
+        int step = (int) Math.min(elapsed, duration);
+        return (showing ? Math.min(duration, playTime + step) : Math.max(0, playTime - step)) / (float) duration;
+    }
+
     @SuppressLint("DrawAllocation")
     @Override
     protected void onDraw(Canvas canvas) {
@@ -3986,8 +4032,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return;
         }
 
-        boolean needInvalidate = false;
-
         if (drawArchive && (currentDialogFolderId != 0 || isTopic && forumTopic != null && forumTopic.id == 1) && archivedChatsDrawable != null && archivedChatsDrawable.outProgress == 0.0f && translationX == 0.0f) {
             canvas.save();
             canvas.translate(0, -translateY - rightFragmentOffset);
@@ -3996,9 +4040,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             canvas.restore();
 
             emojiStatusView.setVisibility(View.INVISIBLE);
+            lastUpdateTime = 0;
             return;
         }
 
+        final boolean drawMuted = drawUnmute || dialogMuted || isHiddenInCommunity;
+        final boolean canDrawMute = dialogsType != 2 && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM);
+        boolean needInvalidate = advanceRowAnimations(getDrawingTime(), drawMuted, canDrawMute);
         float gtx = 0, gty = 0;
         boolean emojiStatusVisible = false;
 
@@ -4227,8 +4275,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
         canvas.restore();
 
-        updateHelper.updateAnimationValues();
-
         if (collapseOffset != 0) {
             canvas.save();
             canvas.translate(0, collapseOffset);
@@ -4272,23 +4318,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 canvas.restore();
             }
-
-            if (translationX != 0) {
-                if (cornerProgress < 1.0f) {
-                    cornerProgress += 16f / 150.0f;
-                    if (cornerProgress > 1.0f) {
-                        cornerProgress = 1.0f;
-                    }
-                    needInvalidate = true;
-                }
-            } else if (cornerProgress > 0.0f) {
-                cornerProgress -= 16f / 150.0f;
-                if (cornerProgress < 0.0f) {
-                    cornerProgress = 0.0f;
-                }
-                needInvalidate = true;
-            }
-
 
             if (drawNameLock) {
                 setDrawableBounds(Theme.dialogs_lockDrawable, nameLockLeft, nameLockTop);
@@ -4503,7 +4532,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             canvas.translate(statusDrawableLeft, top + (dp(18) - statusDrawable.getIntrinsicHeight()) / 2f);
                         }
                         statusDrawable.draw(canvas);
-                        invalidate();
+                        Choreographer60FpsContent.getInstance().postInvalidateView(this);
                         canvas.restore();
                     }
                 }
@@ -4626,23 +4655,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     botVerification.draw(canvas);
                 }
             }
-            boolean drawMuted = drawUnmute || dialogMuted || isHiddenInCommunity;
-            if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM)) {
-                if (drawMuted && dialogMutedProgress != 1f) {
-                    dialogMutedProgress += 16 / 150f;
-                    if (dialogMutedProgress > 1f) {
-                        dialogMutedProgress = 1f;
-                    } else {
-                        invalidate();
-                    }
-                } else if (!drawMuted && dialogMutedProgress != 0f) {
-                    dialogMutedProgress -= 16 / 150f;
-                    if (dialogMutedProgress < 0f) {
-                        dialogMutedProgress = 0f;
-                    } else {
-                        invalidate();
-                    }
-                }
+            if (canDrawMute && (drawMuted || dialogMutedProgress > 0)) {
                 int muteAnchor = drawPremium || drawScam == DRAW_SCAM_SPAM ? nameMutedIconLeft : nameMuteLeft;
                 float muteX = muteAnchor - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 0 : 1);
                 float muteY = dp(SharedConfig.useThreeLinesLayout ? 13.5f : 17.5f);
@@ -4884,14 +4897,26 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         canvas.save();
                         canvas.clipPath(thumbPath);
 
-                        int sColor = Color.WHITE;
-                        if (thumbSpoiler == null) {
-                            thumbSpoiler = new SpoilerEffect();
+                        if (thumbSpoilers == null) {
+                            thumbSpoilers = new SpoilerEffect[thumbImage.length];
                         }
-                        thumbSpoiler.setColor(ColorUtils.setAlphaComponent(sColor, (int) (Color.alpha(sColor) * 0.325f)));
-                        thumbSpoiler.setBounds((int) thumbImage[i].getImageX(), (int) thumbImage[i].getImageY(), (int) thumbImage[i].getImageX2(), (int) thumbImage[i].getImageY2());
-                        thumbSpoiler.draw(canvas);
-                        invalidate();
+                        SpoilerEffect effect = thumbSpoilers[i];
+                        if (effect == null) {
+                            effect = thumbSpoilers[i] = new SpoilerEffect();
+                            effect.setColor(ColorUtils.setAlphaComponent(Color.WHITE, (int) (255 * 0.325f)));
+                            effect.setParentView(this);
+                        }
+                        // Each thumbnail keeps stable bounds. SpoilerEffect schedules
+                        // the next frame itself only when spoiler animation is enabled.
+                        int left = (int) thumbImage[i].getImageX();
+                        int top = (int) thumbImage[i].getImageY();
+                        int right = (int) thumbImage[i].getImageX2();
+                        int bottom = (int) thumbImage[i].getImageY2();
+                        Rect bounds = effect.getBounds();
+                        if (bounds.left != left || bounds.top != top || bounds.right != right || bounds.bottom != bottom) {
+                            effect.setBounds(left, top, right, bottom);
+                        }
+                        effect.draw(canvas);
 
                         canvas.restore();
                     }
@@ -5077,26 +5102,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             canvas.restore();
         }
 
-        if (drawReorder || reorderIconProgress != 0.0f) {
-            if (drawReorder) {
-                if (reorderIconProgress < 1.0f) {
-                    reorderIconProgress += 16f / 170.0f;
-                    if (reorderIconProgress > 1.0f) {
-                        reorderIconProgress = 1.0f;
-                    }
-                    needInvalidate = true;
-                }
-            } else {
-                if (reorderIconProgress > 0.0f) {
-                    reorderIconProgress -= 16f / 170.0f;
-                    if (reorderIconProgress < 0.0f) {
-                        reorderIconProgress = 0.0f;
-                    }
-                    needInvalidate = true;
-                }
-            }
-        }
-
         if (archiveHidden) {
             if (archiveBackgroundProgress > 0.0f) {
                 archiveBackgroundProgress -= 16f / 230.0f;
@@ -5128,34 +5133,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 animatingArchiveAvatar = false;
             }
             needInvalidate = true;
-        }
-        if (drawRevealBackground) {
-            if (currentRevealBounceProgress < 1.0f) {
-                currentRevealBounceProgress += 16f / 170.0f;
-                if (currentRevealBounceProgress > 1.0f) {
-                    currentRevealBounceProgress = 1.0f;
-                    needInvalidate = true;
-                }
-            }
-            if (currentRevealProgress < 1.0f) {
-                currentRevealProgress += 16f / 300.0f;
-                if (currentRevealProgress > 1.0f) {
-                    currentRevealProgress = 1.0f;
-                }
-                needInvalidate = true;
-            }
-        } else {
-            if (currentRevealBounceProgress == 1.0f) {
-                currentRevealBounceProgress = 0.0f;
-                needInvalidate = true;
-            }
-            if (currentRevealProgress > 0.0f) {
-                currentRevealProgress -= 16f / 300.0f;
-                if (currentRevealProgress < 0.0f) {
-                    currentRevealProgress = 0.0f;
-                }
-                needInvalidate = true;
-            }
         }
 
         emojiStatusView.setVisibility(emojiStatusVisible ? View.VISIBLE : View.INVISIBLE);
@@ -6434,9 +6411,23 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         public float typingProgres;
         public boolean typingOutToTop;
         public int lastKnownTypingType;
-        boolean waitngNewMessageFroTypingAnimation = false;
-        long startWaitingTime;
+        private boolean waitingForMessage;
+        private final Runnable endTypingWait = () -> {
+            waitingForMessage = false;
+            invalidate();
+        };
 
+        private void setWaitingForMessage(boolean wait) {
+            if (wait == waitingForMessage) {
+                return;
+            }
+            waitingForMessage = wait;
+            if (wait) {
+                postDelayed(endTypingWait, 100);
+            } else {
+                removeCallbacks(endTypingWait);
+            }
+        }
 
         public boolean update() {
             TLRPC.Dialog dialog = MessagesController.getInstance(currentAccount).dialogs_dict.get(currentDialogId);
@@ -6513,21 +6504,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
             if (lastDrawnDialogId != currentDialogId) {
                 typingProgres = printingType == null ? 0f : 1f;
-                waitngNewMessageFroTypingAnimation = false;
-            } else {
-                if (!Objects.equals(lastDrawnPrintingType, printingType) || waitngNewMessageFroTypingAnimation) {
-                    if (!waitngNewMessageFroTypingAnimation && printingType == null) {
-                        waitngNewMessageFroTypingAnimation = true;
-                        startWaitingTime = System.currentTimeMillis();
-                    } else if (waitngNewMessageFroTypingAnimation && lastDrawnMessageId != messageHash) {
-                        waitngNewMessageFroTypingAnimation = false;
-                    }
-                    if (lastDrawnMessageId != messageHash) {
-                        typingOutToTop = false;
-                    } else {
-                        typingOutToTop = true;
-                    }
-                }
+                setWaitingForMessage(false);
+            } else if (!Objects.equals(lastDrawnPrintingType, printingType) || waitingForMessage) {
+                typingOutToTop = lastDrawnMessageId == messageHash;
+                // Let an incoming message replace the typing line immediately. If
+                // it hasn't arrived yet, a single delayed wake-up ends the hold.
+                setWaitingForMessage(printingType == null && typingOutToTop && typingProgres > 0
+                        && visibleOnScreen && isAttachedToWindow() && rightFragmentOpenedProgress != 1f);
             }
             if (printingType != null) {
                 lastKnownTypingType = printingType;
@@ -6547,22 +6530,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             return true;
         }
 
-        public void updateAnimationValues() {
-            if (!waitngNewMessageFroTypingAnimation) {
-                if (lastDrawnPrintingType != null && typingLayout != null && typingProgres != 1f) {
-                    typingProgres += 16f / 200f;
-                    invalidate();
-                } else if (lastDrawnPrintingType == null && typingProgres != 0) {
-                    typingProgres -= 16f / 200f;
-                    invalidate();
-                }
-                typingProgres = Utilities.clamp(typingProgres, 1f, 0f);
-            } else {
-                if (System.currentTimeMillis() - startWaitingTime > 100) {
-                    waitngNewMessageFroTypingAnimation = false;
-                }
-                invalidate();
+        private boolean updateAnimationValues(long elapsed) {
+            if (waitingForMessage || lastDrawnPrintingType != null && typingLayout == null) {
+                return false;
             }
+            boolean printing = lastDrawnPrintingType != null;
+            typingProgres = rowProgress(typingProgres, printing, elapsed, 200);
+            return typingProgres != (printing ? 1f : 0f);
         }
     }
 

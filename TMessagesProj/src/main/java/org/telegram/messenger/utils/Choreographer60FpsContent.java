@@ -67,6 +67,7 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
 
     /** Timestamp of the previous VSYNC event; 0 means "not started yet". */
     private long mLastVsyncNs;
+    private boolean mFrameScheduled;
 
     /** Current tick in the repeating 60-tick cycle; also used for legacy 30fps drawables. */
     private int mCounter;
@@ -86,16 +87,19 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
     public void postInvalidateDrawable(Drawable drawable) {
         checkMainThread();
         mDrawablesToInvalidate.add(drawable);
+        scheduleFrame();
     }
 
     public void postInvalidateDrawable30fps(Drawable drawable) {
         checkMainThread();
         mDrawablesToInvalidate30fps.add(drawable);
+        scheduleFrame();
     }
 
     public void postInvalidateView(View view) {
         checkMainThread();
         mViewsToInvalidate.add(view);
+        scheduleFrame();
     }
 
     /**
@@ -124,6 +128,7 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
             group.runnableCallbacksOnce = new ReferenceList<>();
         }
         group.runnableCallbacksOnce.add(callback);
+        scheduleFrame();
     }
 
 
@@ -141,6 +146,7 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
         fps = Math.max(1, Math.min(fps, TARGET_FPS));
         removeFrameCallback(callback); // remove from any existing group first
         getOrCreateGroup(fps).runnableCallbacks.add(callback);
+        scheduleFrame();
     }
 
     /**
@@ -155,14 +161,18 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
      */
     public void addFrameCallback(FrameCallback callback, int fps) {
         checkMainThread();
+        if (callback == null) {
+            return;
+        }
         fps = Math.max(1, Math.min(fps, TARGET_FPS));
         removeFrameCallback(callback); // remove from any existing group first
         getOrCreateGroup(fps).callbacks.add(callback);
+        scheduleFrame();
     }
 
     /**
      * Unsubscribes a persistent Runnable callback from whichever group it belongs to.
-     * Empty groups are removed automatically.
+     * Empty groups are reused and do not keep the frame clock running.
      */
     public void removeFrameCallback(Runnable callback) {
         checkMainThread();
@@ -192,7 +202,7 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
 
     /**
      * Unsubscribes a persistent callback from whichever group it belongs to.
-     * Empty groups are removed automatically.
+     * Empty groups are reused and do not keep the frame clock running.
      */
     public void removeFrameCallback(FrameCallback callback) {
         checkMainThread();
@@ -210,24 +220,48 @@ public final class Choreographer60FpsContent implements Choreographer.FrameCallb
     // ── Private implementation ────────────────────────────────────────────────
 
     private Choreographer60FpsContent() {
-        mChoreographer.postFrameCallback(this);
+    }
+
+    private void scheduleFrame() {
+        if (!mFrameScheduled) {
+            mFrameScheduled = true;
+            mChoreographer.postFrameCallback(this);
+        }
+    }
+
+    private boolean hasWork() {
+        if (mViewsToInvalidate.hasReferences() || mDrawablesToInvalidate.hasReferences()
+                || mDrawablesToInvalidate30fps.hasReferences()) {
+            return true;
+        }
+        for (int i = 0; i < mGroups.size(); i++) {
+            CallbackGroup group = mGroups.valueAt(i);
+            // isEmpty() also removes cleared weak references. A collected last
+            // subscriber must not leave the main thread waking up every vsync.
+            if (!group.callbacks.isEmpty() || !group.runnableCallbacks.isEmpty()
+                    || group.runnableCallbacksOnce != null && !group.runnableCallbacksOnce.isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
     public void doFrame(long frameTimeNanos) {
-        if (mLastVsyncNs == 0) {
-            mLastVsyncNs = frameTimeNanos;
-        } else {
-            mAccumulatedNs += frameTimeNanos - mLastVsyncNs;
-            mLastVsyncNs    = frameTimeNanos;
-
-            if (mAccumulatedNs >= FRAME_INTERVAL_NS) {
-                mAccumulatedNs %= FRAME_INTERVAL_NS;
-                dispatchFrame(frameTimeNanos);
-            }
+        // Preserve the clock across idle gaps. One-shot drawables often post the
+        // next request from View.onDraw, after this callback has already returned.
+        mAccumulatedNs += mLastVsyncNs == 0 ? FRAME_INTERVAL_NS : frameTimeNanos - mLastVsyncNs;
+        mLastVsyncNs = frameTimeNanos;
+        if (mAccumulatedNs >= FRAME_INTERVAL_NS) {
+            mAccumulatedNs %= FRAME_INTERVAL_NS;
+            dispatchFrame(frameTimeNanos);
         }
 
-        mChoreographer.postFrameCallback(this);
+        // Keep the flag set during dispatch to coalesce reentrant requests.
+        mFrameScheduled = false;
+        if (hasWork()) {
+            scheduleFrame();
+        }
     }
 
     private void dispatchFrame(long frameTimeNanos) {

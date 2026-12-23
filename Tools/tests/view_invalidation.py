@@ -9,6 +9,7 @@ UI = Path(__file__).resolve().parents[2] / "TMessagesProj/src/main/java/org/tele
 strip = (UI / "Components/ReactionsContainerLayout.java").read_text(encoding="utf-8")
 cell = (UI / "Cells/ChatActionCell.java").read_text(encoding="utf-8")
 chat = (UI / "ChatActivity.java").read_text(encoding="utf-8")
+dialog = (UI / "Cells/DialogCell.java").read_text(encoding="utf-8")
 proxy = (UI / "ProxySettingsActivity.java").read_text(encoding="utf-8")
 animated = (UI / "Components/AnimatedFloat.java").read_text(encoding="utf-8")
 
@@ -23,6 +24,11 @@ assert "invalidate();" not in section(proxy, "linearLayout2 = new SectionsScroll
 assert "invalidate();" not in section(strip, "drawBubbles(canvas, br, cPr, sr, 255);", "public void drawBubbles(")
 assert "else {" not in section(cell, "starParticlesDrawable.onDraw(canvas);", "if (messageObject.settingAvatar && buttonProgress == null)")
 assert "buttonProgress.force(false)" in section(cell, "public void setMessageObject(MessageObject messageObject, boolean force)", "final boolean walletStateChanged")
+thumb = section(dialog, "if (thumbSpoilers == null)", "canvas.restore();")
+assert "effect.setParentView(this)" in thumb and "invalidate();" not in thumb
+assert "advanceRowAnimations(getDrawingTime()," in dialog
+dialog_detach = section(dialog, "protected void onDetachedFromWindow()", "public void resetPinnedArchiveState()")
+assert "lastUpdateTime = 0;" in dialog_detach and "updateHelper.setWaitingForMessage(false);" in dialog_detach
 holder = strip[strip.index("public final class ReactionHolderView"):]
 detach = section(holder, "protected void onDetachedFromWindow()", "public boolean play(")
 assert "cancelPendingInput();" in detach and "cancelPendingEnter();" in detach
@@ -30,8 +36,105 @@ assert "cancelRunOnUIThread(longPressRunnable)" in section(holder, "private void
 assert "cancelRunOnUIThread(playRunnable)" in section(holder, "private void cancelPendingEnter()", "private boolean enterFinished(")
 assert "onLoopFrameReady();" in section(holder, "loopImageView = new BackupImageView(", "enterImageView.getImageReceiver().setAutoRepeat(")
 
+def nested(path, declaration):
+    source = path.read_text(encoding="utf-8")
+    return "static " + source[source.index(declaration):] + "\n"
+
+
+refs = UI.parents[2] / "me/vkryl/core/reference"
+clock = UI.parent / "messenger/utils/Choreographer60FpsContent.java"
 fixture = """
+import java.lang.ref.*;
+import java.util.*;
+import java.util.concurrent.Semaphore;
+
 public class FrameRequests {
+    @interface Nullable { }
+    @interface NonNull { }
+    static class BuildConfig { static final boolean DEBUG_PRIVATE_VERSION = false, DEBUG_VERSION = false; }
+    static class Looper {
+        static Looper myLooper() { return null; }
+        static Looper getMainLooper() { return null; }
+    }
+    static class Drawable {
+        int frames;
+        void invalidateSelf() { frames++; }
+    }
+    static class SparseArray<T> extends TreeMap<Integer,T> {
+        T valueAt(int i) { return new ArrayList<>(values()).get(i); }
+    }
+    static class SparseArrayCompat<T> extends TreeMap<Integer,T> { }
+    static class LongSparseArray<T> extends TreeMap<Long,T> { }
+    static class Choreographer {
+        interface FrameCallback { void doFrame(long time); }
+        static final Choreographer instance = new Choreographer();
+        static Choreographer getInstance() { return instance; }
+        FrameCallback scheduled;
+        void postFrameCallback(FrameCallback callback) {
+            check(scheduled == null, "duplicate clock request");
+            scheduled = callback;
+        }
+        void pulse(long time) {
+            FrameCallback callback = scheduled;
+            check(callback != null, "clock stopped prematurely");
+            scheduled = null;
+            callback.doFrame(time);
+        }
+    }
+    """ + nested(refs / "ReferenceCreator.java", "public interface ReferenceCreator") + """
+    """ + nested(refs / "ReferenceUtils.java", "public class ReferenceUtils") + """
+    """ + nested(refs / "ReferenceList.java", "public final class ReferenceList") + """
+    """ + nested(clock, "public final class Choreographer60FpsContent") + """
+    static void cadence(int hz) {
+        Choreographer vsync = Choreographer.getInstance();
+        Choreographer60FpsContent clock = new Choreographer60FpsContent();
+        check(vsync.scheduled == null, "idle clock on creation");
+        View view = new View();
+        Drawable full = new Drawable(), half = new Drawable();
+        for (int i = 0; i < hz; i++) {
+            clock.postInvalidateView(view);
+            clock.postInvalidateView(view);
+            clock.postInvalidateDrawable(full);
+            clock.postInvalidateDrawable30fps(half);
+            vsync.pulse(1_000_000_000L + i * 1_000_000_000L / hz);
+        }
+        check(view.frames == Math.min(60, hz) && full.frames == view.frames, "coalesced content at " + hz);
+        if (hz >= 60) check(half.frames == 30, "30fps content at " + hz);
+        for (int i = 0; i < 6 && vsync.scheduled != null; i++) vsync.pulse(2_000_000_000L + i * 17_000_000L);
+        check(vsync.scheduled == null, "pending invalidation after settling");
+    }
+    static void subscriptions() {
+        Choreographer vsync = Choreographer.getInstance();
+        Choreographer60FpsContent clock = Choreographer60FpsContent.getInstance();
+        long t = 1_000_000_000L, step = 17_000_000L;
+        int[] count = {0};
+        Runnable once = new Runnable() {
+            public void run() {
+                if (++count[0] == 1) clock.addFrameCallbackOnce(this, 60);
+            }
+        };
+        clock.addFrameCallbackOnce(once, 60);
+        vsync.pulse(t);
+        vsync.pulse(t += step);
+        check(count[0] == 2 && vsync.scheduled == null, "reentrant one-shot");
+        clock.addFrameCallbackOnce(once, 60);
+        clock.removeFrameCallbackOnce(once);
+        vsync.pulse(t += step);
+        check(count[0] == 2 && vsync.scheduled == null, "cancel one-shot");
+        Choreographer60FpsContent.FrameCallback listener = time -> count[0]++;
+        clock.addFrameCallback(listener);
+        vsync.pulse(t += 2_000_000_000L);
+        vsync.pulse(t += step);
+        clock.removeFrameCallback(listener);
+        vsync.pulse(t += step);
+        check(count[0] == 4 && vsync.scheduled == null, "wake and remove frame listener");
+        clock.addFrameCallback(once, 15);
+        clock.mGroups.get(15).runnableCallbacks.items.get(0).clear();
+        vsync.pulse(t += step);
+        check(vsync.scheduled == null, "collection of sole weak listener");
+        Reference.reachabilityFence(once);
+        Reference.reachabilityFence(listener);
+    }
     static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
     }
@@ -188,9 +291,96 @@ public class FrameRequests {
         check(s.enterImageView.visibility == View.VISIBLE, "do not hide a recycled holder");
     }
 
+    static class DialogRow {
+        long lastUpdateTime;
+        float translationX, rightFragmentOpenedProgress, cornerProgress, reorderIconProgress;
+        float dialogMutedProgress, currentRevealProgress, currentRevealBounceProgress;
+        boolean drawReorder, drawRevealBackground;
+        Object typingLayout = new Object();
+        Runnable pending;
+        int wakeUps;
+        void postDelayed(Runnable task, long ms) {
+            check(ms == 100 && pending == null, "one typing timeout");
+            pending = task;
+        }
+        void removeCallbacks(Runnable task) {
+            check(task == pending, "cancel the current timeout");
+            pending = null;
+        }
+        void invalidate() { wakeUps++; }
+        final DialogUpdateHelper updateHelper = new DialogUpdateHelper();
+        class DialogUpdateHelper {
+            Integer lastDrawnPrintingType;
+            float typingProgres;
+""" + section(dialog, "private boolean waitingForMessage;", "public boolean update()") + """
+""" + section(dialog, "private boolean updateAnimationValues(long", "\n    }\n\n    @Override") + """
+        }
+""" + section(dialog, "private boolean advanceRowAnimations(", "@SuppressLint(") + """
+    }
+
+    static void typing() {
+        DialogRow row = new DialogRow();
+        row.updateHelper.lastDrawnPrintingType = 0;
+        check(row.advanceRowAnimations(1000, false, true), "begin typing");
+        check(row.advanceRowAnimations(1100, false, true) && row.updateHelper.typingProgres == .5f,
+                "typing transition runs for 200ms");
+        check(!row.advanceRowAnimations(1200, false, true), "typing transition complete");
+        row.updateHelper.lastDrawnPrintingType = null;
+        row.updateHelper.setWaitingForMessage(true);
+        row.updateHelper.setWaitingForMessage(true);
+        check(!row.advanceRowAnimations(1240, false, true) && row.wakeUps == 0,
+                "do not poll for an incoming message");
+        row.updateHelper.setWaitingForMessage(false);
+        check(row.pending == null, "new message or detach cancels wait");
+        row.updateHelper.setWaitingForMessage(true);
+        row.pending.run();
+        check(row.wakeUps == 1 && row.advanceRowAnimations(1400, false, true), "delayed wake-up");
+        check(!row.advanceRowAnimations(1600, false, true) && row.updateHelper.typingProgres == 0f,
+                "typing line hidden");
+    }
+
+    static void swipe(int hz) {
+        DialogRow row = new DialogRow();
+        check(!row.advanceRowAnimations(1, false, true), "idle dialog");
+        row.translationX = 100;
+        row.drawReorder = row.drawRevealBackground = true;
+        for (int frame = 0; ; frame++) {
+            long elapsed = frame * 1000L / hz;
+            boolean pending = row.advanceRowAnimations(1000 + elapsed, true, true);
+            float reveal = Math.min(300, elapsed) / 300f;
+            check(row.currentRevealProgress == reveal, "reveal at " + hz);
+            check(row.currentRevealBounceProgress == Math.min(170, elapsed) / 170f, "bounce at " + hz);
+            check(row.reorderIconProgress == row.currentRevealBounceProgress, "reorder at " + hz);
+            check(row.cornerProgress == Math.min(150, elapsed) / 150f, "corners at " + hz);
+            check(row.dialogMutedProgress == row.cornerProgress, "mute at " + hz);
+            check(row.advanceRowAnimations(1000 + elapsed, true, true) == pending
+                    && row.currentRevealProgress == reveal, "multiple passes per vsync");
+            if (elapsed >= 300) {
+                check(!pending && row.lastUpdateTime == 0, "stop on final frame");
+                break;
+            }
+            check(pending, "unfinished reveal");
+        }
+        row.drawReorder = row.drawRevealBackground = false;
+        row.translationX = 0;
+        check(row.advanceRowAnimations(8000, false, true) && row.currentRevealProgress == 1,
+                "do not carry idle elapsed time into next swipe");
+        check(row.advanceRowAnimations(8075, false, true) && row.dialogMutedProgress == .5f
+                && row.currentRevealProgress == .75f && row.currentRevealBounceProgress == 0,
+                "reverse transitions");
+        check(!row.advanceRowAnimations(9000, false, true) && row.currentRevealProgress == 0,
+                "dropped frames complete without spinning");
+        check(!row.advanceRowAnimations(9050, true, false), "invisible mute indicator");
+        row.translationX = 1;
+        row.rightFragmentOpenedProgress = 1;
+        check(!row.advanceRowAnimations(9100, false, true), "covered dialogs");
+    }
+
     public static void main(String[] args) {
         new FrameRequests().button();
-        for (int hz : new int[]{30, 60, 90, 120, 144}) { press(hz, false); press(hz, true); }
+        typing();
+        subscriptions();
+        for (int hz : new int[]{30, 60, 90, 120, 144}) { press(hz, false); press(hz, true); swipe(hz); cadence(hz); }
         lateLoop(59);
         lateLoop(58);
     }
@@ -201,4 +391,4 @@ with tempfile.TemporaryDirectory() as directory:
     test = Path(directory) / "FrameRequests.java"
     test.write_text(fixture, encoding="utf-8")
     subprocess.run(["java", "-Dfile.encoding=UTF-8", str(test)], check=True)
-print("Frame requests passed for service buttons, delayed reactions, cancellation and holds at 30–144 Hz")
+print("Frame requests passed for service buttons, delayed reactions, cancellation, holds, idle scheduler and dialog transitions at 30–144 Hz")
