@@ -225,6 +225,12 @@ fn parse_wallpaper_value(raw: &str) -> Option<ParsedWallpaper> {
         return None;
     }
 
+    // Like AndroidUtilities.getWallpaperRotation(angle, false), convert Telegram's
+    // top-to-bottom zero to Android's bottom-to-top zero. Mesh gradients have no axis.
+    if colors.len() == 2 {
+        rotation = Some((rotation.unwrap_or(0) + 180) % 360);
+    }
+
     Some(ParsedWallpaper {
         slug,
         color: colors.first().copied(),
@@ -1899,8 +1905,24 @@ chat:
         let source = "basedOn: classic\nchat.defaultWallpaper: #332211-ccbbaa 0";
         let map = parse_attheme(&convert_ios_theme_to_attheme(source).unwrap());
         assert_eq!(map["chat_wallpaper_gradient_to"], 0xffcc_bbaau32 as i32);
-        assert_eq!(map["chat_wallpaper_gradient_rotation"], 0);
+        assert_eq!(map["chat_wallpaper_gradient_rotation"], 180);
         assert!(!map.contains_key("key_chat_wallpaper_gradient_to2"));
+    }
+
+    #[test]
+    fn linear_wallpapers_use_android_angles_with_and_without_a_pattern() {
+        for angle in (0..360).step_by(45) {
+            let android = (angle + 180) % 360;
+            let input = format!("chat.defaultWallpaper: 123456 abcdef {angle}");
+            let map = parse_attheme(&convert_ios_theme_to_attheme(&input).unwrap());
+            assert_eq!(map["chat_wallpaper_gradient_rotation"], android);
+
+            let input = format!("chat.defaultWallpaper: pattern_1 123456 -20 abcdef {angle} motion");
+            let output = convert_ios_theme_to_attheme(&input).unwrap();
+            assert!(output.contains(&format!("&bg_color=123456-abcdef&rotation={android}&mode=motion")));
+        }
+        assert_eq!(parse_wallpaper_value("123456 abcdef").unwrap().rotation, Some(180));
+        assert_eq!(parse_wallpaper_value("123456").unwrap().rotation, None);
     }
 
     #[test]
