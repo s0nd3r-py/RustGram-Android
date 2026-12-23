@@ -3274,6 +3274,19 @@ impl ConnectionsManagerActor {
         time_message: i64,
         raw_payload: &mut NativeByteBuffer,
     ) {
+        // Retired replies cannot change the active account's DC or consume decompression work.
+        if req_msg_id == 0 {
+            return;
+        }
+        let Some(pos) = self.running_requests.iter().position(|r| r.responds_to_message_id(req_msg_id)) else {
+            return;
+        };
+        let now_mono = self.now_monotonic_millis();
+        if self.running_requests[pos].cancellation_expired((now_mono / 1000) as i32) {
+            let req = self.running_requests.remove(pos);
+            self.clear_cancelled_request(req);
+            return;
+        }
         if req_msg_id == self.last_invoke_after_message_id {
             self.last_invoke_after_message_id = 0;
         }
@@ -3322,11 +3335,12 @@ impl ConnectionsManagerActor {
             _ => None,
         };
 
-        if let Some((code, ref msg)) = rpc_err {
-            if code == 303 {
+        if let Some((303, ref msg)) = rpc_err {
+            // FILE_MIGRATE belongs to FileLoadOperation and only changes that file's route.
+            if !self.running_requests[pos].cancelled {
                 for prefix in ["NETWORK_MIGRATE_", "PHONE_MIGRATE_", "USER_MIGRATE_"] {
-                    if let Some(idx) = msg.find(prefix) {
-                        if let Ok(target_dc) = msg[idx + prefix.len()..].parse::<u32>() {
+                    if let Some(target_dc) = msg.strip_prefix(prefix).and_then(|n| n.parse::<u32>().ok()) {
+                        if (1..DEFAULT_DATACENTER_ID).contains(&target_dc) && target_dc != self.current_datacenter_id {
                             self.move_to_datacenter(target_dc);
                             return;
                         }
@@ -3334,14 +3348,6 @@ impl ConnectionsManagerActor {
                 }
             }
         }
-
-        let Some(pos) = self
-            .running_requests
-            .iter()
-            .position(|r| r.responds_to_message_id(req_msg_id))
-        else {
-            return;
-        };
 
         let mut discard_response = false;
         let mut is_error = false;
@@ -3351,7 +3357,6 @@ impl ConnectionsManagerActor {
         let mut rehandshake: Option<HandshakeType> = None;
         let mut retry_requests_from_dc: Option<(u32, u32)> = None;
 
-        let now_mono = self.now_monotonic_millis();
         let (is_bind_temp, req_token, raw_dc_id, req_message_id, req_flags, req_internal_kind, cb_on_complete) = {
             let req = &self.running_requests[pos];
             (
@@ -3560,30 +3565,7 @@ impl ConnectionsManagerActor {
                 }
             }
         } else {
-            // Non-error RPC payload.
-            let drop_orig_mid = if top_ctor == super::mtproto_scheme::RpcDropAnswer::DROPPED_RUNNING_CONSTRUCTOR
-                && req_internal_kind == Some(InternalRequestKind::RpcDropAnswer)
-            {
-                match self.running_requests[pos].payload {
-                    RpcPayload::RpcDropAnswer(ref drop_ans) => Some(drop_ans.req_msg_id),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            if let Some(orig_mid) = drop_orig_mid {
-                for r2 in &mut self.running_requests {
-                    if r2.message_id == orig_mid
-                        && (r2.request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0
-                    {
-                        r2.disable_clear_callback = false;
-                        r2.do_not_clear_on_drop = true;
-                        r2.clear_after = (now_mono / 1000) as i32 + 25;
-                        break;
-                    }
-                }
-            }
-
+            // A delayed dropped_running reply never extends the original cancellation deadline.
             if !discard_response {
                 if let Some(kind) = req_internal_kind {
                     payload_buf.set_position(4);
@@ -3917,6 +3899,9 @@ impl ConnectionsManagerActor {
             callback,
         );
         req.java_lease = java_lease;
+        if req.internal_kind == Some(InternalRequestKind::RpcDropAnswer) {
+            req.arm_cancel_timeout((self.now_monotonic_millis() / 1000) as i32);
+        }
         self.wrap_request_in_layer(&mut req);
         if self.current_user_id == 0 && (flags & request_flag::WITHOUT_LOGIN) == 0 {
             self.waiting_login_requests.push(req);
@@ -4090,10 +4075,15 @@ impl ConnectionsManagerActor {
         }
         let mut changes = Vec::new();
         for idx in 0..self.running_requests.len() {
+            let req = &self.running_requests[idx];
+            if req.cancellation_expired(current_time) {
+                changes.push((idx, RunningChange::Cancelled));
+                continue;
+            }
+            if req.cancelled {
+                continue;
+            }
             let (
-                cancelled,
-                do_not_clear_on_drop,
-                clear_after,
                 raw_dc_id,
                 req_flags,
                 base_ct,
@@ -4104,7 +4094,6 @@ impl ConnectionsManagerActor {
                 has_init_flag,
                 is_need_layer,
             ) = {
-                let req = &self.running_requests[idx];
                 let dc_id_preview = if req.datacenter_id == DEFAULT_DATACENTER_ID {
                     self.current_datacenter_id
                 } else {
@@ -4121,9 +4110,6 @@ impl ConnectionsManagerActor {
                         )
                     });
                 (
-                    req.cancelled,
-                    req.do_not_clear_on_drop,
-                    req.clear_after,
                     req.datacenter_id,
                     req.request_flags,
                     req.base_connection_type(),
@@ -4136,12 +4122,6 @@ impl ConnectionsManagerActor {
                 )
             };
 
-            if cancelled {
-                if do_not_clear_on_drop && current_time > clear_after {
-                    changes.push((idx, RunningChange::Cancelled));
-                }
-                continue;
-            }
             let dc_id = if raw_dc_id == DEFAULT_DATACENTER_ID {
                 if self.moving_to_datacenter_id != DEFAULT_DATACENTER_ID {
                     continue;
@@ -4400,7 +4380,7 @@ impl ConnectionsManagerActor {
         // 2. Drain requestsQueue.
         let old_queue = std::mem::take(&mut self.requests_queue);
         for mut req in old_queue {
-            if req.cancelled {
+            if req.cancelled || req.cancellation_expired(current_time) {
                 self.clear_cancelled_request(req);
                 continue;
             }
@@ -5465,6 +5445,9 @@ impl ConnectionsManagerActor {
     }
 
     fn clear_cancelled_request(&mut self, mut request: Request) {
+        if self.last_invoke_after_message_id == request.message_id {
+            self.last_invoke_after_message_id = 0;
+        }
         let token = request.request_token;
         self.remove_request_from_guid(token);
         if !request.completed_sent && !request.disable_clear_callback
@@ -5480,9 +5463,11 @@ impl ConnectionsManagerActor {
     }
 
     fn expire_cancelled_requests(&mut self, now: i32) {
+        // Pending drop answers own no Java callbacks or GUIDs. While offline they
+        // must expire here even when the regular request queue never drains.
+        self.requests_queue.retain(|req| !req.cancellation_expired(now));
         for idx in (0..self.running_requests.len()).rev() {
-            let request = &self.running_requests[idx];
-            if request.cancelled && request.do_not_clear_on_drop && now > request.clear_after {
+            if self.running_requests[idx].cancellation_expired(now) {
                 let request = self.running_requests.remove(idx);
                 self.clear_cancelled_request(request);
             }
@@ -6283,9 +6268,13 @@ mod lifecycle_tests {
     }
 
     fn rpc_error(text: &str) -> NativeByteBuffer {
+        rpc_error_code(401, text)
+    }
+
+    fn rpc_error_code(code: i32, text: &str) -> NativeByteBuffer {
         let mut buffer = NativeByteBuffer::new(128);
         buffer.write_uint32(TlRpcError::CONSTRUCTOR).unwrap();
-        buffer.write_int32(401).unwrap();
+        buffer.write_int32(code).unwrap();
         buffer.write_string(text).unwrap();
         buffer.flip();
         buffer
@@ -6740,6 +6729,88 @@ mod lifecycle_tests {
         assert!(f.actor.requests_queue.is_empty());
         assert_eq!(f.actor.running_requests.len(), 1);
         assert_eq!(f.actor.running_requests[0].request_token, 12);
+    }
+
+    #[test]
+    fn file_migration_is_delivered_once_without_moving_the_account() {
+        let mut f = Fixture::new();
+        f.actor.current_datacenter_id = 2;
+        let mut req = running_request(11, 0, 2);
+        req.connection_type_raw = ConnectionType::Download as u32;
+        f.actor.running_requests.push(req);
+        f.bind(11);
+        for text in ["FILE_MIGRATE_12", "USER_MIGRATE_3"] {
+            f.actor.handle_rpc_result(2, ConnectionType::Download, 101, 0,
+                &mut rpc_error_code(303, text));
+        }
+        assert_eq!(f.completions(), [Completion { token: 11, code: 303, dc: 2, response: None }]);
+        assert!(f.actor.guids_by_requests.is_empty());
+        assert_eq!(f.actor.current_datacenter_id, 2);
+        assert_eq!(f.actor.moving_to_datacenter_id, DEFAULT_DATACENTER_ID);
+    }
+
+    #[test]
+    fn invalid_or_cancelled_migration_cannot_redirect_the_account() {
+        for (text, cancelled) in [("USER_MIGRATE_3", true), ("PHONE_MIGRATE_0", false),
+                ("X_NETWORK_MIGRATE_12", false), ("USER_MIGRATE_2147483647", false)] {
+            let mut f = Fixture::new();
+            f.actor.current_datacenter_id = 2;
+            f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+            if cancelled {
+                f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: false });
+            }
+            f.actor.handle_rpc_result(2, ConnectionType::Generic, 101, 0, &mut rpc_error_code(303, text));
+            assert_eq!(f.completions(), [Completion { token: 11, code: 303, dc: 2, response: None }]);
+            assert_eq!(f.actor.current_datacenter_id, 2);
+            assert_eq!(f.actor.moving_to_datacenter_id, DEFAULT_DATACENTER_ID);
+        }
+    }
+
+    #[test]
+    fn unsent_or_unanswered_drop_expires_offline_with_its_listener() {
+        for sent in [false, true] {
+            let mut f = Fixture::new();
+            f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+            f.actor.last_invoke_after_message_id = 101;
+            f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: true });
+            assert_eq!(f.actor.requests_queue.len(), 1);
+            let expiry = f.actor.requests_queue[0].clear_after;
+            assert!(expiry >= 25);
+            if sent {
+                let drop_request = f.actor.requests_queue.pop().unwrap();
+                f.actor.running_requests.push(drop_request);
+            }
+            // The flag alone does not imply an internal, disposable drop answer.
+            f.admit(12, request_flag::IS_CANCEL | request_flag::WITHOUT_LOGIN, 2);
+            f.actor.expire_cancelled_requests(expiry);
+            assert!(f.actor.running_requests.is_empty());
+            assert_eq!(f.actor.requests_queue.len(), 1);
+            assert_eq!(f.actor.requests_queue[0].request_token, 12);
+            assert_eq!(f.actor.last_invoke_after_message_id, 0);
+            assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
+        }
+    }
+
+    #[test]
+    fn delayed_drop_response_does_not_renew_retention_or_deliver_an_expired_reply() {
+        let mut f = Fixture::new();
+        f.actor.running_requests.push(running_request(11, request_flag::LISTEN_AFTER_CANCEL, 2));
+        f.actor.handle_cmd(ManagerCmd::CancelRequest { token: 11, notify_server: true });
+        let mut drop_request = f.actor.requests_queue.pop().unwrap();
+        drop_request.message_id = 105;
+        f.actor.running_requests.push(drop_request);
+        let deadline = f.actor.running_requests[0].clear_after;
+        f.at_second(20);
+        let bytes = super::super::mtproto_scheme::RpcDropAnswer::DROPPED_RUNNING_CONSTRUCTOR.to_le_bytes();
+        f.actor.handle_rpc_result(2, ConnectionType::Generic, 105, 0, &mut NativeByteBuffer::from_slice(&bytes));
+        assert_eq!(f.actor.running_requests.len(), 1);
+        assert_eq!(f.actor.running_requests[0].clear_after, deadline);
+        f.at_second(deadline as u64);
+        f.actor.handle_rpc_result(2, ConnectionType::Generic, 101, 0,
+            &mut NativeByteBuffer::from_slice(&TlBool::TRUE_CONSTRUCTOR.to_le_bytes()));
+        assert!(f.actor.running_requests.is_empty());
+        assert!(f.completions().is_empty());
+        assert_eq!(*f.delegate.clears.lock().unwrap(), [(11, true)]);
     }
 
     #[test]

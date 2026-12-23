@@ -467,6 +467,15 @@ impl Request {
         self.message_id == id || self.responds_to_message_ids.contains(&id)
     }
 
+    pub(super) fn arm_cancel_timeout(&mut self, now: i32) {
+        self.clear_after = now.saturating_add(25);
+    }
+
+    pub(super) fn cancellation_expired(&self, now: i32) -> bool {
+        now >= self.clear_after && ((self.cancelled && self.do_not_clear_on_drop)
+            || self.internal_kind == Some(InternalRequestKind::RpcDropAnswer))
+    }
+
     pub(super) fn mark_cancelled(&mut self, now: i32) {
         if self.cancelled {
             return;
@@ -474,10 +483,9 @@ impl Request {
         self.cancelled = true;
         self.pending_quick_ack = None;
         if (self.request_flags & request_flag::LISTEN_AFTER_CANCEL) != 0 {
-            // A missing rpc_drop_answer response must not retain the listener
-            // forever. The existing response path can renew its 25-second grace.
+            // Start a single grace period even if the server never acknowledges the drop.
             self.do_not_clear_on_drop = true;
-            self.clear_after = now.saturating_add(25);
+            self.arm_cancel_timeout(now);
         }
     }
 
