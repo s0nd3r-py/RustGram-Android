@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p device-results
+# Keep exit diagnostics separate from metrics captured during a scenario.
+collect_metrics() {
+    local suffix=${1:-}
+    timeout -k 2s 10s adb shell dumpsys gfxinfo me.s0nd3r.rustgram </dev/null | awk -F: '
+        /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/ {
+            if ($2 ~ /^[[:space:]]*[0-9]+/) print $1, $2 + 0
+        }
+    ' > "device-results/gfxinfo-aggregate$suffix.txt" || true
+    timeout -k 2s 10s adb shell dumpsys meminfo me.s0nd3r.rustgram </dev/null | awk '
+        { for (i=1; i<=NF-2; i++) if ($i == "TOTAL" && $(i+1) ~ /^(PSS|RSS):$/ && $(i+2) ~ /^[0-9]+$/)
+            print "TOTAL", $(i+1), $(i+2) + 0 }
+    ' > "device-results/meminfo-aggregate$suffix.txt" || true
+}
 collect_diagnostics() {
     local exit_code=$?
     local -a diagnostic_pids=()
@@ -24,6 +37,10 @@ collect_diagnostics() {
     diagnostic_pids+=("$!")
     timeout -k 2s 15s adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/ </dev/null > device-results/probe-pull.txt 2>&1 &
     diagnostic_pids+=("$!")
+    if (( exit_code != 0 )); then
+        collect_metrics -failure &
+        diagnostic_pids+=("$!")
+    fi
     for pid in "${diagnostic_pids[@]}"; do wait "$pid" || true; done
     return "$exit_code"
 }
@@ -82,18 +99,6 @@ if [[ $(tr -d '\r\n' < device-results/api.txt) -ge 33 ]]; then
         grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' > device-results/notification-permission.txt
 fi
 sha256sum "${apps[0]}" device-probe/*.apk > device-results/installed-apk-sha256.txt
-# Read only numeric summaries while instrumentation is still running.
-collect_metrics() {
-    timeout 10s adb shell dumpsys gfxinfo me.s0nd3r.rustgram </dev/null | awk -F: '
-        /^(Total frames rendered|Janky frames|50th percentile|90th percentile|95th percentile|99th percentile):/ {
-            if ($2 ~ /^[[:space:]]*[0-9]+/) print $1, $2 + 0
-        }
-    ' > device-results/gfxinfo-aggregate.txt || true
-    timeout 10s adb shell dumpsys meminfo me.s0nd3r.rustgram </dev/null | awk '
-        { for (i=1; i<=NF-2; i++) if ($i == "TOTAL" && $(i+1) ~ /^(PSS|RSS):$/ && $(i+2) ~ /^[0-9]+$/)
-            print "TOTAL", $(i+1), $(i+2) + 0 }
-    ' > device-results/meminfo-aggregate.txt || true
-}
 # This AVD is disposable, synthetic, and firewalled before either APK is installed.
 # Preserve instrumentation failures verbatim so app crashes cannot disappear behind a status filter.
 viewport=${1:-default}
