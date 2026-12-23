@@ -53,7 +53,11 @@ def setup():
             break
     require(sh('id -u') == '0', 'Need a fresh Google APIs image with root')
     # Preserve the Pixel 4 layout in dp. The headless runner rasterizes every pixel on CPU.
-    sh('wm size 540x1140; wm density 220')
+    geometry = sh('wm size; wm density')
+    require('Physical size: 540x1140' in geometry and 'Physical density: 220' in geometry, geometry)
+    gpu = sh("dumpsys SurfaceFlinger | grep -m 1 -E 'GLES:|GL_RENDERER'", check=False)
+    save('renderer.txt', gpu + '\n' + geometry)
+    print(gpu, geometry, flush=True)
     sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard')
     network(False)
     for setting in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
@@ -171,6 +175,12 @@ def drive(event):
         save(name + '.json', json.dumps(mem(name)))
     elif op == 'snapshot':
         screenshot(name)
+        if name == 'dialogs-initial':
+            # Exercise the real adb input path in addition to the timed, deterministic MOVE sequences.
+            for _ in range(2):
+                sh('input touchscreen swipe 346 880 346 300 320; input touchscreen swipe 346 300 346 880 320')
+            time.sleep(1)
+            screenshot('dialogs-adb')
     if op == 'end':
         time.sleep(.7)
         collect(name)

@@ -31,6 +31,11 @@ on:
         description: 'Replay the API 36 stress probe against a disposable manual build run ID, without rebuilding the app'
         type: string
         default: ''
+      stress_gpu:
+        description: 'Software renderer for paired API 36 tests'
+        type: choice
+        options: [swangle, swiftshader, lavapipe]
+        default: swangle
 
 permissions:
   contents: read
@@ -1165,8 +1170,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_4
+          avd-name: rustgram
+          pre-emulator-launch-script: bash Tools/style-device/stress-display.sh
           disable-animations: false
-          emulator-options: -no-window -gpu swangle -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim
+          emulator-options: -no-window -gpu ${{ inputs.stress_gpu == 'swiftshader' && 'swiftshader' || inputs.stress_gpu == 'lavapipe' && 'lavapipe' || 'swangle' }} -feature -Vulkan -memory 4096 -no-snapshot -noaudio -no-boot-anim
           script: python3 Tools/style-device/stress.py
       - uses: actions/upload-artifact@v4
         if: always()
