@@ -15,4 +15,13 @@
     <string name="RG_CompactRemoveIcon">Видалити зображення</string>
     <string name="RG_CompactPinUnavailable">Не вдалося додати ярлик на головний екран.</string>
     <string name="RG_CompactIconInvalid">Виберіть зображення до 16 МБ.</string>
+    <string name="RG_CompactLockChats">Блокування вибраних чатів</string>
+    <string name="RG_CompactLockArchive">Блокування архіву</string>
+    <string name="RG_CompactLockSecret">Блокування секретних чатів</string>
+    <string name="RG_CompactShareActivity">Надсилати вибрані активності та ваш Telegram ID на %1$s? Інші користувачі бачитимуть вашу активність.</string>
+    <string name="RG_CompactSyncPets">Надсилати ваш Telegram ID, ID співрозмовника та дії улюбленця на %1$s?</string>
+    <string name="RG_CompactServerChanged">Після зміни сервера автооновлення банера, публікація активності й синхронізація улюбленця зупиняться для всіх облікових записів. Їх можна ввімкнути в кожному профілі.</string>
+    <string name="RG_CompactServerMissing">Спершу вкажіть адресу сервера.</string>
+    <string name="RG_CompactSyncBanner">Надсилати кольори фото профілю та ваш Telegram ID на %1$s? Саме фото залишається на пристрої.</string>
+    <string name="RG_CompactServerTarget">Сервер · %1$s</string>
 </resources>

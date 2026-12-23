@@ -237,8 +237,12 @@ public class CGSettingsSearch {
         row("hideVideoTimestamp", "Hide video timestamp", R.string.CP_Header_Record);
 
         screen(DeepLinksRepo.CG_Privacy, R.string.SettingsPrivacySecurity, R.drawable.settings_privacy_solar_filled);
+        row("hideArchivedStories", R.string.RG_CompactHideArchivedStories, R.string.FilterChats);
         row("hideArchive", R.string.SP_HideArchive, R.string.FilterChats);
         row("passcodeLock", R.string.Passcode, R.string.FilterChats);
+        row("lockChats", R.string.RG_CompactLockChats, R.string.Passcode);
+        row("lockSecretChats", R.string.RG_CompactLockSecret, R.string.Passcode);
+        row("lockArchivedChats", R.string.RG_CompactLockArchive, R.string.Passcode);
         row("lockedChats", R.string.SP_LockedChats, R.string.FilterChats);
         row("askPasscodeToDelete", R.string.SP_AskPinBeforeDelete, R.string.FilterChats);
         row("useSystemPin", R.string.SP_AllowUseSystemPasscode, R.string.FilterChats);
@@ -260,7 +264,12 @@ public class CGSettingsSearch {
         row("myAvatarShape", R.string.RG_AvatarShape, null);
         row("displayName", R.string.RG_CosmeticsName, null);
         row("bannerParticles", R.string.RG_CosmeticsParticles, null);
+        row("showOtherBanners", R.string.RG_Banner_ShowOthers, null);
         row("sharePresence", R.string.RG_Presence_Share, null);
+        row("shareVoice", R.string.RG_Presence_ShareVoice, R.string.RG_Presence_Header);
+        row("shareGames", R.string.RG_Presence_ShareGames, R.string.RG_Presence_Header);
+        row("shareMusic", R.string.RG_Presence_ShareMusic, R.string.RG_Presence_Header);
+        row("petRealtimeSync", R.string.RG_ClawdPet_RealtimeSync, null);
         row("bannerMode", R.string.RG_BannerAndActivity, null);
     }
 

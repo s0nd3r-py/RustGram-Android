@@ -16,6 +16,7 @@ package uz.unnarsx.cherrygram.core.configs
 
 import android.app.Activity
 import me.s0nd3r.rustgram.cosmetics.UserCosmetics
+import me.s0nd3r.rustgram.presence.RustPresenceSync
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
 import android.content.SharedPreferences
 import org.telegram.messenger.AccountInstance
@@ -63,6 +64,34 @@ object CherrygramAppearanceConfig {
         return OwnerPreferences(ownerUid)
     }
 
+    private const val SHARE_APPROVAL = "RG_PresenceApproval_v2"
+    private const val SHARE_CLEAR = "RG_PresenceClear_v2"
+    private const val PET_APPROVAL = "RG_PetRealtimeApproval_v2"
+    private const val BANNER_APPROVAL = "RG_BannerAutoApproval_v2"
+
+    // A server edit applies to every account. Do not reactivate approvals by switching back.
+    fun revokePublishingApprovals(newOrigin: String? = null, petsOnly: Boolean = false) {
+        synchronized(sharedPreferences) {
+            val editor = sharedPreferences.edit()
+            if (newOrigin != null) editor.putString("RG_WorkerUrl_v1", newOrigin)
+            for ((key, value) in sharedPreferences.all) {
+                when {
+                    key.startsWith("${PET_APPROVAL}_u") -> editor.putString(key, null)
+                    petsOnly -> continue
+                    key.startsWith("${SHARE_APPROVAL}_u") -> {
+                        if (newOrigin == null && value is String) {
+                            editor.putString(SHARE_CLEAR + key.removePrefix(SHARE_APPROVAL), value)
+                        }
+                        editor.putString(key, null)
+                    }
+                    key.startsWith("${SHARE_CLEAR}_u") && newOrigin != null -> editor.putString(key, null)
+                    key.startsWith("${BANNER_APPROVAL}_u") -> editor.putString(key, null)
+                }
+            }
+            editor.apply()
+        }
+    }
+
     class OwnerPreferences internal constructor(val ownerUid: Long) {
         private fun scopedKey(base: String) = "${base}_u$ownerUid"
 
@@ -94,9 +123,54 @@ object CherrygramAppearanceConfig {
                 .apply()
         }
 
-        var sharePresenceEnabled: Boolean
-            get() = sharedPreferences.getBoolean(scopedKey("RG_SharePresence_v1"), true)
-            set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_SharePresence_v1"), v).apply()
+        // Old boolean toggles are deliberately insufficient. Approval names a specific HTTPS
+        // origin and the Telegram user who accepted it. Neither is restored from a preset.
+        private fun approved(key: String, origin: String): Boolean =
+            origin.isNotEmpty() && sharedPreferences.getString(scopedKey(key), null) == origin
+
+        private fun approve(key: String, origin: String?) {
+            synchronized(sharedPreferences) {
+                if (origin != null && (origin.isEmpty() || origin != RustPresenceSync.getWorkerUrl())) return
+                val editor = sharedPreferences.edit().putString(scopedKey(key), origin)
+                if (key == SHARE_APPROVAL) {
+                    if (origin != null) editor.putString(scopedKey(SHARE_CLEAR), null)
+                    else {
+                        val previous = sharedPreferences.getString(scopedKey(SHARE_APPROVAL), null)
+                        if (previous != null) editor.putString(scopedKey(SHARE_CLEAR), previous)
+                        editor.putBoolean(scopedKey("RG_SharePresence_v1"), false)
+                    }
+                }
+                editor.apply()
+            }
+        }
+
+        val sharePresenceEnabled: Boolean
+            get() = approved(SHARE_APPROVAL, RustPresenceSync.getWorkerUrl())
+        fun approvePresence(origin: String?) = approve(SHARE_APPROVAL, origin)
+
+        val petRealtimeSync: Boolean
+            get() = approved(PET_APPROVAL, RustPresenceSync.getWorkerUrl())
+        fun approvePetSync(origin: String?) = approve(PET_APPROVAL, origin)
+
+        fun approveAutoBanner(origin: String?) = approve(BANNER_APPROVAL, origin)
+        fun canPublishAutoBanner(origin: String): Boolean = approved(BANNER_APPROVAL, origin)
+
+        fun canPublishPresence(kind: String, origin: String): Boolean {
+            if (!approved(SHARE_APPROVAL, origin)) return kind == "none" && approved(SHARE_CLEAR, origin)
+            return when (kind) {
+                "voice" -> presenceShareVoice
+                "game" -> presenceShareGames
+                "music" -> presenceShareMusic
+                "none" -> true
+                else -> false
+            }
+        }
+
+        fun finishPresenceClear(origin: String) {
+            synchronized(sharedPreferences) {
+                if (approved(SHARE_CLEAR, origin)) sharedPreferences.edit().putString(scopedKey(SHARE_CLEAR), null).apply()
+            }
+        }
 
         var showOtherBannersEnabled: Boolean
             get() = sharedPreferences.getBoolean(scopedKey("RG_ShowOtherBanners_v1"), true)
@@ -107,11 +181,11 @@ object CherrygramAppearanceConfig {
             set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceVoice_v1"), v).apply()
 
         var presenceShareGames: Boolean
-            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), true)
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), false)
             set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceGames_v1"), v).apply()
 
         var presenceShareMusic: Boolean
-            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), true)
+            get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), false)
             set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceMusic_v1"), v).apply()
 
         var presenceExcludedGames: String
@@ -163,6 +237,7 @@ object CherrygramAppearanceConfig {
                 .putFloat(scopedKey("RG_BannerScale_v1"), scale)
                 .putFloat(scopedKey("RG_BannerOffsetX_v1"), offsetX)
                 .putFloat(scopedKey("RG_BannerOffsetY_v1"), offsetY)
+                .putString(scopedKey(BANNER_APPROVAL), null)
                 .putInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_CUSTOM)
                 .commit()
             if (!committed || previous.isEmpty() || previous == path) return null
@@ -410,7 +485,8 @@ object CherrygramAppearanceConfig {
         sharedPreferences.edit().putBoolean("RG_ClawdCompanionDlg_$dialogId", enabled).apply()
     }
 
-    var petRealtimeSync by sharedPreferences.boolean("RG_PetRealtimeSync_v1", true)
+    val petRealtimeSync: Boolean
+        get() = activeAccountUid().let { it > 0L && forOwnerUid(it).petRealtimeSync }
     var petIdleOpacityPct by sharedPreferences.int("RG_PetIdleOpacity_v1", 100)
 
     /** Profile Banner & Live Presence start (strictly scoped per active account UID) */
@@ -418,7 +494,9 @@ object CherrygramAppearanceConfig {
     const val BANNER_MODE_CUSTOM = 1
     const val BANNER_MODE_OFF = 2
 
-    var rustgramWorkerUrl by sharedPreferences.string("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL)
+    var rustgramWorkerUrl: String
+        get() = sharedPreferences.getString("RG_WorkerUrl_v1", org.telegram.messenger.BuildVars.RUSTGRAM_WORKER_URL).orEmpty()
+        set(value) = revokePublishingApprovals(newOrigin = value)
 
     var nicknameFontId: String
         get() = sharedPreferences.getString(scopedKey("RG_NickFont_v1"), "default") ?: "default"
@@ -504,9 +582,8 @@ object CherrygramAppearanceConfig {
         get() = getFloatSafe(scopedKey("RG_BannerOffsetY_v1"), 0.0f)
         set(v) = sharedPreferences.edit().putFloat(scopedKey("RG_BannerOffsetY_v1"), v).apply()
 
-    var sharePresenceEnabled: Boolean
-        get() = sharedPreferences.getBoolean(scopedKey("RG_SharePresence_v1"), true)
-        set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_SharePresence_v1"), v).apply()
+    val sharePresenceEnabled: Boolean
+        get() = activeAccountUid().let { it > 0L && forOwnerUid(it).sharePresenceEnabled }
 
     var showOtherBannersEnabled: Boolean
         get() = sharedPreferences.getBoolean(scopedKey("RG_ShowOtherBanners_v1"), true)
@@ -517,11 +594,11 @@ object CherrygramAppearanceConfig {
         set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceVoice_v1"), v).apply()
 
     var presenceShareGames: Boolean
-        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), true)
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceGames_v1"), false)
         set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceGames_v1"), v).apply()
 
     var presenceShareMusic: Boolean
-        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), true)
+        get() = sharedPreferences.getBoolean(scopedKey("RG_PresenceMusic_v1"), false)
         set(v) = sharedPreferences.edit().putBoolean(scopedKey("RG_PresenceMusic_v1"), v).apply()
 
     var presenceExcludedGames: String

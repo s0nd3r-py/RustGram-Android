@@ -2,6 +2,8 @@ package me.s0nd3r.rustgram.features
 
 import android.app.Activity
 import android.content.SharedPreferences
+import me.s0nd3r.rustgram.presence.RustPresenceManager
+import me.s0nd3r.rustgram.presence.RustPresenceSync
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.ApplicationLoader
@@ -39,6 +41,7 @@ object RustControlCenterConfig {
             if (field == value) return
             field = value
             mainPrefs.edit().putBoolean(VANILLA_KEY, value).apply()
+            if (value) stopSharing()
         }
 
     // Compose, Privacy & Guard Toggles (Section 4.4 - 4.8)
@@ -300,19 +303,23 @@ object RustControlCenterConfig {
     const val PRESET_ECO = "eco"
     const val PRESET_CUSTOM = "custom"
 
+    private fun stopSharing() {
+        CherrygramAppearanceConfig.revokePublishingApprovals()
+        RustPresenceSync.disconnectPetRoom()
+        RustPresenceManager.detectAndSyncNow()
+    }
+
     @JvmStatic
     fun applyPreset(presetId: String) {
         val prevPreset = activePresetId
         when (presetId) {
             PRESET_STOCK -> {
-                vanillaModeEnabled = true
+                if (vanillaModeEnabled) stopSharing() else vanillaModeEnabled = true
                 minimalistNoNoiseMode = false
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
                 CherrygramChatsConfig.drawSnowInChat = false
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_OFF
-                CherrygramAppearanceConfig.sharePresenceEnabled = false
                 CherrygramMessagesConfig.blurBehindMessage = false
-                CherrygramPrivacyConfig.setGhostModeEnabled(false)
             }
             PRESET_GHOST -> {
                 vanillaModeEnabled = false
@@ -322,7 +329,7 @@ object RustControlCenterConfig {
                 CherrygramPrivacyConfig.stripUrlTrackers = true
                 CherrygramCoreConfig.urlSafetyGuard = true
                 CherrygramPrivacyConfig.hideProxySponsor = true
-                CherrygramAppearanceConfig.sharePresenceEnabled = false
+                stopSharing()
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
                 CherrygramChatsConfig.drawSnowInChat = false
                 streamerPrivacyMode = true
@@ -330,20 +337,12 @@ object RustControlCenterConfig {
             PRESET_MAX -> {
                 vanillaModeEnabled = false
                 minimalistNoNoiseMode = false
-                CherrygramPrivacyConfig.setGhostModeEnabled(false)
-                streamerPrivacyMode = false
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE
-                CherrygramAppearanceConfig.petRealtimeSync = true
                 CherrygramAppearanceConfig.petIdleOpacityPct = 100
                 CherrygramAppearanceConfig.drawSnowInActionBar = true
                 CherrygramChatsConfig.drawSnowInChat = true
                 CherrygramMessagesConfig.blurBehindMessage = true
                 CherrygramMessagesConfig.msgMenuNativeBlur = true
-                CherrygramAppearanceConfig.sharePresenceEnabled = true
-                CherrygramAppearanceConfig.presenceShareVoice = true
-                CherrygramAppearanceConfig.presenceShareGames = true
-                CherrygramAppearanceConfig.presenceShareMusic = true
-                CherrygramAppearanceConfig.showOtherBannersEnabled = true
                 CherrygramCoreConfig.rustPerformanceBoost = true
                 CherrygramCoreConfig.highRefreshRateUnlock = true
                 CherrygramMessagesConfig.disablePremStickAnim = false
@@ -353,7 +352,7 @@ object RustControlCenterConfig {
                 vanillaModeEnabled = false
                 minimalistNoNoiseMode = true
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_OFF
-                CherrygramAppearanceConfig.sharePresenceEnabled = false
+                stopSharing()
                 CherrygramAppearanceConfig.drawSnowInActionBar = false
                 CherrygramChatsConfig.drawSnowInChat = false
                 CherrygramMessagesConfig.blurBehindMessage = false
@@ -401,8 +400,18 @@ object RustControlCenterConfig {
         val scope = key.lastIndexOf("_u")
         if (scope >= 0 && key.substring(scope + 2).toLongOrNull() != null) return false
         return when (key.substring(0, 2)) {
-            "CP", "AP", "CG", "SP", "EP" -> true
+            "CP" -> !key.startsWith("CP_Gemini") && key != "CP_VoiceTranscriptionProvider" &&
+                key != "CP_CustomChatIDSM" && key != "CP_CustomChatForSavedMessages"
+            "CG" -> key != "CG_GitLab_Api_Key"
+            "SP" -> key == "SP_NoProxySponsor"
+            "AP", "EP" -> true
             "RG" -> !key.startsWith("RG_Worker") && !key.startsWith("RG_Banner") &&
+                !key.startsWith("RG_PetRealtime") && !key.startsWith("RG_ClawdPetMode") &&
+                !key.startsWith("RG_Quiet") && !key.startsWith("RG_FocusMode") &&
+                !key.startsWith("RG_AutoEco") && !key.startsWith("RG_PausePresence") &&
+                !key.startsWith("RG_Ghost") && !key.startsWith("RG_StreamerPrivacy") &&
+                !key.startsWith("RG_NightSendGuard") && !key.startsWith("RG_Confirm") &&
+                !key.startsWith("RG_TextMacrosJson") &&
                 !key.startsWith("RG_Presence") && !key.startsWith("RG_SharePresence") &&
                 !key.startsWith("RG_ShowOtherBanners") && !key.startsWith("RG_AcctScopedMigrated") &&
                 !key.startsWith("RG_LegacyBannerOwnerUid") && !key.startsWith("RG_CustomPresetSnapshot") &&
@@ -422,11 +431,7 @@ object RustControlCenterConfig {
                 is Boolean, is Int, is Long, is Float, is Double, is String -> obj.put(k, v)
             }
         }
-        val overrides = JSONObject()
-        for ((k, v) in overridePrefs.all) {
-            if (v is String) overrides.put(k, v)
-        }
-        obj.put("_chatOverrides", overrides)
+        // Dialog identifiers, notes and per-chat privacy choices stay on the device.
         return obj
     }
 
@@ -437,20 +442,7 @@ object RustControlCenterConfig {
         val keys = obj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            if (k == "_chatOverrides") {
-                val ov = obj.optJSONObject(k)
-                if (ov != null) {
-                    val oe = overridePrefs.edit().clear()
-                    val oKeys = ov.keys()
-                    while (oKeys.hasNext()) {
-                        val ok = oKeys.next()
-                        oe.putString(ok, ov.optString(ok))
-                    }
-                    oe.apply()
-                    chatOverrideCache.clear()
-                }
-                continue
-            }
+            // Older exports may contain _chatOverrides. Never replace local locks and notes.
             if (!isPortableCoreSetting(k)) continue
             if (k == VANILLA_KEY) {
                 val enabled = obj.opt(k) as? Boolean ?: continue
@@ -482,32 +474,18 @@ object RustControlCenterConfig {
                 minimalistNoNoiseMode = false
             }
             "privacy" -> {
-                CherrygramPrivacyConfig.setGhostModeEnabled(false)
                 CherrygramPrivacyConfig.stripUrlTrackers = true
                 CherrygramCoreConfig.urlSafetyGuard = true
-                streamerPrivacyMode = false
-                confirmSendLargeChat = false
-                nightSendGuard = false
             }
             "pets_presence" -> {
                 CherrygramAppearanceConfig.clawdPetMode = CherrygramAppearanceConfig.CLAWD_MODE_EVERYWHERE
-                CherrygramAppearanceConfig.petRealtimeSync = true
                 CherrygramAppearanceConfig.petIdleOpacityPct = 100
-                CherrygramAppearanceConfig.profileBannerMode = CherrygramAppearanceConfig.BANNER_MODE_AUTO
-                CherrygramAppearanceConfig.sharePresenceEnabled = true
-                CherrygramAppearanceConfig.presenceExcludedGames = ""
-                CherrygramAppearanceConfig.presenceExcludedMusic = ""
             }
             "all" -> {
                 resetCategory("visuals")
                 resetCategory("privacy")
                 resetCategory("pets_presence")
-                overridePrefs.edit().clear().apply()
-                chatOverrideCache.clear()
-                focusModeUntilMs = 0L
-                autoEcoOnLowBattery = false
-                pausePresenceOnCellular = false
-                quietScheduleEnabled = false
+                // Preserve per-chat restrictions, automation windows and personal notes.
             }
         }
         recordChange("reset_$category", "Reset: $category", "", "done")

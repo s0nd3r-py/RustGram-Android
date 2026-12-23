@@ -119,6 +119,15 @@ object CherrygramAppearanceConfig {
  var presenceShareVoice = false
  var presenceShareGames = false
  var presenceShareMusic = true
+ fun forOwnerUid(uid: Long) = this
+ fun canPublishPresence(kind: String, origin: String): Boolean = sharePresenceEnabled && when (kind) {
+  "voice" -> presenceShareVoice
+  "game" -> presenceShareGames
+  "music" -> presenceShareMusic
+  "none" -> true
+  else -> false
+ }
+ fun finishPresenceClear(origin: String) {}
 }
 object RustControlCenterConfig {
  var suppressed = false
@@ -228,6 +237,26 @@ fun main() {
  AndroidUtilities.ui.drain()
  check(sync.getCachedProfileFast(101)?.presence == next && notifications.size == 3) { "reused slot accepted completion" }
  UserConfig.accounts[0].clientUserId = 101
+
+ // Revocation after dispatch must also block the independent transport queue.
+ val dispatched = RustNativeBridge.requests
+ sync.syncPresenceAsync(0, "music", "Revoked")
+ CherrygramAppearanceConfig.sharePresenceEnabled = false
+ drain()
+ CherrygramAppearanceConfig.sharePresenceEnabled = true
+ sync.syncPresenceAsync(0, "music", "Disabled source")
+ CherrygramAppearanceConfig.presenceShareMusic = false
+ drain()
+ CherrygramAppearanceConfig.presenceShareMusic = true
+ sync.syncPresenceAsync(0, "music", "Switched")
+ UserConfig.selectedAccount = 1
+ drain()
+ UserConfig.selectedAccount = 0
+ sync.syncPresenceAsync(0, "music", "Suppressed")
+ RustControlCenterConfig.suppressed = true
+ drain()
+ RustControlCenterConfig.suppressed = false
+ check(RustNativeBridge.requests == dispatched) { "transport published after revocation" }
 
  // Queued detection must not run under a newly selected account or after consent/power changes.
  val manager = RustPresenceManager

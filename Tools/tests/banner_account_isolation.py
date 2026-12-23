@@ -189,6 +189,10 @@ fun main(args: Array<String>) {
                     "RG_WorkerOrigin_v2_u202", "RG_WorkerUrl_v1", "RG_CustomPresetSnapshot_v1",
                     "RG_ChangelogJson_v1", "RG_BannerTgRef_v1", "RG_BannerLocalPath_v1_u101",
                     "RG_SharePresence_v1", "RG_LegacyBannerOwnerUid_v1", "RG_PresenceMusic_v1_u101",
+                    "CP_GeminiApiKey", "CP_GeminiProxyAddress", "CP_GeminiProxyPassword", "CP_GeminiBaseUrl",
+                    "CG_GitLab_Api_Key", "SP_AskBiometricsToOpenChat", "SP_AllowSystemPasscode",
+                    "SP_HideArchiveFromChatsList", "CP_VoiceTranscriptionProvider", "CP_CustomChatIDSM",
+                    "RG_PetRealtimeSync_v1", "RG_PresenceApproval_v2_u101", "_chatOverrides",
                     "RG_NickFont_v1_u202", "RG_MyAvatarShape_v1", "RG_FutureSetting_v1_u101", "foreign")) {
      check(!isPortableCoreSetting(key)) { "private setting accepted: $key" }
  }
@@ -214,6 +218,27 @@ fun main(args: Array<String>) {
  a.saveLocalCosmetics(null)
  check(a.localCosmetics() == null && b.localCosmetics()?.avatarShape == "circle")
  println("PASS local cosmetic drafts: separate owners, rejected cross-owner writes, publication clears only A")
+ val origin = RustPresenceSync.getWorkerUrl()
+ val otherOrigin = "https://other.invalid"
+ raw.edit().putBoolean("RG_SharePresence_v1_u101", true).putBoolean("RG_PetRealtimeSync_v1", true).apply()
+ check(!a.sharePresenceEnabled && !a.petRealtimeSync && !a.canPublishPresence("none", origin))
+ a.approvePresence(otherOrigin)
+ check(!a.sharePresenceEnabled)
+ a.approvePresence(origin)
+ a.approvePetSync(origin)
+ a.approveAutoBanner(origin)
+ check(a.petRealtimeSync && a.canPublishAutoBanner(origin) && a.canPublishPresence("voice", origin))
+ check(!a.canPublishPresence("game", origin) && !a.canPublishPresence("music", origin))
+ check(!a.canPublishPresence("voice", otherOrigin) && !b.petRealtimeSync && !b.sharePresenceEnabled)
+ a.approvePresence(null)
+ check(!a.canPublishPresence("voice", origin) && a.canPublishPresence("none", origin))
+ a.finishPresenceClear(origin)
+ check(!a.canPublishPresence("none", origin))
+ b.approvePresence(origin)
+ CherrygramAppearanceConfig.revokePublishingApprovals(newOrigin = otherOrigin)
+ check(!a.petRealtimeSync && !b.sharePresenceEnabled && !a.canPublishAutoBanner(origin))
+ check(!b.canPublishPresence("none", origin))
+ println("PASS publishing requires explicit owner and origin approval, independent of legacy flags")
  b.bannerImageVersion = "B-version"; b.bannerScale = 1.7f
  b.cachedWorkerTokenUid = "202"; b.cachedWorkerSessionToken = "B-token"
  val bBefore = raw.all.filterKeys { it.endsWith("_u202") }

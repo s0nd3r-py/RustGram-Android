@@ -69,7 +69,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
     private final int ghostDontOnlineRow = 19;
 
     private boolean expandedBiometricSection = false;
-    private CGBiometricPrompt.FingerprintTest fingerprintTest;
+    private CGBiometricPrompt.SettingsPrompt settingsPrompt;
 
     private static final Set<String> BIOMETRIC_SECTION_SLUGS = Set.of(
             "lockChats", "lockSecretChats", "lockArchivedChats"
@@ -111,7 +111,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
                             CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenArchive()
                     )
                     .setCollapsed(!expandedBiometricSection)
-                    .setClickCallback(v -> CGBiometricPrompt.prompt(getParentActivity(), () -> {
+                    .setClickCallback(v -> confirmSetting(() -> {
                         boolean newValue = !(
                                 CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat() ||
                                 CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenEncrypted() ||
@@ -205,52 +205,55 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
             showRestartBulletin();
         } else if (item.id == hideArchiveFromChatsListRow) {
-            CherrygramPrivacyConfig.INSTANCE.setHideArchiveFromChatsList(!CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList());
-
-            if (CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList() && getChatsPasswordHelper().checkBiometricAvailable()) {
-                CherrygramPrivacyConfig.INSTANCE.setAskBiometricsToOpenArchive(true);
+            boolean hide = !CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList();
+            Runnable change = () -> {
+                CherrygramPrivacyConfig.INSTANCE.setHideArchiveFromChatsList(hide);
+                if (hide && getChatsPasswordHelper().checkBiometricAvailable()) {
+                    CherrygramPrivacyConfig.INSTANCE.setAskBiometricsToOpenArchive(true);
+                }
+                updateRows(true);
+                showRestartBulletin();
+            };
+            if (CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenArchive() || getChatsPasswordHelper().checkBiometricAvailable()) {
+                confirmSetting(change);
+            } else {
+                change.run();
             }
-            updateRows(true);
-
-            showRestartBulletin();
         } else if (item.id == askBiometricsToOpenDialogsRow) {
             expandedBiometricSection = !expandedBiometricSection;
             item.collapsed = !item.collapsed;
 
             updateRows(true);
         } else if (item.id == askBiometricsToOpenChatsRow) {
-            CGBiometricPrompt.prompt(getParentActivity(), () -> {
+            confirmSetting(() -> {
                 CherrygramPrivacyConfig.INSTANCE.setAskBiometricsToOpenChat(!CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat());
-                SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat());
-
                 updateRows(true);
             });
         } else if (item.id == askBiometricsToOpenSecretChatsRow) {
-            CGBiometricPrompt.prompt(getParentActivity(), () -> {
+            confirmSetting(() -> {
                 CherrygramPrivacyConfig.INSTANCE.setAskBiometricsToOpenEncrypted(!CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenEncrypted());
-                SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenEncrypted());
-
                 updateRows(true);
             });
         } else if (item.id == askBiometricsToOpenArchivedChatsRow) {
-            CGBiometricPrompt.prompt(getParentActivity(), () -> {
+            confirmSetting(() -> {
                 CherrygramPrivacyConfig.INSTANCE.setAskBiometricsToOpenArchive(!CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenArchive());
-                SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenArchive());
-
                 updateRows(true);
             });
         } else if (item.id == lockedChatsRow) {
             int account = getCurrentAccount();
             long owner = getUserConfig().getClientUserId();
-            CGBiometricPrompt.prompt(getParentActivity(), () ->
+            confirmSetting(() ->
                     AndroidUtilities.runOnUIThread(() -> editLockedChats(account, owner), 300));
         } else if (item.id == requireBiometricsToDeleteChatsRow) {
-            CherrygramPrivacyConfig.INSTANCE.setAskPasscodeBeforeDelete(!CherrygramPrivacyConfig.INSTANCE.getAskPasscodeBeforeDelete());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getAskPasscodeBeforeDelete());
+            confirmSetting(() -> {
+                CherrygramPrivacyConfig.INSTANCE.setAskPasscodeBeforeDelete(!CherrygramPrivacyConfig.INSTANCE.getAskPasscodeBeforeDelete());
+                updateRows(true);
+            });
         } else if (item.id == allowSystemPinRow) {
-            CherrygramPrivacyConfig.INSTANCE.setAllowSystemPasscode(!CherrygramPrivacyConfig.INSTANCE.getAllowSystemPasscode());
-            SettingsHelper.updateCheckState(view, CherrygramPrivacyConfig.INSTANCE.getAllowSystemPasscode());
+            confirmSetting(() -> {
+                CherrygramPrivacyConfig.INSTANCE.setAllowSystemPasscode(!CherrygramPrivacyConfig.INSTANCE.getAllowSystemPasscode());
+                updateRows(true);
+            });
         } else if (item.id == testFingerprintRow) {
             testFingerprint();
         } else if (item.id == ghostModeRow) {
@@ -281,7 +284,7 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
             CherrygramPreferencesNavigator.INSTANCE.createRustEngine(this);
         } else if (item.id == deleteAccountRow) {
             if (getChatsPasswordHelper().checkBiometricAvailable()) {
-                CGBiometricPrompt.prompt(getParentActivity(), () -> DeleteAccountDialog.showDeleteAccountDialog(this));
+                confirmSetting(() -> DeleteAccountDialog.showDeleteAccountDialog(this));
             } else {
                 DeleteAccountDialog.showDeleteAccountDialog(this);
             }
@@ -290,6 +293,11 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     public void scrollToRow(String slug, Runnable unknown) {
+        if (slug != null && (BIOMETRIC_SECTION_SLUGS.contains(slug) || "passcodeLock".equals(slug)
+                || "lockedChats".equals(slug) || "askPasscodeToDelete".equals(slug) || "useSystemPin".equals(slug))) {
+            if (!getChatsPasswordHelper().checkBiometricAvailable()) slug = "testFingerprint";
+            else if ("lockedChats".equals(slug) && !CherrygramPrivacyConfig.INSTANCE.getAskBiometricsToOpenChat()) slug = "lockChats";
+        }
         boolean needsExpand = false;
         if (slug != null && BIOMETRIC_SECTION_SLUGS.contains(slug) && !expandedBiometricSection) {
             expandedBiometricSection = true;
@@ -355,57 +363,72 @@ public class PrivacyPreferencesEntry extends BaseCGPreferencesEntry {
 
     @Override
     public void onFragmentDestroy() {
-        if (fingerprintTest != null) {
-            fingerprintTest.cancel();
-            fingerprintTest = null;
+        if (settingsPrompt != null) {
+            settingsPrompt.cancel();
+            settingsPrompt = null;
         }
         super.onFragmentDestroy();
     }
 
     private void testFingerprint() {
-        if (fingerprintTest != null || !(getParentActivity() instanceof FragmentActivity)) return;
-        fingerprintTest = new CGBiometricPrompt.FingerprintTest((FragmentActivity) getParentActivity(), new CGBiometricPrompt.CGBiometricListener() {
-            @Override
-            public void onSuccess(BiometricPrompt.AuthenticationResult result) {
-                fingerprintTest = null;
-                CGBiometricPrompt.reloadFingerprintState();
-                if (isFinished || getParentActivity() == null) return;
-                if (listView != null && listView.adapter != null) updateRows(true);
-                if (!CGBiometricPrompt.hasFingerprintCached()) {
-                    showFingerprintError(null);
-                    return;
-                }
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (isFinished || isPaused() || getParentActivity() == null) return;
-                    BulletinFactory.of(PrivacyPreferencesEntry.this).createSimpleBulletin(
-                            R.raw.chats_infotip,
-                            getString(R.string.SP_BiometricUnavailable_Test_Fixed),
-                            getString(R.string.CG_RestartToApply),
-                            getString(R.string.OK),
-                            () -> AppRestartHelper.restartApp(getContext())
-                    ).show();
-                }, 300);
-            }
+        confirmSetting(null);
+    }
 
-            @Override
-            public void onFailed() {
-                // Android keeps the prompt open for another attempt.
-            }
-
-            @Override
-            public void onError(int error, CharSequence message) {
-                fingerprintTest = null;
-                if (error != BiometricPrompt.ERROR_CANCELED && error != BiometricPrompt.ERROR_NEGATIVE_BUTTON
-                        && error != BiometricPrompt.ERROR_USER_CANCELED) {
-                    showFingerprintError(message);
-                }
-            }
-        });
+    private void confirmSetting(Runnable change) {
+        if (settingsPrompt != null || !(getParentActivity() instanceof FragmentActivity) || isPaused()) return;
+        int account = getCurrentAccount();
+        long owner = getUserConfig().getClientUserId();
+        if (!isCurrentOwner(account, owner)) return;
         try {
-            fingerprintTest.start();
+            settingsPrompt = new CGBiometricPrompt.SettingsPrompt((FragmentActivity) getParentActivity(), new CGBiometricPrompt.CGBiometricListener() {
+                @Override
+                public void onSuccess(BiometricPrompt.AuthenticationResult result) {
+                    settingsPrompt = null;
+                    if (!isCurrentOwner(account, owner) || getParentActivity() == null) return;
+                    if (change != null) {
+                        // Returning from the system PIN screen can briefly leave the fragment paused.
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (isCurrentOwner(account, owner) && getParentActivity() != null && !isPaused()) change.run();
+                        }, isPaused() ? 250 : 0);
+                        return;
+                    }
+                    CGBiometricPrompt.reloadFingerprintState();
+                    if (isFinished || getParentActivity() == null) return;
+                    if (listView != null && listView.adapter != null) updateRows(true);
+                    if (!CGBiometricPrompt.hasFingerprintCached()) {
+                        showFingerprintError(null);
+                        return;
+                    }
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (isFinished || isPaused() || getParentActivity() == null) return;
+                        BulletinFactory.of(PrivacyPreferencesEntry.this).createSimpleBulletin(
+                                R.raw.chats_infotip,
+                                getString(R.string.SP_BiometricUnavailable_Test_Fixed),
+                                getString(R.string.CG_RestartToApply),
+                                getString(R.string.OK),
+                                () -> AppRestartHelper.restartApp(getContext())
+                        ).show();
+                    }, 300);
+                }
+
+                @Override
+                public void onFailed() {
+                    // Android keeps the prompt open for another attempt.
+                }
+
+                @Override
+                public void onError(int error, CharSequence message) {
+                    settingsPrompt = null;
+                    if (error != BiometricPrompt.ERROR_CANCELED && error != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                            && error != BiometricPrompt.ERROR_USER_CANCELED) {
+                        showFingerprintError(message);
+                    }
+                }
+            });
+            settingsPrompt.start(change == null);
         } catch (RuntimeException error) {
-            if (fingerprintTest != null) fingerprintTest.cancel();
-            fingerprintTest = null;
+            if (settingsPrompt != null) settingsPrompt.cancel();
+            settingsPrompt = null;
             showFingerprintError(null);
         }
     }

@@ -80,7 +80,7 @@ object BackupHelper {
         "CP_Admins_Members", "CP_Admins_Statistics", "CP_Admins_RecentActions", "CP_UnreadBadgeOnBackButton", "CP_UnreadBadgeOnBackButton_iOS",
         "AP_CenterChatTitle_v2", "AP_CenterChatTitle_AdaptiveWidth_v2", "CP_Slider_RecentEmojisAmplifier", "CP_Slider_RecentStickersAmplifier",
         "CP_DisableSwipeToNext", "CP_iOSMessageInputField", "CP_HideSendAsChannel", "CP_HideMuteUnmuteButton", "CP_HideKeyboardOnScrollIntensity",
-        "CP_GeminiApiKey", "CP_GeminiModelName", "CP_GeminiSystemPrompt", "CP_GeminiTemperature", "CP_VoiceTranscriptionProvider",
+        "CP_GeminiModelName", "CP_GeminiTemperature",
         "translationKeyboardTarget", "translationTarget", "translationTargetGemini",
         "CP_ShareDrawStoryButton", "CP_UsersDrawShareButton",
         "CP_SupergroupsDrawShareButton", "CP_ChannelsDrawShareButton", "CP_BotsDrawShareButton",
@@ -105,13 +105,10 @@ object BackupHelper {
         "CP_VideoStabilisation", "CP_OpticalStabilisation", "CP_ContinuousAutofocus", "CP_NoiceReduction", "CP_FaceDetection",
         "CP_CenterCameraControlButtons", "CP_ExposureSlider", "CP_RearCam",
 
-        // Privacy
-        /* "SP_GoogleAnalytics", */ "SP_HideArchiveFromChatsList",
-        // "SP_AskBiometricsToOpenArchive", "SP_AskBiometricsToOpenChat", "SP_AskPinBeforeDelete", "SP_AllowSystemPasscode",
+        // Device locks, credentials and data-sharing choices stay on this installation.
 
         // Experimental
-        "CG_NavigationAnimation", "CG_ActionbarCrossfade", "CP_CustomChatForSavedMessages",
-        "CP_CustomChatIDSM", "EP_DownloadSpeedBoost", "EP_UploadSpeedBoost", "EP_SlowNetworkMode"
+        "CG_NavigationAnimation", "CG_ActionbarCrossfade", "EP_DownloadSpeedBoost", "EP_UploadSpeedBoost", "EP_SlowNetworkMode"
     )
 
     fun backupSettings(fragment: BaseFragment?) {

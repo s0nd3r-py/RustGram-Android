@@ -15,4 +15,13 @@
     <string name="RG_CompactRemoveIcon">Remove image</string>
     <string name="RG_CompactPinUnavailable">Could not add the shortcut to the Home screen.</string>
     <string name="RG_CompactIconInvalid">Choose an image up to 16 MB.</string>
+    <string name="RG_CompactLockChats">Lock selected chats</string>
+    <string name="RG_CompactLockArchive">Lock archived chats</string>
+    <string name="RG_CompactLockSecret">Lock secret chats</string>
+    <string name="RG_CompactShareActivity">Share your selected activities and Telegram ID with %1$s? Other users will be able to see your activity.</string>
+    <string name="RG_CompactSyncPets">Send your Telegram ID, chat partner ID and pet interactions to %1$s?</string>
+    <string name="RG_CompactServerChanged">Changing the server stops automatic banner updates, activity sharing and pet sync for all accounts. Turn them back on in each profile.</string>
+    <string name="RG_CompactServerMissing">Set a server address first.</string>
+    <string name="RG_CompactSyncBanner">Share the colours of your profile photo and Telegram ID with %1$s? The photo stays on this device.</string>
+    <string name="RG_CompactServerTarget">Server · %1$s</string>
 </resources>

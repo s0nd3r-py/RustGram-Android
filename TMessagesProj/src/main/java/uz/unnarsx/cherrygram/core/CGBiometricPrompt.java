@@ -182,19 +182,24 @@ public class CGBiometricPrompt {
     private static final String TAG = "CGBiometricPrompt";
 
     /** One settings check. Release the fragment even if AndroidX retains its callback. */
-    public static final class FingerprintTest extends BiometricPrompt.AuthenticationCallback {
+    public static final class SettingsPrompt extends BiometricPrompt.AuthenticationCallback {
         private final BiometricPrompt prompt;
         private CGBiometricListener listener;
 
-        public FingerprintTest(FragmentActivity activity, CGBiometricListener listener) {
+        private boolean testKey;
+
+        public SettingsPrompt(FragmentActivity activity, CGBiometricListener listener) {
             this.listener = listener;
             prompt = new BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), this);
         }
 
-        public void start() {
-            FingerprintController.checkKeyReady();
-            FingerprintController.deleteInvalidKey();
-            FingerprintController.checkKeyReady();
+        public void start(boolean testKey) {
+            this.testKey = testKey;
+            if (testKey) {
+                FingerprintController.checkKeyReady();
+                FingerprintController.deleteInvalidKey();
+                FingerprintController.checkKeyReady();
+            }
             prompt.authenticate(createPromptInfo());
         }
 
@@ -208,7 +213,7 @@ public class CGBiometricPrompt {
             CGBiometricListener callback = listener;
             listener = null;
             if (callback == null) return;
-            if (FingerprintController.isKeyReady() && FingerprintController.checkDeviceFingerprintsChanged()) {
+            if (testKey && FingerprintController.isKeyReady() && FingerprintController.checkDeviceFingerprintsChanged()) {
                 FingerprintController.deleteInvalidKey();
             }
             callback.onSuccess(result);

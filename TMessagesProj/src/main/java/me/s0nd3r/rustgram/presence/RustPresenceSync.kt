@@ -20,6 +20,7 @@ import org.telegram.messenger.FileLoader
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
 import org.telegram.messenger.UserConfig
+import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.telegram.messenger.Utilities
 import org.telegram.tgnet.ConnectionsManager
 import org.telegram.tgnet.TLRPC
@@ -178,6 +179,7 @@ object RustPresenceSync {
 
     private val lock = Any()
     private var activeRoomKey: String = ""
+    private var roomGeneration: Long = 0L
     private var activeWs: WebSocket? = null
     private var activeOverlay: ChatPetOverlayView? = null
     private var lastConnectAttemptMs: Long = 0L
@@ -294,17 +296,30 @@ object RustPresenceSync {
 
     @JvmStatic
     fun connectPetRoom(account: Int, myUid: Long, peerUid: Long, overlay: ChatPetOverlayView) {
-        if (!CherrygramAppearanceConfig.petRealtimeSync
-            || CherrygramAppearanceConfig.clawdPetMode == CherrygramAppearanceConfig.CLAWD_MODE_OFF
-            || myUid <= 0L || peerUid <= 0L || myUid == peerUid
-        ) {
+        val origin = getWorkerUrl()
+        fun canConnect(): Boolean = myUid > 0L && peerUid > 0L && myUid != peerUid &&
+            origin.isNotEmpty() && origin == getWorkerUrl() && account == UserConfig.selectedAccount &&
+            UserConfig.getInstance(account).clientUserId == myUid &&
+            CherrygramAppearanceConfig.forOwnerUid(myUid).petRealtimeSync &&
+            CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF &&
+            !RustControlCenterConfig.isPetSuppressed(peerUid)
+        if (!canConnect()) {
             disconnectPetRoom(overlay)
             return
         }
         val lo = minOf(myUid, peerUid)
         val hi = maxOf(myUid, peerUid)
         val key = "${lo}_${hi}"
+        val generation: Long
         synchronized(lock) {
+            if (pausedRoomAccount != account || pausedRoomMyUid != myUid) {
+                activeRoomKey = ""
+                closeActiveSocketLocked()
+            }
+            if (activeOverlay !== overlay) {
+                activeOverlay?.setRemotePeerPresence(false)
+                activeOverlay?.setRealtimeTransport(false, null, null)
+            }
             activeOverlay = overlay
             pausedRoomAccount = account
             pausedRoomMyUid = myUid
@@ -320,6 +335,7 @@ object RustPresenceSync {
                 return
             }
             closeActiveSocketLocked()
+            generation = roomGeneration
             activeRoomKey = key
             peerPresentInActiveRoom = false
             lastConnectAttemptMs = now
@@ -328,20 +344,20 @@ object RustPresenceSync {
         overlay.setRemotePeerPresence(false)
         overlay.setRealtimeTransport(true, { pkt -> sendRoomPacket(key, pkt) }, { bin -> sendRoomBinary(key, bin) })
 
-        val origin = getWorkerUrl()
+        fun currentRoom(): Boolean = synchronized(lock) { generation == roomGeneration && activeRoomKey == key }
         transportQueue.postRunnable {
+            if (!currentRoom() || !canConnect()) return@postRunnable
             val token = ensureSessionTokenForOwnerBlocking(myUid, origin) ?: return@postRunnable
-            val wsUrl = RustNativeBridge.nativePresenceBuildWsUrl(origin, myUid, peerUid, token)
-            synchronized(lock) {
-                if (activeRoomKey != key) return@postRunnable
-            }
+            if (!currentRoom() || !canConnect()) return@postRunnable
             try {
+                val wsUrl = RustNativeBridge.nativePresenceBuildWsUrl(origin, myUid, peerUid, token)
                 val ws = WebSocketFactory().setConnectionTimeout(6000).createSocket(wsUrl)
                 ws.pingInterval = 15_000L
                 ws.addListener(object : WebSocketAdapter() {
                     private var lastPingSentMs = 0L
 
                     override fun onConnected(websocket: WebSocket?, headers: MutableMap<String, MutableList<String>>?) {
+                        if (!currentRoom()) return
                         lastPingSentMs = System.currentTimeMillis()
                         try {
                             websocket?.sendText("""{"type":"ping","ts":$lastPingSentMs}""")
@@ -350,9 +366,9 @@ object RustPresenceSync {
                     }
 
                     override fun onBinaryMessage(websocket: WebSocket?, binary: ByteArray?) {
-                        if (binary == null || binary.size != 16) return
+                        if (binary == null || binary.size != 16 || !currentRoom()) return
                         val target = synchronized(lock) {
-                            if (activeRoomKey == key) activeOverlay else null
+                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
                         } ?: return
                         if (!peerPresentInActiveRoom) {
                             peerPresentInActiveRoom = true
@@ -364,7 +380,7 @@ object RustPresenceSync {
                     }
 
                     override fun onTextMessage(websocket: WebSocket?, text: String?) {
-                        if (text.isNullOrEmpty()) return
+                        if (text.isNullOrEmpty() || !currentRoom()) return
                         if (text == "pong") {
                             if (lastPingSentMs > 0L) {
                                 lastRoomRttMs = (System.currentTimeMillis() - lastPingSentMs).coerceAtLeast(1L)
@@ -386,7 +402,7 @@ object RustPresenceSync {
                                     if (uid != myUid.toString()) {
                                         peerPresentInActiveRoom = true
                                         val target = synchronized(lock) {
-                                            if (activeRoomKey == key) activeOverlay else null
+                                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
                                         }
                                         target?.post { target.setRemotePeerPresence(true) }
                                     }
@@ -397,7 +413,7 @@ object RustPresenceSync {
                                     if (uid != myUid.toString()) {
                                         peerPresentInActiveRoom = false
                                         val target = synchronized(lock) {
-                                            if (activeRoomKey == key) activeOverlay else null
+                                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
                                         }
                                         target?.post { target.setRemotePeerPresence(false) }
                                     }
@@ -407,7 +423,7 @@ object RustPresenceSync {
                         } catch (_: Throwable) {
                         }
                         val target = synchronized(lock) {
-                            if (activeRoomKey == key) activeOverlay else null
+                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
                         } ?: return
                         target.post {
                             target.applyRemotePacket(text)
@@ -441,20 +457,16 @@ object RustPresenceSync {
                         lostOverlay?.post { lostOverlay.setRemotePeerPresence(false) }
                     }
                 })
-                ws.connect()
+                if (!canConnect()) return@postRunnable
                 synchronized(lock) {
-                    if (activeRoomKey == key) {
-                        activeWs = ws
-                    } else {
-                        try {
-                            ws.disconnect()
-                        } catch (_: Throwable) {
-                        }
-                    }
+                    if (generation != roomGeneration || activeRoomKey != key) return@postRunnable
+                    activeWs = ws
                 }
+                ws.connect()
+                if (!currentRoom() || !canConnect()) ws.disconnect()
             } catch (_: Throwable) {
                 synchronized(lock) {
-                    if (activeRoomKey == key) {
+                    if (generation == roomGeneration && activeRoomKey == key) {
                         activeWs = null
                         peerPresentInActiveRoom = false
                     }
@@ -470,8 +482,9 @@ object RustPresenceSync {
                 return
             }
             peerPresentInActiveRoom = false
-            overlay?.setRemotePeerPresence(false)
-            overlay?.setRealtimeTransport(false, null, null)
+            val target = activeOverlay ?: pausedRoomOverlay ?: overlay
+            target?.setRemotePeerPresence(false)
+            target?.setRealtimeTransport(false, null, null)
             activeOverlay = null
             pausedRoomOverlay = null
             pausedRoomMyUid = 0L
@@ -514,6 +527,7 @@ object RustPresenceSync {
     }
 
     private fun closeActiveSocketLocked() {
+        roomGeneration++
         val old = activeWs
         activeWs = null
         if (old != null) {
@@ -526,6 +540,11 @@ object RustPresenceSync {
         }
     }
 
+    private fun ownsSocket(roomKey: String, socket: WebSocket): Boolean = synchronized(lock) {
+        activeWs === socket && activeRoomKey == roomKey && pausedRoomAccount == UserConfig.selectedAccount &&
+            UserConfig.getInstance(pausedRoomAccount).clientUserId == pausedRoomMyUid
+    }
+
     private fun sendRoomPacket(roomKey: String, json: String) {
         val ws = synchronized(lock) {
             if (activeRoomKey == roomKey) activeWs else null
@@ -533,7 +552,7 @@ object RustPresenceSync {
         if (!ws.isOpen) return
         Utilities.globalQueue.postRunnable {
             try {
-                if (ws.isOpen) {
+                if (ws.isOpen && ownsSocket(roomKey, ws)) {
                     ws.sendText(json)
                 }
             } catch (_: Throwable) {
@@ -549,7 +568,7 @@ object RustPresenceSync {
         if (!ws.isOpen) return
         Utilities.globalQueue.postRunnable {
             try {
-                if (ws.isOpen) {
+                if (ws.isOpen && ownsSocket(roomKey, ws)) {
                     ws.sendBinary(bytes)
                 }
             } catch (_: Throwable) {
@@ -948,9 +967,16 @@ object RustPresenceSync {
     ) {
         val url = getWorkerUrl()
         val myUid = UserConfig.getInstance(account).clientUserId
-        if (myUid <= 0L) return
+        if (myUid <= 0L || url.isEmpty()) return
+        val owner = CherrygramAppearanceConfig.forOwnerUid(myUid)
+        fun stillAllowed(): Boolean = url == getWorkerUrl() && UserConfig.getInstance(account).clientUserId == myUid &&
+            (kind == "none" || (UserConfig.selectedAccount == account && !RustControlCenterConfig.isPresenceSuppressedByAutomation())) &&
+            owner.canPublishPresence(kind, url)
+        if (!stillAllowed()) return
         transportQueue.postRunnable {
+            if (!stillAllowed()) return@postRunnable
             val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: return@postRunnable
+            if (!stillAllowed()) return@postRunnable
             val json = JSONObject().apply {
                 put("kind", kind)
                 if (kind != "none") {
@@ -970,10 +996,11 @@ object RustPresenceSync {
             } catch (_: Throwable) {
                 false
             }
-            if (!synced) {
+            if (!synced && stillAllowed()) {
                 synced = httpFallback("POST", "/v1/presence/update", json, token, url, myUid) != null
             }
-            if (synced && url == getWorkerUrl()) {
+            if (synced && stillAllowed()) {
+                if (kind == "none") owner.finishPresenceClear(url)
                 val presence = if (kind == "none") null else RemotePresenceInfo(
                     kind, title, subtitle, extraId, username, iconKey, startedAtSec, artB64
                 )
@@ -1021,7 +1048,8 @@ object RustPresenceSync {
         val hex2 = parts[1]
         prefs.bannerGradientHex1 = hex1
         prefs.bannerGradientHex2 = hex2
-        pushBannerConfigForOwnerAsync(myUid)
+        val origin = getWorkerUrl()
+        if (prefs.canPublishAutoBanner(origin)) pushBannerConfigForOwnerAsync(myUid, origin)
     }
 
     @JvmStatic
@@ -1034,6 +1062,13 @@ object RustPresenceSync {
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
         val mode = prefs.profileBannerMode
         val imageVersion = prefs.bannerImageVersion
+        fun current(): Boolean = url.isNotEmpty() && url == getWorkerUrl() && prefs.profileBannerMode == mode && when (mode) {
+            CherrygramAppearanceConfig.BANNER_MODE_AUTO -> prefs.canPublishAutoBanner(url)
+            CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> prefs.bannerImageVersion == imageVersion
+            CherrygramAppearanceConfig.BANNER_MODE_OFF -> true
+            else -> false
+        }
+        if (!current()) return
         val typeStr = when (mode) {
             CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> "custom"
             CherrygramAppearanceConfig.BANNER_MODE_OFF -> "off"
@@ -1041,6 +1076,7 @@ object RustPresenceSync {
         }
         val obj = JSONObject().apply {
             put("banner_type", typeStr)
+            if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) return@apply
             put("gradient_hex_1", prefs.bannerGradientHex1)
             put("gradient_hex_2", prefs.bannerGradientHex2)
             put("scale", prefs.bannerScale.coerceIn(0.5f, 2.5f).toDouble())
@@ -1052,17 +1088,19 @@ object RustPresenceSync {
         }
         val json = obj.toString()
         transportQueue.postRunnable {
+            if (!current()) return@postRunnable
             val token = ensureSessionTokenForOwnerBlocking(myUid, url) ?: run {
                 Log.w(TAG, "pushCurrentBannerConfigAsync skipped: no session token")
                 return@postRunnable
             }
+            if (!current()) return@postRunnable
             var ok = try {
                 RustNativeBridge.nativeBannerSyncIfChanged(url, myUid, token, json)
             } catch (t: Throwable) {
                 Log.w(TAG, "nativeBannerSyncIfChanged failed", t)
                 false
             }
-            if (!ok) {
+            if (!ok && current()) {
                 ok = httpFallbackBytes(
                     method = "POST",
                     path = "/v1/banner/update",

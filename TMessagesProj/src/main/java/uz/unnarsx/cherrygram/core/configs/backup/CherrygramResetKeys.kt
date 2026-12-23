@@ -60,7 +60,7 @@ object CherrygramResetKeys {
         "CP_Admins_Members", "CP_Admins_Statistics", "CP_Admins_RecentActions",
         "CP_CustomWallpapers", "AP_DrawSnowInChat", "CP_DiscussInsteadOfMute", "CP_iOSMessageInputField",
         "CP_HideSendAsChannel", "CP_HideMuteUnmuteButton", "CP_OldChannelBottomBar", "CP_Slider_RecentEmojisAmplifier", "CP_Slider_RecentStickersAmplifier",
-        "CP_CustomChatForSavedMessages", "CP_CustomChatIDSM", "CP_HideKeyboardOnScrollIntensity",
+        "CP_HideKeyboardOnScrollIntensity",
         "CP_AutoQuoteReplies", "CP_DisableSwipeToNext", "CP_DisableVibration", "CP_OpenLinksInIV",
         "CP_RecordMultiMic", "CP_RecordInStereo", "CP_MuteSystemSounds", "CP_VoiceMessagesAutoPlay",
         "CP_PlayVideo", "CP_AutoPauseVideo", "CP_MaxVideoQuality", "CP_VideoSeekDuration",
@@ -69,7 +69,7 @@ object CherrygramResetKeys {
         "CG_UnarchiveOnSwipe", "CG_SortByUnread",
 
         /** CherrygramMessagesConfig */
-        "CP_GeminiModelName", "CP_GeminiSystemPrompt", "CP_GeminiTemperature", "CP_VoiceTranscriptionProvider",
+        "CP_GeminiModelName", "CP_GeminiTemperature",
         "CP_BlurMessageMenuBackground", "CP_MsgMenuShowWholeAlbum", "CP_MsgMenuNativeBlur1", "CP_RememberKeyboardState", "CP_FixMsgMenuAnim",
         "CP_ShowSaveForNotifications", "CP_ShowGemini", "CP_ShowReply", "CP_ShowReplyDirectly", "CP_ShowReplyWithTimecode", "CP_ShowSaveToGallery", "CP_ShowCopyPhoto",
         "CP_ShowCopyPhotoAsSticker", "CP_ShowSaveToDownloads", "CP_ShowShare", "CP_ShowClearFromCache", "CP_ShowForward",
@@ -96,9 +96,8 @@ object CherrygramResetKeys {
         "CG_Round_Flash_Warmth_Intensity", "CG_Round_Flash_Intensity", "CG_Round_Rear_Flash_Intensity",
 
         /** CherrygramPrivacyConfig */
-        "SP_NoProxySponsor", "SP_HideArchiveFromChatsList",
-        "SP_AskBiometricsToOpenArchive", "SP_AskBiometricsToOpenEncrypted", "SP_AskBiometricsToOpenChat",
-        "SP_AskPinBeforeDelete", "SP_AllowSystemPasscode",
+        // Resetting appearance must never remove locks or change which credentials unlock them.
+        "SP_NoProxySponsor",
         "CP_HideArchivedStories",
 
         /** CherrygramExperimentalConfig */

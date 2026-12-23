@@ -301,8 +301,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
             items.add(UItem.asButton(clawdCompanionRow, R.drawable.msg_contact, getString(R.string.RG_ClawdPet_Companion), getClawdCompanionValueText())
                     .slug("clawdCompanionMode")
             );
-            items.add(SettingsHelper.asSwitchCG(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync))
-                    .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
+            items.add(UItem.asButton(clawdRealtimeRow, getString(R.string.RG_ClawdPet_RealtimeSync),
+                            getString(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync() ? R.string.NotificationsOn : R.string.NotificationsOff))
                     .slug("clawdRealtimeSync")
             );
         }
@@ -497,9 +497,8 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == clawdCompanionRow) {
             showClawdCompanionDialog(view);
         } else if (item.id == clawdRealtimeRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
-            CherrygramAppearanceConfig.INSTANCE.setPetRealtimeSync(next);
-            SettingsHelper.updateCheckState(view, next);
+            BaseCGPreferencesEntry screen = (BaseCGPreferencesEntry) CherrygramPreferencesNavigator.INSTANCE.createProfileCustomization(this);
+            screen.scrollToRow("petRealtimeSync", null);
         }
     }
 
@@ -621,6 +620,10 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         int curIdx = Math.max(0, modes.indexOf(curMode));
         PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Mode), curIdx, getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setClawdPetMode(modes.get(idx));
+            if (modes.get(idx) == CherrygramAppearanceConfig.CLAWD_MODE_OFF) {
+                CherrygramAppearanceConfig.INSTANCE.revokePublishingApprovals(null, true);
+                me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(null);
+            }
             SettingsHelper.updateButtonValue(view, getClawdModeValueText());
             syncClawdPetState();
             updateRows(true);

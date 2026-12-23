@@ -141,6 +141,17 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         return super.createView(context);
     }
 
+    private boolean refreshLinkedSettings;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (refreshLinkedSettings) {
+            refreshLinkedSettings = false;
+            updateRows(false);
+        }
+    }
+
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         List<RustFeatureCatalog.FeatureEntry> all = RustFeatureCatalog.getAllFeatures();
@@ -405,6 +416,7 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
                     item.checked = next;
                     SettingsHelper.updateCheckState(view, next);
                 } else if (entry.getOnClick() != null) {
+                    refreshLinkedSettings = entry.getGetValueText() != null;
                     entry.getOnClick().invoke(this);
                     if (entry.getGetValueText() != null) {
                         SettingsHelper.updateButtonValue(view, entry.getGetValueText().invoke());

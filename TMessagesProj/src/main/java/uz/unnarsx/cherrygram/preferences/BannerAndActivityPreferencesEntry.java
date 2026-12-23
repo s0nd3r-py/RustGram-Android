@@ -99,6 +99,8 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
     private BannerPreview previewCard;
     private CherrygramAppearanceConfig.OwnerPreferences owner;
     private boolean resumed;
+    private int pendingPermissionRow;
+    private String pendingPermissionOrigin;
     private String lastPingText = "";
 
     @Override
@@ -110,7 +112,8 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
     }
 
     private boolean ownsScreen() {
-        return !isFinished && owner != null && getUserConfig().getClientUserId() == owner.getOwnerUid();
+        return !isFinished && owner != null && currentAccount == org.telegram.messenger.UserConfig.selectedAccount
+                && getUserConfig().getClientUserId() == owner.getOwnerUid();
     }
 
     protected abstract void fillProfileRows(ArrayList<UItem> items);
@@ -190,7 +193,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
 
         items.add(UItem.asHeader(getString(R.string.RG_ClawdPet_Header)));
         items.add(SettingsHelper.asSwitchCG(realtimePetSyncRow, getString(R.string.RG_ClawdPet_RealtimeSync), getString(R.string.RG_ClawdPet_RealtimeSync_Desc))
-                .setChecked(CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync())
+                .setChecked(owner.getPetRealtimeSync())
                 .slug("petRealtimeSync"));
         items.add(UItem.asShadow(null));
 
@@ -203,7 +206,91 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
     }
 
     @Override
+    public void scrollToRow(String key, Runnable unknown) {
+        if (owner != null && key != null) {
+            if ("excludedGames".equals(key) && !owner.getPresenceShareGames()) key = "shareGames";
+            if ("excludedMusic".equals(key) && !owner.getPresenceShareMusic()) key = "shareMusic";
+            if (!owner.getSharePresenceEnabled() && ("shareGames".equals(key) || "shareMusic".equals(key)
+                    || "shareVoice".equals(key) || "excludedGames".equals(key) || "excludedMusic".equals(key))) key = "sharePresence";
+        }
+        super.scrollToRow(key, unknown);
+    }
+
+    private void confirmSharing(int title, int message, String sources, java.util.function.Consumer<String> grant) {
+        if (!ownsScreen() || getContext() == null) return;
+        String origin = RustPresenceSync.getWorkerUrl();
+        if (origin.isEmpty()) {
+            BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_CompactServerMissing)).show();
+            scrollToRow("workerUrl", null);
+            return;
+        }
+        String explanation = formatString(message, origin);
+        if (!TextUtils.isEmpty(sources)) explanation += "\n\n" + sources;
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
+        builder.setTitle(getString(title));
+        builder.setMessage(explanation);
+        builder.setPositiveButton(getString(R.string.ShareFile), (dialog, which) -> {
+            if (!resumed || !ownsScreen() || !origin.equals(RustPresenceSync.getWorkerUrl())) return;
+            grant.accept(origin);
+            updateRows(true);
+        });
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private void togglePresence() {
+        if (owner.getSharePresenceEnabled()) {
+            owner.approvePresence(null);
+            RustPresenceManager.detectAndSyncNow(currentAccount);
+            updateRows(true);
+            return;
+        }
+        ArrayList<String> sources = new ArrayList<>();
+        if (owner.getPresenceShareVoice()) sources.add(getString(R.string.RG_Presence_ShareVoice));
+        boolean games = owner.getPresenceShareGames() && RustPresenceManager.hasUsageStatsPermission(getContext());
+        boolean music = owner.getPresenceShareMusic() && RustPresenceManager.hasMediaListenerPermission(getContext());
+        if (games) sources.add(getString(R.string.RG_Presence_ShareGames));
+        if (music) sources.add(getString(R.string.RG_Presence_ShareMusic));
+        confirmSharing(R.string.RG_Presence_Share, R.string.RG_CompactShareActivity, TextUtils.join("\n", sources), origin -> {
+            if (!games) owner.setPresenceShareGames(false);
+            if (!music) owner.setPresenceShareMusic(false);
+            owner.approvePresence(origin);
+            RustPresenceManager.detectAndSyncNow(currentAccount);
+        });
+    }
+
+    private boolean hasSourcePermission(int row) {
+        return row == shareGamesRow ? RustPresenceManager.hasUsageStatsPermission(getContext())
+                : RustPresenceManager.hasMediaListenerPermission(getContext());
+    }
+
+    private void toggleActivitySource(int row) {
+        if (!owner.getSharePresenceEnabled()) return;
+        boolean games = row == shareGamesRow;
+        boolean next = games ? !owner.getPresenceShareGames() : !owner.getPresenceShareMusic();
+        if (next && !hasSourcePermission(row)) {
+            pendingPermissionRow = row;
+            pendingPermissionOrigin = RustPresenceSync.getWorkerUrl();
+            try {
+                startActivityForResult(new Intent(games ? Settings.ACTION_USAGE_ACCESS_SETTINGS
+                        : Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), 0);
+            } catch (RuntimeException ignored) {
+                pendingPermissionRow = 0;
+                pendingPermissionOrigin = null;
+                BulletinFactory.of(this).createErrorBulletin(getString(games
+                        ? R.string.RG_Presence_ShareGames_NeedPerm : R.string.RG_Presence_ShareMusic_NeedPerm)).show();
+            }
+            return;
+        }
+        if (games) owner.setPresenceShareGames(next);
+        else owner.setPresenceShareMusic(next);
+        RustPresenceManager.detectAndSyncNow(currentAccount);
+        updateRows(true);
+    }
+
+    @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
+        if (!ownsScreen()) return;
         if (item.id == bannerModeRow) {
             showBannerModeDialog(view);
         } else if (item.id == customizeLayoutRow) {
@@ -213,48 +300,26 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             owner.setShowOtherBannersEnabled(next);
             SettingsHelper.updateCheckState(view, next);
         } else if (item.id == sharePresenceRow) {
-            boolean next = !owner.getSharePresenceEnabled();
-            owner.setSharePresenceEnabled(next);
-            SettingsHelper.updateCheckState(view, next);
-            RustPresenceManager.detectAndSyncNow(currentAccount);
-            updateRows(true);
-        } else if (item.id == shareVoiceRow) {
+            togglePresence();
+        } else if (item.id == shareVoiceRow && owner.getSharePresenceEnabled()) {
             boolean next = !owner.getPresenceShareVoice();
             owner.setPresenceShareVoice(next);
             SettingsHelper.updateCheckState(view, next);
             RustPresenceManager.detectAndSyncNow(currentAccount);
-        } else if (item.id == shareGamesRow) {
-            boolean next = !owner.getPresenceShareGames();
-            if (next && !RustPresenceManager.hasUsageStatsPermission(getContext())) {
-                try {
-                    startActivityForResult(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), 0);
-                } catch (Throwable ignored) {
-                }
-            }
-            owner.setPresenceShareGames(next);
-            SettingsHelper.updateCheckState(view, next);
-            RustPresenceManager.detectAndSyncNow(currentAccount);
-            updateRows(true);
+        } else if (item.id == shareGamesRow || item.id == shareMusicRow) {
+            toggleActivitySource(item.id);
         } else if (item.id == excludedGamesRow) {
             showExcludedAppsDialog(true);
         } else if (item.id == excludedMusicRow) {
             showExcludedAppsDialog(false);
-        } else if (item.id == shareMusicRow) {
-            boolean next = !owner.getPresenceShareMusic();
-            if (next && !RustPresenceManager.hasMediaListenerPermission(getContext())) {
-                try {
-                    startActivityForResult(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), 0);
-                } catch (Throwable ignored) {
-                }
-            }
-            owner.setPresenceShareMusic(next);
-            SettingsHelper.updateCheckState(view, next);
-            RustPresenceManager.detectAndSyncNow(currentAccount);
-            updateRows(true);
         } else if (item.id == realtimePetSyncRow) {
-            boolean next = !CherrygramAppearanceConfig.INSTANCE.getPetRealtimeSync();
-            CherrygramAppearanceConfig.INSTANCE.setPetRealtimeSync(next);
-            SettingsHelper.updateCheckState(view, next);
+            if (owner.getPetRealtimeSync()) {
+                owner.approvePetSync(null);
+                RustPresenceSync.disconnectPetRoom(null);
+                updateRows(true);
+            } else {
+                confirmSharing(R.string.RG_ClawdPet_RealtimeSync, R.string.RG_CompactSyncPets, null, owner::approvePetSync);
+            }
         } else if (item.id == workerUrlRow) {
             showWorkerUrlDialog(view);
         } else if (item.id == checkPingRow) {
@@ -279,9 +344,17 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         titles.add(getString(R.string.RG_Banner_Mode_Custom));
         titles.add(getString(R.string.RG_Banner_Mode_Off));
         PopupHelper.show(titles, getString(R.string.RG_Banner_Mode), owner.getProfileBannerMode(), getContext(), idx -> {
+            if (!ownsScreen()) return;
             if (idx == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
                 openGalleryPicker();
+            } else if (idx == CherrygramAppearanceConfig.BANNER_MODE_AUTO && !RustPresenceSync.getWorkerUrl().isEmpty()) {
+                confirmSharing(R.string.RG_Banner_Mode_Auto, R.string.RG_CompactSyncBanner, null, origin -> {
+                    owner.approveAutoBanner(origin);
+                    owner.setProfileBannerMode(idx);
+                    if (previewCard != null) previewCard.reload(true);
+                });
             } else {
+                owner.approveAutoBanner(null);
                 owner.setProfileBannerMode(idx);
                 RustPresenceSync.pushCurrentBannerConfigAsync(currentAccount);
                 SettingsHelper.updateButtonValue(view, getBannerModeLabel());
@@ -296,7 +369,16 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         super.onResume();
         if (!ownsScreen()) return;
         resumed = true;
-        // Usage access and notification-listener grants return from system settings.
+        // Grant only the requested source when Android confirmed access for this user and host.
+        int requested = pendingPermissionRow;
+        String origin = pendingPermissionOrigin;
+        pendingPermissionRow = 0;
+        pendingPermissionOrigin = null;
+        if (requested != 0 && owner.getSharePresenceEnabled() && RustPresenceSync.getWorkerUrl().equals(origin)
+                && hasSourcePermission(requested)) {
+            if (requested == shareGamesRow) owner.setPresenceShareGames(true);
+            else if (requested == shareMusicRow) owner.setPresenceShareMusic(true);
+        }
         RustPresenceManager.detectAndSyncNow(currentAccount);
         updateRows(true);
         if (previewCard != null) {
@@ -595,7 +677,9 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         root.addView(editorPreview, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 232, 0, 0, 0, 8));
 
         TextView hintTv = new TextView(act);
-        hintTv.setText(getString(R.string.RG_Banner_DragHint));
+        String uploadOrigin = RustPresenceSync.getWorkerUrl();
+        hintTv.setText(getString(R.string.RG_Banner_DragHint) + (uploadOrigin.isEmpty() ? ""
+                : "\n" + formatString(R.string.RG_CompactServerTarget, uploadOrigin)));
         hintTv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
         hintTv.setGravity(Gravity.CENTER);
         hintTv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText3, getResourceProvider()));
@@ -667,6 +751,11 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         boolean[] uploading = {false};
         saveBtn.setOnClickListener(v -> {
             if (!ownsScreen() || uploading[0]) return;
+            if (!uploadOrigin.equals(RustPresenceSync.getWorkerUrl())) {
+                sheet.dismiss();
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Banner_UploadFailed)).show();
+                return;
+            }
             saveBtn.setEnabled(false);
             if (draft == null) {
                 owner.setBannerScale(editScale[0]);
@@ -1024,6 +1113,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         wrap.addView(edit, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL, 20, 8, 20, 8));
         AlertDialog.Builder b = new AlertDialog.Builder(getContext(), getResourceProvider());
         b.setTitle(getString(R.string.RG_Worker_Url));
+        b.setMessage(getString(R.string.RG_CompactServerChanged));
         b.setView(wrap);
         b.setPositiveButton(getString(R.string.OK), null);
         b.setNegativeButton(getString(R.string.Cancel), null);
@@ -1035,8 +1125,12 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
                 edit.setError(getString(R.string.RG_CosmeticsWorkerInvalid));
                 return;
             }
-            RustPresenceSync.setWorkerUrl(origin);
-            SettingsHelper.updateButtonValue(rowView, origin);
+            if (!ownsScreen()) return;
+            if (!origin.equals(RustPresenceSync.getWorkerUrl())) {
+                RustPresenceSync.setWorkerUrl(origin);
+                lastPingText = "";
+                updateRows(true);
+            }
             dialog.dismiss();
         });
     }
