@@ -236,12 +236,15 @@ public final class StyleProbe extends Instrumentation {
                 View bar = (View) field(row, "sizeBar");
                 Rect rect = new Rect();
                 require(bar.getGlobalVisibleRect(rect) && rect.width() > dp(90));
-                coords[0] = rect.left + dp(32);
+                require(top() == page && bar.isShown() && rect.height() >= dp(20));
+                // The left edge is reserved for Telegram’s back gesture.
+                coords[0] = rect.left + dp(84);
                 coords[1] = rect.centerY();
                 coords[2] = rect.right - dp(attempt == 2 ? 155 : 40);
             });
             int before = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
             mark("slider-" + coords[0] + "-" + coords[1] + "-" + coords[2]);
+            if (i == 1) sync("snapshot", "radius-ready");
             sync("start", "radius-" + i);
             for (int j = 0; j < 7; j++) {
                 dragWindow(coords[j % 2 == 0 ? 0 : 2], coords[1], coords[j % 2 == 0 ? 2 : 0], coords[1], 320);
@@ -249,6 +252,7 @@ public final class StyleProbe extends Instrumentation {
             sync("end", "radius-" + i);
             settle();
             int after = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
+            main(() -> require(top() == page));
             mark("radius-" + before + "-to-" + after);
             require(after >= 0 && after <= 24 && after != before);
         }
@@ -871,10 +875,17 @@ public final class StyleProbe extends Instrumentation {
                 Class<?> cache = type("me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager");
                 cache.getMethod("prepareAccount", int.class).invoke(null, 0);
             } catch (NoSuchMethodException | ClassNotFoundException olderClient) { mark("legacy-profile-cache"); }
+        });
+        Bundle args = new Bundle();
+        args.putLong("user_id", 800100L);
+        Object page = screen(UI + "ProfileActivity", Bundle.class, args);
+        settle();
+        main(() -> {
             Class<?> stars = type(UI + "Stars.StarsController");
             Object list = stars.getMethod("getProfileGiftsList", long.class, boolean.class)
                     .invoke(stars.getMethod("getInstance", int.class).invoke(null, 0), 800100L, true);
             List saved = (List) list.getClass().getField("gifts").get(list);
+            set(list, "endReached", true);
             saved.clear();
             for (int i = 0; i < stickerDocs.length; i++) {
                 Object row = type(STARS + "TL_savedStarGift").getConstructor().newInstance();
@@ -894,18 +905,14 @@ public final class StyleProbe extends Instrumentation {
                 set(row, "gift", gift);
                 saved.add(row);
             }
-        });
-        Bundle args = new Bundle();
-        args.putLong("user_id", 800100L);
-        Object page = screen(UI + "ProfileActivity", Bundle.class, args);
-        settle();
-        main(() -> {
+            mark("profile-fixture-" + saved.size());
             Object gifts = field(page, "giftsView");
             type(UI + "Stars.ProfileGiftsView").getMethod("update").invoke(gifts);
             require((boolean) field(page, "rustBannerVisible"));
             mark("profile-gifts-" + gifts.getClass().getSimpleName());
         });
         settle();
+        sync("snapshot", "profile-nft");
         if (!baseline) main(() -> {
             Object layer = field(page, "giftsView");
             List<?> bubbles = (List<?>) field(layer, "gifts");
@@ -917,7 +924,6 @@ public final class StyleProbe extends Instrumentation {
             mark("profile-nft-drawn-" + drawn + "-of-" + bubbles.size());
             require(drawn > 0 && bubbles.size() == stickerDocs.length);
         });
-        sync("snapshot", "profile-nft");
         stressScroll(page, "profile");
         stressClose(page);
     }
