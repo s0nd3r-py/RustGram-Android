@@ -182,6 +182,7 @@ object RustPresenceSync {
 
     private val lock = Any()
     private var activeRoomKey: String = ""
+    private var activeRoomOrigin: String = ""
     private var roomGeneration: Long = 0L
     private var activeWs: WebSocket? = null
     private var activeOverlay: ChatPetOverlayView? = null
@@ -327,7 +328,7 @@ object RustPresenceSync {
         val key = "${lo}_${hi}"
         val generation: Long
         synchronized(lock) {
-            if (pausedRoomAccount != account || pausedRoomMyUid != myUid) {
+            if (pausedRoomAccount != account || pausedRoomMyUid != myUid || activeRoomOrigin != origin) {
                 activeRoomKey = ""
                 closeActiveSocketLocked()
             }
@@ -347,11 +348,15 @@ object RustPresenceSync {
             }
             val now = System.currentTimeMillis()
             if (activeRoomKey == key && now - lastConnectAttemptMs < ROOM_RECONNECT_COOLDOWN_MS) {
+                // A recreated overlay can take over a connection still being established.
+                overlay.setRealtimeTransport(true, { pkt -> sendRoomPacket(key, pkt) }, { bin -> sendRoomBinary(key, bin) })
+                overlay.setRemotePeerPresence(false)
                 return
             }
             closeActiveSocketLocked()
             generation = roomGeneration
             activeRoomKey = key
+            activeRoomOrigin = origin
             peerPresentInActiveRoom = false
             lastConnectAttemptMs = now
         }
@@ -372,76 +377,38 @@ object RustPresenceSync {
                     private var lastPingSentMs = 0L
 
                     override fun onConnected(websocket: WebSocket?, headers: MutableMap<String, MutableList<String>>?) {
-                        if (!currentRoom()) return
+                        if (websocket == null || !ownsSocket(key, websocket)) return
                         lastPingSentMs = System.currentTimeMillis()
-                        try {
-                            websocket?.sendText("""{"type":"ping","ts":$lastPingSentMs}""")
-                        } catch (_: Throwable) {
+                        websocket.sendText("""{"type":"ping","ts":$lastPingSentMs}""")
+                    }
+
+                    private fun acceptPong(websocket: WebSocket?, sent: Long) {
+                        synchronized(lock) {
+                            if (generation != roomGeneration || websocket == null || activeWs !== websocket ||
+                                sent <= 0L || sent != lastPingSentMs) return
+                            lastRoomRttMs = (System.currentTimeMillis() - sent).coerceAtLeast(1L)
+                            lastPingSentMs = 0L
                         }
                     }
 
                     override fun onBinaryMessage(websocket: WebSocket?, binary: ByteArray?) {
-                        if (binary == null || binary.size != 16 || !currentRoom()) return
-                        val target = synchronized(lock) {
-                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
-                        } ?: return
-                        if (!peerPresentInActiveRoom) {
-                            peerPresentInActiveRoom = true
-                            target.post { target.setRemotePeerPresence(true) }
-                        }
-                        target.post {
-                            target.applyRemoteBinary(binary)
-                        }
+                        if (binary == null || binary.size != 16) return
+                        deliverRoomEvent(generation, websocket, present = true, binary = binary)
                     }
 
                     override fun onTextMessage(websocket: WebSocket?, text: String?) {
-                        if (text.isNullOrEmpty() || !currentRoom()) return
+                        if (text.isNullOrEmpty() || text.length > 4096 || !currentRoom()) return
                         if (text == "pong") {
-                            if (lastPingSentMs > 0L) {
-                                lastRoomRttMs = (System.currentTimeMillis() - lastPingSentMs).coerceAtLeast(1L)
-                            }
+                            acceptPong(websocket, lastPingSentMs)
                             return
                         }
-                        try {
-                            val obj = JSONObject(text)
-                            when (obj.optString("type")) {
-                                "pong" -> {
-                                    val cts = obj.optLong("client_ts", 0L)
-                                    if (cts > 0L) {
-                                        lastRoomRttMs = (System.currentTimeMillis() - cts).coerceAtLeast(1L)
-                                    }
-                                    return
-                                }
-                                "peer_joined" -> {
-                                    val uid = obj.optString("user_id")
-                                    if (uid != myUid.toString()) {
-                                        peerPresentInActiveRoom = true
-                                        val target = synchronized(lock) {
-                                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
-                                        }
-                                        target?.post { target.setRemotePeerPresence(true) }
-                                    }
-                                    return
-                                }
-                                "peer_left" -> {
-                                    val uid = obj.optString("user_id")
-                                    if (uid != myUid.toString()) {
-                                        peerPresentInActiveRoom = false
-                                        val target = synchronized(lock) {
-                                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
-                                        }
-                                        target?.post { target.setRemotePeerPresence(false) }
-                                    }
-                                    return
-                                }
+                        val obj = try { JSONObject(text) } catch (_: Exception) { return }
+                        when (val kind = obj.optString("type")) {
+                            "pong" -> acceptPong(websocket, obj.optLong("client_ts", 0L))
+                            "peer_joined", "peer_left" -> if (obj.optString("user_id") == peerUid.toString()) {
+                                deliverRoomEvent(generation, websocket, present = kind == "peer_joined")
                             }
-                        } catch (_: Throwable) {
-                        }
-                        val target = synchronized(lock) {
-                            if (generation == roomGeneration && activeWs === websocket) activeOverlay else null
-                        } ?: return
-                        target.post {
-                            target.applyRemotePacket(text)
+                            "grab", "throw", "tap_peer" -> deliverRoomEvent(generation, websocket, text = text)
                         }
                     }
 
@@ -451,25 +418,11 @@ object RustPresenceSync {
                         clientCloseFrame: WebSocketFrame?,
                         closedByServer: Boolean
                     ) {
-                        val lostOverlay = synchronized(lock) {
-                            if (activeWs === websocket) {
-                                activeWs = null
-                                peerPresentInActiveRoom = false
-                                activeOverlay
-                            } else null
-                        }
-                        lostOverlay?.post { lostOverlay.setRemotePeerPresence(false) }
+                        loseRoomSocket(generation, websocket)
                     }
 
                     override fun onError(websocket: WebSocket?, cause: WebSocketException?) {
-                        val lostOverlay = synchronized(lock) {
-                            if (activeWs === websocket) {
-                                activeWs = null
-                                peerPresentInActiveRoom = false
-                                activeOverlay
-                            } else null
-                        }
-                        lostOverlay?.post { lostOverlay.setRemotePeerPresence(false) }
+                        loseRoomSocket(generation, websocket, close = true)
                     }
                 })
                 if (!canConnect()) return@postRunnable
@@ -479,14 +432,50 @@ object RustPresenceSync {
                 }
                 ws.connect()
                 if (!currentRoom() || !canConnect()) ws.disconnect()
-            } catch (_: Throwable) {
-                synchronized(lock) {
-                    if (generation == roomGeneration && activeRoomKey == key) {
-                        activeWs = null
-                        peerPresentInActiveRoom = false
-                    }
-                }
+            } catch (_: LinkageError) {
+                loseRoomSocket(generation, synchronized(lock) { activeWs }, close = true)
+            } catch (_: Exception) {
+                loseRoomSocket(generation, synchronized(lock) { activeWs }, close = true)
             }
+        }
+    }
+
+    private fun deliverRoomEvent(
+        generation: Long, socket: WebSocket?, present: Boolean? = null, text: String? = null, binary: ByteArray? = null
+    ) {
+        val target = synchronized(lock) {
+            if (generation != roomGeneration || socket == null || activeWs !== socket) return
+            activeOverlay ?: return
+        }
+        // Queue on the UI thread, never on a detached View whose callbacks may survive reattachment.
+        AndroidUtilities.runOnUIThread {
+            if (!target.isAttachedToWindow) return@runOnUIThread
+            synchronized(lock) {
+                if (generation != roomGeneration || activeWs !== socket || activeOverlay !== target ||
+                    !roomAllowedLocked()) return@runOnUIThread
+                if (present != null) peerPresentInActiveRoom = present
+            }
+            if (present != null) target.setRemotePeerPresence(present)
+            if (binary != null) target.applyRemoteBinary(binary)
+            if (text != null) target.applyRemotePacket(text)
+        }
+    }
+
+    private fun loseRoomSocket(generation: Long, socket: WebSocket?, close: Boolean = false) {
+        if (socket == null) return
+        val target = synchronized(lock) {
+            if (generation != roomGeneration || activeWs !== socket) return
+            activeWs = null
+            peerPresentInActiveRoom = false
+            lastRoomRttMs = -1L
+            activeOverlay
+        }
+        if (close) releaseSocket(socket)
+        if (target != null) AndroidUtilities.runOnUIThread {
+            val disconnected = synchronized(lock) {
+                generation == roomGeneration && activeWs == null && activeOverlay === target
+            }
+            if (disconnected) target.setRemotePeerPresence(false)
         }
     }
 
@@ -512,15 +501,22 @@ object RustPresenceSync {
     @JvmStatic
     fun disconnectAllPetRoomsForBackground() {
         val overlayToReset: ChatPetOverlayView?
+        val generation: Long
         synchronized(lock) {
             overlayToReset = activeOverlay
             peerPresentInActiveRoom = false
             activeRoomKey = ""
             closeActiveSocketLocked()
+            generation = roomGeneration
         }
-        overlayToReset?.post {
-            overlayToReset.setRemotePeerPresence(false)
-            overlayToReset.setRealtimeTransport(false, null, null)
+        if (overlayToReset != null) AndroidUtilities.runOnUIThread {
+            val paused = synchronized(lock) {
+                generation == roomGeneration && activeWs == null && activeOverlay === overlayToReset
+            }
+            if (paused) {
+                overlayToReset.setRemotePeerPresence(false)
+                overlayToReset.setRealtimeTransport(false, null, null)
+            }
         }
     }
 
@@ -543,21 +539,25 @@ object RustPresenceSync {
 
     private fun closeActiveSocketLocked() {
         roomGeneration++
+        lastRoomRttMs = -1L
+        activeRoomOrigin = ""
         val old = activeWs
         activeWs = null
-        if (old != null) {
-            Utilities.globalQueue.postRunnable {
-                try {
-                    old.disconnect()
-                } catch (_: Throwable) {
-                }
-            }
+        if (old != null) releaseSocket(old)
+    }
+
+    private fun releaseSocket(socket: WebSocket) {
+        Utilities.globalQueue.postRunnable {
+            try { socket.disconnect() } catch (_: Exception) {}
         }
     }
 
+    private fun roomAllowedLocked(): Boolean = canSharePetRoom(
+        pausedRoomAccount, pausedRoomMyUid, pausedRoomPeerUid, activeRoomOrigin
+    )
+
     private fun ownsSocket(roomKey: String, socket: WebSocket): Boolean = synchronized(lock) {
-        activeWs === socket && activeRoomKey == roomKey && pausedRoomAccount == UserConfig.selectedAccount &&
-            UserConfig.getInstance(pausedRoomAccount).clientUserId == pausedRoomMyUid
+        activeWs === socket && activeRoomKey == roomKey && roomAllowedLocked()
     }
 
     private fun sendRoomPacket(roomKey: String, json: String) {

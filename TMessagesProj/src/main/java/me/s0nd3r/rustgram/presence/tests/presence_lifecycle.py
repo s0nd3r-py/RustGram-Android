@@ -30,10 +30,14 @@ def function(source, name):
 sync = (HERE / 'RustPresenceSync.kt').read_text()
 manager = (HERE / 'RustPresenceManager.kt').read_text()
 models = sync[sync.index('data class RemoteBannerInfo('):sync.index('object RustPresenceSync {')]
+room_fields = sync[sync.index('    private var activeRoomKey:'):sync.index('    private val bannerBitmapCache')]
+room_transport = sync[sync.index('    @Volatile\n    var lastRoomRttMs'):sync.index('    private fun parsePresence(')]
 production = models + '''
 object RustPresenceSync {
  const val TAG = "test"
  val lock = Any()
+ const val ROOM_RECONNECT_COOLDOWN_MS = 2500L
+''' + room_fields + room_transport + '''
  val profileMemCache = LruCache<Long, RemoteProfileData>()
  val partialProfileCache = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
  val lastProfileForceFetchMs = LruCache<Long, Long>()
@@ -115,6 +119,11 @@ object Looper {
  fun getMainLooper() = main
 }
 object CherrygramAppearanceConfig {
+ const val CLAWD_MODE_OFF = 0
+ const val CLAWD_COMPANION_OFF = 0
+ var clawdCompanionMode = 1
+ var clawdPetMode = 1
+ var petRealtimeSync = true
  var sharePresenceEnabled = true
  var presenceShareVoice = false
  var presenceShareGames = false
@@ -131,6 +140,7 @@ object CherrygramAppearanceConfig {
 }
 object RustControlCenterConfig {
  var suppressed = false
+ fun isPetSuppressed(dialog: Long) = suppressed
  fun isPresenceSuppressedByAutomation() = suppressed
 }
 class Chat(val id: Long = 44, val title: String? = "Voice", val username: String? = "public")
@@ -176,7 +186,48 @@ object Log {
  fun i(tag: String, text: String) {}
  fun w(tag: String, text: String, t: Throwable) {}
 }
-class JSONObject {
+class WebSocketFrame
+class WebSocketException
+abstract class WebSocketAdapter {
+ abstract fun onConnected(websocket: WebSocket?, headers: MutableMap<String, MutableList<String>>?)
+ abstract fun onTextMessage(websocket: WebSocket?, text: String?)
+ abstract fun onBinaryMessage(websocket: WebSocket?, binary: ByteArray?)
+ abstract fun onDisconnected(websocket: WebSocket?, serverCloseFrame: WebSocketFrame?, clientCloseFrame: WebSocketFrame?, closedByServer: Boolean)
+ abstract fun onError(websocket: WebSocket?, cause: WebSocketException?)
+}
+class WebSocketFactory {
+ companion object { val created = mutableListOf<WebSocket>() }
+ fun setConnectionTimeout(timeout: Int) = this
+ fun createSocket(url: String) = WebSocket().also { created.add(it) }
+}
+class WebSocket {
+ lateinit var listener: WebSocketAdapter
+ var pingInterval = 0L
+ var isOpen = false
+ var outgoing = 0
+ fun addListener(adapter: WebSocketAdapter) { listener = adapter }
+ fun connect() { isOpen = true; listener.onConnected(this, null) }
+ fun disconnect() { isOpen = false; listener.onDisconnected(this, null, null, false) }
+ fun sendText(packet: String) { outgoing++ }
+ fun sendBinary(packet: ByteArray) { outgoing++ }
+}
+class ChatPetOverlayView {
+ var isAttachedToWindow = true
+ var present = false
+ var incoming = 0
+ var sender: ((String) -> Unit)? = null
+ var binarySender: ((ByteArray) -> Unit)? = null
+ fun setRemotePeerPresence(value: Boolean) { present = value }
+ fun setRealtimeTransport(enabled: Boolean, text: ((String) -> Unit)?, binary: ((ByteArray) -> Unit)?) {
+  sender = text
+  binarySender = binary
+ }
+ fun applyRemoteBinary(bytes: ByteArray) { incoming++ }
+ fun applyRemotePacket(packet: String) { incoming++ }
+}
+class JSONObject(private val source: String = "") {
+ fun optString(key: String) = if (key == "type") source.substringBefore(':') else source.substringAfter(':', "")
+ fun optLong(key: String, fallback: Long): Long = fallback
  fun put(key: String, value: Any) = this
  override fun toString() = "fake-json"
 }
@@ -184,6 +235,7 @@ object RustNativeBridge {
  var success = true
  var requests = 0
  var fetches = 0
+ fun nativePresenceBuildWsUrl(url: String, uid: Long, peer: Long, token: String) = "wss://offline.invalid/room"
  fun nativeProfileFetchCached(url: String, uid: Long, force: Boolean): String {
   fetches++
   return "full"
@@ -345,6 +397,59 @@ fun main() {
  sync.syncPresenceAsync(1, "none"); drain()
  check(notifications.size == before + 1 && notifications.last().args[1] == 202L)
  println("PASS: publish success/failure/fallback/clear/heartbeat, cache-before-notify, slot reuse, queued owner/consent/power/voice, stop, account reset, explicit music disable, partial-to-full profile cache")
+
+ val view = ChatPetOverlayView()
+ sync.connectPetRoom(1, 202, 101, view)
+ CherrygramAppearanceConfig.petRealtimeSync = false
+ drain()
+ check(WebSocketFactory.created.isEmpty()) { "revoked room opened before connection" }
+ sync.disconnectPetRoom(view)
+ CherrygramAppearanceConfig.petRealtimeSync = true
+ sync.connectPetRoom(1, 202, 101, view)
+ drain()
+ val first = WebSocketFactory.created.single()
+ first.listener.onTextMessage(first, "peer_joined:999")
+ first.listener.onBinaryMessage(first, ByteArray(15))
+ first.listener.onTextMessage(first, "unknown")
+ drain()
+ check(!view.present && view.incoming == 0)
+ first.listener.onTextMessage(first, "peer_joined:101")
+ first.listener.onTextMessage(first, "tap_peer")
+ first.listener.onBinaryMessage(first, ByteArray(16))
+ drain()
+ check(view.present && view.incoming == 2 && sync.isPeerPresentInRoom(202, 101))
+ val sent = first.outgoing
+ view.sender!!("tap_peer")
+ view.binarySender!!(ByteArray(16))
+ first.listener.onBinaryMessage(first, ByteArray(16))
+ CherrygramAppearanceConfig.petRealtimeSync = false
+ drain()
+ check(first.outgoing == sent && view.incoming == 2) { "delayed packets ignored revocation" }
+ CherrygramAppearanceConfig.petRealtimeSync = true
+ first.listener.onBinaryMessage(first, ByteArray(16))
+ first.listener.onTextMessage(first, "peer_left:101")
+ sync.connectPetRoom(1, 202, 303, view)
+ drain()
+ check(!first.isOpen && view.incoming == 2 && !view.present) { "old room reached reused view" }
+ val second = WebSocketFactory.created.last()
+ second.listener.onBinaryMessage(second, ByteArray(16))
+ val recreated = ChatPetOverlayView()
+ sync.connectPetRoom(1, 202, 303, recreated)
+ drain()
+ check(view.incoming == 2 && recreated.incoming == 0) { "packet redirected to replacement overlay" }
+ sync.disconnectAllPetRoomsForBackground()
+ sync.reconnectPausedPetRoomIfAny()
+ drain()
+ val third = WebSocketFactory.created.last()
+ check(!second.isOpen && third.isOpen && recreated.sender != null) { "late background reset broke reconnect" }
+ third.listener.onBinaryMessage(third, ByteArray(16))
+ drain()
+ check(recreated.incoming == 1 && recreated.present)
+ third.listener.onError(third, WebSocketException())
+ drain()
+ check(!third.isOpen && !recreated.present && !sync.isRoomConnected())
+ sync.disconnectPetRoom(recreated)
+ println("PASS: room switch, stale overlay, background/resume, revoked packets, peer ID and socket cleanup")
 }
 '''
 
