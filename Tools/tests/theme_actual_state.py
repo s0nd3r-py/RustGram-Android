@@ -226,8 +226,10 @@ appearance = (java / 'uz/unnarsx/cherrygram/preferences/AppearancePreferencesEnt
 theme = (java / 'org/telegram/ui/ThemeActivity.java').read_text()
 picker = (java / 'me/s0nd3r/rustgram/core/RustThemePickerActivity.java').read_text()
 assert 'new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC)' in appearance
-assert 'new RustThemePresetsRowCell(' in theme
-assert 'rustPresetsRow = rowCount++' in theme
+assert 'RustThemePresetsRowCell' not in theme
+assert 'rustPresetsRow' not in theme
+assert 'themeListRow2 = rowCount++' in theme
+assert 'new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType, defaultThemes, darkThemes,' in theme
 assert 'currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()' in theme
 assert 'extends ThemeActivity' in picker and 'super(THEME_TYPE_BASIC);' in picker
 assert 'new RustThemePickerActivity' not in theme
@@ -235,9 +237,9 @@ assert 'showCustomFontDialog' not in appearance
 basic = theme[theme.index('textSizeHeaderRow = rowCount++', theme.index('void updateRows')):]
 basic = basic[:basic.index('bubbleRadiusInfoRow = rowCount++')]
 ordered = ('textSizeHeaderRow', 'textSizeRow', 'bubbleRadiusHeaderRow', 'bubbleRadiusRow', 'backgroundRow',
-           'changeUserColor', 'newThemeInfoRow', 'themeHeaderRow', 'rustPresetsRow', 'themeListRow2',
+           'changeUserColor', 'newThemeInfoRow', 'themeHeaderRow', 'themeListRow2',
            'createNewThemeRow', 'themeInfoRow', 'appearanceHeaderRow', 'uiStyleRow', 'customFontRow')
-assert basic.count('rustPresetsRow = rowCount++') == 1 and 'themeListRow = rowCount++' not in basic
+assert basic.count('themeListRow2 = rowCount++') == 1 and 'themeListRow = rowCount++' not in basic
 assert 'appearanceHeaderRow = -1' in theme
 assert 'headerCell.setText(getString(R.string.AP_Header_Appearance))' in theme
 assert 'position == appearanceHeaderRow || position == textSizeHeaderRow' in theme
@@ -286,12 +288,12 @@ class PickerRows {
   updateRows();
   boolean show = !rust && accent;
   if (hasThemeAccents != show || themesHorizontalListCell.divider != show ||
-      themeAccentListRow != (show ? rustPresetsRow + 1 : -1) || editThemeRow != (show ? themeListRow2 + 1 : -1))
+      themeAccentListRow != (show ? themeListRow2 + 1 : -1) || editThemeRow != (show ? themeListRow2 + 2 : -1))
    throw new AssertionError("mixed stock and Rust controls");
   int next = 0;
   for (int index : new int[] {FIELDS}) {
    if (index != next++) throw new AssertionError("unexpected row " + index);
-   if (show && (index == rustPresetsRow || index == themeListRow2)) next++;
+   if (show && index == themeListRow2) next += 2;
   }
   if (next != rowCount) throw new AssertionError("unexpected extra rows");
  }

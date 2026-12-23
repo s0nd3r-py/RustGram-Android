@@ -605,24 +605,38 @@ public class ThemePreviewMessagesCell extends LinearLayout {
 
     private Drawable overrideDrawable;
     public void setOverrideBackground(Drawable drawable) {
-        overrideDrawable = drawable;
-        if (overrideDrawable != null) {
-            overrideDrawable.setCallback(this);
-        }
-        if (overrideDrawable instanceof ChatBackgroundDrawable) {
+        if (overrideDrawable != drawable) {
+            detachOverride();
+            overrideDrawable = drawable;
             if (isAttachedToWindow()) {
-                ((ChatBackgroundDrawable) overrideDrawable).onAttachedToWindow(this);
+                attachOverride();
             }
         }
         invalidate();
     }
 
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
+    private void attachOverride() {
+        if (overrideDrawable != null) {
+            overrideDrawable.setCallback(this);
+        }
         if (overrideDrawable instanceof ChatBackgroundDrawable) {
             ((ChatBackgroundDrawable) overrideDrawable).onAttachedToWindow(this);
         }
+    }
+
+    private void detachOverride() {
+        if (overrideDrawable instanceof ChatBackgroundDrawable) {
+            ((ChatBackgroundDrawable) overrideDrawable).onDetachedFromWindow(this);
+        }
+        if (overrideDrawable != null && overrideDrawable.getCallback() == this) {
+            overrideDrawable.setCallback(null);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        attachOverride();
     }
 
     @Override
@@ -641,51 +655,73 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         return compactBackground;
     }
 
+    private void discardOldBackground() {
+        if (oldBackgroundGradientDisposable != null) {
+            oldBackgroundGradientDisposable.dispose();
+            oldBackgroundGradientDisposable = null;
+        }
+        oldBackgroundDrawable = null;
+    }
+
+    private void replacePreviewBackground(Drawable next, boolean animate) {
+        discardOldBackground();
+        if (animate && backgroundDrawable != null) {
+            oldBackgroundDrawable = backgroundDrawable;
+            oldBackgroundGradientDisposable = backgroundGradientDisposable;
+            if (customAnimation || compactAnimation) {
+                overrideDrawableUpdate.set(0, true);
+            }
+        } else if (backgroundGradientDisposable != null) {
+            backgroundGradientDisposable.dispose();
+        }
+        backgroundGradientDisposable = null;
+        backgroundDrawable = next;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
-        Drawable newDrawable = overrideDrawable != null ? overrideDrawable : Theme.getCachedWallpaperNonBlocking();
         final boolean compact = overrideDrawable == null && SharedConfig.compactMode;
-        if (compact) {
-            newDrawable = getCompactBackground();
-        }
+        final Drawable newDrawable = compact ? getCompactBackground()
+                : overrideDrawable != null ? overrideDrawable : Theme.getCachedWallpaperNonBlocking();
         if (wasCompact != compact) {
             wasCompact = compact;
             compactAnimation = backgroundDrawable != null;
         }
         if (newDrawable != backgroundDrawable && newDrawable != null) {
-            if (Theme.isAnimatingColor() || customAnimation || compactAnimation) {
-                oldBackgroundDrawable = backgroundDrawable;
-                oldBackgroundGradientDisposable = backgroundGradientDisposable;
-            } else if (backgroundGradientDisposable != null) {
-                backgroundGradientDisposable.dispose();
-                backgroundGradientDisposable = null;
-            }
-            backgroundDrawable = newDrawable;
-            overrideDrawableUpdate.set(0, true);
+            replacePreviewBackground(newDrawable, Theme.isAnimatingColor() || customAnimation || compactAnimation);
         }
-        float themeAnimationValue = customAnimation || compactAnimation
-                ? overrideDrawableUpdate.set(1)
-                : (parentLayout != null ? parentLayout.getThemeAnimationValue() : 1f);
+        float themeAnimationValue = 1f;
+        if (oldBackgroundDrawable != null) {
+            themeAnimationValue = customAnimation || compactAnimation
+                    ? overrideDrawableUpdate.set(1)
+                    : (parentLayout != null ? parentLayout.getThemeAnimationValue() : 1f);
+            if (themeAnimationValue >= 1f) {
+                discardOldBackground();
+                compactAnimation = false;
+            }
+        }
         for (int a = 0; a < 2; a++) {
             Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
             if (drawable == null) {
                 continue;
             }
-            int alpha;
-            if (a == 1 && oldBackgroundDrawable != null && (parentLayout != null || customAnimation)) {
-                alpha = (int) (255 * themeAnimationValue);
-            } else {
-                alpha = 255;
-            }
+            final int alpha = a == 0 ? 255 : (int) (255 * themeAnimationValue);
             if (alpha <= 0) {
                 continue;
             }
-            drawable.setAlpha(alpha);
+            final int previousAlpha = drawable.getAlpha();
+            if (previousAlpha != alpha) {
+                drawable.setAlpha(alpha);
+            }
             if (drawable instanceof ColorDrawable || drawable instanceof GradientDrawable || drawable instanceof MotionBackgroundDrawable) {
                 drawable.setBounds(0, 0, getMeasuredWidth(), getMeasuredHeight());
                 if (drawable instanceof BackgroundGradientDrawable) {
-                    final BackgroundGradientDrawable backgroundGradientDrawable = (BackgroundGradientDrawable) drawable;
-                    backgroundGradientDisposable = backgroundGradientDrawable.drawExactBoundsSize(canvas, this);
+                    final BackgroundGradientDrawable.Disposable handle = ((BackgroundGradientDrawable) drawable).drawExactBoundsSize(canvas, this);
+                    if (a == 0) {
+                        oldBackgroundGradientDisposable = handle;
+                    } else {
+                        backgroundGradientDisposable = handle;
+                    }
                 } else {
                     drawable.draw(canvas);
                 }
@@ -715,14 +751,8 @@ public class ThemePreviewMessagesCell extends LinearLayout {
             } else {
                 StoryEntry.drawBackgroundDrawable(canvas, drawable, getWidth(), getHeight());
             }
-            if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
-                if (oldBackgroundGradientDisposable != null) {
-                    oldBackgroundGradientDisposable.dispose();
-                    oldBackgroundGradientDisposable = null;
-                }
-                oldBackgroundDrawable = null;
-                compactAnimation = false;
-                invalidate();
+            if (previousAlpha != alpha) {
+                drawable.setAlpha(previousAlpha);
             }
         }
         // inside a section the preview has no shadow edge
@@ -739,17 +769,9 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (backgroundGradientDisposable != null) {
-            backgroundGradientDisposable.dispose();
-            backgroundGradientDisposable = null;
-        }
-        if (oldBackgroundGradientDisposable != null) {
-            oldBackgroundGradientDisposable.dispose();
-            oldBackgroundGradientDisposable = null;
-        }
-        if (overrideDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) overrideDrawable).onDetachedFromWindow(this);
-        }
+        replacePreviewBackground(null, false);
+        compactAnimation = false;
+        detachOverride();
     }
 
     @Override

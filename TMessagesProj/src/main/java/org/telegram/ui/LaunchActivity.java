@@ -169,6 +169,7 @@ import org.telegram.ui.ActionBar.BottomSheetTabs;
 import org.telegram.ui.ActionBar.BottomSheetTabsOverlay;
 import org.telegram.ui.ActionBar.DrawerLayoutContainer;
 import org.telegram.ui.ActionBar.INavigationLayout;
+import me.s0nd3r.rustgram.core.RustIosLangBridge;
 import me.s0nd3r.rustgram.core.RustThemeRequest;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
@@ -453,6 +454,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private boolean checkLayoutPending;
 
     private RustThemeRequest loadingTheme;
+    private RustIosLangBridge.Request loadingLanguage;
+    private Runnable dismissLanguageLoading;
+    private Dialog languagePackDialog;
 
     private boolean isNavigationBarColorFrozen = false;
 
@@ -1360,6 +1364,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (loadingTheme != null) {
             loadingTheme.cancel();
         }
+        cancelLoadingLanguage();
         switchingAccount = true;
 
         ConnectionsManager.getInstance(currentAccount).setAppPaused(true, false);
@@ -5545,26 +5550,70 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
             }));
         } else if (lang != null) {
-            TLRPC.TL_langpack_getLanguage req = new TLRPC.TL_langpack_getLanguage();
-            req.lang_code = lang;
-            req.lang_pack = "android";
-            requestId[0] = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                try {
-                    dismissLoading.run();
-                } catch (Exception e) {
-                    FileLog.e(e);
+            cancelLoadingLanguage();
+            dismissLanguageLoading = dismissLoading;
+            RustIosLangBridge.Request request = RustIosLangBridge.load(intentAccount, lang, new RustIosLangBridge.Callback() {
+                private boolean isCurrent(RustIosLangBridge.Request request) {
+                    return loadingLanguage == request && currentAccount == intentAccount && !isFinishing() && !isDestroyed();
                 }
-                if (response instanceof TLRPC.TL_langPackLanguage) {
-                    TLRPC.TL_langPackLanguage res = (TLRPC.TL_langPackLanguage) response;
-                    showAlertDialog(AlertsCreator.createLanguageAlert(LaunchActivity.this, res));
-                } else if (error != null) {
-                    if ("LANG_CODE_NOT_SUPPORTED".equals(error.text)) {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.LanguageUnsupportedError)));
-                    } else {
-                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text));
+
+                @Override
+                public void onReady(RustIosLangBridge.Request request, TLRPC.TL_langPackLanguage metadata, RustIosLangBridge.Prepared prepared) {
+                    if (!isCurrent(request)) {
+                        request.cancel();
+                        return;
+                    }
+                    dismissLoading.run();
+                    dismissLanguageLoading = null;
+                    AlertDialog.Builder builder = AlertsCreator.createLanguageAlert(LaunchActivity.this, metadata, prepared != null, () -> {
+                        if (!isCurrent(request)) {
+                            return;
+                        }
+                        if (prepared != null) {
+                            prepared.apply(intentAccount);
+                            rebuildAllFragments(true);
+                        } else {
+                            AlertsCreator.applyLanguage(LaunchActivity.this, metadata, intentAccount);
+                        }
+                    });
+                    languagePackDialog = showAlertDialog(builder, () -> {
+                        if (loadingLanguage == request) {
+                            loadingLanguage = null;
+                            languagePackDialog = null;
+                        }
+                        request.cancel();
+                    });
+                    if (languagePackDialog == null && loadingLanguage == request) {
+                        loadingLanguage = null;
+                        request.cancel();
                     }
                 }
-            }));
+
+                @Override
+                public void onError(RustIosLangBridge.Request request, TLRPC.TL_error error) {
+                    if (!isCurrent(request)) {
+                        request.cancel();
+                        return;
+                    }
+                    dismissLoading.run();
+                    dismissLanguageLoading = null;
+                    loadingLanguage = null;
+                    request.cancel();
+                    if (error != null && "LANG_CODE_NOT_SUPPORTED".equals(error.text)) {
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.LanguageUnsupportedError)));
+                    } else {
+                        showAlertDialog(AlertsCreator.createSimpleAlert(LaunchActivity.this, LocaleController.getString(R.string.ErrorOccurred)));
+                    }
+                }
+            });
+            loadingLanguage = request;
+            cancelRunnable = () -> {
+                if (loadingLanguage == request) {
+                    cancelLoadingLanguage();
+                } else {
+                    request.cancel();
+                }
+            };
         } else if (wallPaper != null) {
             if (TextUtils.isEmpty(wallPaper.slug)) {
                 WallpapersListActivity.ColorWallpaper colorWallpaper;
@@ -5781,17 +5830,21 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             }));
         }
 
-        if (requestId[0] != 0) {
+        if (requestId[0] != 0 || cancelRunnable != null) {
             final Runnable cancelRunnableFinal = cancelRunnable;
             progressDialog.setOnCancelListener(dialog -> {
-                ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                if (requestId[0] != 0) {
+                    ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                }
                 if (cancelRunnableFinal != null) {
                     cancelRunnableFinal.run();
                 }
             });
             if (progress != null) {
                 progress.onCancel(() -> {
-                    ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                    if (requestId[0] != 0) {
+                        ConnectionsManager.getInstance(intentAccount).cancelRequest(requestId[0], true);
+                    }
                     if (cancelRunnableFinal != null) {
                         cancelRunnableFinal.run();
                     }
@@ -6413,7 +6466,33 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
     }
 
+    private void cancelLoadingLanguage() {
+        RustIosLangBridge.Request request = loadingLanguage;
+        loadingLanguage = null;
+        if (request != null) {
+            request.cancel();
+        }
+        Runnable dismissLoading = dismissLanguageLoading;
+        dismissLanguageLoading = null;
+        Dialog dialog = languagePackDialog;
+        languagePackDialog = null;
+        try {
+            if (dismissLoading != null) {
+                dismissLoading.run();
+            }
+            if (dialog != null) {
+                dialog.dismiss();
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     public Dialog showAlertDialog(AlertDialog.Builder builder) {
+        return showAlertDialog(builder, null);
+    }
+
+    private Dialog showAlertDialog(AlertDialog.Builder builder, Runnable onDismiss) {
         try {
             AlertDialog dialog = builder.show();
             dialog.setCanceledOnTouchOutside(true);
@@ -6449,6 +6528,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                     }
                 }
                 visibleDialogs.remove(dialog);
+                if (onDismiss != null) {
+                    onDismiss.run();
+                }
             });
             visibleDialogs.add(dialog);
             return dialog;
@@ -7317,6 +7399,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         if (loadingTheme != null) {
             loadingTheme.cancel();
         }
+        cancelLoadingLanguage();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MonetHelper.unregisterReceiver(this);
         }

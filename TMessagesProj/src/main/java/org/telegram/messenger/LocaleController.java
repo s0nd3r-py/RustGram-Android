@@ -29,6 +29,9 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.text.format.DateUtils;
+import android.util.AtomicFile;
+import android.util.JsonReader;
+import android.util.JsonToken;
 import android.util.Xml;
 
 import androidx.annotation.NonNull;
@@ -52,7 +55,10 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
@@ -66,6 +72,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Locale;
 
+import me.s0nd3r.rustgram.core.RustIosLangBridge;
 import me.s0nd3r.rustgram.core.RustUnicodeStage;
 import java.util.Objects;
 import java.util.TimeZone;
@@ -556,6 +563,10 @@ public class LocaleController {
         }
 
         public String getLangCode() {
+            if (isLocal() && pathToFile.endsWith(".ioslang.json") &&
+                    ("ru".equals(baseLangCode) || "uk".equals(baseLangCode) || "en".equals(baseLangCode))) {
+                return baseLangCode;
+            }
             return shortName.replace("_", "-");
         }
 
@@ -1117,6 +1128,102 @@ public class LocaleController {
         return false;
     }
 
+    public void applyConvertedIosLanguage(LocaleInfo localeInfo, Localization localization, int convertedCount, int currentAccount) {
+        if (localeInfo == null || localization == null || !localeInfo.isLocal() ||
+                !localeInfo.pathToFile.endsWith(".ioslang.json")) {
+            return;
+        }
+        LocaleInfo previous = languagesDict.put(localeInfo.getKey(), localeInfo);
+        if (previous != null && previous != localeInfo) {
+            languages.remove(previous);
+            otherLanguages.remove(previous);
+        }
+        if (!languages.contains(localeInfo)) {
+            languages.add(localeInfo);
+        }
+        if (!otherLanguages.contains(localeInfo)) {
+            otherLanguages.add(localeInfo);
+        }
+        saveOtherLanguages();
+        localizationExternal = localization;
+        localizationExternalSize = Math.max(0, convertedCount);
+        applyLanguage(localeInfo, true, false, true, false, currentAccount, null);
+        if (currentLocaleInfo == localeInfo && previous != null && previous != localeInfo && previous.isLocal()) {
+            File previousFile = previous.getPathToFile();
+            File replacementFile = localeInfo.getPathToFile();
+            Utilities.globalQueue.postRunnable(() -> {
+                try {
+                    File directory = ApplicationLoader.getFilesDirFixed().getCanonicalFile();
+                    File stale = previousFile.getCanonicalFile();
+                    if (directory.equals(stale.getParentFile()) &&
+                            stale.getName().matches("ios_[a-z0-9_]+_[0-9]+_[0-9a-f]+\\.ioslang\\.json") &&
+                            !stale.equals(replacementFile.getCanonicalFile())) {
+                        new AtomicFile(stale).delete();
+                    }
+                } catch (IOException e) {
+                    FileLog.e(e);
+                }
+            });
+        }
+    }
+
+    private static HashMap<String, String> getConvertedIosFileStrings(File file) {
+        HashMap<String, String> strings = new HashMap<>();
+        if (file == null) {
+            return strings;
+        }
+        // These values are already decoded Unicode. The XML importer trims text and
+        // interprets backslashes, which would change custom language decorations.
+        try (FileInputStream input = new AtomicFile(file).openRead();
+             JsonReader reader = new JsonReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()
+                     .onMalformedInput(CodingErrorAction.REPORT)
+                     .onUnmappableCharacter(CodingErrorAction.REPORT)))) {
+            if (input.getChannel().size() > 4 * 1024 * 1024) {
+                throw new IOException("Language cache is too large");
+            }
+            boolean hasVersion = false;
+            boolean hasStrings = false;
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String field = reader.nextName();
+                if ("version".equals(field) && !hasVersion && reader.peek() == JsonToken.NUMBER) {
+                    if (reader.nextInt() != 1) {
+                        throw new IOException("Unsupported language cache version");
+                    }
+                    hasVersion = true;
+                } else if ("strings".equals(field) && !hasStrings && reader.peek() == JsonToken.BEGIN_OBJECT) {
+                    reader.beginObject();
+                    while (reader.hasNext()) {
+                        if (strings.size() >= 20000) {
+                            throw new IOException("Too many language strings");
+                        }
+                        String key = reader.nextName();
+                        if (key.isEmpty() || key.length() > 128 || strings.containsKey(key) || reader.peek() != JsonToken.STRING) {
+                            throw new IOException("Invalid language cache entry");
+                        }
+                        String value = reader.nextString();
+                        if (value.length() > 16384) {
+                            throw new IOException("Language string is too long");
+                        }
+                        strings.put(key, value);
+                    }
+                    reader.endObject();
+                    hasStrings = true;
+                } else {
+                    throw new IOException("Invalid language cache schema");
+                }
+            }
+            reader.endObject();
+            if (!hasVersion || !hasStrings || reader.peek() != JsonToken.END_DOCUMENT) {
+                throw new IOException("Incomplete language cache");
+            }
+            return RustIosLangBridge.validateCachedStrings(strings);
+        } catch (Exception e) {
+            FileLog.e(e);
+            return new HashMap<>();
+        }
+    }
+
     private void saveOtherLanguages() {
         SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("langconfig", Activity.MODE_PRIVATE);
         SharedPreferences.Editor editor = preferences.edit();
@@ -1398,7 +1505,11 @@ public class LocaleController {
             } else if (!fromFile) {
                 HashMap<String, String> localeValues;
                 reloadLastFile = false;
-                localeValues = getLocaleFileStrings(hasBase ? localeInfo.getPathToBaseFile() : localeInfo.getPathToFile());
+                if (localeInfo.isLocal() && pathToFile.getName().endsWith(".ioslang.json")) {
+                    localeValues = getConvertedIosFileStrings(pathToFile);
+                } else {
+                    localeValues = getLocaleFileStrings(hasBase ? pathToBaseFile : pathToFile);
+                }
                 if (hasBase) {
                     localeValues.putAll(getLocaleFileStrings(localeInfo.getPathToFile()));
                 }

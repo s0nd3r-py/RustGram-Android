@@ -102,7 +102,9 @@ last_checkpoint=''
 # Include the slower remaining stages and completed keyboard scenarios in one bound.
 probe_timeout=22m
 if [[ $viewport == android16 ]]; then probe_timeout=26m; fi
-timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
+ios_lang_args=()
+if [[ ${RUSTGRAM_VERIFY_IOS_LANG:-0} == 1 ]]; then ios_lang_args=(-e iosLang 1); fi
+timeout "$probe_timeout" adb shell am instrument -w -r --abi arm64-v8a "${ios_lang_args[@]}" me.s0nd3r.rustgram.styledevice/.StyleProbe 2>&1 |
     tee device-results/instrumentation.txt |
     tee device-results/status.txt |
     while IFS= read -r line; do
@@ -128,6 +130,15 @@ for phase in prepare verify; do
     grep -qx 'INSTRUMENTATION_CODE: -1' "device-results/restart-$phase.txt"
 done
 adb pull /data/user/0/me.s0nd3r.rustgram/files/style-device/. device-results/
+if [[ ${RUSTGRAM_VERIFY_IOS_LANG:-0} == 1 ]]; then
+    python3 - <<'PY'
+import json
+from pathlib import Path
+result = json.loads(Path('device-results/ios-lang-runtime.json').read_text())
+assert result.get('passed') is True, result
+PY
+    test -s device-results/ios-lang-dialog.png
+fi
 for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
     {1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
     {,dark-}3-{appearance-nested,appearance-tabs,appearance-messages,chat-overflow,chat-attachment} \

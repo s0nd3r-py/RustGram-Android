@@ -1,0 +1,19 @@
+{
+  "generator": "Tools/generate_ios_lang_map.py",
+  "ios_revision": "4334a025cfdfcbf10ed5d98d5f07914797e7c19f",
+  "ios_source": "https://raw.githubusercontent.com/TelegramMessenger/Telegram-iOS/4334a025cfdfcbf10ed5d98d5f07914797e7c19f/Telegram/Telegram-iOS/en.lproj/Localizable.strings",
+  "ios_sha256": "d6518e437e0e6ae69fce4c8b843c81b3e019879229475603d9c4a6741f616f1a",
+  "android_source": "TMessagesProj/src/main/res/values/strings.xml",
+  "android_sha256": "b56b103308287fba4842542d76f57879c56df61b8e2484b3fdc39f524236feed",
+  "local_text_hash_line_endings": "LF",
+  "ios_keys": 13894,
+  "ios_duplicate_assignments_last_wins": 140,
+  "android_keys": 12041,
+  "mapping_pairs": 3265,
+  "plural_base_pairs": 19,
+  "ambiguous_android_keys_skipped": 2067,
+  "reviewed_ui_overrides": 6,
+  "overrides_sha256": "899a91623a7d677e51ec63ea73c4e077422835927c483bdaede53e788790b89c",
+  "unmatched_android_keys": 6690,
+  "mapping_sha256": "4486a162f33014b101f101592f0f0b2c2668610c8d4b4f8ff99e6a87ed5cc0fd"
+}

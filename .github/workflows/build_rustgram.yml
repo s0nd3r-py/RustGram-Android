@@ -121,6 +121,10 @@ jobs:
           cargo test --locked --lib
           cargo check --locked --all-targets
           cargo check --locked --features bindgen-cli --bin uniffi-bindgen
+      - name: Verify reproducible iOS language mapping from pinned English sources
+        run: |
+          python3 Tools/generate_ios_lang_map.py --check
+          python3 Tools/tests/ios_lang_mapping.py
       - name: Compare Rust migration with Java and Build 179
         run: |
           git fetch --no-tags --depth=1 origin d9340160cb516403261a020756f3dfab68fc5c82
@@ -345,7 +349,7 @@ jobs:
       - name: Verify media delivery and Android controls
         run: |
           failed=0
-          for suite in display_refresh request_callbacks download_recovery download_ownership peer_avatar story_load reaction_load view_invalidation emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll style_palettes material_tones; do
+          for suite in display_refresh request_callbacks download_recovery download_ownership peer_avatar story_load reaction_load view_invalidation emoji_decode_queue lottie_cache_recovery preset_selection theme_scroll theme_backgrounds style_palettes material_tones; do
             echo "::group::$suite"
             python3 "Tools/tests/$suite.py" || failed=1
             echo '::endgroup::'
@@ -1228,6 +1232,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
     needs: build-android
     runs-on: ubuntu-latest
+    env:
+      RUSTGRAM_VERIFY_IOS_LANG: '1'
     strategy:
       fail-fast: false
       matrix:

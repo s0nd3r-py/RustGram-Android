@@ -130,7 +130,6 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import me.s0nd3r.rustgram.core.RustFontController;
 import me.s0nd3r.rustgram.core.RustThemeController;
-import me.s0nd3r.rustgram.core.RustThemePresetsRowCell;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator;
@@ -164,7 +163,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     private int backgroundRow;
     private int appearanceHeaderRow;
     private int uiStyleRow;
-    private int rustPresetsRow;
     private int themeListRevision;
     private int customFontRow;
     private int textSizeHeaderRow;
@@ -675,7 +673,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         backgroundRow = -1;
         appearanceHeaderRow = -1;
         uiStyleRow = -1;
-        rustPresetsRow = -1;
         customFontRow = -1;
         changeUserColor = -1;
         settingsRow = -1;
@@ -734,7 +731,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             newThemeInfoRow = rowCount++;
 
             themeHeaderRow = rowCount++;
-            rustPresetsRow = rowCount++;
+            themeListRow2 = rowCount++;
             Theme.ThemeInfo selected = Theme.getCurrentTheme();
             boolean rustPalette = RustThemeController.hasCustomRustScheme();
             hasThemeAccents = !rustPalette && selected.hasAccentColors();
@@ -744,7 +741,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             if (hasThemeAccents) {
                 themeAccentListRow = rowCount++;
             }
-            themeListRow2 = rowCount++;
             Theme.ThemeAccent selectedAccent = selected.getAccent(false);
             if (!rustPalette && selectedAccent != null && selectedAccent.id >= 100) {
                 editThemeRow = rowCount++;
@@ -974,13 +970,12 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void refreshPresetRow() {
-        if (rustPresetsRow < 0 || listAdapter == null || listView == null) return;
-        RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(rustPresetsRow);
-        if (holder != null && holder.itemView instanceof RustThemePresetsRowCell) {
-            ((RustThemePresetsRowCell) holder.itemView).reload(themeListRevision);
+        if (themeListRow2 < 0 || listAdapter == null || listView == null) return;
+        RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(themeListRow2);
+        if (holder != null && holder.itemView instanceof DefaultThemesPreviewCell) {
+            ((DefaultThemesPreviewCell) holder.itemView).reload(themeListRevision);
         } else {
-            // The row can be cached off screen when a wallpaper or day/night mode changes.
-            listAdapter.notifyItemChanged(rustPresetsRow);
+            listAdapter.notifyItemChanged(themeListRow2);
         }
     }
 
@@ -1174,7 +1169,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         downX = e.getX();
                         downY = e.getY();
                         View child = findChildViewUnder(downX, downY);
-                        startedOnStrip = child instanceof RustThemePresetsRowCell || child instanceof RecyclerListView;
+                        startedOnStrip = child instanceof RecyclerListView || child instanceof DefaultThemesPreviewCell
+                                && ((DefaultThemesPreviewCell) child).isOverStrip(downY - child.getY());
                         horizontalDrag = false;
                         break;
                     case MotionEvent.ACTION_MOVE:
@@ -2225,7 +2221,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         private final static int TYPE_SAVE_TO_GALLERY = 19;
         private final static int TYPE_APP_ICON = 20;
         private final static int TYPE_CHOOSE_COLOR = 21;
-        private final static int TYPE_RUST_PRESETS = 22;
 
         private Context mContext;
         private boolean first = true;
@@ -2602,7 +2597,16 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     view = messagesCell;
                     break;
                 case TYPE_DEFAULT_THEMES_PREVIEW:
-                    DefaultThemesPreviewCell cell = new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType);
+                    DefaultThemesPreviewCell cell = new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType,
+                            defaultThemes, darkThemes, this::showOptionsForTheme, () -> {
+                        if (listView == null) return;
+                        ThemeActivity.this.updateRows(false);
+                        updateMenuItem();
+                        for (int i = 0; i < listView.getChildCount(); i++) {
+                            View child = listView.getChildAt(i);
+                            if (child instanceof TextSizeCell) child.invalidate();
+                        }
+                    });
                     view = cell;
                     cell.setFocusable(false);
                     view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2616,23 +2620,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                     break;
                 case TYPE_CHOOSE_COLOR:
                     view = new PeerColorActivity.ChangeNameColorCell(currentAccount, 0, mContext, getResourceProvider());
-                    break;
-                case TYPE_RUST_PRESETS:
-                    view = new RustThemePresetsRowCell(mContext, ThemeActivity.this, defaultThemes, darkThemes, this::showOptionsForTheme, () -> {
-                        if (listView != null) {
-                            ThemeActivity.this.updateRows(false);
-                            updateMenuItem();
-                            for (int i = 0; i < listView.getChildCount(); i++) {
-                                View child = listView.getChildAt(i);
-                                if (child instanceof TextSizeCell) {
-                                    child.invalidate();
-                                } else if (child instanceof DefaultThemesPreviewCell) {
-                                    ((DefaultThemesPreviewCell) child).updateDayNightMode();
-                                }
-                            }
-                        }
-                    });
-                    view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                     break;
             }
             return new RecyclerListView.Holder(view);
@@ -2882,7 +2869,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 }
                 case TYPE_DEFAULT_THEMES_PREVIEW: {
                     DefaultThemesPreviewCell cell = (DefaultThemesPreviewCell) holder.itemView;
-                    cell.updateDayNightMode();
+                    cell.reload(themeListRevision);
                     break;
                 }
                 case TYPE_SAVE_TO_GALLERY: {
@@ -2898,13 +2885,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 case TYPE_CHOOSE_COLOR: {
                     PeerColorActivity.ChangeNameColorCell cell = (PeerColorActivity.ChangeNameColorCell) holder.itemView;
                     cell.set(getUserConfig().getCurrentUser());
-                    break;
-                }
-                case TYPE_RUST_PRESETS: {
-                    RustThemePresetsRowCell cell = (RustThemePresetsRowCell) holder.itemView;
-                    themesHorizontalListCell = cell.getPresetsList();
-                    themesHorizontalListCell.setDrawDivider(hasThemeAccents);
-                    cell.reload(themeListRevision);
                     break;
                 }
             }
@@ -2974,8 +2954,6 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 return TYPE_APP_ICON;
             } else if (position == changeUserColor) {
                 return TYPE_CHOOSE_COLOR;
-            } else if (position == rustPresetsRow) {
-                return TYPE_RUST_PRESETS;
             }
             return TYPE_TEXT_SETTING;
         }
@@ -2991,7 +2969,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     public ArrayList<ThemeDescription> getThemeDescriptions() {
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{TextSettingsCell.class, TextCheckCell.class, HeaderCell.class, BrightnessControlCell.class, ThemeTypeCell.class, TextSizeCell.class, BubbleRadiusCell.class, ChatListCell.class, NotificationsCheckCell.class, ThemesHorizontalListCell.class, TintRecyclerListView.class, TextCell.class, PeerColorActivity.ChangeNameColorCell.class, SwipeGestureSettingsView.class, DefaultThemesPreviewCell.class, AppIconsSelectorCell.class, RustThemePresetsRowCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{TextSettingsCell.class, TextCheckCell.class, HeaderCell.class, BrightnessControlCell.class, ThemeTypeCell.class, TextSizeCell.class, BubbleRadiusCell.class, ChatListCell.class, NotificationsCheckCell.class, ThemesHorizontalListCell.class, TintRecyclerListView.class, TextCell.class, PeerColorActivity.ChangeNameColorCell.class, SwipeGestureSettingsView.class, DefaultThemesPreviewCell.class, AppIconsSelectorCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
 
         themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_LISTGLOWCOLOR, null, null, null, null, Theme.key_actionBarDefault));
 

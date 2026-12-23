@@ -174,7 +174,8 @@ def drive(event):
     if op == 'tap':
         require(len(coords) == 2 and all(re.fullmatch(r'[0-9]{1,4}', c) for c in coords), event)
         x, y = map(int, coords)
-        require(0 < x < 540 and 0 < y < 1140 and name.startswith('profile-control-'), event)
+        require(0 < x < 540 and 0 < y < 1140 and (name.startswith('profile-control-')
+                or name == 'theme-unified-select'), event)
         focus = sh('dumpsys window windows | grep -m1 mCurrentFocus', check=False)
         if not focus:
             focus = sh('dumpsys window | grep -m1 mCurrentFocus', check=False)
@@ -225,10 +226,13 @@ def run():
     uid = re.search('^package:' + re.escape(PACKAGE) + r' uid:(\d+)$',
                     sh('cmd package list packages -U ' + PACKAGE), re.M)[1]
     out = OUT / 'instrumentation.txt'
+    baseline = json.loads((OUT / 'build.json').read_text())['head_branch'] == 'codex/avd-baseline'
+    if not baseline:
+        (OUT / 'theme-unified-scrolled.png').unlink(missing_ok=True)
     with out.open('w') as stream:
         proc = subprocess.Popen(['adb', '-s', SERIAL, 'shell', 'am', 'instrument', '-w', '-r', '--abi',
                                  'arm64-v8a', '-e', 'stress', '1', '-e', 'baseline',
-                             '1' if json.loads((OUT / 'build.json').read_text())['head_branch'] == 'codex/avd-baseline' else '0',
+                                 '1' if baseline else '0',
                              PACKAGE + '.styledevice/.StyleProbe'],
                                 stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
         last = None
@@ -260,6 +264,8 @@ def run():
     for stage in ['dialogs', 'chat', 'settings', 'themes', 'switch', 'radius', 'profile']:
         require(totals.get(stage, {}).get('runs') == 3, 'Incomplete ' + stage)
     require((OUT / 'before.json').exists() and (OUT / 'after.json').exists(), 'Missing memory snapshots')
+    if not baseline:
+        require((OUT / 'theme-unified-scrolled.png').is_file(), 'Missing unified theme carousel screenshot')
 
 
 if __name__ == '__main__':

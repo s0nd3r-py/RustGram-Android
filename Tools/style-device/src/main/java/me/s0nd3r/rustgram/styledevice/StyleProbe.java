@@ -31,16 +31,22 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** Runs in the installed target process. Only the instrumentation APK contains fixtures. */
 public final class StyleProbe extends Instrumentation {
@@ -94,6 +100,7 @@ public final class StyleProbe extends Instrumentation {
     // launcher, test account or debug command handler in the production client.
     private boolean stress;
     private boolean baseline;
+    private boolean iosLangFixture;
     private static final String STARS = "org.telegram.tgnet.tl.TL_stars$";
     private static final String APPEARANCE = "uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig";
     private static final String RV = "androidx.recyclerview.widget.RecyclerView";
@@ -275,7 +282,134 @@ public final class StyleProbe extends Instrumentation {
             mark("radius-" + before + "-to-" + after);
             require(after >= 0 && after <= 24 && after != before);
         }
+        if (!baseline) stressUnifiedThemes(page);
         stressClose(page);
+    }
+
+    private void stressUnifiedThemes(Object page) throws Exception {
+        mark("theme-unified-find");
+        final Class<?> previewType = type(UI + "Components.ThemeSmallPreviewView");
+        final Class<?> localItemType = type(UI + "DefaultThemesPreviewCell$LocalThemeItem");
+        final Field rustPresetId = localItemType.getField("presetId");
+        final Class<?> stripType = type(UI + "Components.RecyclerListView");
+        final var selectedPickerId = theme.getMethod("selectedPickerId");
+        final Object list = field(page, "listView");
+        final Class<?> recycler = type(RV);
+        final var positionOf = recycler.getMethod("getChildAdapterPosition", View.class);
+        final var holderAt = recycler.getMethod("findViewHolderForAdapterPosition", int.class);
+        final Field itemView = type(RV + "$ViewHolder").getField("itemView");
+        final Class<?> stripCell = type(UI + "DefaultThemesPreviewCell");
+        final var holder = new ViewGroup[1];
+        final String[] expected = new String[1];
+        final Rect cardBounds = new Rect();
+        final Rect dragBounds = new Rect();
+        final boolean[] forward = new boolean[1];
+        final Map<Integer, Integer> before = new HashMap<>();
+        final Map<Integer, Integer> after = new HashMap<>();
+        main(() -> recycler.getMethod("scrollToPosition", int.class).invoke(list, field(page, "themeListRow2")));
+        settle();
+        for (int attempt = 0; attempt < 5; attempt++) {
+            main(() -> {
+                Object rowHolder = holderAt.invoke(list, field(page, "themeListRow2"));
+                if (rowHolder == null || !stripCell.isInstance(itemView.get(rowHolder))) {
+                    throw new ProbeFailure("ThemeActivity BASIC did not show its native theme row");
+                }
+                ViewGroup strip = (ViewGroup) fieldFrom(stripCell, itemView.get(rowHolder), "recyclerView");
+                Set<View> strips = new HashSet<>();
+                collectThemeStrips((View) list, stripType, previewType, strips);
+                if (strips.size() != 1 || !strips.contains(strip)) {
+                    throw new ProbeFailure("Expected one native theme carousel; found " + strips.size());
+                }
+                require(strip.getGlobalVisibleRect(dragBounds) && dragBounds.height() >= dp(42));
+                holder[0] = strip;
+                var items = (List<?>) field(fieldFrom(stripCell, itemView.get(rowHolder), "adapter"), "items");
+                int telegramItems = 0;
+                var rustItems = new HashSet<String>();
+                for (Object item : items) {
+                    String id = localItemType.isInstance(item) ? (String) rustPresetId.get(item) : null;
+                    if (id == null || id.isEmpty()) telegramItems++;
+                    else if (!rustItems.add(id)) throw new ProbeFailure("Duplicate Rust theme in picker: " + id);
+                }
+                if (telegramItems == 0 || rustItems.size() < 2) {
+                    throw new ProbeFailure("Telegram and Rust themes must share one adapter: Telegram="
+                            + telegramItems + ", Rust=" + rustItems.size());
+                }
+                for (Object preset : (List<?>) theme.getMethod("getPickerPresetItems").invoke(null)) {
+                    String id = (String) preset.getClass().getMethod("getId").invoke(preset);
+                    if (!rustItems.contains(id)) throw new ProbeFailure("Missing Rust theme in shared row: " + id);
+                }
+                forward[0] = strip.canScrollHorizontally(1);
+                require(forward[0] || strip.canScrollHorizontally(-1));
+                for (int i = 0; i < strip.getChildCount(); i++) {
+                    View card = strip.getChildAt(i);
+                    Rect visible = new Rect();
+                    if (!previewType.isInstance(card) || !card.getGlobalVisibleRect(visible)
+                            || visible.width() < dp(42) || visible.height() < dp(42)) continue;
+                    int position = (int) positionOf.invoke(strip, card);
+                    if (position < 0 || position >= items.size()) continue;
+                    Object item = items.get(position);
+                    String id = localItemType.isInstance(item) ? (String) rustPresetId.get(item) : null;
+                    if (id == null || id.isEmpty() || id.equals(selectedPickerId.invoke(null))) continue;
+                    int[] origin = new int[2];
+                    activity.getWindow().getDecorView().getLocationOnScreen(origin);
+                    cardBounds.set(visible);
+                    cardBounds.offset(origin[0], origin[1]);
+                    expected[0] = id;
+                    break;
+                }
+            });
+            if (expected[0] != null) break;
+            dragThemeStrip(dragBounds, forward[0]);
+            settle();
+        }
+        if (expected[0] == null) throw new ProbeFailure("No selectable Rust theme on the offline AVD");
+        sync("tap", "theme-unified-select", cardBounds.centerX(), cardBounds.centerY());
+        settle();
+        mark("theme-unified-selected-" + expected[0]);
+        main(() -> {
+            require(top() == page && expected[0].equals(selectedPickerId.invoke(null)));
+            Object rowHolder = holderAt.invoke(list, field(page, "themeListRow2"));
+            require(rowHolder != null && stripCell.isInstance(itemView.get(rowHolder)));
+            ViewGroup strip = holder[0] = (ViewGroup) fieldFrom(stripCell, itemView.get(rowHolder), "recyclerView");
+            require(strip.getGlobalVisibleRect(dragBounds) && dragBounds.height() >= dp(42));
+            forward[0] = strip.canScrollHorizontally(1);
+            require(forward[0] || strip.canScrollHorizontally(-1));
+            for (int i = 0; i < strip.getChildCount(); i++) {
+                View child = strip.getChildAt(i);
+                if (previewType.isInstance(child)) before.put((int) positionOf.invoke(strip, child), child.getLeft());
+            }
+            require(!before.isEmpty());
+        });
+        dragThemeStrip(dragBounds, forward[0]);
+        settle();
+        mark("theme-unified-scrolled");
+        main(() -> {
+            ViewGroup strip = holder[0];
+            require(top() == page && strip.isAttachedToWindow() && expected[0].equals(selectedPickerId.invoke(null)));
+            for (int i = 0; i < strip.getChildCount(); i++) {
+                View child = strip.getChildAt(i);
+                if (previewType.isInstance(child)) after.put((int) positionOf.invoke(strip, child), child.getLeft());
+            }
+            if (after.isEmpty() || before.equals(after)) throw new ProbeFailure("Horizontal drag did not move the theme cards");
+        });
+        sync("snapshot", "theme-unified-scrolled");
+    }
+
+    private static void collectThemeStrips(View view, Class<?> stripType, Class<?> cardType, Set<View> found) {
+        if (!view.isShown()) return;
+        if (cardType.isInstance(view) && stripType.isInstance(view.getParent())) {
+            found.add((View) view.getParent());
+        } else if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectThemeStrips(group.getChildAt(i), stripType, cardType, found);
+            }
+        }
+    }
+
+    private void dragThemeStrip(Rect bounds, boolean forward) throws Exception {
+        int left = bounds.left + dp(28), right = bounds.right - dp(28);
+        require(right - left >= dp(96));
+        dragWindow(forward ? right : left, bounds.centerY(), forward ? left : right, bounds.centerY(), 420);
     }
 
     // Run only from the disposable stress AVD. The host rejects this UID's
@@ -699,7 +833,7 @@ public final class StyleProbe extends Instrumentation {
                 if (i == 1) {
                     android.util.SparseIntArray values = (android.util.SparseIntArray) field(parsed, "preparedColors");
                     String[] names = {"wallpaper", "wallpaper_gradient_to1", "wallpaper_gradient_rotation"};
-                    int[] expected = {0xff332211, 0xffccbbaa, 0};
+                    int[] expected = {0xff332211, 0xffccbbaa, 180};
                     for (int j = 0; j < names.length; j++) {
                         int key = colors.getField("key_chat_" + names[j]).getInt(null);
                         if (values.get(key, -1) != expected[j]) throw new ProbeFailure("Lost JSON " + names[j]);
@@ -984,6 +1118,7 @@ public final class StyleProbe extends Instrumentation {
         super.onCreate(args);
         baseline = args != null && "1".equals(args.getString("baseline"));
         stress = args != null && "1".equals(args.getString("stress"));
+        iosLangFixture = args != null && "1".equals(args.getString("iosLang"));
         restartPhase = args == null ? null : args.getString("restart");
         try {
             if (args != null && args.containsKey("qaLane")) {
@@ -1231,6 +1366,410 @@ public final class StyleProbe extends Instrumentation {
             bindHeader();
         });
         settle();
+        if (iosLangFixture) {
+            iosLangFixture = false;
+            runIosLangFixture();
+        }
+    }
+
+    // Invoked only by explicitly opted-in, firewalled CI builds. The fixture uses
+    // the production JNI/cache/dialog paths and never starts a language request.
+    private void runIosLangFixture() throws Exception {
+        mark("ios-lang-runtime");
+        JSONObject report = new JSONObject();
+        report.put("passed", false);
+        report.put("source", "https://translations.telegram.org/aestheticfonts/ios/settings/Settings.Title");
+        report.put("sourceKey", "Settings.Title");
+        report.put("sourceValue", "𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️");
+        report.put("fixtureType", "offline-production-jni-cache-dialog");
+        Class<?> localeClass = type(MESSENGER + "LocaleController");
+        Class<?> infoClass = type(MESSENGER + "LocaleController$LocaleInfo");
+        Class<?> bridge = type("me.s0nd3r.rustgram.core.RustIosLangBridge");
+        Class<?> preparedClass = type(bridge.getName() + "$Prepared");
+        Class<?> localizationClass = type("org.telegram.utils.localization.Localization");
+        Object locale = localeClass.getMethod("getInstance").invoke(null);
+        Object originalInfo = localeClass.getMethod("getCurrentLocaleInfo").invoke(locale);
+        Object originalOverride = field(locale, "languageOverride");
+        Locale originalDefault = Locale.getDefault();
+        SharedPreferences mainPrefs = (SharedPreferences) type(MESSENGER + "MessagesController")
+                .getMethod("getGlobalMainSettings").invoke(null);
+        SharedPreferences languagePrefs = getTargetContext().getSharedPreferences("langconfig", Context.MODE_PRIVATE);
+        Map<String, ?> mainBefore = new HashMap<>(mainPrefs.getAll());
+        Map<String, ?> languageBefore = new HashMap<>(languagePrefs.getAll());
+        Map<?, ?> dictBefore = new HashMap<>((Map<?, ?>) field(locale, "languagesDict"));
+        List<Object> staged = new ArrayList<>();
+        List<Dialog> dialogs = new ArrayList<>();
+        List<Object> pages = new ArrayList<>();
+        Throwable failure = null;
+        try {
+            main(this::checkOffline);
+            String hardware = android.os.Build.HARDWARE;
+            require("ranchu".equals(hardware) || "goldfish".equals(hardware));
+            Method ensureNative = bridge.getDeclaredMethod("ensureNative");
+            ensureNative.setAccessible(true);
+            ensureNative.invoke(null);
+            checkIosLangFormats(bridge, report);
+
+            Method prepare = bridge.getDeclaredMethod("prepare", type(TL + "TL_langPackLanguage"),
+                    List.class, String.class, int.class);
+            prepare.setAccessible(true);
+            Method byName = localizationClass.getMethod("getByResName", String.class);
+            List<Object> strings = new ArrayList<>();
+            strings.add(iosLangString("Settings.Title", "𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️"));
+            String decorated = "  Отмена ꒰ᐢ. .ᐢ꒱ﾉﾞ 👩🏽‍💻 \\n\n\t  ";
+            strings.add(iosLangString("Common.Cancel", decorated));
+            strings.add(iosLangString("Conversation.InputTextPlaceholder", "Написати (づ｡◕‿‿◕｡)づ ✨"));
+            strings.add(iosLangString("DialogList.Title", "Чати 💬"));
+            strings.add(iosLangString("Presence.online", "у мережі 🌿"));
+            // This is intentionally incompatible with Android's argument-free OK.
+            strings.add(iosLangString("Common.OK", "%d broken"));
+            Object plural = type(TL + "TL_langPackStringPluralized").getConstructor().newInstance();
+            set(plural, "key", "MediaPicker.Timer.Seconds");
+            set(plural, "flags", 31);
+            String[] categories = {"zero", "one", "two", "few", "many", "other"};
+            for (String category : categories) set(plural, category + "_value", "%d · " + category + " 👋");
+            strings.add(plural);
+            JSONArray fallbackBases = new JSONArray();
+            Object selected = null;
+            Object selectedLanguage = null;
+            for (String language : new String[] {"ru", "uk", "en"}) {
+                Object metadata = iosLangMetadata("rustgram-ci-ios-" + language);
+                Object prepared = prepare.invoke(null, metadata, strings, language, 0);
+                require(prepared != null);
+                staged.add(prepared);
+                Object values = field(prepared, "localization");
+                require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(byName.invoke(values, "Settings")));
+                require(decorated.equals(byName.invoke(values, "Cancel")));
+                require("Написати (づ｡◕‿‿◕｡)づ ✨".equals(byName.invoke(values, "TypeMessage")));
+                Object bundled = iosLangBundled(language);
+                for (String key : new String[] {"PrivacySettings", "OK"}) {
+                    String expected = (String) byName.invoke(bundled, key);
+                    require(expected != null && expected.equals(byName.invoke(values, key)));
+                }
+                require(language.equals(field(field(prepared, "localeInfo"), "baseLangCode")));
+                fallbackBases.put(language);
+                if ("en".equals(language)) { selected = prepared; selectedLanguage = metadata; }
+            }
+            report.put("baseFallbacks", fallbackBases);
+            final Object installed = selected;
+            final Object metadata = selectedLanguage;
+            Object info = field(installed, "localeInfo");
+            String localeKey = (String) infoClass.getMethod("getKey").invoke(info);
+            require(!dictBefore.containsKey(localeKey));
+            File cache = new File((String) field(info, "pathToFile"));
+            require(cache.isFile());
+            report.put("convertedCount", field(installed, "convertedCount"));
+
+            // The request is constructed without start(), so cancellation exercises
+            // staged ownership without creating MTProto traffic.
+            Object cancelledPrepared = staged.get(0);
+            File cancelledCache = new File((String) field(field(cancelledPrepared, "localeInfo"), "pathToFile"));
+            Object cancelledRequest = iosLangRequest(bridge, cancelledPrepared);
+            final int[] applied = {0};
+            final Dialog[] cancelDialog = new Dialog[1];
+            main(() -> {
+                cancelDialog[0] = iosLangDialog(iosLangMetadata("rustgram-ci-ios-cancel"), () -> applied[0]++);
+                dialogs.add(cancelDialog[0]);
+                cancelDialog[0].setOnDismissListener(dialog -> iosLangCancel(cancelledRequest));
+                require(iosLangHasText(cancelDialog[0].getWindow().getDecorView(), "iOS"));
+            });
+            settle();
+            iosLangScreenshot("ios-lang-dialog");
+            report.put("dialogIosLabel", true);
+            main(() -> {
+                View cancel = (View) cancelDialog[0].getClass().getMethod("getButton", int.class)
+                        .invoke(cancelDialog[0], DialogInterface.BUTTON_NEGATIVE);
+                require(cancel != null && cancel.performClick());
+            });
+            awaitIosLangDeleted(cancelledCache);
+            require(applied[0] == 0 && localeClass.getMethod("getCurrentLocaleInfo").invoke(locale) == originalInfo);
+            report.put("cancelCleanup", true);
+
+            Object applyRequest = iosLangRequest(bridge, installed);
+            final Dialog[] applyDialog = new Dialog[1];
+            main(() -> {
+                applyDialog[0] = iosLangDialog(metadata, () -> {
+                    try { preparedClass.getMethod("apply", int.class).invoke(installed, 0); }
+                    catch (Exception error) { throw new RuntimeException(error); }
+                });
+                dialogs.add(applyDialog[0]);
+                applyDialog[0].setOnDismissListener(dialog -> iosLangCancel(applyRequest));
+                View apply = (View) applyDialog[0].getClass().getMethod("getButton", int.class)
+                        .invoke(applyDialog[0], DialogInterface.BUTTON_POSITIVE);
+                require(apply != null && apply.performClick());
+            });
+            settle();
+            require(localeClass.getMethod("getCurrentLocaleInfo").invoke(locale) == info && cache.isFile());
+            require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(localeClass.getMethod("getString", String.class).invoke(null, "Settings")));
+            require(decorated.equals(localeClass.getMethod("getString", String.class).invoke(null, "Cancel")));
+            require("Чати 💬".equals(localeClass.getMethod("getString", String.class).invoke(null, "Chats")));
+            require("у мережі 🌿".equals(localeClass.getMethod("getString", String.class).invoke(null, "Online")));
+            report.put("applied", true);
+            Object convertedValues = field(installed, "localization");
+            for (String category : categories) {
+                String value = (String) byName.invoke(convertedValues, "Seconds_" + category);
+                require(("%d · " + category + " 👋").equals(value));
+                require(("7 · " + category + " 👋").equals(String.format(Locale.ROOT, value, 7)));
+            }
+            Method pluralString = localeClass.getMethod("formatPluralString", String.class, int.class, Object[].class);
+            for (int count : new int[] {0, 1, 2, 7, 21, 100}) {
+                String value = (String) pluralString.invoke(null, "Seconds", count, new Object[0]);
+                require(value.startsWith(count + " · ") && value.endsWith(" 👋"));
+            }
+            report.put("plurals", categories.length);
+            main(() -> {
+                Object preview = type(UI + "SettingsActivity").getConstructor().newInstance();
+                pages.add(preview);
+                present(preview);
+                Object originalSettings = settings;
+                try { settings = preview; bindHeader(); }
+                finally { settings = originalSettings; }
+            });
+            settle();
+            main(() -> require(iosLangHasText((View) base.getMethod("getFragmentView").invoke(top()),
+                    "𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️")));
+            iosLangScreenshot("ios-lang-settings");
+            report.put("settingsScreenshot", "ios-lang-settings.png");
+            main(() -> base.getMethod("finishFragment", boolean.class).invoke(pages.remove(0), false));
+            settle();
+
+            // applyLanguage's file path dispatch is the production restart/reload
+            // route for .ioslang.json. XML getLocaleFileStrings is intentionally bypassed.
+            Method reload = localeClass.getMethod("applyLanguage", infoClass, boolean.class, boolean.class, int.class);
+            main(() -> reload.invoke(locale, info, false, false, 0));
+            require("𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 ⚙️".equals(localeClass.getMethod("getString", String.class).invoke(null, "Settings")));
+            require(decorated.equals(localeClass.getMethod("getString", String.class).invoke(null, "Cancel")));
+            report.put("cacheReload", true);
+            Method cacheReader = localeClass.getDeclaredMethod("getConvertedIosFileStrings", File.class);
+            cacheReader.setAccessible(true);
+            byte[] validCache = java.nio.file.Files.readAllBytes(cache.toPath());
+            JSONObject altered = new JSONObject(new String(validCache, java.nio.charset.StandardCharsets.UTF_8));
+            altered.getJSONObject("strings").put("OK", "%d invalid").put("UnknownRustgramProbeKey", "discard");
+            java.nio.file.Files.write(cache.toPath(), altered.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Map<?, ?> checked = (Map<?, ?>) cacheReader.invoke(null, cache);
+            require(!checked.containsKey("OK") && !checked.containsKey("UnknownRustgramProbeKey"));
+            require(decorated.equals(checked.get("Cancel")));
+            java.nio.file.Files.write(cache.toPath(), "{\"version\":1,\"strings\":{\"Settings\":\"a\",\"Settings\":\"b\"}}"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            require(((Map<?, ?>) cacheReader.invoke(null, cache)).isEmpty());
+            java.nio.file.Files.write(cache.toPath(), validCache);
+            report.put("cacheValidation", true);
+        } catch (Throwable error) {
+            failure = error;
+            report.put("failure", android.util.Log.getStackTraceString(error));
+        } finally {
+            try {
+                main(() -> {
+                    for (Dialog dialog : dialogs) if (dialog.isShowing()) dialog.dismiss();
+                    for (int i = pages.size() - 1; i >= 0; i--)
+                        base.getMethod("finishFragment", boolean.class).invoke(pages.get(i), false);
+                    localeClass.getMethod("applyLanguage", infoClass, boolean.class, boolean.class, int.class)
+                            .invoke(locale, originalInfo, false, false, 0);
+                    privateSet(locale, "languageOverride", originalOverride);
+                    Locale.setDefault(originalDefault);
+                    for (Object prepared : staged) {
+                        Object info = field(prepared, "localeInfo");
+                        String key = (String) infoClass.getMethod("getKey").invoke(info);
+                        if (((Map<?, ?>) field(locale, "languagesDict")).containsKey(key)) {
+                            require((Boolean) localeClass.getMethod("deleteLanguage", infoClass, int.class).invoke(locale, info, 0));
+                        }
+                        Method discard = preparedClass.getDeclaredMethod("discard");
+                        discard.setAccessible(true);
+                        discard.invoke(prepared);
+                    }
+                    restoreIosLangPreference(mainPrefs, mainBefore, "language");
+                    for (String key : new String[] {"locales", "remote", "unofficial"})
+                        restoreIosLangPreference(languagePrefs, languageBefore, key);
+                    checkOffline();
+                });
+                settle();
+                main(this::bindHeader);
+                for (Object prepared : staged)
+                    awaitIosLangDeleted(new File((String) field(field(prepared, "localeInfo"), "pathToFile")));
+                require(localeClass.getMethod("getCurrentLocaleInfo").invoke(locale) == originalInfo);
+                require(originalDefault.equals(Locale.getDefault()));
+                require(dictBefore.equals(field(locale, "languagesDict")));
+                require(java.util.Objects.equals(originalOverride, field(locale, "languageOverride")));
+                report.put("restored", true);
+            } catch (Throwable restoreFailure) {
+                report.put("restoreFailure", android.util.Log.getStackTraceString(restoreFailure));
+                if (failure == null) failure = restoreFailure; else failure.addSuppressed(restoreFailure);
+            }
+            report.put("passed", failure == null);
+            try (PrintWriter writer = new PrintWriter(new File(output, "ios-lang-runtime.json"), "UTF-8")) {
+                writer.print(report.toString(2));
+            }
+        }
+        if (failure instanceof Exception) throw (Exception) failure;
+        if (failure instanceof Error) throw (Error) failure;
+        if (failure != null) throw new RuntimeException(failure);
+        mark("ios-lang-runtime-passed-restored");
+    }
+
+    private Object iosLangString(String key, String value) throws Exception {
+        Object item = type(TL + "TL_langPackString").getConstructor().newInstance();
+        set(item, "key", key);
+        set(item, "value", value);
+        return item;
+    }
+
+    private Object iosLangMetadata(String code) throws Exception {
+        Object language = type(TL + "TL_langPackLanguage").getConstructor().newInstance();
+        set(language, "lang_code", code);
+        set(language, "plural_code", "");
+        set(language, "base_lang_code", "");
+        set(language, "name", "Aesthetic fonts (CI fixture)");
+        set(language, "native_name", "Aesthetic fonts (CI fixture)");
+        set(language, "strings_count", 7);
+        set(language, "translated_count", 7);
+        set(language, "translations_url", "https://translations.telegram.org/aestheticfonts/ios/");
+        return language;
+    }
+
+    private Object iosLangBundled(String language) throws Exception {
+        Class<?> builderClass = type("org.telegram.utils.localization.Localization$Builder");
+        Object builder = builderClass.getConstructor().newInstance();
+        Class<?> utils = type("org.telegram.localization.LocalizationUtils");
+        String asset = (String) utils.getMethod("getLocalizationAsset", Locale.class).invoke(null, new Locale(language));
+        require(asset != null);
+        builderClass.getMethod("addResLocalizationIfAbsent", Context.class, String.class).invoke(builder, getTargetContext(), asset);
+        builderClass.getMethod("addResLocalizationIfAbsent", Context.class, String.class).invoke(builder, getTargetContext(), "localization_en.bin");
+        return builderClass.getMethod("build").invoke(builder);
+    }
+
+    private Object iosLangRequest(Class<?> bridge, Object prepared) throws Exception {
+        Class<?> requestClass = type(bridge.getName() + "$Request");
+        java.lang.reflect.Constructor<?> constructor = requestClass.getDeclaredConstructor(int.class, String.class,
+                type(bridge.getName() + "$Callback"));
+        constructor.setAccessible(true);
+        Object request = constructor.newInstance(0, "rustgram-ci-ios", null);
+        privateSet(request, "prepared", prepared);
+        return request;
+    }
+
+    private static void iosLangCancel(Object request) {
+        try { request.getClass().getMethod("cancel").invoke(request); }
+        catch (Exception error) { throw new RuntimeException(error); }
+    }
+
+    private Dialog iosLangDialog(Object language, Runnable apply) throws Exception {
+        Object builder = type(UI + "Components.AlertsCreator").getMethod("createLanguageAlert",
+                type(UI + "LaunchActivity"), type(TL + "TL_langPackLanguage"), boolean.class, Runnable.class)
+                .invoke(null, activity, language, true, apply);
+        require(builder != null);
+        return (Dialog) builder.getClass().getMethod("show").invoke(builder);
+    }
+
+    private static boolean iosLangHasText(View view, String text) throws Exception {
+        if (view instanceof TextView && ((TextView) view).getText().toString().contains(text)) return true;
+        // Telegram's SimpleTextView and AnimatedTextView draw text directly on
+        // Canvas. Their public accessors expose the actual localized title.
+        if (!(view instanceof TextView)) {
+            try {
+                Object value = view.getClass().getMethod("getText").invoke(view);
+                if (value instanceof CharSequence && value.toString().contains(text)) return true;
+            } catch (NoSuchMethodException ignored) { }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                if (iosLangHasText(group.getChildAt(i), text)) return true;
+        }
+        return false;
+    }
+
+    private void iosLangScreenshot(String name) throws Exception {
+        Bitmap image = getUiAutomation().takeScreenshot();
+        require(image != null);
+        try (FileOutputStream stream = new FileOutputStream(new File(output, name + ".png"))) {
+            checkScreenshot(image);
+            require(image.compress(Bitmap.CompressFormat.PNG, 100, stream));
+        } finally { image.recycle(); }
+    }
+
+    private static void awaitIosLangDeleted(File file) {
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        while (file.exists() || new File(file + ".bak").exists() || new File(file + ".new").exists()) {
+            if (SystemClock.uptimeMillis() >= deadline) throw new ProbeFailure("staged language cache remains");
+            SystemClock.sleep(25);
+        }
+    }
+
+    private static void restoreIosLangPreference(SharedPreferences preferences, Map<String, ?> before, String key) {
+        SharedPreferences.Editor editor = preferences.edit();
+        if (before.containsKey(key)) editor.putString(key, (String) before.get(key)); else editor.remove(key);
+        require(editor.commit());
+    }
+
+    private void checkIosLangFormats(Class<?> bridge, JSONObject report) throws Exception {
+        Method convert = bridge.getDeclaredMethod("nativeConvert", String.class, String.class);
+        convert.setAccessible(true);
+        JSONObject source = new JSONObject(), templates = new JSONObject();
+        Map<String, Character> conversions = new LinkedHashMap<>();
+        String directives = "@sSdiuoxXfFeEgGaAcC", flags = "-+ #0,(";
+        int candidates = 0;
+        for (int c = 0; c < directives.length(); c++) {
+            char conversion = directives.charAt(c);
+            String expected = "@sS".indexOf(conversion) >= 0 ? "%s"
+                    : "diuoxX".indexOf(conversion) >= 0 ? "%d"
+                    : "aA".indexOf(conversion) >= 0 ? "%a"
+                    : "cC".indexOf(conversion) >= 0 ? "%c" : "%f";
+            for (int mask = 0; mask < 1 << flags.length(); mask++) {
+                StringBuilder selectedFlags = new StringBuilder();
+                for (int bit = 0; bit < flags.length(); bit++) if ((mask & 1 << bit) != 0) selectedFlags.append(flags.charAt(bit));
+                for (String width : new String[] {"", "12"}) for (String precision : new String[] {"", ".3"}) {
+                    String key = "Probe" + candidates++;
+                    source.put(key, "before %" + selectedFlags + width + precision + conversion + " after");
+                    templates.put(key, expected);
+                    conversions.put(key, conversion);
+                }
+            }
+        }
+        Object nativeResult = convert.invoke(null, source.toString(), templates.toString());
+        require(nativeResult instanceof String);
+        JSONObject converted = new JSONObject((String) nativeResult);
+        int checks = 0;
+        Set<Character> accepted = new HashSet<>();
+        for (Map.Entry<String, Character> entry : conversions.entrySet()) {
+            if (!converted.has(entry.getKey())) continue;
+            char conversion = entry.getValue();
+            Object[] values;
+            if ("@sS".indexOf(conversion) >= 0) values = new Object[] {"Кирилиця 👩🏽‍💻 (╯°□°）╯︵ ┻━┻"};
+            else if ("diuoxX".indexOf(conversion) >= 0) values = new Object[] {(byte) -7, (short) -7, -7, -7L, new java.math.BigInteger("-7")};
+            else if ("cC".indexOf(conversion) >= 0) values = new Object[] {'Ж', (byte) 65, (short) 65, 65};
+            else if ("aA".indexOf(conversion) >= 0) values = new Object[] {-1.25f, -1.25d};
+            else values = new Object[] {-1.25f, -1.25d, new java.math.BigDecimal("-1.25")};
+            for (Object value : values) {
+                String.format(Locale.ROOT, converted.getString(entry.getKey()), value);
+                checks++;
+            }
+            accepted.add(conversion);
+        }
+        require(accepted.size() == directives.length());
+        JSONObject explicitSource = new JSONObject(), explicitTemplates = new JSONObject();
+        explicitSource.put("Reordered", "%2$@ / %1$@");
+        explicitTemplates.put("Reordered", "%1$s %2$s");
+        explicitSource.put("Mixed", "%@ %ld %.2f %%");
+        explicitTemplates.put("Mixed", "%s %d %f %%");
+        explicitSource.put("Unicode", "  𝓢𝓮𝓽𝓽𝓲𝓷𝓰𝓼 👩🏽‍💻 (づ｡◕‿‿◕｡)づ \\n  ");
+        explicitTemplates.put("Unicode", "plain");
+        JSONObject explicit = new JSONObject((String) convert.invoke(null, explicitSource.toString(), explicitTemplates.toString()));
+        require("B / A".equals(String.format(Locale.ROOT, explicit.getString("Reordered"), "A", "B")));
+        require("Ж 7 1.25 %".equals(String.format(Locale.ROOT, explicit.getString("Mixed"), "Ж", 7L, 1.25d)));
+        require(explicitSource.getString("Unicode").equals(explicit.getString("Unicode")));
+        String[] invalid = {"%", "%p", "%n", "%*s", "%0$s", "%33$s", "%1$s %s", "%<s", "%#s",
+                "%--12s", "%+ 12d", "%-012d", "%0d", "%.3d", "%1025s", "%.65f", "%llf", "%l@", "%2$s", "%s %s", "%d"};
+        JSONObject rejectedSource = new JSONObject(), rejectedTemplates = new JSONObject();
+        for (int i = 0; i < invalid.length; i++) {
+            rejectedSource.put("Rejected" + i, invalid[i]);
+            rejectedTemplates.put("Rejected" + i, "%s");
+        }
+        require(new JSONObject((String) convert.invoke(null, rejectedSource.toString(), rejectedTemplates.toString())).length() == 0);
+        report.put("formatterCandidates", candidates);
+        report.put("formatterAccepted", converted.length());
+        report.put("formatterRuntimeChecks", checks + 2);
+        report.put("formatterRejected", invalid.length);
+        report.put("unicodePreserved", true);
     }
 
     // One deterministic, observational lane per disposable, firewalled emulator.

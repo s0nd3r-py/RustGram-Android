@@ -1,5 +1,5 @@
 # Keep only for disposable CI builds. The same reflection boundary on both APKs.
--keep class org.telegram.ui.ThemeActivity { *** listView; *** rustPresetsRow; *** bubbleRadiusRow; void setBubbleRadius(...); }
+-keep class org.telegram.ui.ThemeActivity { *** listView; *** rustPresetsRow; *** themeListRow2; *** bubbleRadiusRow; void setBubbleRadius(...); }
 -keep class org.telegram.ui.ThemeActivity$BubbleRadiusCell { *** sizeBar; }
 -keep class org.telegram.ui.DialogsActivity { *** getListView(...); *** getDialogsAdapter(...); }
 -keep class org.telegram.ui.SettingsActivity { *** listView; }
@@ -21,7 +21,7 @@
 -keep class org.telegram.tgnet.ConnectionsManager { public static *** getInstance(...); public *** getConnectionState(...); public *** getCurrentNetworkType(...); public *** isNetworkOnline(...); *** requests*; }
 -keep class org.telegram.messenger.ApplicationLoader { public static *** isNetworkOnline(...); public static *** getCurrentNetworkType(...); }
 -keep class org.telegram.messenger.SharedConfig { public static *** bubbleRadius; }
--keep class androidx.recyclerview.widget.RecyclerView { public *** scrollToPosition(...); public *** findViewHolderForAdapterPosition(...); }
+-keep class androidx.recyclerview.widget.RecyclerView { public *** scrollToPosition(...); public *** findViewHolderForAdapterPosition(...); public int getChildAdapterPosition(android.view.View); }
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig { public *; public *** get*(...); public *** set*(...); }
 -keep class uz.unnarsx.cherrygram.profile.CGProfileGiftsView { *** update(...); *** *ubble*; *** gifts; }
 -keep class uz.unnarsx.cherrygram.preferences.RustControlCenterEntry { <init>(); }
@@ -56,6 +56,12 @@
     public java.lang.String getAvatarShape();
     public java.lang.String getFont();
 }
+
+# Inspect the native theme carousel and its local items on the candidate APK.
+-keep class org.telegram.ui.DefaultThemesPreviewCell { *** recyclerView; *** adapter; }
+-keep class org.telegram.ui.DefaultThemesPreviewCell$LocalThemeItem { public java.lang.String presetId; }
+-keep class org.telegram.ui.Components.ChatThemeBottomSheet$Adapter { public *** items; }
+-keep class org.telegram.ui.Components.ThemeSmallPreviewView
 
 # Converted iOS themes are opened through the same chat and Android wallpaper code as normal files.
 -keep class org.telegram.tgnet.TLRPC$TL_theme
@@ -192,3 +198,35 @@
     boolean drainAudioOutput(...);
 }
 -keep interface org.telegram.utils.recorder.round.RoundVideoCodecRecorder$ErrorListener { *; }
+
+# Opt-in iOS language JNI/cache/dialog runtime fixture. Disposable offline CI APKs only.
+-keep class me.s0nd3r.rustgram.core.RustIosLangBridge { *; }
+-keep class me.s0nd3r.rustgram.core.RustIosLangBridge$Prepared { *; }
+-keep class me.s0nd3r.rustgram.core.RustIosLangBridge$Request { *; }
+-keep interface me.s0nd3r.rustgram.core.RustIosLangBridge$Callback { *; }
+-keep class org.telegram.messenger.LocaleController$LocaleInfo { *; }
+-keep class org.telegram.messenger.LocaleController {
+    private java.lang.String languageOverride;
+    public java.util.HashMap languagesDict;
+    public static *** getInstance();
+    public *** getCurrentLocaleInfo();
+    public static java.lang.String getString(java.lang.String);
+    public static java.lang.String formatPluralString(java.lang.String,int,java.lang.Object[]);
+    public int applyLanguage(org.telegram.messenger.LocaleController$LocaleInfo,boolean,boolean,int);
+    public boolean deleteLanguage(org.telegram.messenger.LocaleController$LocaleInfo,int);
+    private static java.util.HashMap getConvertedIosFileStrings(java.io.File);
+}
+-keepclassmembers class org.telegram.messenger.MessagesController { public static android.content.SharedPreferences getGlobalMainSettings(); }
+-keep class org.telegram.utils.localization.Localization { public java.lang.String getByResName(java.lang.String); }
+-keep class org.telegram.utils.localization.Localization$Builder { *; }
+-keep class org.telegram.localization.LocalizationUtils { *; }
+-keep class org.telegram.ui.Components.AlertsCreator {
+    public static *** createLanguageAlert(org.telegram.ui.LaunchActivity,org.telegram.tgnet.TLRPC$TL_langPackLanguage,boolean,java.lang.Runnable);
+}
+-keep class org.telegram.ui.ActionBar.AlertDialog { public *** getButton(int); }
+-keep class org.telegram.ui.ActionBar.AlertDialog$Builder { public *** show(); }
+-keep class org.telegram.ui.Components.AnimatedTextView { public java.lang.CharSequence getText(); }
+-keep class org.telegram.tgnet.TLRPC$TL_langPackLanguage { *; }
+-keep class org.telegram.tgnet.TLRPC$LangPackString { *; }
+-keep class org.telegram.tgnet.TLRPC$TL_langPackString { *; }
+-keep class org.telegram.tgnet.TLRPC$TL_langPackStringPluralized { *; }

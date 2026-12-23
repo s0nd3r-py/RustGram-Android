@@ -13,6 +13,7 @@ import android.widget.LinearLayout;
 
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -22,11 +23,13 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
+import org.telegram.ui.ActionBar.theme.ThemeKey;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Components.ChatThemeBottomSheet;
 import org.telegram.ui.Components.LayoutHelper;
@@ -35,9 +38,17 @@ import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ThemeSmallPreviewView;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.lang.ref.WeakReference;
 
+import me.s0nd3r.rustgram.core.PickerPresetItem;
+import me.s0nd3r.rustgram.core.RustThemeAccentsCell;
 import me.s0nd3r.rustgram.core.RustThemeController;
+import me.s0nd3r.rustgram.core.RustThemePreview;
+import me.s0nd3r.rustgram.design.InterfaceStyle;
+
+import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 
 @SuppressLint("ViewConstructor")
 public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colorable {
@@ -58,9 +69,30 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     int themeIndex;
 
     private Boolean wasPortrait = null;
+    private final List<Theme.ThemeInfo> stockThemes, importedThemes;
+    private final RustThemeAccentsCell accentsCell;
+    private final Runnable onUpdated;
+    private List<Theme.ThemeInfo> builtStock = Collections.emptyList(), builtImported = Collections.emptyList();
+    private List<LocalThemeItem> stockItems = Collections.emptyList(), paletteItems = Collections.emptyList();
+    private List<ChatThemeBottomSheet.ChatThemeItem> builtCloud = Collections.emptyList();
+    private int themeListRevision, builtRevision = -1;
+    private long selectionRequest;
+    private Theme.ThemeInfo paletteBase;
+    private Theme.OverrideWallpaperInfo paletteWallpaper;
+    private boolean paletteDark;
+    private int paletteAccent, paletteStyle;
 
     public DefaultThemesPreviewCell(Context context, BaseFragment parentFragment, int type) {
+        this(context, parentFragment, type, null, null, null, () -> {});
+    }
+
+    public DefaultThemesPreviewCell(Context context, BaseFragment parentFragment, int type,
+                                    List<Theme.ThemeInfo> stockThemes, List<Theme.ThemeInfo> importedThemes,
+                                    Utilities.Callback<Theme.ThemeInfo> onOptions, Runnable onUpdated) {
         super(context);
+        this.stockThemes = stockThemes;
+        this.importedThemes = importedThemes;
+        this.onUpdated = onUpdated == null ? () -> {} : onUpdated;
         this.currentType = type;
         this.parentFragment = parentFragment;
         setOrientation(LinearLayout.VERTICAL);
@@ -68,7 +100,19 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         addView(previewRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
 
-        adapter = new ChatThemeBottomSheet.Adapter(parentFragment.getCurrentAccount(), null, currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST ? ThemeSmallPreviewView.TYPE_DEFAULT : ThemeSmallPreviewView.TYPE_GRID);
+        adapter = new ChatThemeBottomSheet.Adapter(parentFragment.getCurrentAccount(), null, currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST ? ThemeSmallPreviewView.TYPE_DEFAULT : ThemeSmallPreviewView.TYPE_GRID) {
+            @Override public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+                super.onBindViewHolder(holder, position);
+                ChatThemeBottomSheet.ChatThemeItem item = items.get(position);
+                if (item instanceof LocalThemeItem) {
+                    holder.itemView.setContentDescription(((LocalThemeItem) item).label);
+                }
+            }
+
+            @Override public boolean isEnabled(RecyclerView.ViewHolder holder) {
+                return true;
+            }
+        };
         recyclerView = new RecyclerListView(getContext()) {
             @Override
             public Integer getSelectorColor(int position) {
@@ -90,7 +134,12 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             if (position < 0 || position >= adapter.getItemCount()) {
                 return;
             }
+            long request = ++selectionRequest;
             ChatThemeBottomSheet.ChatThemeItem chatTheme = adapter.items.get(position);
+            if (chatTheme instanceof LocalThemeItem) {
+                selectLocalTheme((LocalThemeItem) chatTheme, view, request);
+                return;
+            }
             Theme.ThemeInfo info = chatTheme.chatTheme.getThemeInfo(themeIndex);
             int accentId = -1;
             if (chatTheme.chatTheme.getEmoticonOrSlug().equals("\uD83C\uDFE0") || chatTheme.chatTheme.getEmoticonOrSlug().equals("\uD83C\uDFA8")) {
@@ -128,23 +177,37 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             }
             adapter.setSelectedItem(selectedPosition);
 
-            for (int i = 0; i < recyclerView.getChildCount(); i++) {
-                ThemeSmallPreviewView child = (ThemeSmallPreviewView) recyclerView.getChildAt(i);
-                if (child != view) {
-                    child.cancelAnimation();
-                }
-            }
-            ((ThemeSmallPreviewView) view).playEmojiAnimation();
+            playEmoji(view);
 
             SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
             editor.putString(currentType == ThemeActivity.THEME_TYPE_NIGHT || info.isDark() ? "lastDarkTheme" : "lastDayTheme", info.getKey());
             editor.apply();
             Theme.turnOffAutoNight(parentFragment);
+            notifyUpdated();
         });
+        if (onOptions != null) {
+            recyclerView.setOnItemLongClickListener((view, position) -> {
+                if (position < 0 || position >= adapter.getItemCount()) return false;
+                selectionRequest++;
+                ChatThemeBottomSheet.ChatThemeItem item = adapter.items.get(position);
+                if (!(item instanceof LocalThemeItem)) return false;
+                LocalThemeItem local = (LocalThemeItem) item;
+                if (local.presetId != null || !local.info.themeLoaded) return false;
+                onOptions.run(local.info);
+                return true;
+            });
+        }
 
         int listWidth = currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST
                 ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT;
         previewRow.addView(recyclerView, LayoutHelper.createFrame(listWidth, 104, Gravity.START, 0, 8, 0, 8));
+
+        if (stockThemes != null) {
+            accentsCell = new RustThemeAccentsCell(context, parentFragment, this::notifyUpdated);
+            addView(accentsCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        } else {
+            accentsCell = null;
+        }
 
         if (currentType == ThemeActivity.THEME_TYPE_BASIC) {
             darkThemeDrawable = new RLottieDrawable(R.raw.sun_outline, AndroidUtilities.dp(28), AndroidUtilities.dp(28), true, null);
@@ -163,6 +226,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                     if (DialogsActivity.switchingTheme) {
                         return;
                     }
+                    selectionRequest++;
                     DialogsActivity.switchingTheme = true;
                     SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE);
                     String dayThemeName = preferences.getString("lastDayTheme", "Blue");
@@ -221,6 +285,259 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         }
     }
 
+    public void reload(int revision) {
+        selectionRequest++;
+        themeListRevision = revision;
+        updateDayNightMode();
+    }
+
+    private void notifyUpdated() {
+        selectionRequest++;
+        onUpdated.run();
+    }
+
+    public boolean isOverStrip(float y) {
+        return (previewRow.isShown() && y >= previewRow.getTop() && y < previewRow.getBottom())
+                || (accentsCell != null && accentsCell.isShown() && y >= accentsCell.getTop() && y < accentsCell.getBottom());
+    }
+
+    private void playEmoji(View view) {
+        for (int i = 0; i < recyclerView.getChildCount(); i++) {
+            ThemeSmallPreviewView child = (ThemeSmallPreviewView) recyclerView.getChildAt(i);
+            if (child != view) child.cancelAnimation();
+        }
+        ((ThemeSmallPreviewView) view).playEmojiAnimation();
+    }
+
+    private void selectLocalTheme(LocalThemeItem item, View view, long request) {
+        if (item.presetId != null) {
+            playEmoji(view);
+            if (!item.presetId.equals(RustThemeController.selectedPickerId())
+                    || CherrygramAppearanceConfig.INSTANCE.getEffectiveCustomAccentArgb() != 0) {
+                RustThemeController.applyColorScheme(item.presetId, parentFragment, view, true);
+                updateDayNightMode();
+                notifyUpdated();
+            }
+            return;
+        }
+        Theme.ThemeInfo info = item.info;
+        if (!info.themeLoaded) {
+            final BaseFragment requestedFragment = parentFragment;
+            final int requestedAccount = parentFragment.getCurrentAccount();
+            final int requestedRevision = themeListRevision;
+            final Theme.ThemeInfo requestedActiveTheme = Theme.getActiveTheme();
+            final WeakReference<DefaultThemesPreviewCell> owner = new WeakReference<>(this);
+            RustThemePreview.load(info, () -> {
+                DefaultThemesPreviewCell cell = owner.get();
+                if (cell == null || !cell.isAttachedToWindow() || cell.selectionRequest != request || cell.parentFragment != requestedFragment
+                        || cell.themeListRevision != requestedRevision || requestedFragment.getCurrentAccount() != requestedAccount
+                        || Theme.getActiveTheme() != requestedActiveTheme || item.info != info
+                        || !cell.adapter.items.contains(item) || !info.themeLoaded || !info.previewParsed) {
+                    return;
+                }
+                Activity activity = requestedFragment.getParentActivity();
+                if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                cell.applyLoadedLocalTheme(item, null);
+            });
+            return;
+        }
+        applyLoadedLocalTheme(item, view);
+    }
+
+    private void applyLoadedLocalTheme(LocalThemeItem item, View view) {
+        Theme.ThemeInfo info = item.info;
+        if (info.info != null && info.info.document == null) {
+            parentFragment.presentFragment(new ThemeSetUrlActivity(info, null, true));
+            return;
+        }
+        if (view != null) {
+            playEmoji(view);
+        }
+        if (info == Theme.getActiveTheme() && !RustThemeController.hasCustomRustScheme()) return;
+        EmojiThemes.saveCustomTheme(info, info.currentAccentId);
+        SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
+        editor.putString(info.isDark() ? "lastDarkTheme" : "lastDayTheme", info.getKey()).apply();
+        RustThemeController.clearCustomSchemeForStockTheme();
+        Theme.switchThemeWithReveal(info, false, -1, view);
+        Theme.turnOffAutoNight(parentFragment);
+        notifyUpdated();
+    }
+
+
+    // All items in the appearance picker use Telegram's ThemeSmallPreviewView.
+    public static final class LocalThemeItem extends ChatThemeBottomSheet.ChatThemeItem {
+        public final String presetId;
+        public final String label;
+        final Theme.ThemeInfo info;
+        final int accentId;
+
+        LocalThemeItem(int account, Theme.ThemeInfo info, PickerPresetItem preset, String emoji) {
+            this(info, preset, createPreview(account, info, preset, emoji));
+        }
+
+        private LocalThemeItem(Theme.ThemeInfo info, PickerPresetItem preset, EmojiThemes preview) {
+            super(preview);
+            this.info = info;
+            this.presetId = preset == null ? null : preset.getId();
+            this.label = preset == null ? info.getName() : preset.getName();
+            this.accentId = preview.getAccentId(0);
+        }
+
+        private static EmojiThemes createPreview(int account, Theme.ThemeInfo info, PickerPresetItem preset, String emoji) {
+            EmojiThemes preview = new EmojiThemes(account);
+            preview.emoji = emoji;
+            preview.key = ThemeKey.ofEmoticon(emoji);
+            preview.chatTheme = TLRPC.ChatTheme.ofEmoticon(emoji);
+            EmojiThemes.ThemeItem item = new EmojiThemes.ThemeItem();
+            item.themeInfo = info;
+            item.accentId = info.currentAccentId;
+            item.inBubbleColor = info.getPreviewInColor();
+            item.outBubbleColor = info.getPreviewOutColor();
+            item.outLineColor = preset == null
+                    ? Theme.getColor(Theme.key_featuredStickers_addButton) : preset.getAccentArgb();
+            item.patternBgColor = info.getPreviewBackgroundColor();
+            item.patternBgGradientColor1 = info.previewBackgroundGradientColor1;
+            item.patternBgGradientColor2 = info.previewBackgroundGradientColor2;
+            item.patternBgGradientColor3 = info.previewBackgroundGradientColor3;
+            item.patternBgRotation = info.previewBackgroundGradientRotation;
+            // This card displays the selected local variant for every native preview index.
+            for (int i = 0; i < 4; i++) preview.items.add(item);
+            return preview;
+        }
+    }
+
+    private static final class PalettePreview extends Theme.ThemeInfo {
+        PalettePreview(PickerPresetItem preset) {
+            name = preset.getName();
+            previewParsed = true;
+            setPreviewBackgroundColor(preset.getCanvasArgb());
+            setPreviewInColor(preset.getBubbleInArgb());
+            setPreviewOutColor(preset.getBubbleOutArgb());
+            previewBackgroundGradientColor1 = preset.getWallpaperGradient1();
+            previewBackgroundGradientColor2 = preset.getWallpaperGradient2();
+            previewBackgroundGradientColor3 = preset.getWallpaperGradient3();
+            Theme.fillPaletteWallpaper(this, preset.getUseBaseWallpaper(), preset.getDark());
+        }
+    }
+
+    private static final String HOME_EMOJI = "🏠";
+    private static final String[] PALETTE_EMOJI = {
+        "🌙", "🌊", "🍃", "☀️", "🌸", "💎", "🍇", "🍊", "🦋", "🌴", "🍓", "💜", "🔥", "🐚", "🌻", "🎈"
+    };
+
+    private static String stockEmoji(Theme.ThemeInfo theme) {
+        switch (theme.getKey()) {
+            case "Blue": return HOME_EMOJI;
+            case "Day": return "☀️";
+            case "Night": return "🌙";
+            case "Dark Blue": return "🌃";
+            case "Arctic Blue": return "❄️";
+            default: return "🎨";
+        }
+    }
+
+    private boolean refreshUnifiedPreviews(int account, List<ChatThemeBottomSheet.ChatThemeItem> cloud) {
+        final Theme.ThemeInfo active = Theme.getActiveTheme();
+        final boolean dark = Theme.isCurrentThemeDark();
+        final int style = InterfaceStyle.current();
+        final boolean stockChanged = builtRevision != themeListRevision || !builtStock.equals(stockThemes)
+                || !builtImported.equals(importedThemes) || builtStockChangedAccent();
+        final boolean palettesChanged = stockChanged || paletteBase != active || paletteDark != dark
+                || paletteAccent != active.currentAccentId || paletteWallpaper != active.overrideWallpaper
+                || paletteStyle != style;
+        boolean cloudChanged = cloud.size() != builtCloud.size();
+        for (int i = 0; !cloudChanged && i < cloud.size(); i++) {
+            cloudChanged = cloud.get(i).chatTheme != builtCloud.get(i).chatTheme;
+        }
+        if (!palettesChanged && !cloudChanged) return false;
+        if (stockChanged) {
+            builtStock = new ArrayList<>(stockThemes);
+            builtImported = new ArrayList<>(importedThemes);
+            builtRevision = themeListRevision;
+            stockItems = new ArrayList<>(builtStock.size() + builtImported.size());
+            for (Theme.ThemeInfo info : builtStock) stockItems.add(new LocalThemeItem(account, info, null, stockEmoji(info)));
+            for (Theme.ThemeInfo info : builtImported) stockItems.add(new LocalThemeItem(account, info, null, stockEmoji(info)));
+            prepareStockColors(account, stockItems);
+        }
+        if (palettesChanged) {
+            paletteBase = active;
+            paletteDark = dark;
+            paletteAccent = active.currentAccentId;
+            paletteWallpaper = active.overrideWallpaper;
+            paletteStyle = style;
+            List<PickerPresetItem> presets = new ArrayList<>();
+            presets.add(RustThemeController.getAutoPickerItem());
+            presets.addAll(RustThemeController.getPickerPresetItems());
+            accentsCell.setPresets(presets);
+            paletteItems = new ArrayList<>(presets.size());
+            for (PickerPresetItem preset : presets) {
+                String emoji = PALETTE_EMOJI[Math.floorMod(preset.getId().hashCode(), PALETTE_EMOJI.length)];
+                paletteItems.add(new LocalThemeItem(account, new PalettePreview(preset), preset, emoji));
+            }
+        }
+        if (cloudChanged) {
+            builtCloud = new ArrayList<>(cloud.size());
+            for (ChatThemeBottomSheet.ChatThemeItem item : cloud) {
+                builtCloud.add(new ChatThemeBottomSheet.ChatThemeItem(item.chatTheme));
+            }
+        }
+        List<ChatThemeBottomSheet.ChatThemeItem> items = new ArrayList<>(stockItems.size() + paletteItems.size() + builtCloud.size());
+        items.addAll(stockItems.subList(0, builtStock.size()));
+        items.addAll(paletteItems);
+        for (ChatThemeBottomSheet.ChatThemeItem item : builtCloud) {
+            if (!HOME_EMOJI.equals(item.chatTheme.getEmoticon())) items.add(item);
+        }
+        items.addAll(stockItems.subList(builtStock.size(), stockItems.size()));
+        adapter.setItems(items);
+        previewRow.setVisibility(items.isEmpty() ? GONE : VISIBLE);
+        return true;
+    }
+
+    private boolean builtStockChangedAccent() {
+        for (LocalThemeItem item : stockItems) {
+            if (item.accentId != item.info.currentAccentId) return true;
+        }
+        return false;
+    }
+
+    private void prepareStockColors(int account, List<LocalThemeItem> items) {
+        ChatThemeController.chatThemeQueue.postRunnable(() -> {
+            ArrayList<LocalThemeItem> resolved = new ArrayList<>(items.size());
+            for (LocalThemeItem item : items) {
+                if (item.info.pathToFile != null) {
+                    // File previews are parsed only for cards that come into view.
+                    resolved.add(item);
+                    continue;
+                }
+                try {
+                    LocalThemeItem preview = new LocalThemeItem(account, item.info, null, item.chatTheme.getEmoticon());
+                    preview.chatTheme.loadPreviewColors(account);
+                    resolved.add(preview);
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    resolved.add(item);
+                }
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                if (stockItems != items || parentFragment.isFinished || parentFragment.getCurrentAccount() != account
+                        || builtStockChangedAccent()) return;
+                stockItems = resolved;
+                for (int i = 0; i < items.size(); i++) {
+                    if (items.get(i) == resolved.get(i)) continue;
+                    int position = adapter.items.indexOf(items.get(i));
+                    if (position < 0) continue;
+                    LocalThemeItem replacement = resolved.get(i);
+                    replacement.isSelected = position == selectedPosition;
+                    replacement.themeIndex = themeIndex;
+                    adapter.items.set(position, replacement);
+                    adapter.notifyItemChanged(position);
+                }
+            });
+        });
+    }
+
     private EmojiThemes customPreview;
     private boolean customLoaded;
     private int previewsAccent;
@@ -229,6 +546,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     private boolean refreshPreviews() {
         final int account = parentFragment.getCurrentAccount();
         List<ChatThemeBottomSheet.ChatThemeItem> source = MediaDataController.getInstance(account).defaultEmojiThemes;
+        if (stockThemes != null) return refreshUnifiedPreviews(account, source);
         previewRow.setVisibility(source.isEmpty() ? GONE : VISIBLE);
         boolean changed = source.size() != adapter.getItemCount() - (customLoaded ? 1 : 0);
         for (int i = 0; !changed && i < source.size(); i++) {
@@ -373,6 +691,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             }
         }
         updateSelectedPosition();
+        if (accentsCell != null) accentsCell.updateAccents(false);
     }
 
     private void updateSelectedPosition() {
@@ -381,8 +700,22 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         }
         selectedPosition = -1;
         boolean rustPalette = currentType == ThemeActivity.THEME_TYPE_BASIC && RustThemeController.hasCustomRustScheme();
-        for (int i = 0; !rustPalette && i < adapter.items.size(); i++) {
-            TLRPC.TL_theme theme = adapter.items.get(i).chatTheme.getTlTheme(themeIndex);
+        int localFallback = -1;
+        final String presetId = rustPalette ? RustThemeController.selectedPickerId() : null;
+        final Theme.ThemeInfo active = Theme.getActiveTheme();
+        for (int i = 0; i < adapter.items.size(); i++) {
+            ChatThemeBottomSheet.ChatThemeItem item = adapter.items.get(i);
+            if (item instanceof LocalThemeItem) {
+                LocalThemeItem local = (LocalThemeItem) item;
+                if (rustPalette && presetId.equals(local.presetId)) {
+                    selectedPosition = i;
+                    break;
+                }
+                if (!rustPalette && local.presetId == null && local.info == active) localFallback = i;
+                continue;
+            }
+            if (rustPalette) continue;
+            TLRPC.TL_theme theme = item.chatTheme.getTlTheme(themeIndex);
             Theme.ThemeInfo themeInfo = adapter.items.get(i).chatTheme.getThemeInfo(themeIndex);
             if (theme != null) {
                 int settingsIndex = adapter.items.get(i).chatTheme.getSettingsIndex(themeIndex);
@@ -410,6 +743,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 }
             }
         }
+        if (selectedPosition == -1 && localFallback >= 0) selectedPosition = localFallback;
         if (selectedPosition == -1 && !rustPalette && customLoaded) {
             selectedPosition = adapter.items.size() - 1;
         }

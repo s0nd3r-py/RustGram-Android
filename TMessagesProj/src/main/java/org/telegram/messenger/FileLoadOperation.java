@@ -1301,6 +1301,14 @@ public class FileLoadOperation {
                     }
                 } else {
                     long totalDownloadedLen = cacheFileTemp.length();
+                    if (totalBytesCount > 0 && totalDownloadedLen > totalBytesCount) {
+                        // A stale tail from a previous owner can make the cursor exceed the requested file.
+                        // Trim it before deriving progress or opening the writer.
+                        try (RandomAccessFile staleOutput = new RandomAccessFile(cacheFileTemp, "rw")) {
+                            staleOutput.setLength(totalBytesCount);
+                        }
+                        totalDownloadedLen = totalBytesCount;
+                    }
                     if (fileNameIv != null && (totalDownloadedLen % currentDownloadChunkSize) != 0) {
                         requestedBytesCount = 0;
                     } else {
@@ -1369,6 +1377,7 @@ public class FileLoadOperation {
             updateProgress();
             try {
                 fileOutputStream = new RandomAccessFile(cacheFileTemp, "rws");
+                prepareDownloadFile(fileOutputStream);
                 if (downloadedBytes != 0) {
                     fileOutputStream.seek(downloadedBytes);
                 }
@@ -2217,6 +2226,16 @@ public class FileLoadOperation {
         restoreFailedRequest(info);
         startDownloadRequest(info.connectionType);
         return true;
+    }
+
+    private void prepareDownloadFile(RandomAccessFile output) throws java.io.IOException {
+        if (totalBytesCount > 0 && output.length() > totalBytesCount) {
+            output.setLength(totalBytesCount);
+        }
+        // Sequential downloads cannot safely resume from bytes beyond the committed cursor.
+        if (!isPreloadVideoOperation && notLoadedBytesRanges == null && downloadedBytes >= 0 && output.length() > downloadedBytes) {
+            output.setLength(downloadedBytes);
+        }
     }
 
     private boolean canFinishAtEof(RequestInfo info) {
