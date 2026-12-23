@@ -106,8 +106,38 @@ public final class WallpaperMaskStore {
         return Math.min(MAX_WIDTH, Math.min(AndroidUtilities.displaySize.x, AndroidUtilities.displaySize.y));
     }
 
+    // A successful raster must also be reusable when the cache directory is full.
+    // Keeping only the latest screen mask bounds retention while switching themes.
+    private static volatile CachedMask lastMask;
+
+    private static final class CachedMask {
+        final String fileName;
+        final WallpaperBitmapHolder holder;
+
+        CachedMask(Key key, WallpaperBitmapHolder holder) {
+            this.fileName = key.fileName();
+            this.holder = holder;
+        }
+    }
+
+    @Nullable
+    private static WallpaperBitmapHolder getCached(Key key) {
+        CachedMask cached = lastMask;
+        if (cached == null || cached.holder.bitmap.isRecycled() || !cached.fileName.equals(key.fileName())) {
+            return null;
+        }
+        return cached.holder;
+    }
+
+    @Nullable
+    private static WallpaperBitmapHolder remember(Key key, WallpaperBitmapHolder holder) {
+        if (holder != null && key.width == screenWidth()) lastMask = new CachedMask(key, holder);
+        return holder;
+    }
+
     public static void setDirectory(File dir) {
         directory = dir;
+        lastMask = null;
     }
 
     private static File getDirectory() {
@@ -159,7 +189,8 @@ public final class WallpaperMaskStore {
     @Nullable
     public static WallpaperBitmapHolder load(Key key) {
         synchronized (getLock(key)) {
-            return read(getFile(key));
+            WallpaperBitmapHolder holder = getCached(key);
+            return holder != null ? holder : remember(key, read(getFile(key)));
         }
     }
 
@@ -170,16 +201,15 @@ public final class WallpaperMaskStore {
     @Nullable
     public static WallpaperBitmapHolder loadOrCreate(Key key, Source source) {
         synchronized (getLock(key)) {
+            WallpaperBitmapHolder holder = getCached(key);
+            if (holder != null) return holder;
             final File file = getFile(key);
-            WallpaperBitmapHolder holder = read(file);
-            if (holder != null) {
-                return holder;
+            holder = read(file);
+            if (holder == null) {
+                holder = rasterize(key, source);
+                if (holder != null) write(file, holder);
             }
-            holder = rasterize(key, source);
-            if (holder != null) {
-                write(file, holder);
-            }
-            return holder;
+            return remember(key, holder);
         }
     }
 

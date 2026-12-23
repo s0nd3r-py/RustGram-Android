@@ -25,6 +25,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
@@ -100,6 +101,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     @SuppressLint("ClickableViewAccessibility")
     public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
         super(context);
+        NotificationCenter.getGlobalInstance().listen(this, NotificationCenter.didSetNewWallpapper, args -> invalidate());
         this.type = type;
         parentLayout = layout;
 
@@ -625,9 +627,6 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     @Override
     protected void onDraw(Canvas canvas) {
         Drawable newDrawable = overrideDrawable != null ? overrideDrawable : Theme.getCachedWallpaperNonBlocking();
-        if (Theme.wallpaperLoadTask != null) {
-            invalidate();
-        }
         final boolean compact = overrideDrawable == null && SharedConfig.compactMode;
         if (compact) {
             newDrawable = getCompactBackground();

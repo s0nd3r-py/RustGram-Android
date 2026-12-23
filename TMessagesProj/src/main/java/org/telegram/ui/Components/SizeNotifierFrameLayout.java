@@ -136,8 +136,10 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         final AnimatedFileDrawable next = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.createDrawable(targetView, targetW, targetH);
                         AndroidUtilities.runOnUIThread(() -> {
                             animatedWallpaperLoading = false;
-                            if (!attached) {
+                            if (!attached || ver != me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion()
+                                    || !me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()) {
                                 if (next != null) next.recycle();
+                                if (attached) postInvalidateOnAnimation();
                                 return;
                             }
                             if (animatedWallpaperDrawable != null) {
@@ -178,34 +180,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             Drawable newDrawable = getNewDrawable();
             boolean newMotion = getNewDrawableMotion();
             if (newDrawable != backgroundDrawable && newDrawable != null) {
-                if (Theme.isAnimatingColor()) {
-                    oldBackgroundDrawable = backgroundDrawable;
-                    oldBackgroundMotion = backgroundMotion;
-                }
-                if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-                    // the gift view draws the gift of the new wallpaper; the old one fades out without its gift
-                    ((MotionBackgroundDrawable) backgroundDrawable).setGiftView(null);
-                }
-                if (newDrawable instanceof MotionBackgroundDrawable) {
-                    MotionBackgroundDrawable motionBackgroundDrawable = (MotionBackgroundDrawable) newDrawable;
-                    motionBackgroundDrawable.setParentView(backgroundView);
-                    motionBackgroundDrawable.setOnStaticChangedListener(staticChangedListener);
-                    motionBackgroundDrawable.setGiftView(giftView);
-                }
-                if (backgroundDrawable instanceof MotionBackgroundDrawable && oldBackgroundDrawable != backgroundDrawable) {
-                    ((MotionBackgroundDrawable) backgroundDrawable).setOnStaticChangedListener(null);
-                }
-                backgroundDrawable = newDrawable;
-                if (attached && backgroundDrawable instanceof ChatBackgroundDrawable) {
-                    ((ChatBackgroundDrawable) backgroundDrawable).onAttachedToWindow(this);
-                }
-                if (attached && backgroundDrawable instanceof MotionBackgroundDrawable) {
-                    ((MotionBackgroundDrawable) backgroundDrawable).onAttachedToWindow();
-                }
-                backgroundMotion = newMotion;
-                themeAnimationValue = 0f;
-                onUpdateBackgroundDrawable(backgroundDrawable);
-                checkMotion();
+                replaceBackground(newDrawable, newMotion);
             } else if (backgroundMotion != newMotion) {
                 backgroundMotion = newMotion;
                 checkMotion();
@@ -352,17 +327,10 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     giftContainer.setAlpha(oldBackgroundDrawable != null && parentLayout != null ? themeAnimationValue : 1f);
                 }
                 if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
-                    if (attached && oldBackgroundDrawable instanceof ChatBackgroundDrawable) {
-                        ((ChatBackgroundDrawable) oldBackgroundDrawable).onDetachedFromWindow(backgroundView);
-                    }
-                    if (attached && oldBackgroundDrawable instanceof MotionBackgroundDrawable) {
-                        ((MotionBackgroundDrawable) oldBackgroundDrawable).onDetachedFromWindow();
-                    }
+                    detachWallpaper(oldBackgroundDrawable);
                     oldBackgroundDrawable = null;
                     oldBackgroundMotion = false;
                     checkMotion();
-                    backgroundView.invalidate();
-                    AndroidUtilities.runOnUIThread(staticChangedListener);
                 }
             }
             if (themeAnimationValue != 1f) {
@@ -504,41 +472,81 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
 
     public void setBackgroundImage(Drawable bitmap, boolean motion) {
         if (backgroundDrawable == bitmap) {
+            if (bitmap != null && backgroundMotion != motion) {
+                backgroundMotion = motion;
+                checkMotion();
+                backgroundView.invalidate();
+            }
             return;
         }
         if (backgroundView == null) {
             addView(backgroundView = new BackgroundView(getContext()), 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             addView(giftContainer = new GiftContainer(getContext()), 1, new FrameLayout.LayoutParams(0, 0, Gravity.TOP | Gravity.LEFT));
             giftView = giftContainer.gift;
-            checkLayerType();
         }
-        if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).setOnStaticChangedListener(null);
-            ((MotionBackgroundDrawable) backgroundDrawable).setGiftView(null);
-        }
-        if (bitmap instanceof MotionBackgroundDrawable) {
-            MotionBackgroundDrawable motionBackgroundDrawable = (MotionBackgroundDrawable) bitmap;
-            motionBackgroundDrawable.setParentView(backgroundView);
-            motionBackgroundDrawable.setOnStaticChangedListener(staticChangedListener);
-            motionBackgroundDrawable.setGiftView(giftView);
-        }
-        if (attached && backgroundDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) backgroundDrawable).onDetachedFromWindow(backgroundView);
-        }
-        backgroundDrawable = bitmap;
-        if (attached && backgroundDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) backgroundDrawable).onAttachedToWindow(backgroundView);
-        }
-        if (attached && backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).onDetachedFromWindow();
-        }
-        if (attached && backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).onAttachedToWindow();
-        }
-        onUpdateBackgroundDrawable(backgroundDrawable);
-        checkMotion();
+        replaceBackground(bitmap, motion);
         backgroundView.invalidate();
         checkLayerType();
+    }
+
+    private void attachWallpaper(Drawable drawable, boolean current) {
+        if (!attached) {
+            return;
+        }
+        if (drawable instanceof ChatBackgroundDrawable) {
+            ((ChatBackgroundDrawable) drawable).onAttachedToWindow(backgroundView);
+        } else if (drawable instanceof MotionBackgroundDrawable) {
+            MotionBackgroundDrawable wallpaper = (MotionBackgroundDrawable) drawable;
+            wallpaper.setParentView(backgroundView);
+            wallpaper.setOnStaticChangedListener(current ? staticChangedListener : null);
+            wallpaper.setGiftView(current ? giftView : null);
+            if (!wallpaper.isAttached) {
+                wallpaper.onAttachedToWindow();
+            }
+        }
+    }
+
+    private void detachWallpaper(Drawable drawable) {
+        if (attached && drawable instanceof ChatBackgroundDrawable) {
+            ((ChatBackgroundDrawable) drawable).onDetachedFromWindow(backgroundView);
+        } else if (drawable instanceof MotionBackgroundDrawable) {
+            MotionBackgroundDrawable wallpaper = (MotionBackgroundDrawable) drawable;
+            // Another visible chat may already have taken ownership of the cached drawable.
+            if (wallpaper.hasParentView(backgroundView)) {
+                wallpaper.setParentView(null);
+                wallpaper.setOnStaticChangedListener(null);
+                wallpaper.setGiftView(null);
+                if (wallpaper.isAttached) {
+                    wallpaper.onDetachedFromWindow();
+                }
+            }
+        }
+    }
+
+    private void replaceBackground(Drawable next, boolean motion) {
+        // A quick second switch can interrupt the previous crossfade.
+        detachWallpaper(oldBackgroundDrawable);
+        oldBackgroundDrawable = null;
+        oldBackgroundMotion = false;
+        if (attached && backgroundDrawable != null && next != null && parentLayout != null && Theme.isAnimatingColor()) {
+            oldBackgroundDrawable = backgroundDrawable;
+            oldBackgroundMotion = backgroundMotion;
+            if (backgroundDrawable instanceof MotionBackgroundDrawable) {
+                MotionBackgroundDrawable old = (MotionBackgroundDrawable) backgroundDrawable;
+                if (old.hasParentView(backgroundView)) {
+                    old.setOnStaticChangedListener(null);
+                    old.setGiftView(null);
+                }
+            }
+        } else {
+            detachWallpaper(backgroundDrawable);
+        }
+        backgroundDrawable = next;
+        backgroundMotion = next != null && motion;
+        attachWallpaper(next, true);
+        themeAnimationValue = oldBackgroundDrawable == null ? 1f : 0f;
+        onUpdateBackgroundDrawable(backgroundDrawable);
+        checkMotion();
     }
 
     private void checkMotion() {
@@ -558,7 +566,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                     parallaxScale = parallaxEffect.getScale(getMeasuredWidth(), getMeasuredHeight());
                 }
             }
-            if (!paused) {
+            if (!paused && attached) {
                 parallaxEffect.setEnabled(true);
             }
         } else if (parallaxEffect != null) {
@@ -626,7 +634,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     }
 
     public void onResume() {
-        if (parallaxEffect != null) {
+        if (parallaxEffect != null && attached) {
             parallaxEffect.setEnabled(true);
         }
         paused = false;
@@ -798,42 +806,22 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attached = true;
-        if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).setOnStaticChangedListener(staticChangedListener);
-            checkLayerType();
+        attachWallpaper(oldBackgroundDrawable, false);
+        attachWallpaper(backgroundDrawable, true);
+        if (parallaxEffect != null && !paused) {
+            parallaxEffect.setEnabled(true);
         }
-        if (backgroundDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) backgroundDrawable).onAttachedToWindow(backgroundView);
-        }
-        if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).onAttachedToWindow();
-        }
-        if (oldBackgroundDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) oldBackgroundDrawable).onAttachedToWindow(backgroundView);
-        }
-        if (oldBackgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) oldBackgroundDrawable).onAttachedToWindow();
-        }
+        checkLayerType();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        detachWallpaper(backgroundDrawable);
+        detachWallpaper(oldBackgroundDrawable);
         attached = false;
-        if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).setOnStaticChangedListener(null);
-        }
-        if (backgroundDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) backgroundDrawable).onDetachedFromWindow(backgroundView);
-        }
-        if (oldBackgroundDrawable instanceof ChatBackgroundDrawable) {
-            ((ChatBackgroundDrawable) oldBackgroundDrawable).onDetachedFromWindow(backgroundView);
-        }
-        if (backgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) backgroundDrawable).onDetachedFromWindow();
-        }
-        if (oldBackgroundDrawable instanceof MotionBackgroundDrawable) {
-            ((MotionBackgroundDrawable) oldBackgroundDrawable).onDetachedFromWindow();
+        if (parallaxEffect != null) {
+            parallaxEffect.setEnabled(false);
         }
         if (animatedWallpaperDrawable != null) {
             animatedWallpaperDrawable.recycle();

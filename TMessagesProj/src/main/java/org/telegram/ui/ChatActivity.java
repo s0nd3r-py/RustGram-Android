@@ -20863,6 +20863,9 @@ public class ChatActivity extends BaseFragment implements
         }
 
         protected boolean getNewDrawableMotion() {
+            if (isCompactMode()) {
+                return false;
+            }
             if (themeDelegate.wallpaper == null) {
                 return super.getNewDrawableMotion();
             }
@@ -26422,7 +26425,7 @@ public class ChatActivity extends BaseFragment implements
             }
         } else if (id == NotificationCenter.didSetNewWallpapper) {
             if (fragmentView != null) {
-                updateBackground();
+                updateBackground(true);
                 progressView2.invalidate();
                 if (emptyView != null) {
                     emptyView.invalidate();
@@ -47262,9 +47265,8 @@ public class ChatActivity extends BaseFragment implements
                 Theme.ThemeInfo themeInfo = EmojiThemes.getDefaultThemeInfo(isDark);
                 SparseIntArray currentColors = chatTheme.getPreviewColors(currentAccount, isDark ? 1 : 0);
                 String wallpaperLink = chatTheme.getWallpaperLink(isDark ? 1 : 0);
-                Theme.BackgroundDrawableSettings settings = Theme.createBackgroundDrawable(themeInfo, currentColors, wallpaperLink, prevPhase, false);
-                drawable = settings.wallpaper;
-                drawable = new ColorDrawable(Color.BLACK);
+                Theme.BackgroundDrawableSettings settings = Theme.createBackgroundDrawable(themeInfo, currentColors, wallpaperLink, prevPhase, true);
+                drawable = settings.wallpaper != null ? settings.wallpaper : new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundGray));
             } else {
                 int backgroundColor = getColor(Theme.key_chat_wallpaper);
                 int gradientColor1 = getColor(Theme.key_chat_wallpaper_gradient_to1);
@@ -47274,7 +47276,8 @@ public class ChatActivity extends BaseFragment implements
                 MotionBackgroundDrawable motionDrawable = new MotionBackgroundDrawable();
                 motionDrawable.setPatternBitmap(chatTheme.getWallpaper(isDark ? 1 : 0).settings.intensity);
                 motionDrawable.setGiftDrawable(chatTheme.getEmojiAnimatedSticker());
-                motionDrawable.setColors(backgroundColor, gradientColor1, gradientColor2, gradientColor3, 0,true);
+                motionDrawable.setColors(backgroundColor, gradientColor1, gradientColor2, gradientColor3,
+                        chatTheme.getWallpaper(isDark ? 1 : 0).settings.rotation, true);
                 motionDrawable.setPhase(prevPhase);
                 int patternColor = motionDrawable.getPatternColor();
                 final boolean isDarkTheme = isDark;
@@ -47325,13 +47328,17 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void updateBackground() {
+        updateBackground(false);
+    }
+
+    private void updateBackground(boolean wallpaperChanged) {
         if (contentView == null || parentThemeDelegate != null) {
             return;
         }
         if (themeDelegate.backgroundDrawable != null && contentView.getBackgroundImage() != null) {
             return;
         }
-        if (contentView.getBackgroundImage() == null || AndroidUtilities.isTablet()) {
+        if (wallpaperChanged || contentView.getBackgroundImage() == null || AndroidUtilities.isTablet()) {
             // compact mode starts with its plain background, a chat drawn by the pull-down transition never swaps it in
             final Drawable drawable = isCompactMode() ? contentView.getCompactBackground() : Theme.getCachedWallpaper();
             contentView.setBackgroundImage(drawable, !isCompactMode() && Theme.isWallpaperMotion());

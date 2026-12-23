@@ -107,7 +107,6 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_keyboard;
 import org.telegram.ui.Cells.BaseCell;
-import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.AudioVisualizerDrawable;
 import org.telegram.ui.Components.BackgroundGradientDrawable;
 import org.telegram.ui.Components.Bulletin;
@@ -129,7 +128,6 @@ import org.telegram.ui.Components.SendingFileDrawable;
 import org.telegram.ui.Components.StatusDrawable;
 import org.telegram.ui.Components.ThemeEditorView;
 import org.telegram.ui.Components.TypingDotsDrawable;
-import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.RoundVideoProgressShadow;
 import org.telegram.ui.ThemeActivity;
 import org.telegram.ui.ThemePreviewActivity;
@@ -149,7 +147,6 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig;
 import uz.unnarsx.cherrygram.helpers.ui.MonetHelper;
@@ -1947,7 +1944,8 @@ public class Theme {
     }
 
     private static final Object sync = new Object();
-    public static Runnable wallpaperLoadTask;
+    public static volatile Runnable wallpaperLoadTask;
+    private static volatile Drawable wallpaperPlaceholder;
 
     public static final int ACTION_BAR_PHOTO_VIEWER_COLOR = 0x7f000000;
     public static final int ACTION_BAR_MEDIA_PICKER_COLOR = 0xff333333;
@@ -2036,8 +2034,8 @@ public class Theme {
     public static int serviceMessageColorBackup;
     public static int serviceSelectedMessageColorBackup;
     public static int currentColor;
-    private static Drawable wallpaper;
-    private static Drawable themedWallpaper;
+    private static volatile Drawable wallpaper;
+    private static volatile Drawable themedWallpaper;
     private static int themedWallpaperFileOffset;
     private static String themedWallpaperLink;
     private static boolean isWallpaperMotion;
@@ -5601,7 +5599,7 @@ public class Theme {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     editor.putString("theme", themeInfo.getKey());
-                    editor.commit();
+                    editor.apply();
                 }
                 String[] wallpaperLink = new String[1];
                 if (themeInfo.preparedColors != null) {
@@ -5654,6 +5652,7 @@ public class Theme {
             }
             return;
         }
+        final int generation = ++applyThemeGeneration;
         ThemeEditorView editorView = ThemeEditorView.getInstance();
         if (editorView != null) {
             editorView.destroy();
@@ -5664,7 +5663,7 @@ public class Theme {
                     SharedPreferences preferences = MessagesController.getGlobalMainSettings();
                     SharedPreferences.Editor editor = preferences.edit();
                     editor.putString("theme", themeInfo.getKey());
-                    editor.commit();
+                    editor.apply();
                 }
                 String[] wallpaperLink = new String[1];
                 Runnable next = () -> {
@@ -5693,7 +5692,6 @@ public class Theme {
                 };
                 // only the file is parsed in background: the theme state (color tables, current theme) is changed on
                 // the UI thread, where it is read and written everywhere else
-                final int generation = ++applyThemeGeneration;
                 final Utilities.Callback<SparseIntArray> apply = colors -> AndroidUtilities.runOnUIThread(() -> {
                     if (generation != applyThemeGeneration) {
                         // a newer theme was applied meanwhile
@@ -5922,8 +5920,7 @@ public class Theme {
         }
         currentColors = styled;
         if (!messages) {
-            boolean async = !(LaunchActivity.getLastFragment() instanceof ChatActivity);
-            reloadWallpaper(async);
+            reloadWallpaper(true);
         }
         applyCommonTheme();
         applyDialogsTheme();
@@ -6688,6 +6685,7 @@ public class Theme {
                     stream.write(new byte[]{'\n', 'W', 'P', 'E', '\n'});
                 }
                 if (finalSave && !upload) {
+                    cancelWallpaperLoad();
                     wallpaper = wallpaperToSave;
                     calcBackgroundColor(wallpaperToSave, 2);
                 }
@@ -8977,6 +8975,7 @@ public class Theme {
         themedWallpaperLink = null;
         themeInfo.setOverrideWallpaper(null);
         if (bitmap != null) {
+            cancelWallpaperLoad();
             themedWallpaper = new BitmapDrawable(bitmap);
             saveCurrentTheme(themeInfo, false, false, false);
             calcBackgroundColor(themedWallpaper, 0);
@@ -9174,6 +9173,7 @@ public class Theme {
     }
 
     public static void reloadWallpaper(boolean async) {
+        cancelWallpaperLoad();
         if (wallpaper instanceof MotionBackgroundDrawable) {
             previousPhase = ((MotionBackgroundDrawable) wallpaper).getPhase();
         } else {
@@ -9201,8 +9201,15 @@ public class Theme {
         }
     }
 
+    private static void cancelWallpaperLoad() {
+        Runnable pending = wallpaperLoadTask;
+        wallpaperLoadTask = null;
+        wallpaperPlaceholder = null;
+        if (pending != null) Utilities.themeQueue.cancelRunnable(pending);
+    }
+
     public static void loadWallpaper(boolean async) {
-        if (wallpaper != null) {
+        if (wallpaper != null || (async && wallpaperLoadTask != null)) {
             return;
         }
         boolean defaultTheme = currentTheme.firstAccentIsDefault && currentTheme.currentAccentId == DEFALT_THEME_ACCENT_ID;
@@ -9232,59 +9239,74 @@ public class Theme {
             intensity = (int) (accent != null ? (accent.patternIntensity * 100) : currentTheme.patternIntensity);
         }
 
-        TLRPC.Document finalWallpaperDocument = wallpaperDocument;
-        if (async) {
-            Utilities.themeQueue.postRunnable(wallpaperLoadTask = () -> {
-                Drawable drawable = loadWallpaperInternal(overrideWallpaper, patternSlug, intensity, wallpaperMotion, finalWallpaperDocument, defaultTheme);
-                AndroidUtilities.runOnUIThread(() -> {
-                    wallpaperLoadTask = null;
-                    createCommonChatResources();
-                    if (!disallowChangeServiceMessageColor) {
-                        applyChatServiceMessageColor(null, null, drawable);
-                        applyChatMessageSelectedBackgroundColor(null, drawable);
-                    }
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
-                });
-            });
-        } else {
-            Drawable drawable = loadWallpaperInternal(overrideWallpaper, patternSlug, intensity, wallpaperMotion, finalWallpaperDocument, defaultTheme);
-            createCommonChatResources();
-            if (!disallowChangeServiceMessageColor) {
-                applyChatServiceMessageColor(null, null, drawable);
-                applyChatMessageSelectedBackgroundColor(null, drawable);
+        cancelWallpaperLoad();
+        final ThemeInfo theme = currentTheme;
+        final SparseIntArray colors = currentColors.clone();
+        final int offset = themedWallpaperFileOffset;
+        final String link = themedWallpaperLink;
+        final int phase = previousPhase;
+        final boolean preview = hasPreviousTheme;
+        final boolean applyingAccent = isApplyingAccent;
+        final TLRPC.Document document = wallpaperDocument;
+        final int background = overrideWallpaper != null && overrideWallpaper.color != 0
+                ? overrideWallpaper.color : colors.get(key_chat_wallpaper);
+        final int placeholderColor = background != 0 ? background : getColor(key_windowBackgroundGray);
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                if (async && wallpaperLoadTask != this) return;
+                BackgroundDrawableSettings settings;
+                int[] serviceColors;
+                try {
+                    settings = createBackgroundDrawable(theme, overrideWallpaper, colors, patternSlug, link,
+                            offset, intensity, phase, defaultTheme, preview, applyingAccent, wallpaperMotion, document, false);
+                    serviceColors = AndroidUtilities.calcDrawableColor(settings.wallpaper);
+                } catch (RuntimeException e) {
+                    FileLog.e(e);
+                    settings = new BackgroundDrawableSettings();
+                    settings.wallpaper = new ColorDrawable(placeholderColor);
+                    serviceColors = AndroidUtilities.calcDrawableColor(settings.wallpaper);
+                }
+                if (async) {
+                    final BackgroundDrawableSettings loaded = settings;
+                    final int[] calculated = serviceColors;
+                    AndroidUtilities.runOnUIThread(() -> {
+                        // A newer theme or a user-supplied photo may have replaced this request during decode.
+                        if (wallpaperLoadTask != this) return;
+                        wallpaperLoadTask = null;
+                        applyWallpaper(loaded, intensity, calculated);
+                    });
+                } else {
+                    applyWallpaper(settings, intensity, serviceColors);
+                }
             }
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
+        };
+        if (async) {
+            wallpaperPlaceholder = new ColorDrawable(placeholderColor);
+            wallpaperLoadTask = task;
+            Utilities.themeQueue.postRunnable(task);
+        } else {
+            task.run();
         }
     }
 
-    private static Drawable loadWallpaperInternal(OverrideWallpaperInfo overrideWallpaper, String patternSlug, int intensity, boolean wallpaperMotion, TLRPC.Document finalWallpaperDocument, boolean defaultTheme) {
-        BackgroundDrawableSettings settings = createBackgroundDrawable(
-                currentTheme,
-                overrideWallpaper,
-                currentColors,
-                patternSlug,
-                themedWallpaperLink,
-                themedWallpaperFileOffset,
-                intensity,
-                previousPhase,
-                defaultTheme,
-                hasPreviousTheme,
-                isApplyingAccent,
-                wallpaperMotion,
-                finalWallpaperDocument,
-                false
-        );
-        isWallpaperMotion = settings.isWallpaperMotion != null ? settings.isWallpaperMotion : isWallpaperMotion;
-        isPatternWallpaper = settings.isPatternWallpaper != null ? settings.isPatternWallpaper : isPatternWallpaper;
-        isCustomTheme = settings.isCustomTheme != null ? settings.isCustomTheme : isCustomTheme;
+    private static void applyWallpaper(BackgroundDrawableSettings settings, int intensity, int[] serviceColors) {
+        isWallpaperMotion = Boolean.TRUE.equals(settings.isWallpaperMotion);
+        isPatternWallpaper = Boolean.TRUE.equals(settings.isPatternWallpaper);
+        isCustomTheme = Boolean.TRUE.equals(settings.isCustomTheme);
         patternIntensity = intensity;
-        wallpaper = settings.wallpaper != null ? settings.wallpaper : wallpaper;
         Drawable drawable = settings.wallpaper;
-        calcBackgroundColor(drawable, 1);
-        applyChatServiceMessageColor();
-        return drawable;
+        wallpaper = drawable;
+        wallpaperPlaceholder = null;
+        serviceMessageColor = serviceMessageColorBackup = serviceColors[0];
+        serviceSelectedMessageColor = serviceSelectedMessageColorBackup = serviceColors[1];
+        createCommonChatResources();
+        if (!disallowChangeServiceMessageColor) {
+            applyChatServiceMessageColor(null, null, drawable);
+            applyChatMessageSelectedBackgroundColor(null, drawable);
+        }
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.didSetNewWallpapper);
     }
-
 
     public static BackgroundDrawableSettings createBackgroundDrawable(
             ThemeInfo currentTheme,
@@ -9323,7 +9345,6 @@ public class Theme {
             boolean local
     ) {
         BackgroundDrawableSettings settings = new BackgroundDrawableSettings();
-        settings.wallpaper = local ? null : wallpaper;
         boolean overrideTheme = (!hasPreviousTheme || isApplyingAccent) && overrideWallpaper != null;
         if (overrideWallpaper != null) {
             settings.isWallpaperMotion = overrideWallpaper.isMotion;
@@ -9429,6 +9450,7 @@ public class Theme {
         }
         if (settings.wallpaper == null) {
             int selectedColor = overrideWallpaper != null ? overrideWallpaper.color : 0;
+            settings.isCustomTheme = overrideWallpaper != null && !overrideWallpaper.isDefault();
             try {
                 if (overrideWallpaper == null || overrideWallpaper.isDefault()) {
                     settings.wallpaper = createDefaultWallpaper();
@@ -9543,8 +9565,6 @@ public class Theme {
         return holder != null ? holder.bitmap : null;
     }
 
-    private static final HashSet<String> accentMaskReloads = new HashSet<>();
-
     // Mask of the pattern of a wallpaper chosen by the user: from disk, otherwise it is requested and null is returned.
     private static Bitmap getOverridePatternMask(OverrideWallpaperInfo info, boolean reloadWhenLoaded) {
         final String slug = info.slug;
@@ -9556,7 +9576,7 @@ public class Theme {
             return holder.bitmap;
         }
         WallpaperMaskLoader.load(UserConfig.selectedAccount, slug, null, null, result -> {
-            if (result == null || !reloadWhenLoaded || !accentMaskReloads.add(slug)) {
+            if (result == null || !reloadWhenLoaded || (hasPreviousTheme && !isApplyingAccent)) {
                 return;
             }
             final OverrideWallpaperInfo current = currentTheme != null ? currentTheme.overrideWallpaper : null;
@@ -9584,7 +9604,8 @@ public class Theme {
             return holder.bitmap;
         }
         WallpaperMaskLoader.load(account, slug, null, null, result -> {
-            if (result == null || !reloadWhenLoaded || currentTheme == null) {
+            if (result == null || !reloadWhenLoaded || currentTheme == null
+                    || (!hasPreviousTheme || isApplyingAccent) && currentTheme.overrideWallpaper != null) {
                 return;
             }
             final ThemeAccent accent = currentTheme.getAccent(false);
@@ -9720,17 +9741,7 @@ public class Theme {
 
     public static Drawable getCachedWallpaper() {
         Drawable drawable = getCachedWallpaperNonBlocking();
-        if (drawable == null && wallpaperLoadTask != null) {
-            CountDownLatch countDownLatch = new CountDownLatch(1);
-            Utilities.themeQueue.postRunnable(countDownLatch::countDown);
-            try {
-                countDownLatch.await();
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-            drawable = getCachedWallpaperNonBlocking();
-        }
-        return drawable;
+        return drawable != null ? drawable : wallpaperPlaceholder;
     }
 
     public static Drawable getCachedWallpaperNonBlocking() {
