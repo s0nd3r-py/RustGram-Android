@@ -61,7 +61,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import me.s0nd3r.rustgram.core.RustEventDispatcher;
 public class CallbackTest {
  static final class PluginHost {
-  static void request(int account, Object request, boolean complete, int errorCode) {}
+  static boolean fail;
+  static void request(int account, Object request, boolean complete, int errorCode) {
+      if (fail) throw new IllegalStateException("observer failed");
+  }
  }
  interface RequestDelegateInternal {
   void run(long response,int errorCode,String errorText,int networkType,long timestamp,long requestMsgId,int dcId);
@@ -121,7 +124,12 @@ public class CallbackTest {
   static class ErrorDatabaseHelper {static final ErrorDatabaseHelper INSTANCE=new ErrorDatabaseHelper();void showErrorToast(TLObject r,String s){}}
   static class VideoPlayer {static final List<Object> activePlayers=new ArrayList<>();}
   static class ApplicationLoader {static final Object applicationContext=new Object();}
-  static class DefaultBandwidthMeter {static DefaultBandwidthMeter getSingletonInstance(Object o){return new DefaultBandwidthMeter();}void onTransfer(long size,long delta){}}
+  static class DefaultBandwidthMeter {
+      static boolean fail;
+      static int samples;
+      static DefaultBandwidthMeter getSingletonInstance(Object o){return new DefaultBandwidthMeter();}
+      void onTransfer(long size,long delta){samples++;if(fail)throw new IllegalStateException("meter failed");}
+  }
   static class KeepAliveJob {static void finishJob(){}}
   static class UserConfig {boolean isClientActivated(){return true;}}
   static class AccountInstance {
@@ -235,6 +243,7 @@ public class CallbackTest {
    lifecycleTests();
    deferredCancellationTests();
    decodeFailureTests();
+       submissionFailureTests();
    downloadWriteDuringDelivery();
    storageRequestDuringDelivery();
    inboundStorageGenerationTests();
@@ -289,6 +298,46 @@ public class CallbackTest {
    int token=sync(manager,stale,(r,e)->{throw new AssertionError("stale decode error delivered");});
    manager.listenCancel(token,waiter::incrementAndGet);response(token);manager.cleanup(false);Utilities.stageQueue.all();
    check(waiter.get()==1 && manager.requestCallbacks.isEmpty(),"stale decode error leaked waiter");
+  }
+  static void submissionFailureTests(){
+   for(String mode : Arrays.asList("async", "sync", "timestamp", "cancel", "logout", "stale", "reject")) {
+    ConnectionsManager manager=fresh();TLObject broken=request();broken.serializeThrows=true;
+    int beforeRelease=NativeByteBuffer.releases,beforeDetach=NativeByteBuffer.detaches;
+    List<String> order=new ArrayList<>(); int[] owner={0};
+    RequestDelegate failure=(r,e)->{
+     check(r==null && e!=null && e.code==-1002 && "REQUEST_SERIALIZATION_FAILED".equals(e.text),"invalid local failure");
+     order.add("error");
+    };
+    if(mode.equals("cancel"))broken.serializeHook=()->manager.cancelRequest(owner[0],true);
+    if(mode.equals("logout"))broken.serializeHook=()->manager.cleanup(false);
+    if(mode.equals("reject"))broken.serializeHook=()->Utilities.stageQueue.rejectNext=true;
+    if(mode.equals("timestamp"))owner[0]=manager.sendRequest(broken,null,(r,e,t)->{check(t==0,"local timestamp");failure.run(r,e);},null,null,0,2,ConnectionsManager.ConnectionTypeGeneric,true);
+    else owner[0]=mode.equals("sync")?sync(manager,broken,failure):send(manager,broken,0,failure);
+    manager.listenCancel(owner[0],()->order.add("waiter"));
+    if(!mode.equals("sync"))Utilities.stageQueue.one();
+    if(mode.equals("stale"))manager.cleanup(false);
+    check(!order.contains("error"),"local failure bypassed stage queue");
+    response(owner[0]);ConnectionsManager.onRequestClear(0,owner[0],true);Utilities.stageQueue.all();
+    boolean deliver=Arrays.asList("async","sync","timestamp").contains(mode);
+    check(order.equals(deliver?Arrays.asList("error","waiter"):Arrays.asList("waiter")),"serialization order: "+mode+order);
+    check(broken.frees==1&&NativeByteBuffer.releases==beforeRelease+1&&NativeByteBuffer.detaches==beforeDetach
+     &&manager.requestCallbacks.isEmpty()&&manager.submissions==0&&manager.cancels==0,"serialization leaked owners: "+mode);
+   }
+   ConnectionsManager manager=fresh();int samples=DefaultBandwidthMeter.samples;
+   AtomicInteger delivered=new AtomicInteger();TLObject payload=request();
+   PluginHost.fail=true;DefaultBandwidthMeter.fail=true;
+   try {
+    int token=sync(manager,payload,(r,e)->{check(e==null&&r==payload.answer,"observer changed response");delivered.incrementAndGet();});
+    response(token);Utilities.stageQueue.all();
+   } finally { PluginHost.fail=false;DefaultBandwidthMeter.fail=false; }
+   check(delivered.get()==1&&DefaultBandwidthMeter.samples==samples+1&&payload.answer.frees==1&&manager.requestCallbacks.isEmpty(),"observer suppressed terminal response");
+   for(boolean empty:new boolean[]{false,true}) {
+    TLObject bad=request();bad.answer=null;
+    int token=sync(manager,bad,(r,e)->{check(r==null&&e!=null&&e.code<0&&e.text!=null,"missing response reported success");delivered.incrementAndGet();});
+    if(empty)complete(0,token);else response(token);
+    Utilities.stageQueue.all();
+   }
+   check(delivered.get()==3 && DefaultBandwidthMeter.samples==samples+1 && manager.requestCallbacks.isEmpty(),"malformed response sampled as successful download");
   }
   static void downloadWriteDuringDelivery() throws Exception {
    ConnectionsManager manager=fresh();
@@ -427,9 +476,6 @@ public class CallbackTest {
    check(refusal.isEmpty(),"submission failure bypassed stage queue");Utilities.stageQueue.all();
    check(refusal.equals(Arrays.asList("error","waiter")) && refused.frees==1 && refused.decoded==0 && manager.requestCallbacks.isEmpty(),"native rejection lost completion, waiter or request");
 
-   manager=fresh();TLObject broken=request();broken.serializeThrows=true;AtomicInteger failedWaiter=new AtomicInteger();int beforeRelease=NativeByteBuffer.releases;
-   int brokenToken=send(manager,broken,0,(r,e)->{throw new AssertionError("serialization failure delivered");});manager.listenCancel(brokenToken,failedWaiter::incrementAndGet);Utilities.stageQueue.all();
-   check(broken.frees==1 && NativeByteBuffer.releases==beforeRelease+1 && failedWaiter.get()==1 && manager.requestCallbacks.isEmpty(),"serialization failure leaked owners");
    }
   static void resetInbound(long generation){
    fresh();RustEventDispatcher.reset();RustEventDispatcher.setGeneration(0,generation);

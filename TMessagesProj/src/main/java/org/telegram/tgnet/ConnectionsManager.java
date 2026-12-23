@@ -443,30 +443,22 @@ public class ConnectionsManager extends BaseController {
     }
 
     private void sendRequestInternal(TLObject object, RequestDelegate onComplete, RequestDelegateTimestamp onCompleteTimestamp, QuickAckDelegate onQuickAck, WriteToSocketDelegate onWriteToSocket, int flags, int datacenterId, int connectionType, boolean immediate, int requestToken, RequestCallbacks callbacks) {
-        if (BuildVars.LOGS_ENABLED) {
-            FileLog.d("send request " + object + " with token = " + requestToken);
-        }
         NativeByteBuffer buffer = null;
         boolean objectReleased = false;
-        boolean submitted = false;
+        boolean handedOff = false;
+        RequestDelegateInternal completion = null;
         try {
             synchronized (requestCallbacks) {
                 if (requestCallbacks.get(requestToken) != callbacks || callbacks.cancelled || !isCurrentRequest(callbacks)) {
                     return;
                 }
             }
-            buffer = new NativeByteBuffer(object.getObjectSize());
-            object.serializeToStream(buffer);
-            PluginHost.request(currentAccount, object, false, 0);
-            objectReleased = true;
-            object.freeResources();
-
             long startRequestTime = 0;
             if (BuildVars.DEBUG_PRIVATE_VERSION && BuildVars.LOGS_ENABLED || (connectionType & ConnectionTypeDownload) != 0) {
                 startRequestTime = System.currentTimeMillis();
             }
             long finalStartRequestTime = startRequestTime;
-            RequestDelegateInternal completion = (response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId) -> {
+            completion = (response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId) -> {
                 TLObject resp = null;
                 try {
                     if (!isCurrentRequest(callbacks)) {
@@ -479,6 +471,7 @@ public class ConnectionsManager extends BaseController {
                             responseSize = buff.limit();
                             int magic = buff.readInt32(true);
                             resp = object.deserializeResponse(buff, magic, true);
+                            if (resp == null) throw new IllegalStateException("Empty RPC response");
                         } catch (Exception e) {
                             // Native has completed the RPC. Deliver a terminal error through
                             // the same stage queue and generation check as a server error.
@@ -487,22 +480,30 @@ public class ConnectionsManager extends BaseController {
                             error.code = -1001;
                             error.text = "RESPONSE_DECODE_FAILED";
                         }
-                    } else if (errorText != null) {
+                    } else {
                         error = new TLRPC.TL_error();
-                        error.code = errorCode;
-                        error.text = errorText;
+                        error.code = errorCode != 0 ? errorCode : -1001;
+                        error.text = errorText != null ? errorText : "RESPONSE_DECODE_FAILED";
                         if (BuildVars.LOGS_ENABLED && error.code != -2000) {
                             FileLog.e(object + " got error " + error.code + " " + error.text);
                         }
-                        if (CherrygramDebugConfig.INSTANCE.getShowRPCErrors() && !CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) {
-                            ErrorDatabaseHelper.INSTANCE.showErrorToast(object, errorText);
+                        try {
+                            if (errorCode > 0 && CherrygramDebugConfig.INSTANCE.getShowRPCErrors() && !CherrygramCoreConfig.isStandaloneStableBuild() && !CherrygramCoreConfig.isPlayStoreBuild()) {
+                                ErrorDatabaseHelper.INSTANCE.showErrorToast(object, error.text);
+                            }
+                        } catch (RuntimeException e) {
+                            FileLog.e(e);
                         }
                     }
-                    if ((connectionType & ConnectionTypeDownload) != 0 && VideoPlayer.activePlayers.isEmpty()) {
-                        long ping_time = native_getCurrentPingTime(currentAccount);
-                        final long size = responseSize;
-                        final long delta = Math.max(0, (System.currentTimeMillis() - finalStartRequestTime) - ping_time);
-                        DefaultBandwidthMeter.getSingletonInstance(ApplicationLoader.applicationContext).onTransfer(size, delta);
+                    if (resp != null && responseSize > 0 && (connectionType & ConnectionTypeDownload) != 0 && VideoPlayer.activePlayers.isEmpty()) {
+                        try {
+                            long ping_time = native_getCurrentPingTime(currentAccount);
+                            final long size = responseSize;
+                            final long delta = Math.max(0, (System.currentTimeMillis() - finalStartRequestTime) - ping_time);
+                            DefaultBandwidthMeter.getSingletonInstance(ApplicationLoader.applicationContext).onTransfer(size, delta);
+                        } catch (RuntimeException e) {
+                            FileLog.e(e);
+                        }
                     }
                     if (BuildVars.DEBUG_PRIVATE_VERSION && !getUserConfig().isClientActivated() && error != null && error.code == 400 && Objects.equals(error.text, "CONNECTION_NOT_INITED")) {
                         if (BuildVars.LOGS_ENABLED) {
@@ -521,8 +522,12 @@ public class ConnectionsManager extends BaseController {
                         resp.networkType = networkType;
                     }
                     if (BuildVars.LOGS_ENABLED) {
-                        FileLog.d("java received " + resp + (error != null ? " error = " + error : "") + " messageId = 0x" + Long.toHexString(requestMsgId));
-                        FileLog.dumpResponseAndRequest(currentAccount, object, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        try {
+                            FileLog.d("java received " + resp + (error != null ? " error = " + error : "") + " messageId = 0x" + Long.toHexString(requestMsgId));
+                            FileLog.dumpResponseAndRequest(currentAccount, object, resp, error, requestMsgId, finalStartRequestTime, requestToken);
+                        } catch (RuntimeException e) {
+                            FileLog.e(e);
+                        }
                     }
                     final TLObject finalResponse = resp;
                     final TLRPC.TL_error finalError = error;
@@ -536,7 +541,11 @@ public class ConnectionsManager extends BaseController {
                                     if (!isCurrentRequest(callbacks)) {
                                         return;
                                     }
-                                    PluginHost.request(currentAccount, object, true, finalError == null ? 0 : finalError.code);
+                                    try {
+                                        PluginHost.request(currentAccount, object, true, finalError == null ? 0 : finalError.code);
+                                    } catch (RuntimeException e) {
+                                        FileLog.e(e);
+                                    }
                                     if (onComplete != null) {
                                         onComplete.run(finalResponse, finalError);
                                     } else if (onCompleteTimestamp != null) {
@@ -573,6 +582,19 @@ public class ConnectionsManager extends BaseController {
                     }
                 }
             };
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("send request " + object + " with token = " + requestToken);
+            }
+            buffer = new NativeByteBuffer(object.getObjectSize());
+            object.serializeToStream(buffer);
+            try {
+                PluginHost.request(currentAccount, object, false, 0);
+            } catch (RuntimeException e) {
+                FileLog.e(e);
+            }
+            objectReleased = true;
+            object.freeResources();
+
             int downloadSize = 0;
             // Only FileLoadOperation opts in. Live call segments retain their existing scheduling.
             if ((flags & RequestFlagDownloadByteBudget) != 0 && (connectionType & 0xffff) == ConnectionTypeDownload) {
@@ -595,16 +617,28 @@ public class ConnectionsManager extends BaseController {
                 long address = buffer.detach();
                 buffer = null; // JNI consumes the detached buffer.
                 native_sendRequest(currentAccount, address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
-                submitted = true;
+                handedOff = true;
             }
         } catch (Exception e) {
             FileLog.e(e);
-            if (callbacks.submitted) {
-                // A rejected JNI submission owns the detached buffer, but no
-                // native response will follow. Retire the original media slot
-                // via normal queued delivery, including its cancellation waiter.
-                submitted = true;
-                onRequestComplete(currentAccount, requestToken, 0, -1002, "REQUEST_SUBMISSION_FAILED", 0, 0, 0, datacenterId);
+            if (completion != null) {
+                // Pre-JNI failures need the same terminal handoff as native rejection.
+                // Claim only this live request, leaving a winning cancellation intact.
+                synchronized (requestCallbacks) {
+                    if (callbacks.terminal) {
+                        handedOff = true;
+                        return;
+                    }
+                    if (requestCallbacks.get(requestToken) != callbacks || (!callbacks.submitted && callbacks.cancelled) || !isCurrentRequest(callbacks)) {
+                        return;
+                    }
+                    callbacks.terminal = true;
+                }
+                String reason = callbacks.submitted ? "REQUEST_SUBMISSION_FAILED" : "REQUEST_SERIALIZATION_FAILED";
+                completion.run(0, -1002, reason, 0, 0, 0, datacenterId);
+                synchronized (requestCallbacks) {
+                    handedOff = callbacks.completionQueued;
+                }
             }
         } finally {
             try {
@@ -618,7 +652,7 @@ public class ConnectionsManager extends BaseController {
                     }
                 }
             } finally {
-                if (!submitted) {
+                if (!handedOff) {
                     finishRequest(requestToken, callbacks);
                 }
             }
