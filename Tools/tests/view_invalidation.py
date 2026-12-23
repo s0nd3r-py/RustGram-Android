@@ -10,6 +10,7 @@ strip = (UI / "Components/ReactionsContainerLayout.java").read_text(encoding="ut
 cell = (UI / "Cells/ChatActionCell.java").read_text(encoding="utf-8")
 chat = (UI / "ChatActivity.java").read_text(encoding="utf-8")
 dialog = (UI / "Cells/DialogCell.java").read_text(encoding="utf-8")
+sliding = (UI / "RightSlidingDialogContainer.java").read_text(encoding="utf-8")
 bulletin = (UI / "Components/Bulletin.java").read_text(encoding="utf-8")
 timer = bulletin[bulletin.index("public static class TimerView extends View"):]
 for path in ("Components/Bulletin.java", "Stories/LiveCommentsView.java", "Stars/StarsController.java"):
@@ -150,7 +151,11 @@ public class FrameRequests {
     static class ViewConfiguration { static int getLongPressTimeout() { return 500; } }
     static class View {
         static final int VISIBLE = 0, INVISIBLE = 4;
-        int frames, visibility;
+        int frames, visibility; float alpha;
+        float getAlpha() { return alpha; }
+        float getX() { return 0; } float getY() { return 0; }
+        int getTop() { return 0; } void setTranslationY(float y) {}
+        void draw(SlidingParent.Canvas c) {}
         void invalidate() { frames++; }
         int getVisibility() { return visibility; }
         void setVisibility(int value) { visibility = value; }
@@ -424,7 +429,94 @@ public class FrameRequests {
         check(!row.advanceRowAnimations(9100, false, true), "covered dialogs");
     }
 
+    static class SlidingParent extends View {
+        static class Canvas {
+            static final int ALL_SAVE_FLAG = 0;
+            void save() {} void restore() {} void translate(float x, float y) {}
+            void drawRect(int a, int b, int c, float d, Paint p) {}
+            void saveLayerAlpha(int a, int b, int c, float d, int alpha, int flag) {}
+        }
+        static class Paint { void setColor(int c) {} }
+        static class Theme { static int key_actionBarActionModeDefault; static int getColor(int k) { return k; } }
+        static class Build { static class VERSION { static int SDK_INT = 36; } }
+        static class Rect {} static class ViewParent {}
+        int getMeasuredWidth() { return 320; }
+        public void onDescendantInvalidated(View child, View target) {}
+        public ViewParent invalidateChildInParent(int[] position, Rect dirty) { return null; }
+        protected boolean drawChild(Canvas canvas, View child, long time) { return true; }
+        protected void dispatchDraw(Canvas canvas) {}
+    }
+    static class Sliding extends SlidingParent {
+        static class ActionBar extends View {
+            float searchFieldVisibleAlpha;
+            Runnable listener;
+            View mode;
+            View getActionMode() { return mode; }
+            View getBackButton() { return null; }
+            void listenToBackgroundUpdate(Runnable r) { listener = r; }
+        }
+        static class BaseFragment {
+            View view = new View(); ActionBar bar = new ActionBar();
+            boolean paused, destroyed;
+            Object delegate = new Object();
+            void setPreviewDelegate(Object d) { delegate = d; }
+            View getFragmentView() { return view; }
+            ActionBar getActionBar() { return bar; }
+            void onPause() { paused = true; }
+            void onFragmentDestroy() { check(paused && !destroyed, "unbalanced teardown"); destroyed = true; }
+        }
+        static class TopicsFragment extends BaseFragment { long chatId = 42; }
+        static class NotificationCenter {
+            static int needCheckSystemBarColors;
+            static NotificationCenter getGlobalInstance() { return new NotificationCenter(); }
+            void postNotificationName(int id) {}
+        }
+        float openedProgress = 1; int fragmentViewPadding; long fragmentDialogId = -42;
+        BaseFragment currentFragment = new TopicsFragment();
+        ActionBar currentActionBarView = currentFragment.bar;
+        View currentFragmentView = currentFragment.view, currentFragmentFullscreenView = new View();
+        List<View> children = new ArrayList<>(Arrays.asList(currentFragmentView, currentActionBarView, currentFragmentFullscreenView));
+        void removeView(View child) { check(children.remove(child), "removed the wrong layer"); }
+        void removeAllViews() { children.clear(); }
+""" + section(sliding, "private void removeReplacedFragment(", "private void animateReplace(") + """
+""" + section(sliding, "private void releaseCurrentFragment()", "public void finishPreviewInernal()") + """
+""" + section(sliding, "float currentTop;", "public void openAnimationFinished(") + """
+""" + section(sliding, "private Paint actionModePaint;", "public boolean isActionModeShowed()").replace("@android.annotation.TargetApi(26)", "") + """
+        void verify() {
+            BaseFragment fragment = currentFragment;
+            ActionBar bar = currentActionBarView;
+            bar.listenToBackgroundUpdate(this::invalidate);
+            Canvas canvas = new Canvas();
+            setCurrentTop(100);
+            onDescendantInvalidated(bar, bar);
+            bar.searchFieldVisibleAlpha = 1;
+            dispatchDraw(canvas);
+            setCurrentTop(100);
+            onDescendantInvalidated(currentFragmentView, currentFragmentView);
+            check(frames == 0, "idle search or scrolling items restarted the overlay");
+            setCurrentTop(102);
+            onDescendantInvalidated(bar, bar);
+            check(frames == 2, "search content and bounds must refresh");
+            bar.mode = new View(); bar.mode.alpha = 1; bar.searchFieldVisibleAlpha = 0;
+            check(!drawChild(canvas, bar, 0), "suppressed action bar requested another animation");
+            dispatchDraw(canvas);
+            check(frames == 2, "idle action mode restarted rendering");
+            Build.VERSION.SDK_INT = 24;
+            invalidateChildInParent(null, null);
+            check(frames == 3, "legacy overlay must update");
+            BaseFragment old = new BaseFragment(); View oldFullscreen = new View();
+            children.addAll(Arrays.asList(old.view, old.bar, oldFullscreen));
+            removeReplacedFragment(old, oldFullscreen);
+            check(old.destroyed && children.size() == 3 && !children.contains(oldFullscreen), "leaked forum layer");
+            releaseCurrentFragment(); releaseCurrentFragment();
+            check(fragment.destroyed && fragment.delegate == null && bar.listener == null && children.isEmpty()
+                    && currentFragmentView == null && currentFragmentFullscreenView == null && currentActionBarView == null
+                    && currentFragment == null && fragmentDialogId == 0, "retained closed forum");
+        }
+    }
+
     public static void main(String[] args) {
+        new Sliding().verify();
         new FrameRequests().button();
         typing();
         subscriptions();
@@ -441,4 +533,4 @@ with tempfile.TemporaryDirectory() as directory:
     test = Path(directory) / "FrameRequests.java"
     test.write_text(fixture, encoding="utf-8")
     subprocess.run(["java", "-Dfile.encoding=UTF-8", str(test)], check=True)
-print("Frame requests passed for service buttons, delayed reactions, cancellation, holds, countdowns, idle scheduler and dialog transitions at 30–144 Hz")
+print("Frame requests passed for service buttons, delayed reactions, cancellation, holds, countdowns, forum overlays, idle scheduler and dialog transitions at 30–144 Hz")
