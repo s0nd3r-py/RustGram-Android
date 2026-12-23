@@ -132,6 +132,10 @@ class RustThemeRequest(private val account: Int) {
         }
     }
 
+    fun downloadTheme(document: TLRPC.Document, callback: Utilities.Callback<File?>) {
+        download(document, document) { callback.run(it) }
+    }
+
     /** FileLoader owns shared transfers. Only detach our subscription when a preview is cancelled. */
     internal fun download(document: TLRPC.Document, parent: Any, done: (File?) -> Unit) {
         val name = FileLoader.getAttachFileName(document)

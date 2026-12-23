@@ -376,6 +376,9 @@ class PickerRows {
 installer = '\n'.join(method(theme_engine, signature) for signature in (
     'private static ThemeInfo prepareThemeInstall(', 'private static ThemeInfo commitThemeInstall(',
     'public static void installThemePreview(')).replace('me.s0nd3r.rustgram.core.', '')
+sync_methods = '\n'.join(method(theme_engine, signature) for signature in (
+    'public void fetchThemeDocument(', 'private void cancelThemeDocument(', 'private void loadThemeDocument(',
+    'private final class ThemeDownload {')).replace('me.s0nd3r.rustgram.core.', '')
 install_test = '''
 import java.io.File;
 import java.nio.file.Files;
@@ -389,12 +392,34 @@ class ThemeInstall {
  static ThemeInfo currentTheme, previousTheme, result;
  static ArrayList<ThemeInfo> themes = new ArrayList<>(), otherThemes = new ArrayList<>();
  static HashMap<String, ThemeInfo> themesDict = new HashMap<>();
- static class TLRPC { static class TL_theme { long id = 314; } }
+ static class TLRPC {
+  static class Document { long id = 2, size = 3; }
+  static class TL_documentEmpty extends Document {}
+  static class TL_theme { long id = 314; String title = "Blue"; Document document = new Document(); }
+ }
  static class ThemeInfo {
-  String pathToFile, name, preparedWallpaperLink; boolean loaded, isDark; int account, preparedColors;
+  String pathToFile, name, preparedWallpaperLink; boolean loaded, isDark; int account; Integer preparedColors;
   TLRPC.TL_theme info;
+  ThemeDownload pendingDocument;
+  void copyPreviewFrom(ThemeInfo staged) {}
+  SYNC_METHODS
   String getKey() { return info == null ? name : "remote" + info.id; }
  }
+ static int requests, refreshes, switches, callbacks;
+ static ThemeInfo currentNightTheme;
+ static Runnable onWallpaper;
+ static Utilities.Callback<File> downloaded;
+ static class RustThemeRequest {
+  RustThemeRequest(int owner) { if (owner != 2) throw new AssertionError(); }
+  void downloadTheme(TLRPC.Document document, Utilities.Callback<File> done) { requests++; downloaded = done; }
+  void cancel() {}
+ }
+ static class NotificationCenter {
+  static int themeListUpdated = 1;
+  static NotificationCenter getGlobalInstance() { return new NotificationCenter(); }
+  void postNotificationName(int id) { refreshes++; }
+ }
+ static void switchThemeWithReveal(ThemeInfo info, boolean night, int accent, Object view) { switches++; }
  static class Utilities {
   interface Callback<T> { void run(T value); }
   static Utilities themeQueue = new Utilities();
@@ -402,8 +427,14 @@ class ThemeInstall {
  }
  static class UserConfig { static int selectedAccount = 2; }
  static class ApplicationLoader { static File getFilesDirFixed() { return dir; } }
- static class RustIosThemeBridge { static String normalizeThemeName(String title) { return title; } }
- static class RustThemeController { static void clearCustomSchemeForStockTheme() { clears++; } }
+ static class RustIosThemeBridge {
+  static String normalizeThemeName(String title) { return title; }
+  static void prepareWallpaper(ThemeInfo theme, Runnable done) { onWallpaper = done; }
+ }
+ static class RustThemeController {
+  static void clearCustomSchemeForStockTheme() { clears++; }
+  static boolean hasCustomRustScheme() { return false; }
+ }
  static class RustThemePreview { static void invalidate(ThemeInfo info) { invalidations++; } }
  static class FileLog { static void e(Exception e) { throw new AssertionError(e); } }
  static class AndroidUtilities {
@@ -418,7 +449,7 @@ class ThemeInstall {
   if (first == 0) return null;
   ThemeInfo info = new ThemeInfo();
   info.pathToFile = file.getAbsolutePath(); info.name = name; info.info = remote;
-  info.preparedColors = first; info.isDark = first == 3;
+  info.preparedColors = (int) first; info.isDark = first == 3;
   return info;
  }
  static void sortThemes() {}
@@ -463,10 +494,154 @@ class ThemeInstall {
       Files.readAllBytes(remote.toPath())[0] != 4 || Files.readAllBytes(local.toPath())[0] != 3 ||
       local.getParentFile().list().length != 1 || dir.list().length != 3)
    throw new AssertionError("remote install or temporary file cleanup");
+  ThemeInfo active = currentTheme;
+  TLRPC.TL_theme original = active.info, replacement = new TLRPC.TL_theme();
+  replacement.document.id = 3;
+  active.loadThemeDocument(replacement); downloaded.run(null);
+  if (active.pendingDocument != null || active.info != original) throw new AssertionError("failed transfer persisted");
+  Files.write(source.toPath(), new byte[]{7});
+  active.loadThemeDocument(replacement); downloaded.run(source); onUi.run();
+  if (active.pendingDocument != null || active.info != original) throw new AssertionError("short file persisted");
+  Files.write(source.toPath(), new byte[]{7, 8, 9});
+  active.loadThemeDocument(replacement); downloaded.run(source); onUi.run();
+  active.cancelThemeDocument(); onWallpaper.run();
+  if (active.info != original || Files.readAllBytes(remote.toPath())[0] != 4 || dir.list().length != 3)
+   throw new AssertionError("late wallpaper callback replaced a cancelled update");
+  active.loadThemeDocument(replacement); downloaded.run(source); onUi.run();
+  themesDict.remove(active.getKey()); onWallpaper.run(); themesDict.put(active.getKey(), active);
+  if (active.info != original || Files.readAllBytes(remote.toPath())[0] != 4 || dir.list().length != 3)
+   throw new AssertionError("removed theme was reinstated");
+  active.loadThemeDocument(replacement);
+  active.fetchThemeDocument(file -> { if (!remote.equals(file)) throw new AssertionError(); callbacks++; });
+  active.fetchThemeDocument(file -> { if (!remote.equals(file)) throw new AssertionError(); callbacks++; });
+  downloaded.run(source); onUi.run(); onWallpaper.run();
+  if (requests != 5 || callbacks != 2 || switches != 1 || refreshes != 1 || active.info != replacement ||
+      active.preparedColors != 7 || Files.readAllBytes(remote.toPath())[0] != 7 || dir.list().length != 3)
+   throw new AssertionError("failed shared download or atomic theme replacement");
+  System.out.println("PASS: remote theme sync, short download, removal, late wallpaper and shared subscribers");
   System.out.println("PASS: atomic import, short copy, validation, cancellation, accounts, collisions and replacement");
  }
 }
-'''.replace('INSTALLER', installer)
+'''.replace('INSTALLER', installer).replace('SYNC_METHODS', sync_methods)
+
+# Reproduce startup cache reads and server refreshes on separate fake queues.
+media = (java / 'org/telegram/messenger/MediaDataController.java').read_text()
+preview_methods = '\n'.join(method(media, signature) for signature in (
+    'public void loadEmojiThemes(', 'public void generateEmojiPreviewThemes(', 'private void buildEmojiThemePreviews('))
+preview_test = '''
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+class PreviewList {
+ final int currentAccount = 2;
+ final AtomicInteger emojiThemeGeneration = new AtomicInteger();
+ final ArrayList<ChatThemeBottomSheet.ChatThemeItem> defaultEmojiThemes = new ArrayList<>();
+ static int loads, notices, liveBuffers, malformed;
+ static Runnable worker, ui;
+ static class ChatThemeController {
+  static ChatThemeController chatThemeQueue = new ChatThemeController();
+  void postRunnable(Runnable task) { worker = task; }
+ }
+ static class AndroidUtilities {
+  static void runOnUIThread(Runnable task) { if (ui != null) throw new AssertionError(); ui = task; }
+ }
+ static void publish() { Runnable action = ui; ui = null; action.run(); }
+ static class Context { static int MODE_PRIVATE = 0; }
+ static class ApplicationLoader {
+  static ApplicationLoader applicationContext = new ApplicationLoader();
+  static SharedPreferences cache = new SharedPreferences();
+  SharedPreferences getSharedPreferences(String key, int mode) {
+   if (!key.equals("emojithemes_config_2")) throw new AssertionError();
+   return cache;
+  }
+ }
+ static class SharedPreferences {
+  int count; HashMap<String, String> values = new HashMap<>();
+  int getInt(String key, int fallback) { return count; }
+  String getString(String key, String fallback) { return values.getOrDefault(key, fallback); }
+  Editor edit() { return new Editor(); }
+  class Editor {
+   HashMap<String, String> updated = new HashMap<>(); int size;
+   Editor clear() { updated.clear(); return this; }
+   Editor putString(String key, String value) { updated.put(key, value); return this; }
+   Editor putInt(String key, int value) { size = value; return this; }
+   void apply() { count = size; values = updated; }
+  }
+ }
+ static class SerializedData {
+  int size;
+  SerializedData(byte[] bytes) { size = bytes[0]; liveBuffers++; }
+  SerializedData(int ignored) { liveBuffers++; }
+  int readInt32(boolean checked) { return size; }
+  byte[] toByteArray() { return new byte[]{(byte)size}; }
+  void cleanup() { liveBuffers--; }
+ }
+ static class Utilities {
+  static byte[] hexToBytes(String text) { return new byte[]{Byte.parseByte(text)}; }
+  static String bytesToHex(byte[] bytes) { return Byte.toString(bytes[0]); }
+ }
+ static class TextUtils { static boolean isEmpty(String text) { return text.isEmpty(); } }
+ static class FileLog { static void e(Exception error) { malformed++; } }
+ static class TLRPC {
+  static class Theme {
+   static TL_theme TLdeserialize(SerializedData data, int size, boolean checked) {
+    if (size < 0) throw new IllegalArgumentException();
+    return new TL_theme(size);
+   }
+  }
+  static class TL_theme {
+   ArrayList<Integer> settings = new ArrayList<>();
+   TL_theme(int size) { for (int i = 0; i < size; i++) settings.add(i); }
+   int getObjectSize() { return 1; }
+   void serializeToStream(SerializedData data) { data.size = settings.size(); }
+  }
+ }
+ static class EmojiThemes {
+  boolean home;
+  static EmojiThemes createPreviewFullTheme(int account, TLRPC.TL_theme theme) { return new EmojiThemes(); }
+  static EmojiThemes createHomePreviewTheme(int account) { EmojiThemes item = new EmojiThemes(); item.home = true; return item; }
+  void loadPreviewColors(int account) { if (account != 2) throw new AssertionError(); loads++; }
+ }
+ static class ChatThemeBottomSheet {
+  static class ChatThemeItem { EmojiThemes theme; ChatThemeItem(EmojiThemes item) { theme = item; } }
+ }
+ static class NotificationCenter {
+  static int emojiPreviewThemesChanged = 1;
+  static NotificationCenter getGlobalInstance() { return new NotificationCenter(); }
+  void postNotificationName(int id, int account) { if (id != 1 || account != 2) throw new AssertionError(); notices++; }
+ }
+ METHODS
+ public static void main(String[] args) {
+  PreviewList list = new PreviewList();
+  SharedPreferences prefs = ApplicationLoader.cache;
+  prefs.count = 15;
+  for (int i = 0; i < 12; i++) prefs.values.put("theme_" + i, "4");
+  prefs.values.put("theme_12", "-1"); prefs.values.put("theme_14", "2");
+  list.loadEmojiThemes();
+  if (loads != 0 || malformed != 0 || ui != null) throw new AssertionError();
+  worker.run();
+  if (loads != 13 || malformed != 1 || liveBuffers != 0 || !list.defaultEmojiThemes.isEmpty()) throw new AssertionError();
+  publish();
+  if (notices != 1 || list.defaultEmojiThemes.size() != 13 || !list.defaultEmojiThemes.get(0).theme.home) throw new AssertionError();
+  list.loadEmojiThemes(); worker.run();
+  ArrayList<TLRPC.TL_theme> remote = new ArrayList<>();
+  remote.add(null); remote.add(new TLRPC.TL_theme(3)); remote.add(new TLRPC.TL_theme(4));
+  list.generateEmojiPreviewThemes(remote, 2); remote.clear();
+  publish();
+  if (notices != 1 || prefs.count != 15) throw new AssertionError();
+  worker.run(); publish();
+  if (prefs.count != 1 || prefs.values.size() != 1 || notices != 2 || list.defaultEmojiThemes.size() != 2 || liveBuffers != 0) throw new AssertionError();
+  list.loadEmojiThemes(); Runnable obsolete = worker;
+  list.generateEmojiPreviewThemes(remote, 2); obsolete.run();
+  if (ui != null) throw new AssertionError();
+  worker.run(); publish();
+  if (notices != 3 || !list.defaultEmojiThemes.isEmpty() || prefs.count != 0 || !prefs.values.isEmpty()) throw new AssertionError();
+  worker = null; list.generateEmojiPreviewThemes(remote, 0);
+  if (worker != null) throw new AssertionError();
+  System.out.println("PASS: one color pass per catalog, malformed cache entries, stale callbacks and account isolation");
+ }
+}
+'''.replace('METHODS', preview_methods)
 
 with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     root = Path(directory)
@@ -478,9 +653,11 @@ with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
     subprocess.run(['java', '-cp', f'{root}/test.jar:{args.stdlib}', 'ThemeStateKt'], check=True)
     (root / 'PickerRows.java').write_text(row_test)
     (root / 'ThemeInstall.java').write_text(install_test)
+    (root / 'PreviewList.java').write_text(preview_test)
     design = java / 'me/s0nd3r/rustgram/design'
-    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', root / 'ThemeInstall.java', design / 'StylePalettes.java',
+    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', root / 'ThemeInstall.java', root / 'PreviewList.java', design / 'StylePalettes.java',
                     design / 'ThemeHairline.java'], check=True)
     subprocess.run(['java', '-cp', root, 'PickerRows'], check=True)
     subprocess.run(['java', '-cp', root, 'ThemeInstall', root], check=True)
+    subprocess.run(['java', '-cp', root, 'PreviewList'], check=True)
 print('PASS: native appearance navigation and legacy shortcuts')

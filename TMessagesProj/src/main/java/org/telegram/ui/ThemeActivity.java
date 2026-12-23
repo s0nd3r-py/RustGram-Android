@@ -1074,7 +1074,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 }
             }
         } else if (id == NotificationCenter.emojiPreviewThemesChanged) {
-            if (themeListRow2 >= 0) {
+            if (listAdapter != null && themeListRow2 >= 0 && (args.length == 0 || Integer.valueOf(currentAccount).equals(args[0]))) {
                 listAdapter.notifyItemChanged(themeListRow2);
             }
         } else if (id == NotificationCenter.contentSettingsLoaded || id == NotificationCenter.appConfigUpdated) {

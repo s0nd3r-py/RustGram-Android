@@ -82,7 +82,7 @@ object RustThemePreview {
                             RustThemeRequest(account).prepareWallpaper(parsed) { finish(parsed) }
                         } else finish(parsed)
                     } else if (fetchIfMissing && theme != null && document != null) {
-                        RustThemeRequest(account).download(document, theme) { downloaded ->
+                        info.fetchThemeDocument { downloaded ->
                             if (downloaded != null && valid()) read(downloaded, false) else finish(null)
                         }
                     } else finish(null)

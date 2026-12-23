@@ -16,6 +16,8 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.ChatThemeController;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.NotificationCenter;
@@ -219,31 +221,74 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         }
     }
 
-    // The controller also owns these items when a different theme sheet is open. Keep
-    // selection, the day/night index and drawables local to this RecyclerView.
+    private EmojiThemes customPreview;
+    private boolean customLoaded;
+    private int previewsAccent;
+
+    // Keep selection, the day/night index and drawables local to this RecyclerView.
     private boolean refreshPreviews() {
         final int account = parentFragment.getCurrentAccount();
         List<ChatThemeBottomSheet.ChatThemeItem> source = MediaDataController.getInstance(account).defaultEmojiThemes;
         previewRow.setVisibility(source.isEmpty() ? GONE : VISIBLE);
-        int count = source.size() + (currentType == ThemeActivity.THEME_TYPE_BASIC && !source.isEmpty() ? 1 : 0);
-        boolean changed = count != adapter.getItemCount();
+        boolean changed = source.size() != adapter.getItemCount() - (customLoaded ? 1 : 0);
         for (int i = 0; !changed && i < source.size(); i++) {
             changed = source.get(i).chatTheme != adapter.items.get(i).chatTheme;
+        }
+        EmojiThemes custom = null;
+        if (currentType == ThemeActivity.THEME_TYPE_BASIC && !source.isEmpty()) {
+            if (changed || customPreview == null || previewsTheme != Theme.getActiveTheme() || previewsAccent != Theme.getActiveTheme().currentAccentId) {
+                custom = EmojiThemes.createPreviewCustom(account);
+                changed |= customPreview == null || custom.getThemeInfo(0) != customPreview.getThemeInfo(0)
+                        || custom.getThemeInfo(2) != customPreview.getThemeInfo(2)
+                        || custom.getAccentId(0) != customPreview.getAccentId(0)
+                        || custom.getAccentId(2) != customPreview.getAccentId(2);
+            }
         }
         if (!changed) {
             return false;
         }
-        ArrayList<ChatThemeBottomSheet.ChatThemeItem> themes = new ArrayList<>(count);
+        customPreview = custom;
+        customLoaded = false;
+        ArrayList<ChatThemeBottomSheet.ChatThemeItem> themes = new ArrayList<>(source.size() + 1);
         for (ChatThemeBottomSheet.ChatThemeItem original : source) {
             themes.add(new ChatThemeBottomSheet.ChatThemeItem(original.chatTheme));
         }
-        if (count > source.size()) {
-            EmojiThemes custom = EmojiThemes.createPreviewCustom(account);
-            custom.loadPreviewColors(account);
-            themes.add(new ChatThemeBottomSheet.ChatThemeItem(custom));
-        }
         adapter.setItems(themes);
+        if (custom != null) {
+            loadCustomPreview(account, custom, themes);
+        }
         return true;
+    }
+
+    private void loadCustomPreview(int account, EmojiThemes custom, ArrayList<ChatThemeBottomSheet.ChatThemeItem> themes) {
+        // Custom day/night themes may both require parsing a local .attheme file.
+        ChatThemeController.chatThemeQueue.postRunnable(() -> {
+            try {
+                custom.loadPreviewColors(account);
+            } catch (Exception e) {
+                FileLog.e(e);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (customPreview == custom) {
+                        customPreview = null;
+                    }
+                });
+                return;
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                if (customPreview != custom || parentFragment.isFinished || parentFragment.getCurrentAccount() != account || adapter.items != themes) {
+                    return;
+                }
+                ChatThemeBottomSheet.ChatThemeItem item = new ChatThemeBottomSheet.ChatThemeItem(custom);
+                item.themeIndex = themeIndex;
+                customLoaded = true;
+                themes.add(item);
+                adapter.notifyItemInserted(themes.size() - 1);
+                updateSelectedPosition();
+                if (selectedPosition == themes.size() - 1 && layoutManager != null) {
+                    layoutManager.scrollToPositionWithOffset(selectedPosition, AndroidUtilities.dp(16));
+                }
+            });
+        });
     }
 
     public void updateLayoutManager() {
@@ -289,6 +334,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         final boolean changedMode = previewsTheme == null || previewsDay != Theme.isCurrentThemeDay();
         final int oldIndex = themeIndex;
         previewsTheme = Theme.getActiveTheme();
+        previewsAccent = previewsTheme.currentAccentId;
         previewsDay = Theme.isCurrentThemeDay();
         if (currentType == ThemeActivity.THEME_TYPE_BASIC || currentType == TYPE_CUSTOM_LIST) {
             themeIndex = !Theme.isCurrentThemeDay() ? 2 : 0;
@@ -344,7 +390,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                     continue;
                 }
                 String key = Theme.getBaseThemeKey(theme.settings.get(settingsIndex));
-                if (Theme.getActiveTheme().name.equals(key)) {
+                if (Theme.getActiveTheme().getKey().equals(key)) {
                     if (Theme.getActiveTheme().accentsByThemeId == null) {
                         selectedPosition = i;
                         break;
@@ -358,13 +404,13 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 }
             } else if (themeInfo != null) {
                 String key = themeInfo.getKey();
-                if (Theme.getActiveTheme().name.equals(key) && adapter.items.get(i).chatTheme.getAccentId(themeIndex) == Theme.getActiveTheme().currentAccentId) {
+                if (Theme.getActiveTheme().getKey().equals(key) && adapter.items.get(i).chatTheme.getAccentId(themeIndex) == Theme.getActiveTheme().currentAccentId) {
                     selectedPosition = i;
                     break;
                 }
             }
         }
-        if (selectedPosition == -1 && !rustPalette && currentType != ThemeActivity.THEME_TYPE_THEMES_BROWSER) {
+        if (selectedPosition == -1 && !rustPalette && customLoaded) {
             selectedPosition = adapter.items.size() - 1;
         }
         for (int i = 0; i < adapter.items.size(); i++) {
@@ -401,7 +447,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
     /** also called on every theme update (Theme.Colorable) */
     @Override
     public void updateColors() {
-        if (adapter != null && previewsTheme != null && (previewsTheme != Theme.getActiveTheme() || previewsDay != Theme.isCurrentThemeDay())) {
+        if (adapter != null && previewsTheme != null && (previewsTheme != Theme.getActiveTheme() || previewsAccent != Theme.getActiveTheme().currentAccentId || previewsDay != Theme.isCurrentThemeDay())) {
             // switched by anything but this cell's own button (other switches, automatic night mode): previews follow
             updateDayNightMode();
         }

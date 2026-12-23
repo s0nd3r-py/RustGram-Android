@@ -341,6 +341,7 @@ public class MediaDataController extends BaseController {
 
     private TLRPC.Document greetingsSticker;
     public final RingtoneDataStore ringtoneDataStore;
+    private final AtomicInteger emojiThemeGeneration = new AtomicInteger();
     public final ArrayList<ChatThemeBottomSheet.ChatThemeItem> defaultEmojiThemes = new ArrayList<>();
 
     public final ArrayList<TLRPC.Document> premiumPreviewStickers = new ArrayList<>();
@@ -353,6 +354,8 @@ public class MediaDataController extends BaseController {
     private boolean[] emojiStatusesFetching = new boolean[4];
 
     public void cleanup() {
+        emojiThemeGeneration.incrementAndGet();
+        defaultEmojiThemes.clear();
         reactionsLoad = null;
         reactionsUpdateDate = reactionsUpdateHash = 0;
         reactionsCacheGenerated = false;
@@ -9740,80 +9743,116 @@ public class MediaDataController extends BaseController {
     }
 
     public void loadEmojiThemes() {
-        SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("emojithemes_config_" + currentAccount, Context.MODE_PRIVATE);
-        int count = preferences.getInt("count", 0);
-        ArrayList<ChatThemeBottomSheet.ChatThemeItem> previewItems = new ArrayList<>();
-        previewItems.add(new ChatThemeBottomSheet.ChatThemeItem(EmojiThemes.createHomePreviewTheme(currentAccount)));
-        for (int i = 0; i < count; ++i) {
-            String value = preferences.getString("theme_" + i, "");
-            SerializedData serializedData = new SerializedData(Utilities.hexToBytes(value));
-            try {
-                TLRPC.TL_theme theme = TLRPC.Theme.TLdeserialize(serializedData, serializedData.readInt32(true), true);
-                EmojiThemes fullTheme = EmojiThemes.createPreviewFullTheme(currentAccount, theme);
-                if (fullTheme.items.size() >= 4) {
-                    previewItems.add(new ChatThemeBottomSheet.ChatThemeItem(fullTheme));
+        final int generation = emojiThemeGeneration.incrementAndGet();
+        ChatThemeController.chatThemeQueue.postRunnable(() -> {
+            if (generation != emojiThemeGeneration.get()) {
+                return;
+            }
+            SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("emojithemes_config_" + currentAccount, Context.MODE_PRIVATE);
+            int count = preferences.getInt("count", 0);
+            if (count <= 0) {
+                return;
+            }
+            ArrayList<TLRPC.TL_theme> cached = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                if (generation != emojiThemeGeneration.get()) {
+                    return;
                 }
-
-                ChatThemeController.chatThemeQueue.postRunnable(new Runnable() {
-                    @Override
-                    public void run() {
-                        for (int i = 0; i < previewItems.size(); i++) {
-                            if (previewItems.get(i) != null && previewItems.get(i).chatTheme != null) {
-                                previewItems.get(i).chatTheme.loadPreviewColors(0);
-                            }
-                        }
-                        AndroidUtilities.runOnUIThread(() -> {
-                            defaultEmojiThemes.clear();
-                            defaultEmojiThemes.addAll(previewItems);
-                        });
+                SerializedData data = null;
+                try {
+                    String value = preferences.getString("theme_" + i, "");
+                    if (TextUtils.isEmpty(value)) {
+                        continue;
                     }
-                });
-            } catch (Throwable e) {
+                    data = new SerializedData(Utilities.hexToBytes(value));
+                    TLRPC.TL_theme theme = TLRPC.Theme.TLdeserialize(data, data.readInt32(true), true);
+                    if (theme != null) {
+                        cached.add(theme);
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
+                } finally {
+                    if (data != null) {
+                        data.cleanup();
+                    }
+                }
+            }
+            buildEmojiThemePreviews(generation, cached);
+        });
+    }
+
+    public void generateEmojiPreviewThemes(ArrayList<TLRPC.TL_theme> emojiPreviewThemes, int account) {
+        if (account != currentAccount) {
+            return;
+        }
+        final int generation = emojiThemeGeneration.incrementAndGet();
+        final ArrayList<TLRPC.TL_theme> snapshot = new ArrayList<>(emojiPreviewThemes);
+        ChatThemeController.chatThemeQueue.postRunnable(() -> {
+            if (generation != emojiThemeGeneration.get()) {
+                return;
+            }
+            SharedPreferences.Editor editor = ApplicationLoader.applicationContext
+                    .getSharedPreferences("emojithemes_config_" + currentAccount, Context.MODE_PRIVATE).edit().clear();
+            int count = 0;
+            for (TLRPC.TL_theme theme : snapshot) {
+                if (generation != emojiThemeGeneration.get()) {
+                    return;
+                }
+                if (theme == null || theme.settings == null || theme.settings.size() < 4) {
+                    continue;
+                }
+                SerializedData data = null;
+                try {
+                    data = new SerializedData(theme.getObjectSize());
+                    theme.serializeToStream(data);
+                    editor.putString("theme_" + count, Utilities.bytesToHex(data.toByteArray()));
+                    count++;
+                } catch (Exception e) {
+                    FileLog.e(e);
+                } finally {
+                    if (data != null) {
+                        data.cleanup();
+                    }
+                }
+            }
+            if (generation == emojiThemeGeneration.get()) {
+                editor.putInt("count", count).apply();
+                buildEmojiThemePreviews(generation, snapshot);
+            }
+        });
+    }
+
+    // Publish one complete list. The disk cache and a later server response can race.
+    private void buildEmojiThemePreviews(int generation, ArrayList<TLRPC.TL_theme> themes) {
+        ArrayList<ChatThemeBottomSheet.ChatThemeItem> previews = new ArrayList<>();
+        for (TLRPC.TL_theme theme : themes) {
+            if (generation != emojiThemeGeneration.get()) {
+                return;
+            }
+            if (theme == null || theme.settings == null || theme.settings.size() < 4) {
+                continue;
+            }
+            try {
+                EmojiThemes item = EmojiThemes.createPreviewFullTheme(currentAccount, theme);
+                item.loadPreviewColors(currentAccount);
+                previews.add(new ChatThemeBottomSheet.ChatThemeItem(item));
+            } catch (Exception e) {
                 FileLog.e(e);
             }
         }
-    }
-
-    public void generateEmojiPreviewThemes(final ArrayList<TLRPC.TL_theme> emojiPreviewThemes, int currentAccount) {
-        SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("emojithemes_config_" + currentAccount, Context.MODE_PRIVATE);
-        SharedPreferences.Editor editor = preferences.edit();
-        editor.putInt("count", emojiPreviewThemes.size());
-        for (int i = 0; i < emojiPreviewThemes.size(); ++i) {
-            TLRPC.TL_theme tlChatTheme = emojiPreviewThemes.get(i);
-            SerializedData data = new SerializedData(tlChatTheme.getObjectSize());
-            tlChatTheme.serializeToStream(data);
-            editor.putString("theme_" + i, Utilities.bytesToHex(data.toByteArray()));
+        if (!previews.isEmpty()) {
+            EmojiThemes home = EmojiThemes.createHomePreviewTheme(currentAccount);
+            home.loadPreviewColors(currentAccount);
+            previews.add(0, new ChatThemeBottomSheet.ChatThemeItem(home));
         }
-        editor.apply();
-
-        if (!emojiPreviewThemes.isEmpty()) {
-            final ArrayList<ChatThemeBottomSheet.ChatThemeItem> previewItems = new ArrayList<>();
-            previewItems.add(new ChatThemeBottomSheet.ChatThemeItem(EmojiThemes.createHomePreviewTheme(currentAccount)));
-            for (int i = 0; i < emojiPreviewThemes.size(); i++) {
-                TLRPC.TL_theme theme = emojiPreviewThemes.get(i);
-                EmojiThemes chatTheme = EmojiThemes.createPreviewFullTheme(currentAccount, theme);
-                ChatThemeBottomSheet.ChatThemeItem item = new ChatThemeBottomSheet.ChatThemeItem(chatTheme);
-                if (chatTheme.items.size() >= 4) {
-                    previewItems.add(item);
-                }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (generation != emojiThemeGeneration.get()) {
+                return;
             }
-            ChatThemeController.chatThemeQueue.postRunnable(new Runnable() {
-                @Override
-                public void run() {
-                    for (int i = 0; i < previewItems.size(); i++) {
-                        previewItems.get(i).chatTheme.loadPreviewColors(currentAccount);
-                    }
-                    AndroidUtilities.runOnUIThread(() -> {
-                        defaultEmojiThemes.clear();
-                        defaultEmojiThemes.addAll(previewItems);
-                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiPreviewThemesChanged);
-                    });
-                }
-            });
-        } else {
             defaultEmojiThemes.clear();
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiPreviewThemesChanged);
-        }
+            defaultEmojiThemes.addAll(previews);
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.emojiPreviewThemesChanged, currentAccount);
+        });
     }
 
     //---------------- EMOJI END ----------------

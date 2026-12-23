@@ -77,6 +77,7 @@ import androidx.core.math.MathUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import me.s0nd3r.rustgram.core.RustFormatsStage8;
+import me.s0nd3r.rustgram.core.RustThemeRequest;
 import me.s0nd3r.rustgram.design.InterfaceStyle;
 import me.s0nd3r.rustgram.design.MaterialExpressiveTokens;
 import org.telegram.messenger.AndroidUtilities;
@@ -1045,7 +1046,7 @@ public class Theme {
         }
     }
 
-    public static class ThemeInfo implements NotificationCenter.NotificationCenterDelegate {
+    public static class ThemeInfo {
         public String name;
         public String pathToFile;
         public String pathToWallpaper;
@@ -1098,7 +1099,7 @@ public class Theme {
         public int lastChatThemeId = 0;
         public int lastAccentId = 100;
 
-        private String loadingThemeName;
+        private ThemeDownload pendingDocument;
         private SparseIntArray preparedColors;
         private String preparedWallpaperLink;
 
@@ -1171,8 +1172,12 @@ public class Theme {
                 jsonObject.put("account", account);
                 if (info != null) {
                     SerializedData data = new SerializedData(info.getObjectSize());
-                    info.serializeToStream(data);
-                    jsonObject.put("info", Utilities.bytesToHex(data.toByteArray()));
+                    try {
+                        info.serializeToStream(data);
+                        jsonObject.put("info", Utilities.bytesToHex(data.toByteArray()));
+                    } finally {
+                        data.cleanup();
+                    }
                 }
                 jsonObject.put("loaded", loaded);
                 return jsonObject;
@@ -1434,7 +1439,11 @@ public class Theme {
                 if (object.has("info")) {
                     try {
                         SerializedData serializedData = new SerializedData(Utilities.hexToBytes(object.getString("info")));
-                        themeInfo.info = (TLRPC.TL_theme) TLRPC.Theme.TLdeserialize(serializedData, serializedData.readInt32(true), true);
+                        try {
+                            themeInfo.info = (TLRPC.TL_theme) TLRPC.Theme.TLdeserialize(serializedData, serializedData.readInt32(true), true);
+                        } finally {
+                            serializedData.cleanup();
+                        }
                     } catch (Throwable e) {
                         FileLog.e(e);
                     }
@@ -1543,32 +1552,118 @@ public class Theme {
         }
 
         @UiThread
-        private void loadThemeDocument() {
-            loaded = false;
-            loadingThemeName = FileLoader.getAttachFileName(info.document);
-            addObservers();
-            FileLoader.getInstance(account).loadFile(info.document, info, FileLoader.PRIORITY_NORMAL, 1);
+        public void fetchThemeDocument(Utilities.Callback<File> callback) {
+            if (pendingDocument == null) {
+                loadThemeDocument(info);
+            }
+            if (pendingDocument == null) {
+                callback.run(null);
+            } else {
+                pendingDocument.callbacks.add(callback);
+            }
         }
-
-        private void addObservers() {
-            NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoaded);
-            NotificationCenter.getInstance(account).addObserver(this, NotificationCenter.fileLoadFailed);
-        }
-
 
         @UiThread
-        private void removeObservers() {
-            loadingThemeName = null;
-            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoaded);
-            NotificationCenter.getInstance(account).removeObserver(this, NotificationCenter.fileLoadFailed);
+        private void cancelThemeDocument() {
+            if (pendingDocument != null) {
+                pendingDocument.finish(null);
+            }
         }
 
-        private void onFinishLoadingRemoteTheme() {
-            loaded = true;
-            previewParsed = false;
-            saveOtherThemes(true);
-            if (this == currentTheme && previousTheme == null) {
-                switchThemeWithReveal(this, this == currentNightTheme, -1, null);
+        @UiThread
+        private void loadThemeDocument(TLRPC.TL_theme update) {
+            if (info == null || update == null || update.id != info.id || update.document == null
+                    || update.document instanceof TLRPC.TL_documentEmpty || themesDict.get(getKey()) != this) {
+                return;
+            }
+            if (pendingDocument != null && pendingDocument.document.id == update.document.id) {
+                return;
+            }
+            cancelThemeDocument();
+            pendingDocument = new ThemeDownload(update);
+            pendingDocument.start();
+        }
+
+        // FileLoader deletes the last installed file before transferring a TL_theme parent.
+        // Download by document id instead and keep the current palette until validation succeeds.
+        private final class ThemeDownload {
+            private final int owner = account;
+            private final TLRPC.TL_theme previous = info;
+            private final TLRPC.TL_theme update;
+            private final TLRPC.Document document;
+            private final RustThemeRequest request = new RustThemeRequest(owner);
+            private final ArrayList<Utilities.Callback<File>> callbacks = new ArrayList<>();
+
+            ThemeDownload(TLRPC.TL_theme update) {
+                this.update = update;
+                document = update.document;
+            }
+
+            private boolean current() {
+                return pendingDocument == this && account == owner && info == previous
+                        && update.document == document && themesDict.get(getKey()) == ThemeInfo.this;
+            }
+
+            private void finish(File result) {
+                if (pendingDocument != this) return;
+                pendingDocument = null;
+                request.cancel();
+                for (Utilities.Callback<File> callback : callbacks) {
+                    callback.run(result);
+                }
+            }
+
+            private void start() {
+                request.downloadTheme(document, file -> {
+                    if (file == null || !current()) {
+                        finish(null);
+                        return;
+                    }
+                    Utilities.themeQueue.postRunnable(() -> {
+                        ThemeInfo staged = document.size > 0 && file.length() != document.size ? null
+                                : prepareThemeInstall(file, update.title, update, owner);
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (staged == null || !current()) {
+                                if (staged != null) new File(staged.pathToFile).delete();
+                                finish(null);
+                                return;
+                            }
+                            me.s0nd3r.rustgram.core.RustIosThemeBridge.prepareWallpaper(staged, () -> commit(staged));
+                        });
+                    });
+                });
+            }
+
+            private void commit(ThemeInfo staged) {
+                File pending = new File(staged.pathToFile);
+                File target = new File(pending.getParentFile(), staged.getKey() + ".attheme");
+                if (!current() || !pending.renameTo(target)) {
+                    pending.delete();
+                    finish(null);
+                    return;
+                }
+                final boolean refresh = previous != update;
+                if (refresh) {
+                    me.s0nd3r.rustgram.core.RustThemePreview.invalidate(ThemeInfo.this);
+                }
+                pathToFile = target.getAbsolutePath();
+                info = update;
+                name = update.title;
+                isDark = staged.isDark;
+                copyPreviewFrom(staged);
+                loaded = true;
+                final boolean active = ThemeInfo.this == currentTheme && previousTheme == null
+                        && !me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme();
+                preparedColors = active ? staged.preparedColors : null;
+                preparedWallpaperLink = active ? staged.preparedWallpaperLink : null;
+                finish(target);
+                saveOtherThemes(true);
+                if (refresh) {
+                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.themeListUpdated);
+                }
+                if (active) {
+                    switchThemeWithReveal(ThemeInfo.this, ThemeInfo.this == currentNightTheme, -1, null);
+                }
             }
         }
 
@@ -1843,36 +1938,6 @@ public class Theme {
             }
         }
 
-        @Override
-        public void didReceivedNotification(int id, int account, Object... args) {
-            if (account != this.account || args.length == 0 || !TextUtils.equals(loadingThemeName, (String) args[0])) {
-                return;
-            }
-            removeObservers();
-            if (id != NotificationCenter.fileLoaded || info == null || info.document == null || pathToFile == null) {
-                return;
-            }
-            final TLRPC.TL_theme theme = info;
-            final TLRPC.Document document = theme.document;
-            if (!FileLoader.getAttachFileName(document).equals(args[0])) {
-                return;
-            }
-            final File file = new File(pathToFile);
-            Utilities.themeQueue.postRunnable(() -> {
-                ThemeInfo parsed = fillThemeValues(file, theme.title, theme);
-                AndroidUtilities.runOnUIThread(() -> {
-                    if (parsed == null || info != theme || theme.document != document || this.account != account) {
-                        return;
-                    }
-                    parsed.account = account;
-                    me.s0nd3r.rustgram.core.RustIosThemeBridge.prepareWallpaper(parsed, () -> {
-                        if (info == theme && theme.document == document && this.account == account) {
-                            onFinishLoadingRemoteTheme();
-                        }
-                    });
-                });
-            });
-        }
     }
 
     public interface ResourcesProvider {
@@ -5561,6 +5626,7 @@ public class Theme {
             themesDict.put(key, installed);
         } else {
             me.s0nd3r.rustgram.core.RustThemePreview.invalidate(installed);
+            installed.cancelThemeDocument();
             installed.name = staged.name;
             installed.info = staged.info;
             installed.account = staged.account;
@@ -6606,7 +6672,7 @@ public class Theme {
             currentNightTheme = themesDict.get("Dark Blue");
         }
 
-        themeInfo.removeObservers();
+        themeInfo.cancelThemeDocument();
         otherThemes.remove(themeInfo);
         themesDict.remove(themeInfo.getKey());
         me.s0nd3r.rustgram.core.RustThemePreview.invalidate(themeInfo);
@@ -6810,7 +6876,7 @@ public class Theme {
         }
         for (int a = 0; a < 2; a++) {
             ThemeInfo themeInfo = a == 0 ? currentDayTheme : currentNightTheme;
-            if (themeInfo == null || !UserConfig.getInstance(themeInfo.account).isClientActivated()) {
+            if (themeInfo == null) {
                 continue;
             }
             ThemeAccent accent = themeInfo.getAccent(false);
@@ -6821,11 +6887,11 @@ public class Theme {
                 account = themeInfo.account;
             } else if (accent != null && accent.info != null) {
                 info = accent.info;
-                account = UserConfig.selectedAccount;
+                account = accent.account;
             } else {
                 continue;
             }
-            if (info == null || info.document == null) {
+            if (info == null || info.document == null || !UserConfig.getInstance(account).isClientActivated()) {
                 continue;
             }
 
@@ -6840,7 +6906,7 @@ public class Theme {
             ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 loadingCurrentTheme--;
                 boolean changed = false;
-                if (response instanceof TLRPC.TL_theme) {
+                if (response instanceof TLRPC.TL_theme && (themeInfo.info == info || (accent != null && accent.info == info))) {
                     TLRPC.TL_theme theme = (TLRPC.TL_theme) response;
                     TLRPC.ThemeSettings settings = null;
                     if (theme.settings.size() > 0) {
@@ -6863,8 +6929,7 @@ public class Theme {
                         if (accent != null) {
                             accent.info = theme;
                         } else {
-                            themeInfo.info = theme;
-                            themeInfo.loadThemeDocument();
+                            themeInfo.loadThemeDocument(theme);
                         }
                         changed = true;
                     }
@@ -6965,9 +7030,18 @@ public class Theme {
                             added = true;
                         } else {
                             oldServerThemes.remove(info);
+                            if (info.account != currentAccount) continue;
+                            if (theme.document != null && !(theme.document instanceof TLRPC.TL_documentEmpty)
+                                    && info.info != null && (info.info.document == null || theme.document.id != info.info.document.id)) {
+                                info.loadThemeDocument(theme);
+                                continue;
+                            }
+                            added |= !TextUtils.equals(info.name, theme.title);
                         }
                         info.name = theme.title;
-                        info.info = theme;
+                        if (info.pendingDocument == null && (info.info == null || info.themeLoaded)) {
+                            info.info = theme;
+                        }
                         themesDict.put(info.getKey(), info);
                     }
                 }
@@ -6975,9 +7049,11 @@ public class Theme {
                     Object object = oldServerThemes.get(a);
                     if (object instanceof ThemeInfo) {
                         ThemeInfo info = (ThemeInfo) object;
-                        info.removeObservers();
+                        info.cancelThemeDocument();
+                        me.s0nd3r.rustgram.core.RustThemePreview.invalidate(info);
                         otherThemes.remove(info);
-                        themesDict.remove(info.name);
+                        themesDict.remove(info.getKey());
+                        added = true;
                         if (info.overrideWallpaper != null) {
                             info.overrideWallpaper.delete();
                         }
@@ -7102,33 +7178,34 @@ public class Theme {
             accent.patternMotion = settings.wallpaper != null && settings.wallpaper.settings != null && settings.wallpaper.settings.motion;
             theme.previewParsed = false;
         } else {
-            String key;
-            if (theme != null) {
-                themesDict.remove(key = theme.getKey());
-            } else {
-                theme = themesDict.get(key = "remote" + info.id);
-            }
             if (theme == null) {
+                theme = themesDict.get("remote" + info.id);
+            }
+            if (theme == null || theme.pathToFile == null) {
                 return;
             }
+            if (update && theme.info != null && theme.info.id == info.id && theme.account == account
+                    && info.document != null && !(info.document instanceof TLRPC.TL_documentEmpty)) {
+                theme.loadThemeDocument(info);
+                return;
+            }
+            theme.cancelThemeDocument();
+            me.s0nd3r.rustgram.core.RustThemePreview.invalidate(theme);
+            themesDict.remove(theme.getKey());
             theme.info = info;
             theme.name = info.title;
+            theme.account = account;
+            themesDict.put(theme.getKey(), theme);
             File oldPath = new File(theme.pathToFile);
-            File newPath = new File(ApplicationLoader.getFilesDirFixed(), key + ".attheme");
-            if (!oldPath.equals(newPath)) {
-                try {
-                    AndroidUtilities.copyFile(oldPath, newPath);
-                    theme.pathToFile = newPath.getAbsolutePath();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
+            File files = ApplicationLoader.getFilesDirFixed();
+            File newPath = new File(files, theme.getKey() + ".attheme");
+            if (!oldPath.equals(newPath) && (files.equals(oldPath.getParentFile()) || new File(files, "imported_themes").equals(oldPath.getParentFile()))
+                    && oldPath.renameTo(newPath)) {
+                theme.pathToFile = newPath.getAbsolutePath();
             }
             if (update) {
-                theme.loadThemeDocument();
-            } else {
-                theme.previewParsed = false;
+                theme.loadThemeDocument(info);
             }
-            themesDict.put(theme.getKey(), theme);
         }
         saveOtherThemes(true);
     }
@@ -7383,9 +7460,8 @@ public class Theme {
             return;
         }
         if (info.isDark == ThemeInfo.UNKNOWN) {
-            int averageBackgroundColor = getPreviewColor(colors, key_windowBackgroundWhite);
-            averageBackgroundColor = ColorUtils.blendARGB(averageBackgroundColor, getPreviewColor(colors, key_windowBackgroundWhite), 0.5f);
-            if (ColorUtils.calculateLuminance(averageBackgroundColor) < 0.5f) {
+            int backgroundColor = getPreviewColor(colors, key_windowBackgroundWhite);
+            if (ColorUtils.calculateLuminance(backgroundColor) < 0.5f) {
                 info.isDark = ThemeInfo.DARK;
             } else {
                 info.isDark = ThemeInfo.LIGHT;
