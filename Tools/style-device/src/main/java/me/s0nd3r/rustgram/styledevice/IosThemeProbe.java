@@ -249,7 +249,23 @@ final class IosThemeProbe {
                 .put("source", "Telegram-iOS bundled pattern and animated message colors")
                 .put("sha256", sha256(bytes)).put("colors", colors)
                 .put("wallpaper", new JSONObject().put("type", "pattern").put("intensity", night ? -34 : 0));
-        runTheme(expected, bytes, name, null);
+        Class<?> liteMode = type("org.telegram.messenger.LiteMode");
+        Field value = liteMode.getDeclaredField("value");
+        value.setAccessible(true);
+        int flag = liteMode.getField("FLAG_CHAT_BACKGROUND").getInt(null);
+        int[] original = new int[1];
+        main(() -> original[0] = (Integer) liteMode.getMethod("getValue", boolean.class).invoke(null, true));
+        try {
+            main(() -> {
+                // The public setters persist preferences. Override only the live value.
+                value.setInt(null, original[0] | flag);
+                require((Boolean) liteMode.getMethod("isEnabled", int.class).invoke(null, flag),
+                        "Pattern scenario requires the effective chat background flag");
+            });
+            runTheme(expected, bytes, name, null);
+        } finally {
+            main(() -> value.setInt(null, original[0]));
+        }
     }
 
     private void runCachedPhoto() throws Exception {
