@@ -27,6 +27,8 @@ invalidate = receiver[start:receiver.index("\n    public void getParentPosition(
 profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
 start = profile.index("    private float rustBannerScale")
 banner_fields = profile[start:profile.index("    private long lastRustFetchMs", start)]
+start = profile.index("    private void applyRustAvatarGradient(")
+avatar_gradient = profile[start:profile.index("    private boolean shouldUseWhiteBannerForeground()", start)]
 start = profile.index("    private void applyRustRemoteProfile(")
 start = profile.index("        me.s0nd3r.rustgram.presence.RemoteBannerInfo b =", start)
 banner_selection = profile[start:profile.index("\n        if (topView != null) {", start)]
@@ -65,10 +67,17 @@ class RustPresenceSync {
 public final class RemoteBannerTest {
     static class CherrygramAppearanceConfig {
         static final CherrygramAppearanceConfig INSTANCE = new CherrygramAppearanceConfig();
-        static final int BANNER_MODE_CUSTOM = 2, BANNER_MODE_OFF = 0;
-        boolean getShowOtherBannersEnabled() { return true; }
-        static class OwnerPreferences extends CherrygramAppearanceConfig {}
-        OwnerPreferences forOwnerUid(long uid) { throw new AssertionError("Read private preferences for another user"); }
+        static final int BANNER_MODE_CUSTOM = 2, BANNER_MODE_OFF = 0, BANNER_MODE_AUTO = 1;
+        boolean showOthers = true;
+        boolean getShowOtherBannersEnabled() { return showOthers; }
+        static class OwnerPreferences extends CherrygramAppearanceConfig {
+            int getProfileBannerMode() { return BANNER_MODE_AUTO; }
+            String getAutoBannerGradient() { return "#765432|#111111"; }
+        }
+        OwnerPreferences forOwnerUid(long uid) {
+            if (uid != 7) throw new AssertionError("Read private preferences for another user");
+            return new OwnerPreferences();
+        }
         int getProfileBannerMode() { throw new AssertionError("Read local banner mode for another user"); }
         String getBannerLocalCachePath() { throw new AssertionError(); }
         float getBannerScale() { throw new AssertionError(); }
@@ -81,6 +90,7 @@ public final class RemoteBannerTest {
     static class Color { static int parseColor(String s) { return Integer.decode(s); } }
     static class Avatar {
         Avatar getImageReceiver() { return this; }
+        boolean hasImageLoaded() { return false; }
         String getBitmap() { throw new AssertionError(); }
     }
     Avatar avatarImage;
@@ -90,14 +100,15 @@ public final class RemoteBannerTest {
     record UserConfig(long getClientUserId) {}
     UserConfig getUserConfig() { return new UserConfig(7); }
     String rustBannerBitmap;
+    String rustBannerVideoPath = "";
     Object rustBannerMovie, rustBannerVideoDrawable;
     android.view.View topView = new android.view.View();
     Object getParentActivity() { return this; }
     void refreshRustBannerForegroundColors() {}
     void setRustBannerMedia(String bitmap, java.io.File gif, java.io.File video) { rustBannerBitmap = bitmap; }
-""" + banner_fields + remote_loader + """
+""" + banner_fields + avatar_gradient + remote_loader + """
     void applyOther(RemoteBannerInfo banner) {
-        boolean isSelf = false;
+        boolean isSelf = userId == getUserConfig().getClientUserId();
         RemoteProfileData data = new RemoteProfileData(banner);
 """ + banner_selection + """
     }
@@ -150,6 +161,16 @@ public final class RemoteBannerTest {
         p.applyOther(new RemoteBannerInfo(42, "", 1f, 0f, 0f, "auto"));
         requests.remove().complete("wide");
         require(p.rustBannerVisible && p.rustBannerBitmap == null, "Late A replaced the auto gradient");
+
+        p.userId = 7;
+        CherrygramAppearanceConfig.INSTANCE.showOthers = false;
+        p.rustBannerBitmap = "retired";
+        p.applyOther(new RemoteBannerInfo(7, "", 1f, 0f, 0f, "off"));
+        require(p.rustBannerVisible && p.rustBannerBitmap == null && p.rustBannerGradColor1 == 0x765432,
+                "Peer visibility or stale server response hid the owner's local auto gradient");
+        int frames = p.topView.redraws;
+        p.applyRustAvatarGradient("#765432|#111111");
+        require(p.topView.redraws == frames, "Unchanged gradient scheduled an unnecessary frame");
     }
 }
 """,

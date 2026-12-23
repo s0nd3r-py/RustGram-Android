@@ -1151,6 +1151,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         private final TextView name;
         private boolean active;
         private boolean released;
+        private boolean assigningAvatar;
 
         BannerPreview(Context context) {
             super(context);
@@ -1165,6 +1166,13 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             column.setOrientation(LinearLayout.VERTICAL);
             column.setGravity(Gravity.CENTER_HORIZONTAL);
             avatar = new BackupImageView(context);
+            avatar.getImageReceiver().setCurrentAccount(currentAccount);
+            avatar.getImageReceiver().setDelegate((receiver, set, thumb, inMemory) -> {
+                if (set && !thumb && !assigningAvatar && refreshAutoPalette()) {
+                    renderer.bindSelf(currentAccount, this, false, this::refresh);
+                    refresh();
+                }
+            });
             avatar.setRoundRadius(dp(34));
             avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             column.addView(avatar, LayoutHelper.createLinear(68, 68));
@@ -1192,10 +1200,25 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
             invalidate();
         }
 
+        private boolean refreshAutoPalette() {
+            if (released || !active || !ownsScreen() || !avatar.getImageReceiver().hasImageLoaded()
+                    || owner.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_AUTO
+                    || me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) return false;
+            return RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, avatar.getImageReceiver().getBitmap()) != null;
+        }
+
         void reload(boolean force) {
             if (released || !ownsScreen()) return;
             TLRPC.User me = getUserConfig().getCurrentUser();
-            if (me != null) avatar.setForUserOrChat(me, new AvatarDrawable(me));
+            if (me != null) {
+                assigningAvatar = true;
+                try {
+                    avatar.setForUserOrChat(me, new AvatarDrawable(me));
+                } finally {
+                    assigningAvatar = false;
+                }
+                refreshAutoPalette();
+            }
             renderer.bindSelf(currentAccount, this, force, this::refresh);
             refresh();
         }
@@ -1251,6 +1274,7 @@ public abstract class BannerAndActivityPreferencesEntry extends BaseCGPreference
         void release() {
             released = true;
             setActive(false);
+            avatar.getImageReceiver().setDelegate(null);
             renderer.release();
         }
     }

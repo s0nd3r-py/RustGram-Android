@@ -10926,32 +10926,45 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private void maybeUpdateBannerFromAvatarBitmap(android.graphics.Bitmap bmp) {
-        if (bmp == null || userId == 0 || me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+        if (bmp == null || bmp.isRecycled() || userId <= 0 || me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
             return;
         }
-        boolean isSelf = userId == getUserConfig().getClientUserId();
-        if (isSelf) {
-            me.s0nd3r.rustgram.presence.RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, bmp);
+        final boolean self = userId == getUserConfig().getClientUserId();
+        if (!self && (!CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled()
+                || (rustRemoteProfile != null && rustRemoteProfile.getBanner() != null))) return;
+        try {
+            String colors = self
+                    ? me.s0nd3r.rustgram.presence.RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, bmp)
+                    : me.s0nd3r.rustgram.core.RustNativeBridge.nativeExtractBannerGradient(bmp);
+            if (colors != null) applyRustAvatarGradient(colors);
+        } catch (LinkageError | RuntimeException ignored) {
+            // Keep the existing background if the native decoder is unavailable.
         }
-        if (CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled() && rustBannerBitmap == null) {
-            int mode = isSelf ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId).getProfileBannerMode() : CherrygramAppearanceConfig.BANNER_MODE_AUTO;
-            boolean hasRemoteOff = rustRemoteProfile != null && rustRemoteProfile.getBanner() != null && "off".equals(rustRemoteProfile.getBanner().getBannerType());
-            if (!hasRemoteOff && mode != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-                String gradRaw = me.s0nd3r.rustgram.core.RustNativeBridge.nativeExtractBannerGradient(bmp);
-                if (gradRaw != null) {
-                    String[] parts = gradRaw.split("\\|");
-                    if (parts.length == 2) {
-                        try {
-                            rustBannerGradColor1 = Color.parseColor(parts[0]);
-                            rustBannerGradColor2 = Color.parseColor(parts[1]);
-                            rustBannerVisible = true;
-                            if (topView != null) topView.invalidate();
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                }
-            }
+    }
+
+    private void applyRustAvatarGradient(String colors) {
+        if (colors.length() != 15 || colors.charAt(7) != '|') return;
+        final int first, second;
+        try {
+            first = Color.parseColor(colors.substring(0, 7));
+            second = Color.parseColor(colors.substring(8));
+        } catch (IllegalArgumentException ignored) {
+            return;
         }
+        boolean hadMedia = !rustLoadedBannerKey.isEmpty() || !rustSelfLocalPathLoaded.isEmpty()
+                || rustBannerBitmap != null || !rustBannerVideoPath.isEmpty();
+        if (hadMedia) {
+            ++rustBannerMediaGeneration;
+            rustLoadedBannerKey = "";
+            rustSelfLocalPathLoaded = "";
+            setRustBannerMedia(null, null, null);
+        }
+        if (!hadMedia && rustBannerVisible && rustBannerGradColor1 == first && rustBannerGradColor2 == second) return;
+        rustBannerGradColor1 = first;
+        rustBannerGradColor2 = second;
+        rustBannerVisible = true;
+        if (topView != null) topView.invalidate();
+        if (hadMedia) refreshRustBannerForegroundColors();
     }
 
     private boolean shouldUseWhiteBannerForeground() {
@@ -11018,19 +11031,23 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         me.s0nd3r.rustgram.presence.RemoteBannerInfo b = data != null ? data.getBanner() : null;
         final CherrygramAppearanceConfig.OwnerPreferences ownerPrefs = isSelf ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId) : null;
-        boolean showBanners = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled()
-                && (!isSelf || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF);
+        boolean showBanners = isSelf ? ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF
+                : CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
+        final String localGradient = isSelf && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_AUTO
+                ? ownerPrefs.getAutoBannerGradient() : null;
         boolean keepSelfLocalCustom = isSelf
                 && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
                 && !TextUtils.isEmpty(ownerPrefs.getBannerLocalCachePath())
                 && new java.io.File(ownerPrefs.getBannerLocalCachePath()).isFile();
 
-        if (!showBanners || (b != null && "off".equals(b.getBannerType()) && !keepSelfLocalCustom)) {
+        if (localGradient != null) {
+            applyRustAvatarGradient(localGradient);
+        } else if (!showBanners || (b != null && "off".equals(b.getBannerType()) && !keepSelfLocalCustom)) {
             rustBannerVisible = false;
             ++rustBannerMediaGeneration;
             setRustBannerMedia(null, null, null);
             rustLoadedBannerKey = "";
-        } else if (b != null) {
+        } else if (b != null && !keepSelfLocalCustom) {
             rustBannerVisible = true;
             if (isSelf) {
                 rustBannerScale = ownerPrefs.getBannerScale();
@@ -11047,14 +11064,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } catch (Throwable ignored) {
                 rustBannerGradColor2 = 0xFF163B66;
             }
-            if ("custom".equals(b.getBannerType()) && !keepSelfLocalCustom) {
+            if ("custom".equals(b.getBannerType())) {
                 loadRustRemoteBanner(b, false);
-            } else if (!keepSelfLocalCustom) {
+            } else {
                 ++rustBannerMediaGeneration;
                 rustLoadedBannerKey = "";
                 setRustBannerMedia(null, null, null);
             }
-        } else if (isSelf && ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF) {
+        } else if (keepSelfLocalCustom) {
             rustBannerVisible = true;
             rustBannerScale = ownerPrefs.getBannerScale();
             rustBannerOffsetX = ownerPrefs.getBannerOffsetX();
@@ -11069,8 +11086,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } catch (Throwable ignored) {
                 rustBannerGradColor2 = 0xFF163B66;
             }
-        } else if (showBanners && avatarImage != null && avatarImage.getImageReceiver() != null) {
-            maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
+        } else {
+            rustBannerVisible = false;
+            ++rustBannerMediaGeneration;
+            rustLoadedBannerKey = "";
+            rustSelfLocalPathLoaded = "";
+            setRustBannerMedia(null, null, null);
+            if (!isSelf && avatarImage != null && avatarImage.getImageReceiver().hasImageLoaded()) {
+                maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
+            }
         }
 
         if (topView != null) {
@@ -11210,8 +11234,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (avatarImage != null) avatarImage.invalidate();
         if (rustBannerParticles == null || userId <= 0) return;
         final me.s0nd3r.rustgram.cosmetics.UserCosmetics style = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId, currentAccount);
-        final boolean enabled = style != null && CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled()
-                && (userId != getUserConfig().getClientUserId() || CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId).getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF);
+        final boolean enabled = style != null && (userId == getUserConfig().getClientUserId()
+                ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId).getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF
+                : CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled());
         rustBannerParticles.setEffect(enabled ? style.getBannerEffect() : null);
     }
 
@@ -11242,11 +11267,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         lastRustFetchMs = nowMs;
 
-        if (isSelf && avatarImage != null && avatarImage.getImageReceiver() != null) {
-            android.graphics.Bitmap bmp = avatarImage.getImageReceiver().getBitmap();
-            if (bmp != null) {
-                me.s0nd3r.rustgram.presence.RustPresenceSync.syncAutoBannerFromAvatar(currentAccount, bmp);
-            }
+        if (isSelf && avatarImage != null && avatarImage.getImageReceiver().hasImageLoaded()) {
+            maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
         }
         if (isSelf && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
             rustBannerScale = ownerPrefs.getBannerScale();
@@ -11274,7 +11296,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                         if (localBmp != null || gifFile != null || videoFile != null) {
                             setRustBannerMedia(localBmp, gifFile, videoFile);
-                            rustBannerVisible = CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled();
+                            rustBannerVisible = true;
                             if (topView != null) topView.invalidate();
                             refreshRustBannerForegroundColors();
                         } else if (rustRemoteProfile != null && rustRemoteProfile.getBanner() != null

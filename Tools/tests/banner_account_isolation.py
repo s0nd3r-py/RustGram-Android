@@ -70,6 +70,7 @@ object CherrygramAppearanceConfig {
  const val BANNER_MODE_OFF = 2
  var rustgramWorkerUrl = "https://offline.invalid"
 """ + ownership + legacy + "\n".join(style_slices) + "\n}\nobject RustPresenceSync {\n const val TAG = \"test\"\n" + prepared + "\n" + "\n".join(function(sync, name) for name in functions) + """
+ @Volatile private var normalizedWorker: Pair<String, String>? = null
  val transportQueue = Utilities.globalQueue
  val bannerQueue = Utilities.globalQueue
  val bannerTransportQueue = Utilities.globalQueue
@@ -138,7 +139,7 @@ object Log {
  fun w(tag: String, s: String, t: Throwable? = null) = Unit
  fun e(tag: String, s: String, t: Throwable? = null) = Unit
 }
-class Bitmap
+class Bitmap(val isRecycled: Boolean = false)
 class JSONObject(raw: String = "") {
  val values = linkedMapOf<String, Any>()
  fun put(k: String, v: Any): JSONObject { values[k] = v; return this }
@@ -160,6 +161,7 @@ object RustNativeBridge {
 object OfflineHttp : URLStreamHandler() {
  var requests = 0
  val bearers = mutableListOf<String?>()
+ var onUnauthorized: () -> Unit = { UserConfig.selectedAccount = 1 }
  override fun openConnection(url: URL): URLConnection = object : HttpURLConnection(url) {
   val bytes = ByteArrayOutputStream()
   override fun connect() = Unit
@@ -168,8 +170,11 @@ object OfflineHttp : URLStreamHandler() {
   override fun getOutputStream(): OutputStream = bytes
   override fun getResponseCode(): Int {
    requests++; bearers.add(getRequestProperty("Authorization"))
-   UserConfig.selectedAccount = 1
-   return if(requests % 2 == 1) 401 else 200
+   if (requests % 2 == 1) {
+    onUnauthorized()
+    return 401
+   }
+   return 200
   }
   override fun getInputStream(): InputStream = ByteArrayInputStream("{}".toByteArray())
   override fun getErrorStream(): InputStream = ByteArrayInputStream(ByteArray(0))
@@ -193,6 +198,7 @@ fun main(args: Array<String>) {
                     "CG_GitLab_Api_Key", "SP_AskBiometricsToOpenChat", "SP_AllowSystemPasscode",
                     "SP_HideArchiveFromChatsList", "CP_VoiceTranscriptionProvider", "CP_CustomChatIDSM",
                     "RG_PetRealtimeSync_v1", "RG_PresenceApproval_v2_u101", "_chatOverrides",
+                    "RG_ClawdCompanionDlg_123", "RG_ClawdCompanionMode_v3",
                     "RG_NickFont_v1_u202", "RG_MyAvatarShape_v1", "RG_FutureSetting_v1_u101", "foreign")) {
      check(!isPortableCoreSetting(key)) { "private setting accepted: $key" }
  }
@@ -370,6 +376,53 @@ fun main(args: Array<String>) {
  check(replace("second") == null)
  check(replace("third") == "second")
  println("PASS source retirement: atomic upload, unchanged/shared references and failed writes preserve old files")
+ // An avatar update belongs to the account and server approved when it was queued.
+ raw.all.clear()
+ UserConfig.accounts[0].clientUserId = 101
+ UserConfig.selectedAccount = 0
+ RustNativeBridge.registerHook = { uid, _ -> check(uid == 101L); "auto-token" }
+ synced.clear()
+ RustNativeBridge.syncHook = { uid, token, json -> synced.add(Triple(uid, token, json)); true }
+ val avatar = Bitmap()
+ check(RustPresenceSync.syncAutoBannerFromAvatar(0, Bitmap(true)) == null)
+ check(RustPresenceSync.syncAutoBannerFromAvatar(0, avatar) == "#111111|#222222")
+ check(a.autoBannerGradient == "#111111|#222222" && b.autoBannerGradient == null)
+ check(a.bannerGradientHex1 == "#2C6FB8" && Utilities.globalQueue.work.isEmpty())
+ a.approveAutoBanner(origin)
+ RustPresenceSync.syncAutoBannerFromAvatar(0, avatar)
+ a.approveAutoBanner(null)
+ Utilities.globalQueue.drain()
+ check(synced.isEmpty())
+ a.approveAutoBanner(origin)
+ RustPresenceSync.syncAutoBannerFromAvatar(0, avatar)
+ UserConfig.selectedAccount = 1
+ Utilities.globalQueue.drain()
+ check(synced.isEmpty())
+ UserConfig.selectedAccount = 0
+ RustPresenceSync.syncAutoBannerFromAvatar(0, avatar)
+ CherrygramAppearanceConfig.rustgramWorkerUrl = otherOrigin
+ Utilities.globalQueue.drain()
+ check(synced.isEmpty() && RustPresenceSync.getWorkerUrl() == otherOrigin)
+ CherrygramAppearanceConfig.rustgramWorkerUrl = origin
+ repeat(2) { RustPresenceSync.syncAutoBannerFromAvatar(0, avatar) }
+ Utilities.globalQueue.drain()
+ check(synced.single().first == 101L && synced.single().third.contains("gradient_hex_1=#111111"))
+ check(!synced.single().third.contains("image_version") && !synced.single().third.contains("offset_x"))
+ RustPresenceSync.syncAutoBannerFromAvatar(0, avatar)
+ check(Utilities.globalQueue.work.isEmpty())
+ println("PASS automatic palette: one account, no stale or repeated publication, no cross-mode colors")
+ // Revocation while a fallback is awaiting HTTP 401 must prevent a second publication.
+ a.approveAutoBanner(null)
+ a.approveAutoBanner(origin)
+ RustNativeBridge.syncHook = { _, _, _ -> false }
+ val invalidatedBefore = RustNativeBridge.invalidated
+ val publishedBefore = OfflineHttp.requests
+ OfflineHttp.onUnauthorized = { a.approveAutoBanner(null) }
+ RustPresenceSync.syncAutoBannerFromAvatar(0, avatar)
+ Utilities.globalQueue.drain()
+ check(OfflineHttp.requests == publishedBefore + 1 && !a.canPublishAutoBanner(origin))
+ check(RustNativeBridge.invalidated == invalidatedBefore && a.workerToken(origin) == "auto-token")
+ println("PASS revoked automatic palette cannot retry or refresh the account session after HTTP 401")
  // Fresh installations: PUBLIC entrypoints must claim/migrate before their queue runs.
  for(fromPath in listOf(false, true)) {
   raw.all.clear()

@@ -46,8 +46,8 @@ object RustPresenceSync {
  var fallbackSuccess = false
  fun ensureSessionTokenForOwnerBlocking(uid: Long, origin: String) = token
  fun httpFallback(method: String, path: String, json: String? = null, token: String? = null,
-                  origin: String = "", retryOn401OwnerUid: Long = 0L): String? =
-  if (fallbackSuccess) "ok" else null
+                  origin: String = "", retryOn401OwnerUid: Long = 0L, stillAllowed: (() -> Boolean)? = null): String? =
+  if (fallbackSuccess && stillAllowed?.invoke() != false) "ok" else null
  fun ensureBadgePrefsLoaded() = Unit
  fun parseProfileJson(uid: Long, raw: String?, origin: String): RemoteProfileData? =
   if (raw == "full") RemoteProfileData(uid, RemoteBannerInfo(userId = uid, bannerType = "custom"), null) else null
@@ -337,6 +337,7 @@ fun main() {
  drain()
  check(discarded && latest?.banner?.bannerType == "custom")
  check(sync.inFlightProfileCallbacks.isEmpty())
+ check(RustNativeBridge.fetches == 3) { "superseded Worker received a queued profile request" }
  // A clear must also notify an open profile if its cached entry was evicted.
  sync.profileMemCache.entries.remove(202)
  before = notifications.size

@@ -621,8 +621,7 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Mode), curIdx, getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setClawdPetMode(modes.get(idx));
             if (modes.get(idx) == CherrygramAppearanceConfig.CLAWD_MODE_OFF) {
-                CherrygramAppearanceConfig.INSTANCE.revokePublishingApprovals(null, true);
-                me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(null);
+                stopPetSharing();
             }
             SettingsHelper.updateButtonValue(view, getClawdModeValueText());
             syncClawdPetState();
@@ -656,6 +655,11 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         });
     }
 
+    private static void stopPetSharing() {
+        CherrygramAppearanceConfig.INSTANCE.revokePublishingApprovals(null, true);
+        me.s0nd3r.rustgram.presence.RustPresenceSync.disconnectPetRoom(null);
+    }
+
     private void showClawdCompanionDialog(View view) {
         ArrayList<String> titles = new ArrayList<>();
         titles.add(getString(R.string.RG_ClawdPet_Companion_Auto));
@@ -663,6 +667,9 @@ public class AppearancePreferencesEntry extends BaseCGPreferencesEntry {
         titles.add(getString(R.string.RG_ClawdPet_Companion_Off));
         PopupHelper.show(titles, getString(R.string.RG_ClawdPet_Companion), CherrygramAppearanceConfig.INSTANCE.getClawdCompanionMode(), getContext(), idx -> {
             CherrygramAppearanceConfig.INSTANCE.setClawdCompanionMode(idx);
+            if (idx == CherrygramAppearanceConfig.CLAWD_COMPANION_OFF) {
+                stopPetSharing();
+            }
             SettingsHelper.updateButtonValue(view, getClawdCompanionValueText());
             syncClawdPetState();
             updateRows(true);

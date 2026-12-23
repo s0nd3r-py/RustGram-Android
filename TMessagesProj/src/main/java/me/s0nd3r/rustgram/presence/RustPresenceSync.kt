@@ -86,7 +86,8 @@ object RustPresenceSync {
 
     private fun httpFallback(
         method: String, path: String, bodyJson: String? = null, bearer: String? = null,
-        origin: String = getWorkerUrl(), retryOn401OwnerUid: Long = 0L
+        origin: String = getWorkerUrl(), retryOn401OwnerUid: Long = 0L,
+        stillAllowed: (() -> Boolean)? = null
     ): String? {
         val bytes = httpFallbackBytes(
             method = method,
@@ -94,7 +95,7 @@ object RustPresenceSync {
             bodyBytes = bodyJson?.toByteArray(Charsets.UTF_8),
             bearer = bearer,
             extraHeaders = if (bodyJson != null) mapOf("Content-Type" to "application/json") else emptyMap(),
-            origin = origin, retryOn401OwnerUid = retryOn401OwnerUid
+            origin = origin, retryOn401OwnerUid = retryOn401OwnerUid, stillAllowed = stillAllowed
         ) ?: return null
         return String(bytes, Charsets.UTF_8)
     }
@@ -106,9 +107,10 @@ object RustPresenceSync {
         bearer: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         retryOn401OwnerUid: Long = 0L,
-        origin: String = getWorkerUrl()
+        origin: String = getWorkerUrl(),
+        stillAllowed: (() -> Boolean)? = null
     ): ByteArray? {
-        if (origin.isEmpty() || origin != getWorkerUrl()) return null
+        if (origin.isEmpty() || origin != getWorkerUrl() || stillAllowed?.invoke() == false) return null
         var connection: HttpURLConnection? = null
         try {
             val conn = URL("$origin$path").openConnection() as HttpURLConnection
@@ -151,12 +153,13 @@ object RustPresenceSync {
         } finally {
             connection?.disconnect()
         }
-        if (getWorkerUrl() != origin) return null
+        // An in-flight 401 may arrive after a publication was disabled or its owner changed.
+        if (getWorkerUrl() != origin || stillAllowed?.invoke() == false) return null
         val rejected = bearer ?: return null
         invalidateSessionTokenForOwner(retryOn401OwnerUid, origin, rejected)
         val fresh = ensureSessionTokenForOwnerBlocking(retryOn401OwnerUid, origin) ?: return null
         if (fresh == bearer) return null
-        return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders, origin = origin)
+        return httpFallbackBytes(method, path, bodyBytes, fresh, extraHeaders, origin = origin, stillAllowed = stillAllowed)
     }
 
     @JvmStatic
@@ -225,9 +228,15 @@ object RustPresenceSync {
         notifyBadgeInterfacesChanged()
     }
 
+    @Volatile private var normalizedWorker: Pair<String, String>? = null
+
     @JvmStatic
     fun getWorkerUrl(): String {
-        return normalizeWorkerUrl(CherrygramAppearanceConfig.rustgramWorkerUrl).orEmpty()
+        val raw = CherrygramAppearanceConfig.rustgramWorkerUrl
+        normalizedWorker?.let { if (it.first == raw) return it.second }
+        val origin = normalizeWorkerUrl(raw).orEmpty()
+        normalizedWorker = raw to origin
+        return origin
     }
 
     @JvmStatic
@@ -265,11 +274,11 @@ object RustPresenceSync {
         val url = getWorkerUrl()
         transportQueue.postRunnable {
             val rtt = try {
-                if (url.isEmpty()) -1L else RustNativeBridge.nativePresenceHealthCheck(url)
+                if (url.isEmpty() || url != getWorkerUrl()) -1L else RustNativeBridge.nativePresenceHealthCheck(url)
             } catch (_: Throwable) {
                 -1L
             }
-            AndroidUtilities.runOnUIThread { callback(rtt) }
+            AndroidUtilities.runOnUIThread { callback(if (url == getWorkerUrl()) rtt else -1L) }
         }
     }
 
@@ -295,14 +304,20 @@ object RustPresenceSync {
     fun isRoomConnected(): Boolean = synchronized(lock) { activeWs?.isOpen == true }
 
     @JvmStatic
-    fun connectPetRoom(account: Int, myUid: Long, peerUid: Long, overlay: ChatPetOverlayView) {
-        val origin = getWorkerUrl()
-        fun canConnect(): Boolean = myUid > 0L && peerUid > 0L && myUid != peerUid &&
+    @JvmOverloads
+    fun canSharePetRoom(account: Int, myUid: Long, peerUid: Long, origin: String = getWorkerUrl()): Boolean =
+            myUid > 0L && peerUid > 0L && myUid != peerUid &&
             origin.isNotEmpty() && origin == getWorkerUrl() && account == UserConfig.selectedAccount &&
             UserConfig.getInstance(account).clientUserId == myUid &&
             CherrygramAppearanceConfig.forOwnerUid(myUid).petRealtimeSync &&
             CherrygramAppearanceConfig.clawdPetMode != CherrygramAppearanceConfig.CLAWD_MODE_OFF &&
+            CherrygramAppearanceConfig.clawdCompanionMode != CherrygramAppearanceConfig.CLAWD_COMPANION_OFF &&
             !RustControlCenterConfig.isPetSuppressed(peerUid)
+
+    @JvmStatic
+    fun connectPetRoom(account: Int, myUid: Long, peerUid: Long, overlay: ChatPetOverlayView) {
+        val origin = getWorkerUrl()
+        fun canConnect() = canSharePetRoom(account, myUid, peerUid, origin)
         if (!canConnect()) {
             disconnectPetRoom(overlay)
             return
@@ -870,8 +885,10 @@ object RustPresenceSync {
         ensureBadgePrefsLoaded()
         transportQueue.postRunnable {
             var raw = try {
-                RustNativeBridge.nativeProfileFetchCached(url, userId, effectiveForce)
-            } catch (_: Throwable) {
+                if (url == getWorkerUrl()) RustNativeBridge.nativeProfileFetchCached(url, userId, effectiveForce) else null
+            } catch (_: LinkageError) {
+                null
+            } catch (_: Exception) {
                 null
             }
             if (raw.isNullOrEmpty()) {
@@ -910,7 +927,7 @@ object RustPresenceSync {
                 requested.forEach { arr.put(it.toString()) }
                 val body = JSONObject().put("user_ids", arr).toString()
                 var raw = try {
-                    RustNativeBridge.nativePresenceFetchBatch(url, body)
+                    if (url == getWorkerUrl()) RustNativeBridge.nativePresenceFetchBatch(url, body) else null
                 } catch (_: LinkageError) {
                     null
                 } catch (_: Exception) {
@@ -997,7 +1014,7 @@ object RustPresenceSync {
                 false
             }
             if (!synced && stillAllowed()) {
-                synced = httpFallback("POST", "/v1/presence/update", json, token, url, myUid) != null
+                synced = httpFallback("POST", "/v1/presence/update", json, token, url, myUid, ::stillAllowed) != null
             }
             if (synced && stillAllowed()) {
                 if (kind == "none") owner.finishPresenceClear(url)
@@ -1030,26 +1047,28 @@ object RustPresenceSync {
     }
 
     @JvmStatic
-    fun syncAutoBannerFromAvatar(account: Int, avatarBitmap: Bitmap?) {
+    fun syncAutoBannerFromAvatar(account: Int, avatarBitmap: Bitmap?): String? {
         val myUid = UserConfig.getInstance(account).clientUserId
-        if (myUid <= 0L) return
+        if (myUid <= 0L || avatarBitmap == null || avatarBitmap.isRecycled) return null
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
-        if (avatarBitmap == null || prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) {
-            return
-        }
-        val gradRaw = try {
+        if (prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) return null
+        val colors = try {
             RustNativeBridge.nativeExtractBannerGradient(avatarBitmap)
-        } catch (_: Throwable) {
+        } catch (_: LinkageError) {
             null
-        } ?: return
-        val parts = gradRaw.split('|')
-        if (parts.size != 2) return
-        val hex1 = parts[0]
-        val hex2 = parts[1]
-        prefs.bannerGradientHex1 = hex1
-        prefs.bannerGradientHex2 = hex2
+        } catch (_: RuntimeException) {
+            null
+        } ?: return null
+        if (colors.length != 15 || colors[0] != '#' || colors[7] != '|' || colors[8] != '#' ||
+            colors.substring(1, 7).toIntOrNull(16) == null || colors.substring(9).toIntOrNull(16) == null ||
+            UserConfig.getInstance(account).clientUserId != myUid ||
+            prefs.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) return null
+        prefs.updateAutoGradient(colors)
         val origin = getWorkerUrl()
-        if (prefs.canPublishAutoBanner(origin)) pushBannerConfigForOwnerAsync(myUid, origin)
+        if (account == UserConfig.selectedAccount && prefs.needsAutoBannerSync(origin, colors)) {
+            pushBannerConfigForOwnerAsync(myUid, origin)
+        }
+        return colors
     }
 
     @JvmStatic
@@ -1062,8 +1081,10 @@ object RustPresenceSync {
         val prefs = CherrygramAppearanceConfig.forOwnerUid(myUid)
         val mode = prefs.profileBannerMode
         val imageVersion = prefs.bannerImageVersion
+        val autoColors = if (mode == CherrygramAppearanceConfig.BANNER_MODE_AUTO) prefs.autoBannerGradient else null
         fun current(): Boolean = url.isNotEmpty() && url == getWorkerUrl() && prefs.profileBannerMode == mode && when (mode) {
-            CherrygramAppearanceConfig.BANNER_MODE_AUTO -> prefs.canPublishAutoBanner(url)
+            CherrygramAppearanceConfig.BANNER_MODE_AUTO -> autoColors != null && prefs.needsAutoBannerSync(url, autoColors) &&
+                UserConfig.getInstance(UserConfig.selectedAccount).clientUserId == myUid
             CherrygramAppearanceConfig.BANNER_MODE_CUSTOM -> prefs.bannerImageVersion == imageVersion
             CherrygramAppearanceConfig.BANNER_MODE_OFF -> true
             else -> false
@@ -1077,6 +1098,11 @@ object RustPresenceSync {
         val obj = JSONObject().apply {
             put("banner_type", typeStr)
             if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) return@apply
+            if (autoColors != null) {
+                put("gradient_hex_1", autoColors.substringBefore('|'))
+                put("gradient_hex_2", autoColors.substringAfter('|'))
+                return@apply
+            }
             put("gradient_hex_1", prefs.bannerGradientHex1)
             put("gradient_hex_2", prefs.bannerGradientHex2)
             put("scale", prefs.bannerScale.coerceIn(0.5f, 2.5f).toDouble())
@@ -1107,9 +1133,10 @@ object RustPresenceSync {
                     bodyBytes = json.toByteArray(Charsets.UTF_8),
                     bearer = token,
                     extraHeaders = mapOf("Content-Type" to "application/json"),
-                    retryOn401OwnerUid = myUid, origin = url
+                    retryOn401OwnerUid = myUid, origin = url, stillAllowed = ::current
                 ) != null
             }
+            if (ok && autoColors != null && current()) prefs.markAutoBannerSynced(url, autoColors)
             if (!ok) Log.w(TAG, "Banner settings sync failed")
         }
     }

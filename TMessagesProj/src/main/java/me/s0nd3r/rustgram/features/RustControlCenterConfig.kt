@@ -407,6 +407,7 @@ object RustControlCenterConfig {
             "AP", "EP" -> true
             "RG" -> !key.startsWith("RG_Worker") && !key.startsWith("RG_Banner") &&
                 !key.startsWith("RG_PetRealtime") && !key.startsWith("RG_ClawdPetMode") &&
+                !key.startsWith("RG_ClawdCompanion") &&
                 !key.startsWith("RG_Quiet") && !key.startsWith("RG_FocusMode") &&
                 !key.startsWith("RG_AutoEco") && !key.startsWith("RG_PausePresence") &&
                 !key.startsWith("RG_Ghost") && !key.startsWith("RG_StreamerPrivacy") &&

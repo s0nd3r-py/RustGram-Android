@@ -68,6 +68,8 @@ object CherrygramAppearanceConfig {
     private const val SHARE_CLEAR = "RG_PresenceClear_v2"
     private const val PET_APPROVAL = "RG_PetRealtimeApproval_v2"
     private const val BANNER_APPROVAL = "RG_BannerAutoApproval_v2"
+    private const val AUTO_GRADIENT = "RG_BannerAutoGradient_v2"
+    private const val PUBLISHED_GRADIENT = "RG_BannerAutoPublished_v2"
 
     // A server edit applies to every account. Do not reactivate approvals by switching back.
     fun revokePublishingApprovals(newOrigin: String? = null, petsOnly: Boolean = false) {
@@ -85,7 +87,7 @@ object CherrygramAppearanceConfig {
                         editor.putString(key, null)
                     }
                     key.startsWith("${SHARE_CLEAR}_u") && newOrigin != null -> editor.putString(key, null)
-                    key.startsWith("${BANNER_APPROVAL}_u") -> editor.putString(key, null)
+                    key.startsWith("${BANNER_APPROVAL}_u") || key.startsWith("${PUBLISHED_GRADIENT}_u") -> editor.putString(key, null)
                 }
             }
             editor.apply()
@@ -132,6 +134,7 @@ object CherrygramAppearanceConfig {
             synchronized(sharedPreferences) {
                 if (origin != null && (origin.isEmpty() || origin != RustPresenceSync.getWorkerUrl())) return
                 val editor = sharedPreferences.edit().putString(scopedKey(key), origin)
+                if (key == BANNER_APPROVAL) editor.putString(scopedKey(PUBLISHED_GRADIENT), null)
                 if (key == SHARE_APPROVAL) {
                     if (origin != null) editor.putString(scopedKey(SHARE_CLEAR), null)
                     else {
@@ -154,6 +157,29 @@ object CherrygramAppearanceConfig {
 
         fun approveAutoBanner(origin: String?) = approve(BANNER_APPROVAL, origin)
         fun canPublishAutoBanner(origin: String): Boolean = approved(BANNER_APPROVAL, origin)
+
+        // Keep the avatar-derived colors separate from a saved image's palette. Store both
+        // endpoints together so a reader never sees a mixture of two successive avatars.
+        val autoBannerGradient: String?
+            get() = sharedPreferences.getString(scopedKey(AUTO_GRADIENT), null)
+
+        internal fun updateAutoGradient(colors: String) {
+            if (autoBannerGradient != colors) {
+                sharedPreferences.edit().putString(scopedKey(AUTO_GRADIENT), colors).apply()
+            }
+        }
+
+        internal fun needsAutoBannerSync(origin: String, colors: String): Boolean =
+            canPublishAutoBanner(origin) && autoBannerGradient == colors &&
+                sharedPreferences.getString(scopedKey(PUBLISHED_GRADIENT), null) != "$origin|$colors"
+
+        internal fun markAutoBannerSynced(origin: String, colors: String) {
+            synchronized(sharedPreferences) {
+                if (profileBannerMode == BANNER_MODE_AUTO && needsAutoBannerSync(origin, colors)) {
+                    sharedPreferences.edit().putString(scopedKey(PUBLISHED_GRADIENT), "$origin|$colors").apply()
+                }
+            }
+        }
 
         fun canPublishPresence(kind: String, origin: String): Boolean {
             if (!approved(SHARE_APPROVAL, origin)) return kind == "none" && approved(SHARE_CLEAR, origin)
@@ -238,6 +264,7 @@ object CherrygramAppearanceConfig {
                 .putFloat(scopedKey("RG_BannerOffsetX_v1"), offsetX)
                 .putFloat(scopedKey("RG_BannerOffsetY_v1"), offsetY)
                 .putString(scopedKey(BANNER_APPROVAL), null)
+                .putString(scopedKey(PUBLISHED_GRADIENT), null)
                 .putInt(scopedKey("RG_BannerMode_v1"), BANNER_MODE_CUSTOM)
                 .commit()
             if (!committed || previous.isEmpty() || previous == path) return null
