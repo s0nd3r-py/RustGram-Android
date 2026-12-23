@@ -21,7 +21,6 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.Storage.CacheModel;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
 import java.util.ArrayList;
@@ -30,8 +29,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
-import java.util.zip.GZIPInputStream;
-import java.util.zip.ZipException;
 
 import uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig;
 
@@ -152,8 +149,6 @@ public class FileLoadOperation {
         }
     }
 
-    private static final Object lockObject = new Object();
-
     private static class PreloadRange {
         private long fileOffset;
         private long length;
@@ -194,7 +189,7 @@ public class FileLoadOperation {
     private int preloadStreamFileOffset;
     private int totalPreloadedBytes;
     private boolean isPreloadVideoOperation;
-    private boolean preloadFinished;
+    private volatile boolean preloadFinished;
     private File cacheFilePreload;
     private boolean supportsPreloading;
     private long nextPreloadDownloadOffset;
@@ -238,7 +233,6 @@ public class FileLoadOperation {
     private int currentDownloadChunkSize;
     private int currentMaxDownloadRequests;
     private int requestsCount;
-    private int renameRetryCount;
     private static int globalRequestPointer;
 
     private boolean encryptFile;
@@ -270,7 +264,7 @@ public class FileLoadOperation {
     private ArrayList<RequestInfo> cancelledRequestInfos;
     private ArrayList<RequestInfo> delayedRequestInfos;
 
-    private File cacheFileTemp;
+    private volatile File cacheFileTemp;
     private File cacheFileGzipTemp;
     private File cacheFileFinal;
     private File cacheIvTemp;
@@ -756,36 +750,17 @@ public class FileLoadOperation {
     }
 
     protected File getCurrentFile() {
-        final CountDownLatch countDownLatch = new CountDownLatch(1);
-        final File[] result = new File[1];
-        Utilities.stageQueue.postRunnable(() -> {
-            if (state == stateFinished && !preloadFinished) {
-                result[0] = cacheFileFinal;
-            } else {
-                result[0] = cacheFileTemp;
-            }
-            countDownLatch.countDown();
-        });
-        try {
-            countDownLatch.await();
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-        return result[0];
+        return getCurrentFileFast();
     }
 
     protected File getCurrentFileFast() {
-        if (state == stateFinished && !preloadFinished && cacheFileFinalReady) {
-            return cacheFileFinal;
-        } else {
-            return cacheFileTemp;
-        }
+        return state == stateFinished && cacheFileFinalReady && !preloadFinished ? cacheFileFinal : cacheFileTemp;
     }
 
     private long getDownloadedLengthFromOffsetInternal(ArrayList<Range> ranges, final long offset, final long length) {
-        if (ranges == null || state == stateFinished || ranges.isEmpty()) {
-            if (state == stateFinished) {
-                return length;
+        if (ranges == null || ranges.isEmpty() || (state == stateFinished && !preloadFinished)) {
+            if (state == stateFinished && !preloadFinished) {
+                return cacheFileFinalReady ? length : 0;
             }
             if (downloadedBytes == 0) {
                 return 0;
@@ -824,30 +799,41 @@ public class FileLoadOperation {
         if (totalBytesCount == 0 || ranges == null) {
             return 0;
         }
-        return progress + getDownloadedLengthFromOffsetInternal(ranges, (int) (totalBytesCount * progress), totalBytesCount) / (float) totalBytesCount;
+        long offset = (long) (totalBytesCount * (double) progress);
+        return Math.min(1f, progress + getDownloadedLengthFromOffsetInternal(ranges, offset,
+                Math.max(0, totalBytesCount - offset)) / (float) totalBytesCount);
     }
 
     protected long[] getDownloadedLengthFromOffset(final long offset, final long length) {
-        final CountDownLatch countDownLatch = new CountDownLatch(1);
         final long[] result = new long[2];
-        Utilities.stageQueue.postRunnable(() -> {
+        if (Thread.currentThread() == Utilities.stageQueue) {
+            readAvailableRange(result, offset, length);
+            return result;
+        }
+        final CountDownLatch done = new CountDownLatch(1);
+        if (!Utilities.stageQueue.postRunnable(() -> {
             try {
-                result[0] = getDownloadedLengthFromOffsetInternal(notLoadedBytesRanges, offset, length);
-            } catch (Throwable e) {
-                FileLog.e(e);
-                result[0] = 0;
+                readAvailableRange(result, offset, length);
+            } finally {
+                done.countDown();
             }
-            if (state == stateFinished) {
-                result[1] = 1;
-            }
-            countDownLatch.countDown();
-        });
+        })) throw new IllegalStateException("Download queue unavailable");
         try {
-            countDownLatch.await();
-        } catch (Exception ignore) {
-
+            done.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new long[2];
         }
         return result;
+    }
+
+    private void readAvailableRange(long[] result, long offset, long length) {
+        try {
+            result[0] = getDownloadedLengthFromOffsetInternal(notLoadedBytesRanges, offset, length);
+            if (state == stateFinished && cacheFileFinalReady && !preloadFinished) result[1] = 1;
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
     }
 
     public String getFileName() {
@@ -1108,7 +1094,7 @@ public class FileLoadOperation {
                 cacheFileFinal = new File(storePath, fileNameFinal);
             }
         }
-        boolean finalFileExist = cacheFileFinalReady = cacheFileFinal.exists();
+        boolean finalFileExist = DownloadFileCommit.hasKnownFile(cacheFileFinal, pathSaveData != null);
         if (finalFileExist && (parentObject instanceof TLRPC.TL_theme || (totalBytesCount != 0 && !ungzip && totalBytesCount != cacheFileFinal.length())) && !delegate.isLocallyCreatedFile(cacheFileFinal.toString())) {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("debug_loading: delete existing file cause file size mismatch " + cacheFileFinal.getName() + " totalSize=" + totalBytesCount + " existingFileSize=" + cacheFileFinal.length());
@@ -1119,7 +1105,7 @@ public class FileLoadOperation {
             finalFileExist = false;
         }
 
-
+        cacheFileFinalReady = finalFileExist;
         if (!finalFileExist) {
             cacheFileTemp = new File(tempPath, fileNameTemp);
             if (ungzip) {
@@ -1416,9 +1402,6 @@ public class FileLoadOperation {
             started = true;
             try {
                 onFinishLoadingFile(false, FINISH_CODE_FILE_ALREADY_EXIST, false);
-                if (pathSaveData != null) {
-                    delegate.saveFilePath(pathSaveData, cacheFileFinal);
-                }
             } catch (Exception e) {
                 FileLog.e(e, false);
                 if (AndroidUtilities.isENOSPC(e)) {
@@ -1701,11 +1684,11 @@ public class FileLoadOperation {
         if (state != stateDownloading) {
             return;
         }
+        preloadFinished = isPreloadVideoOperation || preload;
         state = stateFinished;
-        notifyStreamListeners();
         cleanup();
-        if (isPreloadVideoOperation || preload) {
-            preloadFinished = true;
+        if (preloadFinished) {
+            notifyStreamListeners();
             if (BuildVars.DEBUG_VERSION) {
                 if (finishCode == FINISH_CODE_FILE_ALREADY_EXIST) {
                     FileLog.d("file already exist " + cacheFileTemp);
@@ -1727,8 +1710,8 @@ public class FileLoadOperation {
             final File cacheIvTempFinal = cacheIvTemp;
             final File cacheFilePartsFinal = cacheFileParts;
             final File cacheFilePreloadFinal = cacheFilePreload;
-            final File cacheFileTempFinal = cacheFileTemp;
-            filesQueue.postRunnable(() -> {
+            final File cacheFileTempFinal = cacheFileFinalReady ? null : cacheFileTemp;
+            if (!filesQueue.postRunnable(() -> {
                 if (cacheIvTempFinal != null) {
                     cacheIvTempFinal.delete();
                 }
@@ -1738,101 +1721,21 @@ public class FileLoadOperation {
                 if (cacheFilePreloadFinal != null) {
                     cacheFilePreloadFinal.delete();
                 }
-                File cacheFileTempLocal = cacheFileTempFinal;
-                if (cacheFileTempLocal != null) {
-                    if (ungzip) {
-                        try {
-                            GZIPInputStream gzipInputStream = new GZIPInputStream(new FileInputStream(cacheFileTempLocal));
-                            FileLoader.copyFile(gzipInputStream, cacheFileGzipTemp, 1024 * 1024 * 2);
-                            gzipInputStream.close();
-                            cacheFileTempLocal.delete();
-                            cacheFileTempLocal = cacheFileGzipTemp;
-                            ungzip = false;
-                        } catch (ZipException zipException) {
-                            ungzip = false;
-                        } catch (Throwable e) {
-                            FileLog.e(e, !AndroidUtilities.isFilNotFoundException(e));
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.e("unable to ungzip temp = " + cacheFileTempFinal + " to final = " + cacheFileFinal);
-                            }
-                        }
-                    }
-                    if (!ungzip) {
-                        boolean renameResult;
-                        if (parentObject instanceof TLRPC.TL_theme) {
-                            try {
-                                renameResult = AndroidUtilities.copyFile(cacheFileTempLocal, cacheFileFinal);
-                            } catch (Exception e) {
-                                renameResult = false;
-                                FileLog.e(e);
-                            }
-                        } else {
-                            try {
-                                if (pathSaveData != null) {
-                                    synchronized (lockObject) {
-                                        cacheFileFinal = new File(storePath, storeFileName);
-                                        int count = 1;
-                                        while (cacheFileFinal.exists()) {
-                                            int lastDotIndex = storeFileName.lastIndexOf('.');
-                                            String newFileName;
-                                            if (lastDotIndex > 0) {
-                                                newFileName = storeFileName.substring(0, lastDotIndex) + " (" + count + ")" + storeFileName.substring(lastDotIndex);
-                                            } else {
-                                                newFileName = storeFileName + " (" + count + ")";
-                                            }
-                                            cacheFileFinal = new File(storePath, newFileName);
-                                            count++;
-                                        }
-                                    }
-                                }
-                                renameResult = cacheFileTempLocal.renameTo(cacheFileFinal);
-                            } catch (Exception e) {
-                                renameResult = false;
-                                FileLog.e(e);
-                            }
-                        }
-                        if (!renameResult && renameRetryCount == 3) {
-                            try {
-                                renameResult = AndroidUtilities.copyFile(cacheFileTempLocal, cacheFileFinal);
-                                if (renameResult) {
-                                    cacheFileFinal.delete();
-                                }
-                            } catch (Throwable e) {
-                                FileLog.e(e);
-                            }
-                        }
-                        if (!renameResult) {
-                            if (BuildVars.LOGS_ENABLED) {
-                                FileLog.e("unable to rename temp = " + cacheFileTempLocal + " to final = " + cacheFileFinal + " retry = " + renameRetryCount);
-                            }
-                            renameRetryCount++;
-                            if (renameRetryCount < 3) {
-                                state = stateDownloading;
-                                Utilities.stageQueue.postRunnable(() -> {
-                                    try {
-                                        onFinishLoadingFile(increment, FINISH_CODE_DEFAULT, false);
-                                    } catch (Exception e) {
-                                        onFail(false, 0);
-                                    }
-                                }, 200);
-                                return;
-                            }
-                            cacheFileFinal = cacheFileTempLocal;
-                            cacheFileFinalReady = false;
-                        } else {
-                            cacheFileFinalReady = true;
-                            if (pathSaveData != null && cacheFileFinal.exists()) {
-                                delegate.saveFilePath(pathSaveData, cacheFileFinal);
-                            }
-                        }
-                    } else {
-                        Utilities.stageQueue.postRunnable(() -> {
-                            onFail(false, 0);
-                        });
+                if (cacheFileTempFinal != null) {
+                    try {
+                        File source = ungzip ? DownloadFileCommit.unpackIfNeeded(cacheFileTempFinal, cacheFileGzipTemp) : cacheFileTempFinal;
+                        boolean theme = parentObject instanceof TLRPC.TL_theme;
+                        cacheFileFinal = DownloadFileCommit.publish(source, cacheFileFinal, pathSaveData != null && !theme, theme);
+                        if (pathSaveData != null) delegate.saveFilePath(pathSaveData, cacheFileFinal);
+                    } catch (Exception e) {
+                        FileLog.e(e, !AndroidUtilities.isFilNotFoundException(e));
+                        Utilities.stageQueue.postRunnable(() -> onFail(false, AndroidUtilities.isENOSPC(e) ? -1 : 0));
                         return;
                     }
                 }
                 Utilities.stageQueue.postRunnable(() -> {
+                    cacheFileFinalReady = true;
+                    notifyStreamListeners();
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("finished downloading file to " + cacheFileFinal + " time = " + (System.currentTimeMillis() - startTime) + " dc = " + datacenterId + " size = " + AndroidUtilities.formatFileSize(totalBytesCount));
                     }
@@ -1853,7 +1756,10 @@ public class FileLoadOperation {
                     }
                     delegate.didFinishLoadingFile(FileLoadOperation.this, cacheFileFinal);
                 });
-            });
+            })) {
+                onFail(true, 0);
+                return;
+            }
             cacheIvTemp = null;
             cacheFileParts = null;
             cacheFilePreload = null;
@@ -2906,6 +2812,10 @@ public class FileLoadOperation {
 
     public boolean isFinished() {
         return state == stateFinished;
+    }
+
+    boolean isPublishing() {
+        return state == stateFinished && !preloadFinished && !cacheFileFinalReady;
     }
 
     boolean hasFailed() {

@@ -141,8 +141,11 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
 
     private void openStreamFile() throws IOException {
         RandomAccessFile input = new RandomAccessFile(currentFile, "r");
+        long finishedLength;
         try {
             input.seek(currentOffset);
+            // An open descriptor survives the final rename, the old pathname does not.
+            finishedLength = loadOperation.isFinished() && !loadOperation.isPreloadFinished() ? input.length() : -1;
         } catch (IOException e) {
             input.close();
             throw e;
@@ -154,9 +157,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
             }
             file = input;
         }
-        if (loadOperation.isFinished()) {
+        if (finishedLength >= 0) {
             isNetwork = false;
-            bytesRemaining = Math.max(0, currentFile.length() - currentOffset);
+            bytesRemaining = Math.max(0, finishedLength - currentOffset);
             if (requestedLength != C.LENGTH_UNSET) {
                 bytesRemaining = Math.min(bytesRemaining, requestedLength - bytesTransferred);
             }
@@ -185,7 +188,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         countDownLatch = waiter;
         try {
             if (!opened) return 0;
-            refreshStream();
+            if (!loadOperation.isPublishing()) refreshStream();
             // A chunk may have arrived between the first range check and registering this waiter.
             available = (int) loadOperation.getDownloadedLengthFromOffset(currentOffset, length)[0];
             if (available == 0 && opened) {
@@ -226,7 +229,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                             openStreamFile();
                         } catch (IOException e) {
                             if (!loadOperation.isFinished() || currentFile.exists()) throw e;
-                            if (Objects.equals(currentFile, loadOperation.getCurrentFileFast())) {
+                            if (!loadOperation.isPublishing() && Objects.equals(currentFile, loadOperation.getCurrentFileFast())) {
                                 FileLoader.getInstance(currentAccount).cancel(loadOperation);
                                 refreshStream();
                             }

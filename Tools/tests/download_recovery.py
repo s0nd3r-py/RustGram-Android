@@ -23,9 +23,13 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 interface FileLoadOperationStream { void newDataAvailable(); }
-class DispatchQueue2 {
+class Utilities { static final DispatchQueue2 stageQueue = new DispatchQueue2(); }
+class DispatchQueue2 extends Thread {
+    boolean rejected;
+    boolean postRunnable(Runnable r) { if (rejected) return false; r.run(); return true; }
     final List<Runnable> work = new ArrayList<>();
     void cancelRunnable(Runnable r) { work.remove(r); }
     boolean postRunnable(Runnable r, long delay) { return work.add(r); }
@@ -65,7 +69,7 @@ class AndroidUtilities {
     static boolean isFilNotFoundException(Exception e) { return e instanceof FileNotFoundException; }
 }
 class BuildVars { static final boolean LOGS_ENABLED = false, DEBUG_VERSION = false; }
-class FileLog { static void d(String s) {} static void e(String s) {} static void e(Exception e, boolean report) {} }
+class FileLog { static void e(Exception e) {} static void d(String s) {} static void e(String s) {} static void e(Exception e, boolean report) {} }
 class FileRefController { static boolean isFileRefError(String s) { return false; } }
 class ConnectionsManager {
     static final int DownloadConnectionsCount = 4, ConnectionTypeDownload = 2;
@@ -97,6 +101,9 @@ class FileLoadOperation {
     __STREAM_ATTACH__
     __STREAM_REMOVE__
     __STREAM_NOTIFY__
+    __READERS__
+    ArrayList<Range> notLoadedBytesRangesCopy;
+    boolean cacheFileFinalReady, preloadFinished;
     __STREAM_START__
     static final int CHUNK = 32768, FINISH_CODE_FILE_ALREADY_EXIST = 1;
     static final boolean FULL_LOGS = false;
@@ -496,7 +503,108 @@ class FileLoadOperation {
         FileLoadOperation complete = new FileLoadOperation(); complete.totalBytesCount = 2 * CHUNK; complete.ranged(); complete.resume(dir, false);
         check(complete.finishes == 1 && complete.preloads == 0, "confirmed complete ranges were stranded");
     }
+    static void publication(Path base) throws Exception {
+        Path dir = Files.createDirectory(base.resolve("commits"));
+        Path shared = Files.writeString(dir.resolve("avatar.photo.jpg"), "old");
+        check(DownloadFileCommit.hasKnownFile(shared.toFile(), false), "known path not restored");
+        check(!DownloadFileCommit.hasKnownFile(shared.toFile(), true), "other document with same basename selected");
+        check(!DownloadFileCommit.hasKnownFile(dir.toFile(), false), "directory selected as media");
+        // Two queues choose the same display name concurrently. Both payloads and the old one must survive.
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            List<java.util.concurrent.Future<File>> results = new ArrayList<>();
+            for (String payload : List.of("one", "two")) {
+                File src = Files.writeString(dir.resolve(payload + ".tmp"), payload).toFile();
+                results.add(pool.submit(() -> {
+                    ready.countDown();
+                    ready.await();
+                    return DownloadFileCommit.publish(src, shared.toFile(), true, false);
+                }));
+            }
+            File one = results.get(0).get(), two = results.get(1).get();
+            check(Set.of(one.getName(), two.getName()).equals(Set.of("avatar.photo (1).jpg", "avatar.photo (2).jpg")), "colliding final names");
+            check(Files.readString(shared).equals("old") && Files.readString(one.toPath()).equals("one")
+                    && Files.readString(two.toPath()).equals("two"), "overwrote a file with the same display name");
+        } finally {
+            pool.shutdownNow();
+        }
+        byte[] content = new byte[3 * 65536 + 17];
+        new Random(313).nextBytes(content);
+        File source = new File(Files.write(dir.resolve("cross.tmp"), content).toString()) {
+            @Override public boolean renameTo(File dest) { return false; } // different mount
+        };
+        File target = dir.resolve("movie").toFile();
+        File destination = DownloadFileCommit.publish(source, target, false, false);
+        check(!source.exists() && destination.equals(target) && Arrays.equals(content, Files.readAllBytes(target.toPath())), "cross-volume commit lost bytes");
+        check(DownloadFileCommit.publish(target, target, false, false).exists(), "same-file commit removed source");
+        File theme = dir.resolve("theme.attheme").toFile();
+        DownloadFileCommit.publish(target, theme, false, true);
+        check(target.exists() && Arrays.equals(content, Files.readAllBytes(theme.toPath())), "theme copy removed its source");
+        File blocked = Files.createDirectory(dir.resolve("blocked")).toFile();
+        try {
+            DownloadFileCommit.publish(target, blocked, false, true);
+            throw new AssertionError("invalid target appeared complete");
+        } catch (IOException expected) {
+            check(target.exists() && blocked.isDirectory(), "failed move removed source or target");
+        }
+        try (java.util.stream.Stream<Path> entries = Files.list(dir)) {
+            check(entries.noneMatch(p -> p.toString().endsWith(".part")), "staging file leaked");
+        }
+        File compressed = dir.resolve("sticker.tgs").toFile();
+        File output = dir.resolve("sticker.raw").toFile();
+        check(DownloadFileCommit.unpackIfNeeded(target, output).equals(target) && !output.exists(), "plain vector changed");
+        try (java.util.zip.GZIPOutputStream gzip = new java.util.zip.GZIPOutputStream(new FileOutputStream(compressed))) {
+            gzip.write(content);
+        }
+        byte[] damaged = Files.readAllBytes(compressed.toPath());
+        DownloadFileCommit.unpackIfNeeded(compressed, output);
+        check(!compressed.exists() && Arrays.equals(content, Files.readAllBytes(output.toPath())), "valid vector not unpacked");
+        output.delete();
+        damaged[damaged.length - 8] ^= 1;
+        Files.write(compressed.toPath(), damaged);
+        try {
+            DownloadFileCommit.unpackIfNeeded(compressed, output);
+            throw new AssertionError("bad checksum published");
+        } catch (IOException expected) {
+            check(!compressed.exists() && !output.exists(), "invalid compressed payload can be resumed");
+        }
+        try (java.util.zip.GZIPOutputStream gzip = new java.util.zip.GZIPOutputStream(new FileOutputStream(compressed))) {
+            gzip.write(new byte[2 * 1024 * 1024 + 1]);
+        }
+        try {
+            DownloadFileCommit.unpackIfNeeded(compressed, output);
+            throw new AssertionError("oversized vector was silently truncated");
+        } catch (IOException expected) {
+            check(!output.exists(), "oversized file is partially available");
+        }
+
+        FileLoadOperation op = new FileLoadOperation();
+        op.cacheFileFinal = target;
+        op.cacheFileTemp = source;
+        op.state = stateFinished;
+        check(op.getCurrentFile().equals(source) && Arrays.equals(op.getDownloadedLengthFromOffset(0, 20), new long[]{0, 0}), "path visible before commit");
+        op.cacheFileFinalReady = true;
+        check(op.getCurrentFile().equals(target) && Arrays.equals(op.getDownloadedLengthFromOffset(0, 20), new long[]{20, 1}), "committed path unavailable");
+        op.notLoadedBytesRangesCopy = new ArrayList<>();
+        op.totalBytesCount = 5L << 30;
+        check(op.getDownloadedLengthFromOffset(0.75f) == 1f, "completed progress exceeded 100 percent");
+        op.preloadFinished = true;
+        op.downloadedBytes = 17;
+        check(op.getCurrentFile().equals(source) && Arrays.equals(op.getDownloadedLengthFromOffset(15, 20), new long[]{2, 0}), "preload exposed missing bytes");
+        op.state = stateDownloading;
+        op.downloadedBytes = 3L << 30;
+        check(op.getDownloadedLengthFromOffset(0.75f) == 0.75f, "seek position narrowed to 32 bits");
+        Utilities.stageQueue.rejected = true;
+        try {
+            op.getDownloadedLengthFromOffset(0, 20);
+            throw new AssertionError("stage rejection did not terminate the reader");
+        } catch (IllegalStateException expected) {
+            Utilities.stageQueue.rejected = false;
+        }
+    }
     public static void main(String[] args) throws Exception {
+        publication(Path.of(args[0]));
         policyChecks(); queue(); streamOwnership(); cancelledOperationsStayTerminal(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
@@ -507,7 +615,7 @@ parts_start = source.rindex('\n\n', 0, source.index('            if (fileNamePar
 failure_end = source.index('\n    }\n', source.index('    protected void onFail(')) + len('\n    }\n')
 pieces = {
     'POLICY': section('                updateDownloadByteBudget();', '\n            }', 'boolean bigChunk = totalBytesCount').replace('updateDownloadByteBudget();', '').replace('me.s0nd3r.rustgram.core.FileChunkPolicy', 'Policy').replace('me.s0nd3r.rustgram.core.RustEventDispatcher', 'Policy'),
-    'TYPES': section('    protected static class RequestInfo', '    private static final Object lockObject'),
+    'TYPES': section('    protected static class RequestInfo', '    private static class PreloadRange'),
     'STATES': section('    private final static int stateIdle', '    private int downloadChunkSize ='),
     'RANGES': section('    private void removePart(', '    long totalTime;'),
     'RECOVERY': source[failure_end:source.index('    private void requestReference(')],
@@ -517,6 +625,7 @@ pieces = {
     'STREAM_ATTACH': section('    public void setStream(', '    public int getPositionInQueue('),
     'STREAM_REMOVE': section('    protected void removeStreamListener(', '    private void copyNotLoadedRanges('),
     'STREAM_NOTIFY': section('    private void notifyStreamListeners(', '    protected File getCacheFileFinal('),
+    'READERS': section('    protected File getCurrentFile()', '    public String getFileName()'),
     'STREAM_START': section('    public boolean start()', '    // Snapshot the policy'),
     'PRIORITY_FIELD': next(line for line in source.splitlines() if 'private long streamPriorityStartOffset' in line),
     'REQUEST_STATE': section('        if (state != stateDownloading)', '        if (paused || reuploadingCdn', '    protected void startDownloadRequest('),
@@ -535,5 +644,5 @@ with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / 'FileLoadOperation.java'
     path.write_text(fixture, encoding='utf-8')
     subprocess.run(['javac', '-encoding', 'UTF-8', '-d', tmp, MESSENGER / 'FileLoaderPriorityQueue.java',
-                    MESSENGER / 'FileRangesStage1.java', path], check=True)
+                    MESSENGER / 'FileRangesStage1.java', MESSENGER / 'DownloadFileCommit.java', path], check=True)
     subprocess.run(['java', '-cp', tmp, 'org.telegram.messenger.FileLoadOperation', tmp], check=True, timeout=30)
