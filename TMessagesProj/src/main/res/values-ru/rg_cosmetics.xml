@@ -47,4 +47,5 @@
     <string name="RG_CosmeticsHelp">Реквизиты указаны в канале RustGram. Для синхронизации оформления получателю должно поступить не менее %1$d грн после вычета комиссий.</string>
     <string name="RG_CosmeticsChannel">Как поддержать разработку, можно узнать в канале RustGram.</string>
     <string name="RG_CosmeticsCatalogChanged">Часть настроек профиля больше недоступна. Выберите другой стиль и попробуйте снова.</string>
+    <string name="RG_CosmeticsQuoteUnavailable">Не удалось загрузить актуальные суммы поддержки.</string>
 </resources>

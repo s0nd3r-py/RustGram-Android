@@ -17,13 +17,11 @@ object RustCosmeticsManager {
     private const val MAX_BATCH = 100
     private const val FETCH_TTL = 15 * 60 * 1000L
     private const val ABSENT_TTL = 5 * 60 * 1000L
-    private var publishedDirty = false
-    private val ramCache = object : LruCache<Long, CacheEntry>(CosmeticsStore.CAPACITY) {
-        override fun entryRemoved(evicted: Boolean, key: Long, oldValue: CacheEntry, newValue: CacheEntry?) {
-            // Negative entries can displace a visible style at capacity.
-            if (oldValue.data != null && oldValue.data != newValue?.data) publishedDirty = true
-        }
-    }
+    private val ramCache = LruCache<Long, CacheEntry>(CosmeticsStore.CAPACITY)
+    // Scrolling a large public chat should not evict every published style or
+    // rewrite the disk cache just because most participants have no profile.
+    private val absent = LruCache<Long, CacheEntry>(CosmeticsStore.CAPACITY)
+    private fun cached(id: Long) = ramCache.get(id) ?: absent.get(id)
     private val local = mutableMapOf<Long, CacheEntry>()
     private val owners = mutableMapOf<Int, Long>()
     private val pending = linkedSetOf<Long>()
@@ -129,7 +127,6 @@ object RustCosmeticsManager {
     private fun publishCache(localOnly: Boolean = false) {
         val old = visibleCache
         val published = if (localOnly) old.published else {
-            publishedDirty = false
             val snapshot = ramCache.snapshot()
             LongSparseArray<CacheEntry>(snapshot.size).also { result ->
                 for ((uid, entry) in snapshot) if (entry.data != null) result.put(uid, entry)
@@ -186,7 +183,7 @@ object RustCosmeticsManager {
         if (!isEnabled() || userIds.isEmpty()) return
         val now = System.currentTimeMillis()
         for (id in userIds) {
-            if (id !in 1L until (1L shl 52) || id in inFlight || fresh(ramCache.get(id), now)) continue
+            if (id !in 1L until (1L shl 52) || id in inFlight || fresh(cached(id), now)) continue
             if (pending.add(id) && pending.size > CosmeticsStore.CAPACITY) pending.remove(pending.first())
         }
         if (!diskReady && !diskLoading) {
@@ -228,8 +225,8 @@ object RustCosmeticsManager {
         while (iterator.hasNext() && before.size < MAX_BATCH) {
             val id = iterator.next()
             iterator.remove()
-            val cached = ramCache.get(id)
-            if (!fresh(cached, now)) before[id] = cached
+            val previous = cached(id)
+            if (!fresh(previous, now)) before[id] = previous
         }
         if (before.isEmpty()) return
         inFlight.addAll(before.keys)
@@ -238,19 +235,21 @@ object RustCosmeticsManager {
             inFlight.clear()
             val items = result.json.optJSONObject("items")
             val received = System.currentTimeMillis()
+            var publishedDirty = false
             var refreshDiskTimestamp = false
             if (!result.ok || items == null) {
                 // Do not turn outages into cached negative entries or keep retrying off-screen.
                 retryAt = SystemClock.elapsedRealtime() + 15000
                 for ((id, entry) in before) {
-                    if (entry != null && ramCache.get(id) === entry && received - entry.fetchedAt > CosmeticsStore.MAX_AGE) {
+                    if (entry?.data != null && ramCache.get(id) === entry && received - entry.fetchedAt > CosmeticsStore.MAX_AGE) {
                         ramCache.remove(id)
+                        publishedDirty = true
                     }
                 }
             } else {
                 for ((id, previous) in before) {
                     // A PUT may have completed while this batch was in flight.
-                    if (ramCache.get(id) !== previous) continue
+                    if (cached(id) !== previous) continue
                     val key = id.toString()
                     val data = if (!items.has(key)) null else {
                         val obj = items.optJSONObject(key) ?: continue
@@ -259,8 +258,12 @@ object RustCosmeticsManager {
                     if (data != null) {
                         refreshDiskTimestamp = true
                         if (previous?.data != data) publishedDirty = true
+                        absent.remove(id)
+                        ramCache.put(id, CacheEntry(data, received))
+                    } else {
+                        if (ramCache.remove(id) != null) publishedDirty = true
+                        absent.put(id, CacheEntry(null, received))
                     }
-                    ramCache.put(id, CacheEntry(data, received))
                 }
             }
             // Absences are RAM-only. A typical batch of non-RustGram peers must not
@@ -328,6 +331,7 @@ object RustCosmeticsManager {
             if (!result.ok) return@request done(if (result.code in 200..299) 0 else result.code)
             val saved = result.json.optJSONObject("cosmetics")?.let { CosmeticsStore.parse(uid, it) }
                 ?: return@request done(0)
+            absent.remove(uid)
             ramCache.put(uid, CacheEntry(saved, System.currentTimeMillis()))
             if (previous != null && previous === local[uid] && previous.data == data) {
                 local.remove(uid)

@@ -47,4 +47,5 @@
     <string name="RG_CosmeticsHelp">See the RustGram channel for payment details. To sync your style, the recipient must receive at least %1$d UAH after fees.</string>
     <string name="RG_CosmeticsChannel">See the RustGram channel for ways to support development.</string>
     <string name="RG_CosmeticsCatalogChanged">Some profile options are no longer available. Choose another style and try again.</string>
+    <string name="RG_CosmeticsQuoteUnavailable">Could not load current support amounts.</string>
 </resources>

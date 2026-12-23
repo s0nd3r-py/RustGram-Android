@@ -2,6 +2,8 @@
 """Build the isolated interpreter from pinned Chaquopy targets. No Android app or user code runs here."""
 import argparse
 import hashlib
+import http.client
+import time
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -14,7 +16,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2] / 'TMessagesProj'
 SRC = ROOT / 'plugin-runtime'
 VERSION = '3.11.17-0'
-URL = 'https://repo.maven.apache.org/maven2/com/chaquo/python/target/' + VERSION + '/'
+MIRRORS = [f'https://{host}/maven2/com/chaquo/python/target/{VERSION}/'
+           for host in ('repo.maven.apache.org', 'repo1.maven.org', 'maven-central.storage-download.googleapis.com')]
 DIGESTS = {
     'arm64-v8a': '399b58d04898f2c7d5f0044e141bdf3818552e538e5f36d06d7fe0bebc298582',
     'armeabi-v7a': '7516b90fcb8a5a2df70e5f9899aab7e63fa43efa0455c3ba7b846ae54d70ee2c',
@@ -29,21 +32,42 @@ EXTENSIONS = ('zlib binascii math array _struct _bisect _heapq _random _json _da
               '_sha512 _sha3 _md5 _blake2 unicodedata _elementtree pyexpat').split()
 
 
+def download(cache, target, part):
+    """Never publish a partial file, even if a Maven edge throttles the runner."""
+    for attempt in range(6):
+        url = MIRRORS[attempt % len(MIRRORS)] + target.name
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+                with urllib.request.urlopen(url, timeout=45) as stream:
+                    digest = hashlib.sha256()
+                    while chunk := stream.read(128 * 1024):
+                        if tmp.tell() + len(chunk) > 64 * 1024 * 1024:
+                            raise ValueError('oversized artifact ' + target.name)
+                        digest.update(chunk)
+                        tmp.write(chunk)
+            if digest.hexdigest() != DIGESTS[part]:
+                raise ValueError('unexpected digest ' + target.name)
+            tmp_path.replace(target)
+            return
+        except (OSError, http.client.IncompleteRead) as exc:
+            if attempt == 5:
+                raise
+            print(f'{target.name} download failed ({type(exc).__name__}), retrying', flush=True)
+            time.sleep(2 ** attempt)
+        finally:
+            if tmp_path:
+                tmp_path.unlink(missing_ok=True)
+
+
 def artifact(cache, part):
-    name = f'target-{VERSION}-{part}.zip'
-    target = cache / name
+    target = cache / f'target-{VERSION}-{part}.zip'
     if not target.exists():
         cache.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=cache, delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-            with urllib.request.urlopen(URL + name, timeout=90) as stream:
-                shutil.copyfileobj(stream, tmp)
-        if hashlib.sha256(tmp_path.read_bytes()).hexdigest() != DIGESTS[part]:
-            tmp_path.unlink()
-            raise ValueError('unexpected artifact digest ' + name)
-        tmp_path.replace(target)
+        download(cache, target, part)
     if hashlib.sha256(target.read_bytes()).hexdigest() != DIGESTS[part]:
-        raise ValueError('bad cached artifact ' + name)
+        raise ValueError('bad cached artifact ' + target.name)
     return zipfile.ZipFile(target)
 
 

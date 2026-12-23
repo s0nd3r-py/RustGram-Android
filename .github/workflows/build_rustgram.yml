@@ -216,7 +216,7 @@ jobs:
             --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
       - name: Verify banner owner migration and effective font cache
         run: |
-          for suite in banner_account_isolation style_font_cache; do
+          for suite in banner_account_isolation style_font_cache cosmetics_cache; do
             python3 "Tools/tests/$suite.py" \
               --compiler-classpath "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/*" \
               --stdlib "$RUNNER_TEMP/rustgram-kotlin/kotlinc/lib/kotlin-stdlib.jar"
@@ -709,7 +709,7 @@ jobs:
               bash "TMessagesProj/jni/prebuild/build_$crate.sh"
           done
           chmod +x gradlew
-          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
+          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -x buildPluginRuntime -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true
           mkdir -p "prebuilt-ndk/${{ matrix.abi }}"
           find TMessagesProj/build/intermediates/cxx -path "*/obj/${{ matrix.abi }}/*.so" -exec cp -v {} "prebuilt-ndk/${{ matrix.abi }}/" \;
@@ -887,6 +887,12 @@ jobs:
           key: ${{ runner.os }}-gradle-${{ hashFiles('**/build.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
+
+      - name: Cache pinned plugin runtime archives
+        uses: actions/cache@v4
+        with:
+          path: TMessagesProj/build/plugin-cache
+          key: rg-plugin-targets-${{ hashFiles('Tools/ci/plugin_runtime.py') }}
 
       # PRs and manual branch checks use a disposable key. Only main/master
       # pushes sign distributable APKs with the release identity.

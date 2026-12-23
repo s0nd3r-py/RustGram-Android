@@ -28,6 +28,18 @@ public final class ProfileCustomizationActivity extends BannerAndActivityPrefere
     private static final int SYNC = 106;
     private static final int SUPPORT = 107;
     private long uid;
+    private boolean rowsPending;
+    private final Runnable refreshVisibleRows = new Runnable() {
+        @Override public void run() {
+            rowsPending = false;
+            if (isFinished || isPaused() || listView == null || uid != getUserConfig().getClientUserId()) return;
+            if (listView.isComputingLayout()) {
+                refreshRows();
+                return;
+            }
+            updateRows(false);
+        }
+    };
 
     @Override
     protected CharSequence getTitle() {
@@ -41,12 +53,20 @@ public final class ProfileCustomizationActivity extends BannerAndActivityPrefere
         RustCosmeticsManager.prepareAccount(currentAccount);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         getNotificationCenter().addObserver(this, NotificationCenter.mainUserInfoChanged);
-        RustCosmeticsManager.fetchCatalogAsync(catalog -> refreshRows());
+        if (RustCosmeticsManager.isEnabled()) RustCosmeticsManager.fetchCatalogAsync(catalog -> Unit.INSTANCE);
         return true;
     }
 
     @Override
+    public void onPause() {
+        if (listView != null) listView.removeCallbacks(refreshVisibleRows);
+        rowsPending = false;
+        super.onPause();
+    }
+
+    @Override
     public void onFragmentDestroy() {
+        if (listView != null) listView.removeCallbacks(refreshVisibleRows);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.mainUserInfoChanged);
         super.onFragmentDestroy();
@@ -62,7 +82,12 @@ public final class ProfileCustomizationActivity extends BannerAndActivityPrefere
     }
 
     private Unit refreshRows() {
-        if (!isFinished && uid == getUserConfig().getClientUserId()) updateRows(false);
+        // Saving a preset can also synchronously post rustGramCosmeticsUpdated.
+        // The parent refreshes once on resume, so no hidden list needs work here.
+        if (!rowsPending && !isFinished && !isPaused() && listView != null && uid == getUserConfig().getClientUserId()) {
+            rowsPending = true;
+            listView.postOnAnimation(refreshVisibleRows);
+        }
         return Unit.INSTANCE;
     }
 
@@ -71,7 +96,7 @@ public final class ProfileCustomizationActivity extends BannerAndActivityPrefere
         UserCosmetics style = RustCosmeticsManager.getSelfCosmetics(currentAccount);
         int shape = RustAvatarShapeHelper.shapeIdFromKey(style.getAvatarShape());
         items.add(UItem.asButton(EDIT, R.drawable.msg_openprofile, getString(R.string.RG_CosmeticsEdit)).slug("editProfile"));
-        items.add(UItem.asButton(COLORS, getString(R.string.RG_CosmeticsColors)).slug("profileColors"));
+        items.add(UItem.asButton(COLORS, R.drawable.msg_colors, getString(R.string.RG_CosmeticsColors)).slug("profileColors"));
         items.add(UItem.asShadow(null));
         items.add(UItem.asHeader(getString(R.string.RG_CosmeticsStyle)));
         items.add(UItem.asButton(AVATAR, getString(R.string.RG_AvatarShape), RustAvatarShapeHelper.getShapeTitle(shape))
