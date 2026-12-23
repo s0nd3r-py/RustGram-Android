@@ -24,6 +24,13 @@ def section(source, start, end):
     return source[first:source.index(end, first)]
 
 
+emoji = (UI / "Components/EmojiView.java").read_text(encoding="utf-8")
+grid = emoji[emoji.index("class EmojiGridView extends RecyclerListView"):]
+row = grid[grid.index("class DrawingInBackgroundLine extends DrawingInBackgroundThreadDrawable"):]
+overlay = section(grid, "private void drawEmojiLines(", "protected void onAttachedToWindow()")
+assert "if (!hasCustomEmoji(arrayList))" in overlay and "invalidate();" not in overlay
+assert "prepareDraw(" not in section(row, "public void draw(Canvas canvas, long time,", "public void prepareDraw(long time)")
+
 # Cover the original loops even when their surrounding Android code isn't in the host harness.
 assert "invalidate();" not in section(proxy, "linearLayout2 = new SectionsScrollView.", "scrollView.setDrawBackground(")
 assert "invalidate();" not in section(strip, "drawBubbles(canvas, br, cPr, sr, 255);", "public void drawBubbles(")
@@ -515,7 +522,72 @@ public class FrameRequests {
         }
     }
 
+    static class EmojiGridView extends View {
+        static class Canvas {}
+        static class Rect { void set(int x, int y, int right, int bottom) {} }
+        static class AndroidUtilities { static final Rect rectTmp2 = new Rect(); }
+        static class ImageReceiver {
+            int draws;
+            static class BackgroundThreadDrawHolder {
+                long time; float overrideAlpha; Object colorFilter; int releases;
+                void setBounds(Rect rect) {}
+                void release() { releases++; }
+            }
+            BackgroundThreadDrawHolder setDrawInBackgroundThread(BackgroundThreadDrawHolder old, int index) {
+                return old == null ? new BackgroundThreadDrawHolder() : old;
+            }
+            void draw(Canvas canvas, BackgroundThreadDrawHolder holder) { draws++; }
+        }
+        static class AnimatedEmojiDrawable {
+            final ImageReceiver receiver = new ImageReceiver();
+            ImageReceiver getImageReceiver() { return receiver; }
+            void update(long time) {} boolean canOverrideColor() { return false; }
+        }
+        static class AnimatedEmojiSpan { long getDocumentId() { return 1L; } }
+        static class ImageViewEmoji {
+            AnimatedEmojiSpan span; AnimatedEmojiDrawable drawable; ImageReceiver imageReceiver;
+            AnimatedEmojiSpan getSpan() { return span; }
+            int getHeight() { return 32; } int getMeasuredHeight() { return 32; }
+            int getLeft() { return 0; } int getRight() { return 32; }
+            int getPaddingLeft() { return 2; } int getPaddingRight() { return 2; }
+            int getPaddingTop() { return 2; } int getPaddingBottom() { return 2; }
+        }
+        static class DrawingInBackgroundThreadDrawable {
+            int threadIndex; boolean paused;
+            void drawInBackground(Canvas canvas) {} void onFrameReady() {} void onResume() {}
+        }
+        final Map<Long, AnimatedEmojiDrawable> animatedEmojiDrawables = new HashMap<>();
+        Object animatedEmojiTextColorFilter; boolean attached = true;
+        boolean isAttachedToWindow() { return attached; }
+        """ + section(grid, "private boolean hasCustomEmoji(", "private void drawEmojiLines(") + section(row, "class DrawingInBackgroundLine extends", "@Override") + section(row, "public void prepareDraw(long time)", "private OvershootInterpolator appearScaleInterpolator") + section(row, "public void onFrameReady()", "@Override\n        public boolean dispatchTouchEvent(") + """
+        void verify() {
+            var line = new DrawingInBackgroundLine();
+            var cell = new ImageViewEmoji();
+            line.imageViewEmojis = new ArrayList<>(Arrays.asList(new ImageViewEmoji(), cell));
+            check(!hasCustomEmoji(line.imageViewEmojis), "plain emoji row submitted");
+            cell.span = new AnimatedEmojiSpan();
+            check(hasCustomEmoji(line.imageViewEmojis), "mixed row skipped");
+            line.prepareDraw(1L); line.onFrameReady();
+            check(frames == 0, "missing images caused empty frame loop");
+            var first = new AnimatedEmojiDrawable();
+            animatedEmojiDrawables.put(1L, first);
+            line.prepareDraw(2L);
+            var snapshot = line.frameItems.get(0).holder;
+            var rebound = new AnimatedEmojiDrawable();
+            cell.drawable = rebound; cell.imageReceiver = rebound.receiver;
+            line.drawInBackground(new Canvas()); line.onFrameReady();
+            check(first.receiver.draws == 1 && rebound.receiver.draws == 0 && snapshot.releases == 1
+                    && line.frameItems.get(0).receiver == null && frames == 1, "rebound row corrupted pending frame");
+            line.prepareDraw(3L); line.drawingOnUi = true; line.onFrameReady();
+            check(frames == 1 && snapshot.releases == 2, "pressed row scheduled stale frame");
+            line.drawingOnUi = false; line.prepareDraw(4L); line.imageViewEmojis = null;
+            line.onFrameReady(); line.onResume();
+            check(frames == 1 && snapshot.releases == 3, "retired row scheduled stale frame");
+        }
+    }
+
     public static void main(String[] args) {
+        new EmojiGridView().verify();
         new Sliding().verify();
         new FrameRequests().button();
         typing();
