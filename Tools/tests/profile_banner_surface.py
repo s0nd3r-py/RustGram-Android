@@ -934,6 +934,9 @@ public class ProfileTransitionTextTest {
 }
 """
 
+avatar_source = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
+start = avatar_source.index("        public float getCircularPhotoRadius() {")
+avatar_mask = avatar_source[start:avatar_source.index("        public void setRoundRadiusForExpand", start)]
 gift_dir = JAVA / "uz/unnarsx/cherrygram/profile"
 effects = (gift_dir / "CGProfileAvatarEffectsLayout.java").read_text()
 start = effects.index("    private void setActive(boolean active) {")
@@ -980,6 +983,9 @@ public class ProfileMusicStateTest implements CGProfileMusicBeat.Listener {
     interface Callback { void run(boolean playing); }
     static final int[] PLAYER_EVENTS={1,2,3};
     int currentAccount=1, frames, callbacks;
+    int roundRadiusExpand,clipWidth,clipHeight,clipRadius;
+    float clipInset;
+""" + avatar_mask + """
     boolean headerVisible=true,active,playing,listening;
     float level,heldPeak,holdTime,presence,amplitude,musicVisibility;
     long lastSampleTime,lastFrameTime;
@@ -1006,6 +1012,18 @@ public class ProfileMusicStateTest implements CGProfileMusicBeat.Listener {
     public static void main(String[] args){
         var player=MediaController.instance;
         var header=new ProfileMusicStateTest();
+        header.clipWidth=header.clipHeight=100;
+        header.roundRadiusExpand=50;
+        check(header.getCircularPhotoRadius()==0f,"Custom path got a circular reflection");
+        header.clipRadius=50;
+        check(header.getCircularPhotoRadius()==50f,"Circle lost the reflection");
+        header.clipInset=3.5f;
+        check(header.getCircularPhotoRadius()==46.5f,"Story inset ignored");
+        header.clipRadius=38;
+        check(header.getCircularPhotoRadius()==0f,"Rounded forum got a circular reflection");
+        header.clipRadius=50;
+        header.roundRadiusExpand=0;
+        check(header.getCircularPhotoRadius()==0f,"Expanded photo kept the reflection");
         header.setActive(true);
         int reads=player.reads;
         header.draw();

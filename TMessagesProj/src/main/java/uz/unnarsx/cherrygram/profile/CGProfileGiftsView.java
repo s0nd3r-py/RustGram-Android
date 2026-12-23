@@ -463,29 +463,25 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
     public void drawForeground(Canvas canvas, float avatarScale) {
         if (!canDrawBubbles()) return;
-        final int save = canvas.save();
-        canvas.scale(avatarScale, avatarScale, avatarBounds.centerX(), avatarBounds.centerY());
-        drawAvatarLight(canvas);
-        canvas.restoreToCount(save);
+        drawAvatarLight(canvas, avatarScale);
         drawLayer(canvas, true);
     }
 
-    private void drawAvatarLight(Canvas canvas) {
+    private void drawAvatarLight(Canvas canvas, float avatarScale) {
         if (expandProgress > 0.1f || collapseProgress < 0.8f) return;
         final float scale = avatarContainer.getScaleX();
-        final float width = avatarContainer.getWidth() * scale;
-        final float height = avatarContainer.getHeight() * avatarContainer.getScaleY();
-        if (width <= 0f || height <= 0f) return;
-        final float cx = avatarContainer.getX() + width / 2f;
-        final float cy = avatarContainer.getY() + height / 2f;
+        final float photoRadius = avatarImage.getCircularPhotoRadius() * scale;
         final boolean hasStories = avatarImage.hasStories;
-        final float photoRadius = width / 2f - (hasStories ? dpf2(3.5f) * scale : 0f);
-        final float ringRadius = width / 2f - dpf2(4f) * scale + dpf2(2.66f + 2.23f / 2);
-
+        if (photoRadius <= 0f && !hasStories) return;
+        if (avatarBounds.isEmpty()) return;
+        final float cx = avatarBounds.centerX();
+        final float cy = avatarBounds.centerY();
         final int save = canvas.save();
+        if (avatarScale != 1f) canvas.scale(avatarScale, avatarScale, cx, cy);
         canvas.clipRect(0f, 0f, getWidth(), expandY);
-        drawRimLight(canvas, cx, cy, photoRadius, false);
+        if (photoRadius > 0f) drawRimLight(canvas, cx, cy, photoRadius, false);
         if (hasStories) {
+            final float ringRadius = avatarBounds.width() / 2f - dpf2(4f) * scale + dpf2(2.66f + 2.23f / 2);
             drawRimLight(canvas, cx, cy, ringRadius, true);
         }
         lightPaint.setShader(null);

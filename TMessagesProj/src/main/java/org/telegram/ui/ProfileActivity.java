@@ -1091,6 +1091,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
+        // Gift reflections are circular arcs. Reuse the mask actually drawn by
+        // this view, including the current story inset and any shape override.
+        public float getCircularPhotoRadius() {
+            if (roundRadiusExpand <= 0 || clipWidth <= 0 || clipWidth != clipHeight || clipRadius <= 0) return 0f;
+            final float radius = clipWidth * 0.5f - clipInset;
+            return radius > 0f && clipRadius >= radius ? radius : 0f;
+        }
+
         public void setRoundRadiusForExpand(int value) {
             if (!blurEnabled) {
                 setRoundRadius(value);
