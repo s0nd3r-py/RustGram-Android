@@ -1720,8 +1720,53 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private final Paint rustScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rustBannerMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rustBannerRect = new RectF();
-        private android.graphics.LinearGradient rustGradShader, rustTopScrimShader, rustBottomFadeShader;
-        private int rustCachedW, rustCachedH, rustCachedBgColor, rustCachedC1, rustCachedC2;
+        private android.graphics.LinearGradient rustGradShader, rustTopScrimShader;
+        private int rustCachedBgColor, rustCachedC1, rustCachedC2, rustScrimHeight;
+
+        // The backdrop and alpha mask scale with the header. Keep their shaders in
+        // unit coordinates so a scroll changes the canvas, never the colour stops.
+        private void drawRustBannerGradient(Canvas canvas, int width, int height, boolean media) {
+            if (media) {
+                final int top = Math.max(1, AndroidUtilities.statusBarHeight + dp(64));
+                if (rustTopScrimShader == null || top != rustScrimHeight) {
+                    rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0, top,
+                            0x50000000, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+                    rustScrimHeight = top;
+                }
+                rustScrimPaint.setShader(rustTopScrimShader);
+                canvas.drawRect(0, 0, width, top, rustScrimPaint);
+                rustScrimPaint.setShader(null);
+                return;
+            }
+            if (rustGradShader == null || rustCachedBgColor != currentColor
+                    || rustCachedC1 != rustBannerGradColor1 || rustCachedC2 != rustBannerGradColor2) {
+                rustGradShader = new android.graphics.LinearGradient(0, 0, 0, 1,
+                        new int[]{rustBannerGradColor1, rustBannerGradColor2, currentColor},
+                        new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+                rustCachedBgColor = currentColor;
+                rustCachedC1 = rustBannerGradColor1;
+                rustCachedC2 = rustBannerGradColor2;
+            }
+            rustBannerPaint.setShader(rustGradShader);
+            canvas.save();
+            canvas.scale(1f, height);
+            canvas.drawRect(0, 0, width, 1f, rustBannerPaint);
+            canvas.restore();
+            rustBannerPaint.setShader(null);
+        }
+
+        private void drawRustBannerMask(Canvas canvas, int width, int height) {
+            if (rustBannerMaskPaint.getShader() == null) {
+                // DST_OUT uses only alpha, so the mask cannot tint the profile.
+                rustBannerMaskPaint.setShader(new android.graphics.LinearGradient(0, 0.20f, 0, 0.62f,
+                        new int[]{Color.TRANSPARENT, 0x40000000, 0xC8000000, Color.BLACK},
+                        new float[]{0f, 0.42f, 0.80f, 1f}, Shader.TileMode.CLAMP));
+            }
+            canvas.save();
+            canvas.scale(1f, height);
+            canvas.drawRect(0, 0.20f, width, 1f, rustBannerMaskPaint);
+            canvas.restore();
+        }
 
         private boolean shouldAnimateRustBanner() {
             return rustBannerActive && rustBannerVisible && extraHeight + searchTransitionOffset > dp(1)
@@ -1944,30 +1989,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         final int bannerH = Math.max(1, y1);
                         // Fade the banner away to reveal the profile backdrop already drawn
                         // below it, including its selected colours and transition progress.
-                        final int background = currentColor;
-                        final float fadeStart = bannerH * 0.20f;
                         final float fadeEnd = bannerH * 0.62f;
                         final int bannerLayerBottom = Math.min(bannerH, (int) Math.ceil(fadeEnd) + 2);
-                        if (rustGradShader == null || rustCachedW != w || rustCachedH != bannerH
-                                || rustCachedBgColor != background || rustCachedC1 != rustBannerGradColor1
-                                || rustCachedC2 != rustBannerGradColor2) {
-                            rustGradShader = new android.graphics.LinearGradient(0, 0, 0, bannerH,
-                                    new int[]{rustBannerGradColor1, rustBannerGradColor2, background},
-                                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
-                            rustTopScrimShader = new android.graphics.LinearGradient(0, 0, 0,
-                                    Math.max(1, AndroidUtilities.statusBarHeight + dp(64)),
-                                    0x50000000, Color.TRANSPARENT, Shader.TileMode.CLAMP);
-                            // DST_OUT uses only alpha; these mask colours never tint the profile.
-                            rustBottomFadeShader = new android.graphics.LinearGradient(0, fadeStart, 0, fadeEnd,
-                                    new int[]{Color.TRANSPARENT, 0x40000000, 0xC8000000, Color.BLACK},
-                                    new float[]{0f, 0.42f, 0.80f, 1f}, Shader.TileMode.CLAMP);
-                            rustBannerMaskPaint.setShader(rustBottomFadeShader);
-                            rustCachedW = w;
-                            rustCachedH = bannerH;
-                            rustCachedBgColor = background;
-                            rustCachedC1 = rustBannerGradColor1;
-                            rustCachedC2 = rustBannerGradColor2;
-                        }
                         final float expanded = Utilities.clamp01((v - height) / Math.max(1f, dp(88)));
                         final float alpha = (playProfileAnimation == 0 ? 1f : avatarAnimationProgress) * expanded;
                         if (!capturing && hasVideo) {
@@ -1982,9 +2005,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             canvas.clipRect(0, 0, w, bannerLayerBottom);
                             rustBannerPaint.setAlpha(255);
                             if (!hasMedia) {
-                                rustBannerPaint.setShader(rustGradShader);
-                                canvas.drawRect(0, 0, w, bannerH, rustBannerPaint);
-                                rustBannerPaint.setShader(null);
+                                drawRustBannerGradient(canvas, w, bannerH, false);
                             }
                             if (hasMedia) {
                                 android.graphics.Bitmap bitmap = rustBannerBitmap;
@@ -2019,11 +2040,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 rustScrimPaint.setAlpha(40);
                                 canvas.drawRect(0, 0, w, bannerH, rustScrimPaint);
                                 rustScrimPaint.setAlpha(255);
-                                rustScrimPaint.setShader(rustTopScrimShader);
-                                canvas.drawRect(0, 0, w, AndroidUtilities.statusBarHeight + dp(64), rustScrimPaint);
+                                drawRustBannerGradient(canvas, w, bannerH, true);
                             }
-                            canvas.drawRect(0, fadeStart, w, bannerLayerBottom, rustBannerMaskPaint);
-                            rustScrimPaint.setShader(null);
+                            drawRustBannerMask(canvas, w, bannerH);
                             rustScrimPaint.setAlpha(255);
                             rustBannerPaint.setAlpha(255);
                             canvas.restore();

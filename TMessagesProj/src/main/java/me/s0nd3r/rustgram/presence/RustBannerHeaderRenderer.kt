@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
@@ -14,7 +15,6 @@ import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.UserConfig
 import org.telegram.messenger.Utilities
-import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.Components.AnimatedFileDrawable
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import java.io.File
@@ -34,16 +34,14 @@ class RustBannerHeaderRenderer {
     private var bottomFadeShader: LinearGradient? = null
     private var wideFadeShader: LinearGradient? = null
 
+    private val gradientMatrix = Matrix()
+    private val gradientTransform = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
     private var cachedW = 0
     private var cachedH = 0
     private var cachedBgColor = 0
     private var cachedC1 = 0
     private var cachedC2 = 0
     private var cachedHasBmp = false
-    private var cachedDark = false
-
-    private var wideCachedFadeTop = -1f
-    private var wideCachedImageBottom = -1f
     private var wideCachedBgColor = 0
 
     var bannerVisible: Boolean = false
@@ -304,6 +302,51 @@ class RustBannerHeaderRenderer {
         }
     }
 
+    // Draw the fixed colour stops in unit coordinates. Scaling a shader by width
+    // and height separately would skew the diagonal as the header collapses.
+    private fun drawBackdrop(canvas: Canvas, width: Int, height: Int, alpha: Float) {
+        if (gradShader == null || cachedC1 != gradColor1 || cachedC2 != gradColor2) {
+            gradShader = LinearGradient(
+                0f, 0f, 1f, 0f,
+                intArrayOf(gradColor1, ColorUtils.blendARGB(gradColor1, gradColor2, 0.52f), gradColor2),
+                floatArrayOf(0f, 0.50f, 1f), Shader.TileMode.CLAMP
+            )
+            cachedC1 = gradColor1
+            cachedC2 = gradColor2
+        }
+        if (cachedW != width || cachedH != height) {
+            val x = width * 0.45f
+            val y = height.toFloat()
+            // Rotate and uniformly scale the unit X axis onto (x, y).
+            gradientTransform[0] = x
+            gradientTransform[1] = -y
+            gradientTransform[3] = y
+            gradientTransform[4] = x
+            gradientMatrix.setValues(gradientTransform)
+            cachedW = width
+            cachedH = height
+        }
+        bannerPaint.shader = gradShader
+        bannerPaint.alpha = (0xFF * alpha).toInt()
+        canvas.save()
+        canvas.concat(gradientMatrix)
+        canvas.drawPaint(bannerPaint) // The caller clips to the header before applying the transform.
+        canvas.restore()
+        bannerPaint.shader = null
+        bannerPaint.alpha = 0xFF
+    }
+
+    private fun drawFade(canvas: Canvas, width: Int, height: Float, start: Float, end: Float, shader: LinearGradient?) {
+        if (end <= start || height <= start || shader == null) return
+        scrimPaint.shader = shader
+        canvas.save()
+        canvas.translate(0f, start)
+        canvas.scale(1f, end - start)
+        canvas.drawRect(0f, 0f, width.toFloat(), (height - start) / (end - start), scrimPaint)
+        canvas.restore()
+        scrimPaint.shader = null
+    }
+
     fun draw(canvas: Canvas, width: Int, bannerH: Int, bgTarget: Int, layerAlpha: Float = 1f) {
         if (!bannerVisible || width <= 0 || bannerH <= 0 || layerAlpha <= 0.01f) {
             return
@@ -313,42 +356,22 @@ class RustBannerHeaderRenderer {
         val hasCustomBmp = hasCustomVideo || hasCustomGif || bannerBitmap?.isRecycled == false
         hasCustomMedia = hasCustomBmp
 
-        val isDarkNow = Theme.isCurrentThemeDark()
         val topScrimEnd = minOf(bannerH.toFloat(), AndroidUtilities.statusBarHeight + AndroidUtilities.dp(58f).toFloat())
         // Keep the account labels on the themed surface even over a very bright or dark image.
         val fadeEnd = maxOf(1f, bannerH.toFloat() - AndroidUtilities.dp(62f))
         val bottomStart = fadeEnd * 0.55f
 
-        val contentChanged = cachedHasBmp != hasCustomBmp || cachedDark != isDarkNow
-        if (gradShader == null || cachedW != width || cachedH != bannerH ||
-            cachedC1 != gradColor1 || cachedC2 != gradColor2 || cachedHasBmp != hasCustomBmp || cachedDark != isDarkNow
-        ) {
-            gradShader = LinearGradient(
-                0f, 0f, width * 0.45f, bannerH.toFloat(),
-                intArrayOf(gradColor1, ColorUtils.blendARGB(gradColor1, gradColor2, 0.52f), gradColor2),
-                floatArrayOf(0f, 0.50f, 1f),
-                Shader.TileMode.CLAMP
+        if (hasCustomBmp && topScrimShader == null) {
+            topScrimShader = LinearGradient(
+                0f, 0f, 0f, 1f,
+                intArrayOf(0x52000000, 0x16000000, 0x00000000),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
             )
-            topScrimShader = if (hasCustomBmp) {
-                LinearGradient(
-                    0f, 0f, 0f, maxOf(1f, topScrimEnd),
-                    intArrayOf(0x52000000, 0x16000000, 0x00000000),
-                    floatArrayOf(0f, 0.55f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            } else null
-            cachedC1 = gradColor1
-            cachedC2 = gradColor2
-            cachedHasBmp = hasCustomBmp
-            cachedDark = isDarkNow
         }
-
-        if (bottomFadeShader == null || cachedW != width || cachedH != bannerH ||
-            cachedBgColor != bgTarget || contentChanged
-        ) {
+        if (bottomFadeShader == null || cachedBgColor != bgTarget || cachedHasBmp != hasCustomBmp) {
             bottomFadeShader = if (hasCustomBmp) {
                 LinearGradient(
-                    0f, bottomStart, 0f, fadeEnd,
+                    0f, 0f, 0f, 1f,
                     intArrayOf(
                         ColorUtils.setAlphaComponent(bgTarget, 0),
                         ColorUtils.setAlphaComponent(bgTarget, 12),
@@ -363,7 +386,7 @@ class RustBannerHeaderRenderer {
                 )
             } else {
                 LinearGradient(
-                    0f, bottomStart, 0f, fadeEnd,
+                    0f, 0f, 0f, 1f,
                     intArrayOf(
                         ColorUtils.setAlphaComponent(bgTarget, 0),
                         ColorUtils.setAlphaComponent(bgTarget, 82),
@@ -374,10 +397,9 @@ class RustBannerHeaderRenderer {
                     Shader.TileMode.CLAMP
                 )
             }
+            cachedHasBmp = hasCustomBmp
             cachedBgColor = bgTarget
         }
-        cachedW = width
-        cachedH = bannerH
 
         canvas.save()
         canvas.clipRect(0, 0, width, bannerH)
@@ -405,10 +427,7 @@ class RustBannerHeaderRenderer {
             )
             val imageBottom = minOf(bannerH.toFloat(), bannerRect.bottom)
             if (bannerRect.left > 0f || bannerRect.top > 0f || bannerRect.right < width || imageBottom < bannerH) {
-                bannerPaint.shader = gradShader
-                bannerPaint.alpha = (0xFF * layerAlpha).toInt()
-                canvas.drawRect(0f, 0f, width.toFloat(), bannerH.toFloat(), bannerPaint)
-                bannerPaint.shader = null
+                drawBackdrop(canvas, width, bannerH, layerAlpha)
             }
             if (hasCustomVideo) {
                 val vid = bannerVideoDrawable
@@ -431,16 +450,13 @@ class RustBannerHeaderRenderer {
                 bannerPaint.alpha = 0xFF
             }
             scrimPaint.alpha = (0xFF * layerAlpha).toInt()
-            if (topScrimShader != null) {
-                scrimPaint.shader = topScrimShader
-                canvas.drawRect(0f, 0f, width.toFloat(), topScrimEnd, scrimPaint)
-            }
+            drawFade(canvas, width, topScrimEnd, 0f, topScrimEnd, topScrimShader)
             val wideFit = bw.toLong() * bannerH > bh.toLong() * width
             if (wideFit && imageBottom >= 1f && imageBottom < fadeEnd) {
                 val fadeTop = maxOf(bannerRect.top, imageBottom - maxOf(AndroidUtilities.dp(56f).toFloat(), bannerRect.height() * 0.36f))
-                if (wideFadeShader == null || wideCachedFadeTop != fadeTop || wideCachedImageBottom != imageBottom || wideCachedBgColor != bgTarget) {
+                if (wideFadeShader == null || wideCachedBgColor != bgTarget) {
                     wideFadeShader = LinearGradient(
-                        0f, fadeTop, 0f, imageBottom,
+                        0f, 0f, 0f, 1f,
                         intArrayOf(
                             ColorUtils.setAlphaComponent(bgTarget, 0),
                             ColorUtils.setAlphaComponent(bgTarget, 24),
@@ -452,31 +468,18 @@ class RustBannerHeaderRenderer {
                         floatArrayOf(0f, 0.20f, 0.40f, 0.62f, 0.82f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    wideCachedFadeTop = fadeTop
-                    wideCachedImageBottom = imageBottom
                     wideCachedBgColor = bgTarget
                 }
-                scrimPaint.shader = wideFadeShader
-                canvas.drawRect(0f, fadeTop, width.toFloat(), bannerH.toFloat(), scrimPaint)
+                drawFade(canvas, width, bannerH.toFloat(), fadeTop, imageBottom, wideFadeShader)
             } else {
-                scrimPaint.shader = bottomFadeShader
-                canvas.drawRect(0f, bottomStart, width.toFloat(), bannerH.toFloat(), scrimPaint)
+                drawFade(canvas, width, bannerH.toFloat(), bottomStart, fadeEnd, bottomFadeShader)
             }
-            scrimPaint.shader = null
-            scrimPaint.alpha = 0xFF
         } else {
-            bannerPaint.shader = gradShader
-            bannerPaint.alpha = (0xFF * layerAlpha).toInt()
-            canvas.drawRect(0f, 0f, width.toFloat(), bannerH.toFloat(), bannerPaint)
-            bannerPaint.shader = null
-            bannerPaint.alpha = 0xFF
-
+            drawBackdrop(canvas, width, bannerH, layerAlpha)
             scrimPaint.alpha = (0xFF * layerAlpha).toInt()
-            scrimPaint.shader = bottomFadeShader
-            canvas.drawRect(0f, bottomStart, width.toFloat(), bannerH.toFloat(), scrimPaint)
-            scrimPaint.shader = null
-            scrimPaint.alpha = 0xFF
+            drawFade(canvas, width, bannerH.toFloat(), bottomStart, fadeEnd, bottomFadeShader)
         }
+        scrimPaint.alpha = 0xFF
         canvas.restore()
     }
 

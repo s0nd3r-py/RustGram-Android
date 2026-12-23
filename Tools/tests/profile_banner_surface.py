@@ -92,12 +92,13 @@ public abstract class Shader {
     "android/graphics/LinearGradient.java": """
 package android.graphics;
 public class LinearGradient extends Shader {
+    public static int created;
     final float top, bottom; final int[] colors; final float[] stops;
     public LinearGradient(float x1,float y1,float x2,float y2,int a,int b,TileMode mode) {
         this(x1,y1,x2,y2,new int[]{a,b},new float[]{0,1},mode);
     }
     public LinearGradient(float x1,float y1,float x2,float y2,int[] c,float[] s,TileMode mode) {
-        top=y1; bottom=y2; colors=c; stops=s;
+        created++; top=y1; bottom=y2; colors=c; stops=s;
     }
     public int at(float y) {
         float p=Math.max(0,Math.min(1,(y-top)/(bottom-top)));
@@ -133,6 +134,7 @@ public class Paint {
     public void setColor(int value) { color=value; alpha=value>>>24; }
     public void setAlpha(int value) { alpha=value; }
     public void setShader(Shader value) { shader=value; }
+    public Shader getShader() { return shader; }
     public void setXfermode(PorterDuffXfermode value) { xfermode=value; }
     public void setFilterBitmap(boolean value) {}
     public void setDither(boolean value) {}
@@ -245,7 +247,8 @@ public class BannerMovieTest {
 package android.graphics;
 import java.util.ArrayDeque;
 public class Canvas {
-    private record State(float[] pixel,boolean visible,int alpha,boolean layer) {}
+    private record State(float[] pixel,boolean visible,int alpha,boolean layer,float scaleY) {}
+    private float scaleY=1f;
     private final ArrayDeque<State> stack=new ArrayDeque<>();
     private float[] pixel; private boolean visible=true;
     public final float x,y;
@@ -263,12 +266,12 @@ public class Canvas {
         return out;
     }
     public int saveLayerAlpha(float l,float t,float r,float b,int alpha) {
-        stack.push(new State(pixel,visible,alpha,true));
+        stack.push(new State(pixel,visible,alpha,true,scaleY));
         pixel=new float[4]; clipRect(l,t,r,b);
         sampledInsideLayer=visible;
         layers++; layerWidth=r-l; layerHeight=b-t; return stack.size();
     }
-    public void save() { stack.push(new State(pixel.clone(),visible,255,false)); }
+    public void save() { stack.push(new State(pixel.clone(),visible,255,false,scaleY)); }
     public void restore() {
         State state=stack.pop();
         if(state.layer) {
@@ -277,11 +280,13 @@ public class Canvas {
             pixel=over(state.pixel,pixel);
         }
         visible=state.visible;
+        scaleY=state.scaleY;
     }
     public void clipRect(float l,float t,float r,float b) { visible &= x>=l && x<r && y>=t && y<b; }
     public void drawRect(float l,float t,float r,float b,Paint paint) {
-        if(!visible || x<l || x>=r || y<t || y>=b) return;
-        int color=paint.shader==null ? (paint.color|0xff000000) : paint.shader.at(y);
+        float localY=y/scaleY;
+        if(!visible || x<l || x>=r || localY<t || localY>=b) return;
+        int color=paint.shader==null ? (paint.color|0xff000000) : paint.shader.at(localY);
         float[] src=rgba(color,paint.alpha/255f);
         if(paint.xfermode!=null && paint.xfermode.mode==PorterDuff.Mode.DST_OUT) {
             for(int i=0;i<4;i++) pixel[i]*=1-src[3];
@@ -292,7 +297,7 @@ public class Canvas {
         drawRect(rect.left,rect.top,rect.right,rect.bottom,image);
     }
     public void drawColor(int color,PorterDuff.Mode mode) {}
-    public void scale(float x,float y) {}
+    public void scale(float x,float y) { scaleY*=y; }
     public int color() {
         int c=0; for(int i=0;i<4;i++) c|=Math.round(pixel[i]*255)<<(i==3?24:16-i*8); return c;
     }
@@ -624,8 +629,28 @@ public class ProfileBannerSurfaceTest {
             require(render(view,base,probe.layerHeight).color()==base,"Content escaped integer layer edge");
         }
     }
+    static void repeatedScroll() {
+        for(int kind=0;kind<4;kind++) {
+            TopView view=new TopView(new Context());view.media(kind);
+            int base=0xff326e7b;
+            render(view,base,120f);
+            int count=android.graphics.LinearGradient.created;
+            for(int i=0;i<120;i++) {
+                int h=420-i*2;
+                view.y1=h;view.v=h;view.extraHeight=h-view.height;
+                require(render(view,base,h*.30f).color()!=base,"Scroll hid banner");
+                require(render(view,base,h*.62f).color()==base,"Scroll shifted fade");
+            }
+            require(android.graphics.LinearGradient.created==count,"Scroll allocated gradients");
+            if(kind==3) {
+                view.rustBannerGradColor1=0xffff0000;
+                require(render(view,base,0f).color()==0xffff0000,"Stale gradient after theme change");
+            }
+        }
+    }
     public static void main(String[] args) {
         navigationCases();
+        if (""" + ("true" if "drawRustBannerMask(" in overlay else "false") + """) repeatedScroll();
         statusCases();
         transparentTailCases();
         int[] backgrounds={0xff98463e,0xff16191d,0xfff4f4f4,0xff326e7b};
