@@ -202,7 +202,12 @@ assert 'headerCell.setText(getString(R.string.AP_Header_Appearance))' in theme
 assert 'position == appearanceHeaderRow || position == textSizeHeaderRow' in theme
 assert 'RustFontController.getFontTitle(CherrygramAppearanceConfig.INSTANCE.getCustomFont()), false)' in theme
 assert 'private static final int endRadius = 24;' in theme
-radius = theme[theme.index('private boolean radiusPending;'):theme.index('private boolean setFontSize(')]
+radius = theme[theme.index('private boolean radiusPending;'):theme.index('private void updateRows(')]
+slider = method(theme, 'private abstract class MessageSizeCell ')
+for lifecycle in ('onPause', 'onFragmentDestroy'):
+    assert 'flushMessageSizes();' in method(theme, 'public void ' + lifecycle + '()')
+for cell in ('TextSizeCell', 'BubbleRadiusCell'):
+    assert 'updateValue(stop);' in method(method(theme, 'private class ' + cell + ' '), 'public void onSeekBarDrag(')
 theme_engine = (java / 'org/telegram/ui/ActionBar/Theme.java').read_text()
 sample_size = theme_engine[theme_engine.index('private static int wallpaperSampleSize('):theme_engine.index('private static Bitmap loadWallpaperBitmap(')]
 message = (java / 'org/telegram/ui/ActionBar/MessageDrawable.java').read_text()
@@ -215,6 +220,8 @@ class PickerRows {
  int FIELDS, rowCount, editThemeRow = -1, themeAccentListRow = -1;
  boolean hasThemeAccents;
  static class Theme {
+  static int refreshes;
+  static void createCommonMessageResources() { refreshes++; }
   static final int key_chat_wallpaper = 0, key_chat_wallpaper_gradient_to1 = 1,
     key_chat_wallpaper_gradient_to2 = 2, key_chat_wallpaper_gradient_to3 = 3;
   static class ThemeAccent { int id = 120; }
@@ -247,48 +254,147 @@ class PickerRows {
   }
   if (next != rowCount) throw new AssertionError("unexpected extra rows");
  }
- static class SharedConfig { static int bubbleRadius = 17; }
- static class MessagesController {
-  static int writes, stored;
-  static MessagesController getGlobalMainSettings() { return new MessagesController(); }
-  MessagesController edit() { return this; }
-  MessagesController putInt(String key, int value) {
-   if (!key.equals("bubbleRadius")) throw new AssertionError();
-   stored = value; return this;
+ static class SharedConfig {
+  static int bubbleRadius = 17, fontSize = 16;
+  static boolean fontSizeIsDefault = true;
+ }
+ static class SharedPreferences {
+  static class Editor {
+   Editor putInt(String key, int value) {
+    if (key.equals("bubbleRadius")) MessagesController.radius = value;
+    else if (key.equals("fons_size")) MessagesController.font = value;
+    else throw new AssertionError(key);
+    return this;
+   }
+   Editor remove(String key) {
+    if (!key.equals("fons_size")) throw new AssertionError(key);
+    MessagesController.font = null;
+    return this;
+   }
+   void apply() { MessagesController.writes++; }
   }
-  void apply() { writes++; }
+ }
+ static class MessagesController {
+  static int writes, radius;
+  static Integer font;
+  static MessagesController getGlobalMainSettings() { return new MessagesController(); }
+  SharedPreferences.Editor edit() { return new SharedPreferences.Editor(); }
  }
  static class AndroidUtilities {
-  static Runnable task;
-  static void cancelRunOnUIThread(Runnable r) { if (task == r) task = null; }
-  static void runOnUIThread(Runnable r, int delay) {
-   if (task != null || delay <= 0) throw new AssertionError();
-   task = r;
+  static boolean tablet, fold;
+  static boolean isTablet() { return tablet; }
+  static boolean isFold() { return fold; }
+ }
+ static class ChatMessageCell {
+  int invalidations, resets, layouts;
+  ChatMessageCell getMessageObject() { return this; }
+  void resetLayout() { resets++; }
+  void requestLayout() { layouts++; }
+  void invalidate() { invalidations++; }
+ }
+ static class View {
+  int invalidations;
+  float progress = -1;
+  void setProgress(float value) { progress = value; }
+  void invalidate() { invalidations++; }
+ }
+ abstract class MessageSizeCell extends View {
+  int min, max, displayedValue = Integer.MIN_VALUE;
+  String label;
+  View sizeBar = new View();
+  MessageSizeCell(int min, int max) { this.min = min; this.max = max; }
+  abstract int currentValue();
+  VALUE_FOR
+  UPDATE_VALUE
+  PRESSED
+ }
+ class TextSizeCell extends MessageSizeCell {
+  class Messages {
+   ChatMessageCell[] cells = {new ChatMessageCell(), new ChatMessageCell()};
+   ChatMessageCell[] getCells() { return cells; }
+   void invalidate() { throw new AssertionError("wallpaper invalidated"); }
+  }
+  Messages messagesCell = new Messages();
+  TextSizeCell() { super(12, 30); }
+  int currentValue() { return SharedConfig.fontSize; }
+  FONT_DRAG
+ }
+ class BubbleRadiusCell extends MessageSizeCell {
+  BubbleRadiusCell() { super(0, 24); }
+  int currentValue() { return SharedConfig.bubbleRadius; }
+  BUBBLE_DRAG
+ }
+ class RecyclerView {
+  class ViewHolder {
+   View itemView;
+   ViewHolder(View view) { itemView = view; }
+  }
+  ViewHolder findViewHolderForAdapterPosition(int i) {
+   if (i == textSizeRow) return previewVisible ? new ViewHolder(textCell) : null;
+   if (i == bubbleRadiusRow) return new ViewHolder(bubbleCell);
+   throw new AssertionError("unexpected lookup: " + i);
   }
  }
- static class RecyclerView {
-  static class ViewHolder { Object itemView; }
-  ViewHolder findViewHolderForAdapterPosition(int i) { return null; }
- }
- static class ChatMessageCell { void invalidate() {} }
- static class TextSizeCell {
-  static class Messages { ChatMessageCell[] getCells() { return new ChatMessageCell[0]; } void invalidate() {} }
-  Messages messagesCell = new Messages();
- }
- static class BubbleRadiusCell { void requestLayout() {} void invalidate() {} }
  RecyclerView listView = new RecyclerView();
- void updateMenuItem() {}
+ TextSizeCell textCell = new TextSizeCell();
+ BubbleRadiusCell bubbleCell = new BubbleRadiusCell();
+ boolean previewVisible = true;
+ int menuUpdates;
+ void updateMenuItem() { menuUpdates++; }
  RADIUS
  void checkRadius() {
-  for (int i = 0; i <= 24; i++) setBubbleRadius(i, false);
-  if (MessagesController.writes != 0 || AndroidUtilities.task == null || SharedConfig.bubbleRadius != 24)
-   throw new AssertionError("slider drag wrote to disk");
-  setBubbleRadius(24, true);
-  if (MessagesController.writes != 1 || MessagesController.stored != 24 || AndroidUtilities.task != null)
+  textSizeRow = 1;
+  bubbleRadiusRow = 3;
+  for (int i = 0; i <= 24; i++) {
+   bubbleCell.onSeekBarDrag(false, i / 24f);
+   bubbleCell.onSeekBarDrag(false, i / 24f);
+   if (!Integer.toString(i).equals(bubbleCell.label)) throw new AssertionError("stale radius label");
+  }
+  if (MessagesController.writes != 0 || !radiusPending || SharedConfig.bubbleRadius != 24 ||
+      menuUpdates != 3 || bubbleCell.invalidations != 25 || bubbleCell.sizeBar.progress != -1)
+   throw new AssertionError("drag wrote, changed the menu, snapped or redrew a repeated step");
+  bubbleCell.onSeekBarDrag(true, 0.991f);
+  bubbleCell.onSeekBarPressed(false);
+  if (MessagesController.writes != 1 || MessagesController.radius != 24 || bubbleCell.sizeBar.progress != 1)
    throw new AssertionError("drag end lost its final value");
-  setBubbleRadius(0, false);
-  flushBubbleRadius(); flushBubbleRadius();
-  if (MessagesController.writes != 2 || MessagesController.stored != 0) throw new AssertionError("pause flush");
+  for (ChatMessageCell message : textCell.messagesCell.cells) {
+   if (message.invalidations != 25 || message.resets != 0 || message.layouts != 0)
+    throw new AssertionError("radius must repaint each message once, without layout");
+  }
+  previewVisible = false;
+  bubbleCell.onSeekBarDrag(false, -0.2f);
+  bubbleCell.onSeekBarPressed(false);
+  flushMessageSizes();
+  if (MessagesController.writes != 2 || MessagesController.radius != 0 || bubbleCell.sizeBar.progress != 0)
+   throw new AssertionError("cancel with offscreen preview");
+  previewVisible = true;
+  for (int i = 12; i <= 30; i++) {
+   textCell.onSeekBarDrag(false, (i - 12) / 18f);
+   textCell.onSeekBarDrag(false, (i - 12) / 18f);
+  }
+  if (MessagesController.writes != 2 || Theme.refreshes != 19 || textCell.invalidations != 19 || menuUpdates != 6)
+   throw new AssertionError("font slider did duplicate work");
+  for (ChatMessageCell message : textCell.messagesCell.cells) {
+   if (message.invalidations != 25 || message.resets != 19 || message.layouts != 19)
+    throw new AssertionError("font preview did not reflow once per step");
+  }
+  flushMessageSizes();
+  flushMessageSizes();
+  if (MessagesController.writes != 3 || MessagesController.font != 30 || SharedConfig.fontSizeIsDefault)
+   throw new AssertionError("pause flush");
+  AndroidUtilities.tablet = AndroidUtilities.fold = true;
+  resetMessageSizes();
+  if (MessagesController.writes != 4 || MessagesController.font != null || !SharedConfig.fontSizeIsDefault ||
+      MessagesController.radius != 17 || !"17".equals(bubbleCell.label) || !"16".equals(textCell.label) ||
+      textCell.sizeBar.progress != 4f/18 || bubbleCell.sizeBar.progress != 17f/24)
+   throw new AssertionError("reset defaults on foldable, including both thumbs");
+  resetMessageSizes();
+  if (MessagesController.writes != 4) throw new AssertionError("idempotent reset");
+  AndroidUtilities.fold = false;
+  textCell.onSeekBarDrag(true, 1.2f);
+  if (MessagesController.font != 30 || textCell.sizeBar.progress != 1) throw new AssertionError("font upper bound");
+  resetMessageSizes();
+  if (SharedConfig.fontSize != 18 || !SharedConfig.fontSizeIsDefault) throw new AssertionError("tablet default");
  }
  final int[] wallpaperColors = new int[4];
  int getColor(int key) { return wallpaperColors[key]; }
@@ -400,10 +506,15 @@ class PickerRows {
   new PickerRows().checkAnimatedWallpaper();
   checkContrast();
   checkWallpaperSize();
-  System.out.println("PASS: unified rows, coalesced radius writes, wallpaper texture caps, 256 alpha values and 84 palette variants");
+  System.out.println("PASS: unified rows, live sliders, coalesced writes and reset, wallpaper texture caps, 256 alpha values and 84 palette variants");
  }
 }
 '''.replace('FIELDS', ', '.join(ordered)).replace('ROWS', basic).replace('RADIUS', radius).replace('OUTLINE', outline).replace('BITMAP_SAMPLE_SIZE', sample_size)
+row_test = (row_test.replace('VALUE_FOR', method(slider, 'final int valueFor('))
+            .replace('UPDATE_VALUE', method(slider, 'final void updateValue('))
+            .replace('PRESSED', method(slider, 'public void onSeekBarPressed('))
+            .replace('FONT_DRAG', method(method(theme, 'private class TextSizeCell '), 'public void onSeekBarDrag('))
+            .replace('BUBBLE_DRAG', method(method(theme, 'private class BubbleRadiusCell '), 'public void onSeekBarDrag(')))
 
 # Exercise the actual copy, commit and cancellation branches on a private directory.
 installer = '\n'.join(method(theme_engine, signature) for signature in (
