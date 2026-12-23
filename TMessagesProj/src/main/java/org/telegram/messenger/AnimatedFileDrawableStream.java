@@ -19,6 +19,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
     private volatile boolean canceled;
     private long generation;
     private boolean removeOnCancel;
+    private boolean detached;
     private volatile boolean waitingForLoad;
     private volatile String finishedFilePath;
 
@@ -56,10 +57,12 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
     public synchronized int read(int offset, int readLength) {
         if (readLength <= 0 || offset < 0) return 0;
         final long reading;
+        boolean resubscribe;
         FileLoadOperation operation;
         synchronized (sync) {
             if (canceled || loadOperation == null) return 0;
             reading = generation;
+            resubscribe = detached;
             operation = loadOperation;
         }
         FileLoader loader = FileLoader.getInstance(currentAccount);
@@ -67,7 +70,9 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
         boolean notified = false;
         try {
             for (;;) {
-                int available = availableBytes(operation, reading, offset, readLength);
+                // A seek may land in cached data after cancel(false). Reattach before
+                // consuming it so another reader cannot retire this download.
+                int available = resubscribe ? -1 : availableBytes(operation, reading, offset, readLength);
                 if (available >= 0) return available;
                 CountDownLatch waiter = new CountDownLatch(1);
                 countDownLatch = waiter;
@@ -85,6 +90,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
                                 if (canceled && removeOnCancel) loader.cancelUnusedStream(next);
                                 return 0;
                             }
+                            detached = resubscribe = false;
                             if (operation != next) {
                                 operation.removeStreamListener(this);
                                 loadOperation = operation = next;
@@ -105,6 +111,9 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
                         waitingForLoad = true;
                     }
                     waiter.await();
+                    synchronized (sync) {
+                        if (reading != generation) return 0;
+                    }
                 } finally {
                     waitingForLoad = false;
                     countDownLatch = null;
@@ -139,6 +148,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
             }
             removeOnCancel = removeLoading;
             if (loadOperation != null) {
+                detached = true;
                 loadOperation.removeStreamListener(this);
                 if (removeLoading) loader.cancelUnusedStream(loadOperation);
             }

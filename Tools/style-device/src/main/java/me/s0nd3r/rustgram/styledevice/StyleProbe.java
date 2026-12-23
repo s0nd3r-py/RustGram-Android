@@ -448,12 +448,12 @@ public final class StyleProbe extends Instrumentation {
             Rect visible = new Rect();
             require(target.isShown() && target.isEnabled() && target.isClickable()
                     && target.isAttachedToWindow() && target.getLocalVisibleRect(visible));
-            target.getLocationOnScreen(xy);
+            target.getLocationInWindow(xy);
             xy[0] += visible.centerX();
             xy[1] += visible.centerY();
             if (excluded != null) {
                 int[] pos = new int[2];
-                excluded.getLocationOnScreen(pos);
+                excluded.getLocationInWindow(pos);
                 require(!new Rect(pos[0], pos[1], pos[0] + excluded.getWidth(), pos[1] + excluded.getHeight())
                         .contains(xy[0], xy[1]));
             }
@@ -463,7 +463,14 @@ public final class StyleProbe extends Instrumentation {
             android.view.MotionEvent event = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(),
                     action, xy[0], xy[1], 0);
             event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
-            try { sendPointerSync(event); } finally { event.recycle(); }
+            try {
+                main(() -> {
+                    require(target.isAttachedToWindow() && target.isShown());
+                    require(target.getRootView().dispatchTouchEvent(event));
+                });
+            } finally {
+                event.recycle();
+            }
             SystemClock.sleep(45);
         }
         SystemClock.sleep(120);
@@ -527,6 +534,7 @@ public final class StyleProbe extends Instrumentation {
                     settings.getClass().getMethod("setInfo").invoke(settings);
                 });
                 settle();
+                sync("snapshot", "profile-controls");
                 mark("avd-profile-name-hit");
                 tapProfileControl(controls[0], controls[1]);
                 settle();

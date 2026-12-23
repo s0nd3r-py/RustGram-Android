@@ -111,13 +111,17 @@ class FileLoaderPriorityQueue {
 class FileLoadOperation {
     final String name;
     boolean isStory, preload, failed;
-    int cancels, removed, checks, readyAfter = Integer.MAX_VALUE;
+    int cancels, removed, checks;
+    volatile int readyAfter = Integer.MAX_VALUE;
+    volatile CountDownLatch onCheck;
     final CountDownLatch checkedTwice = new CountDownLatch(1);
     File file;
     FileLoadOperation(String name) { this.name = name; }
     String getFileName() { return name; }
     boolean isPreloadVideoOperation() { return preload; }
     boolean isPreloadFinished() { return false; }
+    boolean publishing;
+    boolean isPublishing() { return publishing; }
     boolean isFinished() { return false; }
     boolean hasFailed() { return failed; }
     boolean isPaused() { return false; }
@@ -142,6 +146,7 @@ class FileLoadOperation {
     long[] getDownloadedLengthFromOffset(long offset, long length) {
         int call = ++checks;
         if (call == 2) checkedTwice.countDown();
+        if (onCheck != null) onCheck.countDown();
         return new long[]{call >= readyAfter ? 1 : 0, published && call >= readyAfter ? 1 : 0};
     }
 }
@@ -235,8 +240,12 @@ public class FileLoader {
         FileLoadOperation op = loadOperationPaths.get("7");
         op.file = file;
         op.readyAfter = 2;
+        op.publishing = true;
+        lastCacheType = -1;
         byte[] buf = new byte[1];
         check(current.read(buf, 0, 1) == 1 && buf[0] == 42, "last chunk raced waiter registration");
+        check(lastCacheType == -1, "reader restarted a file during final publication");
+        op.publishing = false;
         op.readyAfter = Integer.MAX_VALUE;
         op.failed = true;
         try {
@@ -288,8 +297,18 @@ public class FileLoader {
             check(read.get(2, TimeUnit.SECONDS) == 0 && !paused.isCanceled() && !paused.isWaitingForLoad(),
                     "immediate reset revived stale read");
             check(waiting.cancels == 0 && waiting.readers() == 0, "seek canceled underlying download or leaked listener");
-            waiting.readyAfter = 4;
+            waiting.readyAfter = waiting.checks + 1;
             check(paused.read(17, 1) == 1 && waiting.readers() == 1, "seek did not resubscribe");
+            check(waiting.seekOffset() == 17, "cached seek did not update stream offset");
+            paused.cancel(false);
+            paused.reset();
+            waiting.readyAfter = Integer.MAX_VALUE;
+            CountDownLatch resumed = waiting.onCheck = new CountDownLatch(1);
+            Future<Integer> resumedRead = pool.submit(() -> paused.read(23, 1));
+            check(resumed.await(2, TimeUnit.SECONDS) && waiting.readers() == 1, "uncached seek did not resubscribe");
+            waiting.readyAfter = 0;
+            paused.newDataAvailable();
+            check(resumedRead.get(2, TimeUnit.SECONDS) == 1, "new bytes after seek were lost");
             waiting.failed = true;
             check(paused.read(18, 1) == 0, "failed animation transfer ignored");
         } finally {
