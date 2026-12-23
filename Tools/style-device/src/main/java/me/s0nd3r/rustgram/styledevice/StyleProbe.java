@@ -236,7 +236,9 @@ public final class StyleProbe extends Instrumentation {
                 Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
                         .invoke(list, (int) field(page, "bubbleRadiusRow"));
                 Object row = type(RV + "$ViewHolder").getField("itemView").get(holder);
-                View bar = (View) field(row, "sizeBar");
+                // Both APKs use a single child. Its private field can move or be renamed by R8.
+                require(row instanceof ViewGroup && ((ViewGroup) row).getChildCount() == 1);
+                View bar = ((ViewGroup) row).getChildAt(0);
                 int[] location = new int[2];
                 bar.getLocationOnScreen(location);
                 int target = Math.round(activity.getWindow().getDecorView().getHeight() * .47f);
@@ -248,7 +250,9 @@ public final class StyleProbe extends Instrumentation {
                 Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
                         .invoke(field(page, "listView"), (int) field(page, "bubbleRadiusRow"));
                 Object row = type(RV + "$ViewHolder").getField("itemView").get(holder);
-                View bar = (View) field(row, "sizeBar");
+                // Both APKs use a single child. Its private field can move or be renamed by R8.
+                require(row instanceof ViewGroup && ((ViewGroup) row).getChildCount() == 1);
+                View bar = ((ViewGroup) row).getChildAt(0);
                 Rect rect = new Rect();
                 require(bar.getGlobalVisibleRect(rect) && rect.width() > dp(90));
                 require(top() == page && bar.isShown() && rect.height() >= dp(20));
