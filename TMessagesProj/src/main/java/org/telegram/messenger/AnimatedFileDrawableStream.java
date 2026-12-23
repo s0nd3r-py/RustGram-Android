@@ -1,31 +1,26 @@
 package org.telegram.messenger;
 
-import androidx.media3.exoplayer.ExoPlayer;
-
-
 import org.telegram.tgnet.TLRPC;
 
 import java.util.concurrent.CountDownLatch;
 
 public class AnimatedFileDrawableStream implements FileLoadOperationStream {
 
-    private FileLoadOperation loadOperation;
-    private CountDownLatch countDownLatch;
-    private TLRPC.Document document;
-    private ImageLocation location;
-    private Object parentObject;
-    private int currentAccount;
-    private volatile boolean canceled;
+    private final TLRPC.Document document;
+    private final ImageLocation location;
+    private final Object parentObject;
+    private final int currentAccount;
+    private final boolean preview;
+    private final int loadingPriority;
+    private final int cacheType;
     private final Object sync = new Object();
-    private long lastOffset;
-    private boolean waitingForLoad;
-    private boolean preview;
-    private boolean finishedLoadingFile;
-    private String finishedFilePath;
-    private int loadingPriority;
-
-    private int debugCanceledCount;
-    private boolean debugReportSend;
+    private FileLoadOperation loadOperation;
+    private volatile CountDownLatch countDownLatch;
+    private volatile boolean canceled;
+    private long generation;
+    private boolean removeOnCancel;
+    private volatile boolean waitingForLoad;
+    private volatile String finishedFilePath;
 
     public AnimatedFileDrawableStream(TLRPC.Document d, ImageLocation l, Object p, int a, boolean prev, int loadingPriority, int cacheType) {
         document = d;
@@ -34,79 +29,93 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
         currentAccount = a;
         preview = prev;
         this.loadingPriority = loadingPriority;
+        this.cacheType = cacheType;
         loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, location, parentObject, 0, preview, loadingPriority, cacheType);
     }
 
     public boolean isFinishedLoadingFile() {
-        return finishedLoadingFile;
+        return finishedFilePath != null;
     }
 
     public String getFinishedFilePath() {
         return finishedFilePath;
     }
 
-    public int read(int offset, int readLength) {
+    // A negative result means this reader still needs data. Zero ends the read.
+    private int availableBytes(FileLoadOperation operation, long reading, int offset, int length) {
+        long[] result = operation.getDownloadedLengthFromOffset(offset, length);
         synchronized (sync) {
-            if (canceled) {
-                debugCanceledCount++;
-                if (!debugReportSend && debugCanceledCount > 200) {
-                    debugReportSend = true;
-                    FileLog.e(new RuntimeException("infinity stream reading!!!"));
-                }
-                return 0;
-            }
+            if (reading != generation || operation.hasFailed()) return 0;
+            if (result[1] != 0) finishedFilePath = operation.getCacheFileFinal().getAbsolutePath();
+            return result[0] > 0 || result[1] != 0 ? (int) result[0] : -1;
         }
-        if (readLength == 0) {
-            return 0;
-        } else {
-            long availableLength = 0;
-            try {
-                while (availableLength == 0) {
-                    long[] result = loadOperation.getDownloadedLengthFromOffset(offset, readLength);
-                    availableLength = result[0];
-                    if (!finishedLoadingFile && result[1] != 0) {
-                        finishedLoadingFile = true;
-                        finishedFilePath = loadOperation.getCacheFileFinal().getAbsolutePath();
+    }
+
+    // Decoders share a single wait slot. cancel/reset use a separate lock so a seek
+    // can always wake a blocked decoder, even when reset follows immediately.
+    public synchronized int read(int offset, int readLength) {
+        if (readLength <= 0 || offset < 0) return 0;
+        final long reading;
+        FileLoadOperation operation;
+        synchronized (sync) {
+            if (canceled || loadOperation == null) return 0;
+            reading = generation;
+            operation = loadOperation;
+        }
+        FileLoader loader = FileLoader.getInstance(currentAccount);
+        boolean refresh = true;
+        boolean notified = false;
+        try {
+            for (;;) {
+                int available = availableBytes(operation, reading, offset, readLength);
+                if (available >= 0) return available;
+                CountDownLatch waiter = new CountDownLatch(1);
+                countDownLatch = waiter;
+                try {
+                    synchronized (sync) {
+                        if (reading != generation) return 0;
                     }
-                    if (availableLength == 0) {
+                    if (refresh || operation.isPaused() || operation.isCanceled()) {
+                        FileLoadOperation next = loader.loadStreamFile(this, document, location, parentObject,
+                                offset, preview, loadingPriority, cacheType);
+                        if (next == null) return 0;
                         synchronized (sync) {
-                            if (canceled) {
-                                cancelLoadingInternal();
+                            if (reading != generation) {
+                                next.removeStreamListener(this);
+                                if (canceled && removeOnCancel) loader.cancelUnusedStream(next);
                                 return 0;
                             }
-                        }
-                        countDownLatch = new CountDownLatch(1);
-                        if (loadOperation.isPaused() || lastOffset != offset || preview) {
-                            FileLoadOperation loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, location, parentObject, offset, preview, loadingPriority);
-                            if (this.loadOperation != loadOperation) {
-                                this.loadOperation.removeStreamListener(this);
-                                this.loadOperation = loadOperation;
-                            }
-                            lastOffset = offset + availableLength;
-                        }
-                        synchronized (sync) {
-                            if (canceled) {
-                                countDownLatch = null;
-                                cancelLoadingInternal();
-                                return 0;
+                            if (operation != next) {
+                                operation.removeStreamListener(this);
+                                loadOperation = operation = next;
                             }
                         }
-                        if (!preview) {
-                            FileLoader.getInstance(currentAccount).setLoadingVideo(document, false, true);
-                        }
-                        if (countDownLatch != null) {
-                            waitingForLoad = true;
-                            countDownLatch.await();
-                            waitingForLoad = false;
-                        }
+                        refresh = false;
                     }
+                    // Recheck once subscribed. A final chunk may already have arrived.
+                    available = availableBytes(operation, reading, offset, readLength);
+                    if (available >= 0) return available;
+                    synchronized (sync) {
+                        if (reading != generation) return 0;
+                        if (operation.isCanceled()) continue;
+                        if (!preview && !notified) {
+                            loader.setLoadingVideo(document, false, true);
+                            notified = true;
+                        }
+                        waitingForLoad = true;
+                    }
+                    waiter.await();
+                } finally {
+                    waitingForLoad = false;
+                    countDownLatch = null;
                 }
-                lastOffset = offset + availableLength;
-            } catch (Exception e) {
-                FileLog.e(e, false);
             }
-            return (int) availableLength;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            FileLog.e(e, false);
         }
+        return 0;
     }
 
     public void cancel() {
@@ -114,34 +123,25 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
     }
 
     public void cancel(boolean removeLoading) {
-        if (canceled) {
-            return;
-        }
         synchronized (sync) {
-            if (countDownLatch != null) {
-                countDownLatch.countDown();
-                countDownLatch = null;
-                if (removeLoading && !canceled && !preview) {
-                    FileLoader.getInstance(currentAccount).removeLoadingVideo(document, false, true);
-                }
-            }
-            if (parentObject instanceof MessageObject) {
-                MessageObject messageObject = (MessageObject) parentObject;
-                if (DownloadController.getInstance(messageObject.currentAccount).isDownloading(messageObject.getId()))  {
-                    removeLoading = false;
-                }
-            }
-            if (removeLoading) {
-                cancelLoadingInternal();
-            }
+            if (canceled && (!removeLoading || removeOnCancel)) return;
             canceled = true;
-        }
-    }
-
-    private void cancelLoadingInternal() {
-        FileLoader.getInstance(currentAccount).cancelLoadFile(document);
-        if (location != null) {
-            FileLoader.getInstance(currentAccount).cancelLoadFile(location.location, "mp4");
+            generation++;
+            boolean wasWaiting = waitingForLoad;
+            newDataAvailable();
+            FileLoader loader = FileLoader.getInstance(currentAccount);
+            if (removeLoading && !preview && wasWaiting) {
+                loader.removeLoadingVideo(document, false, true);
+            }
+            if (removeLoading && parentObject instanceof MessageObject) {
+                MessageObject message = (MessageObject) parentObject;
+                removeLoading = !DownloadController.getInstance(message.currentAccount).isDownloading(message.getId());
+            }
+            removeOnCancel = removeLoading;
+            if (loadOperation != null) {
+                loadOperation.removeStreamListener(this);
+                if (removeLoading) loader.cancelUnusedStream(loadOperation);
+            }
         }
     }
 
@@ -160,7 +160,7 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
     }
 
     public Object getParentObject() {
-        return document;
+        return parentObject;
     }
 
     public boolean isPreview() {
@@ -177,10 +177,8 @@ public class AnimatedFileDrawableStream implements FileLoadOperationStream {
 
     @Override
     public void newDataAvailable() {
-        if (countDownLatch != null) {
-            countDownLatch.countDown();
-            countDownLatch = null;
-        }
+        CountDownLatch waiter = countDownLatch;
+        if (waiter != null) waiter.countDown();
     }
 
     public boolean isCanceled() {

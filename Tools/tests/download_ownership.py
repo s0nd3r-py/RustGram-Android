@@ -8,6 +8,9 @@ from tempfile import TemporaryDirectory
 src = Path(__file__).resolve().parents[2] / 'TMessagesProj/src/main/java/org/telegram/messenger'
 loader = (src / 'FileLoader.java').read_text(encoding='utf-8')
 stream = (src / 'FileStreamLoadOperation.java').read_text(encoding='utf-8')
+operation = (src / 'FileLoadOperation.java').read_text(encoding='utf-8')
+animated = (src / 'AnimatedFileDrawableStream.java').read_text(encoding='utf-8')
+animated = animated[animated.index('public class AnimatedFileDrawableStream'):].replace('public class ', 'class ', 1)
 
 
 def section(source, start, end):
@@ -23,13 +26,19 @@ fields = ''.join(line for line in loader.splitlines(keepends=True) if any(key in
     '> loadOperationPaths =', '> loadOperationPathsUI =', '> activeStreams =')))
 methods = ''.join(map(method, [
     'private void cancelLoadFile(final', 'public void cancel(FileLoadOperation',
+    'void cancelUnusedStream(', 'private void cancel(FileLoadOperation',
     'public void cancelLoadAllFiles(', 'public boolean isLoadingFile(final',
     'private static String downloadFileName(', 'private void loadFile(final',
     'private static final class LoadOperationUIObject',
 ])) + section(loader, '    protected FileLoadOperation loadStreamFile(', '    public void setDelegate(')
 open_signature = section(loader, '    private FileLoadOperation loadFileInternal(', ' {')
+existing = section(loader, '        if (operation != null) {\n            trackDownload(', '        File tempDir = getDirectory(MEDIA_DIR_CACHE);')
 reader = section(stream, '    private volatile FileLoadOperation loadOperation;', '    public FileStreamLoadOperation()')
 reader += section(stream, '    public long open(DataSpec dataSpec)', '    public static void setPriorityForDocument(').replace('@Override', '')
+
+subscriptions = section(operation, '    private static final class StreamState', '    public static volatile DispatchQueue2 filesQueue')
+subscriptions += section(operation, '    public void setStream(', '    public int getPositionInQueue(')
+subscriptions += section(operation, '    protected void removeStreamListener(', '    private void copyNotLoadedRanges(')
 
 harness = '''
 import java.io.*;
@@ -69,6 +78,11 @@ class DataSpec {
     Uri uri = new Uri(); long position, length = -1;
     DataSpec(int account) { uri.account = account; }
 }
+class MessageObject { int currentAccount; int getId() { return 42; } }
+class DownloadController {
+    static DownloadController getInstance(int account) { return new DownloadController(); }
+    boolean isDownloading(int id) { return id == 42; }
+}
 class WebFile {}
 class SecureDocument { public String toString() { return "secure"; } }
 class ImageLocation { TLRPC.TL_fileLocationToBeDeprecated location; int currentSize; }
@@ -87,6 +101,9 @@ class TLRPC {
 }
 interface FileLoadOperationStream { void newDataAvailable(); }
 class FileLoaderPriorityQueue {
+    int scheduled;
+    void add(FileLoadOperation op) {}
+    void checkLoadingOperations() { scheduled++; }
     void cancel(FileLoadOperation op) { op.cancels++; }
     boolean remove(FileLoadOperation op) { op.removed++; return true; }
     void checkLoadingOperations(boolean story) {}
@@ -103,14 +120,29 @@ class FileLoadOperation {
     boolean isPreloadFinished() { return false; }
     boolean isFinished() { return false; }
     boolean hasFailed() { return failed; }
-    FileLoaderPriorityQueue getQueue() { return new FileLoaderPriorityQueue(); }
+    boolean isPaused() { return false; }
+    boolean isCanceled() { return cancels != 0; }
+    boolean published;
+    File getCacheFileFinal() { return file; }
+    final FileLoaderPriorityQueue queue = new FileLoaderPriorityQueue();
+    FileLoaderPriorityQueue getQueue() { return queue; }
+    int priority;
+    int state = 1;
+    final static int stateIdle = 0, stateDownloading = 1;
+    long seekOffset() { return streams.offset; }
+    int readers() { return streams.listeners.size(); }
+''' + subscriptions + '''
+    int getPriority() { return priority; }
+    void setPriority(int value) { priority = value; }
+    void setIsPreloadVideoOperation(boolean value) { preload = value; }
+    void setForceRequest(boolean value) {}
+    void updateProgress() {}
     File getCurrentFile() { return file; }
     File getCurrentFileFast() { return file; }
-    void removeStreamListener(FileLoadOperationStream stream) {}
     long[] getDownloadedLengthFromOffset(long offset, long length) {
         int call = ++checks;
         if (call == 2) checkedTwice.countDown();
-        return new long[]{call >= readyAfter ? 1 : 0};
+        return new long[]{call >= readyAfter ? 1 : 0, published && call >= readyAfter ? 1 : 0};
     }
 }
 class FileStreamLoadOperation implements FileLoadOperationStream {
@@ -121,7 +153,11 @@ class FileStreamLoadOperation implements FileLoadOperationStream {
     void bytesTransferred(int bytes) {}
 ''' + reader + '''
 }
+''' + animated + '''
 public class FileLoader {
+    void setLoadingVideo(TLRPC.Document document, boolean player, boolean schedule) {}
+    void removeLoadingVideo(TLRPC.Document document, boolean player, boolean schedule) {}
+    int lastCacheType;
     static final int PRIORITY_HIGH = 1;
     static final LoaderQueue fileLoaderQueue = new LoaderQueue();
     static final FileLoader[] accounts = { new FileLoader(), new FileLoader() };
@@ -130,9 +166,14 @@ public class FileLoader {
     Object getParentObject(int id) { return null; }
     NotificationCenter getNotificationCenter() { return new NotificationCenter(); }
 ''' + fields + methods + open_signature + ''' {
-        String name = downloadFileName(document, secureDocument, webDocument, location, locationExt);
-        FileLoadOperation op = loadOperationPaths.computeIfAbsent(name, FileLoadOperation::new);
-        trackDownload(name, op, cacheType, pending);
+        lastCacheType = cacheType;
+        String fileName = downloadFileName(document, secureDocument, webDocument, location, locationExt);
+        FileLoadOperation operation = loadOperationPaths.get(fileName);
+''' + existing + '''
+        FileLoadOperation op = loadOperationPaths.computeIfAbsent(fileName, FileLoadOperation::new);
+        op.setPriority(priority);
+        op.setStream(stream, streamPriority, streamOffset);
+        trackDownload(fileName, op, cacheType, pending);
         return op;
     }
     static void check(boolean condition, String why) { if (!condition) throw new AssertionError(why); }
@@ -177,6 +218,11 @@ public class FileLoader {
         check(!isLoadingFile("7") && loadStreamFile(null, doc, null, null, 0, false, 1) == null,
                 "rejected queue must not block or leave a marker");
         fileLoaderQueue.reject = false;
+        FileLoadOperationStream stream = () -> {};
+        FileLoadOperation first = loadStreamFile(stream, doc, null, null, 0, true, 1);
+        FileLoadOperation seek = loadStreamFile(stream, doc, null, null, 8192, true, 1);
+        check(first == seek && seek.seekOffset() == 8192 && seek.queue.scheduled == 1, "equal priority lost seek");
+        cancel(first);
     }
     void readers(File file) throws Exception {
         FileStreamLoadOperation old = new FileStreamLoadOperation(), current = new FileStreamLoadOperation();
@@ -209,8 +255,63 @@ public class FileLoader {
         }
         check(activeStreams.isEmpty() && accounts[1].activeStreams.isEmpty(), "closed stream retained");
     }
+    AnimatedFileDrawableStream animation(TLRPC.Document doc, Object parent) {
+        return new AnimatedFileDrawableStream(doc, null, parent, 0, false, PRIORITY_HIGH, 2);
+    }
+    void animations(File file) throws Exception {
+        TLRPC.Document doc = new TLRPC.Document();
+        doc.id = 27;
+        Object parent = new Object();
+        AnimatedFileDrawableStream old = animation(doc, parent), current = animation(doc, parent);
+        FileLoadOperation op = loadOperationPaths.get("27");
+        check(old.getParentObject() == parent && op.readers() == 2, "reader parent or registration lost");
+        old.cancel();
+        check(op.cancels == 0 && op.readers() == 1, "closed animation canceled other reader");
+        op.file = file;
+        op.readyAfter = 2;
+        op.published = true;
+        check(current.read(123, 3) == 1 && current.isFinishedLoadingFile()
+                && file.getAbsolutePath().equals(current.getFinishedFilePath()), "final chunk lost before await");
+        check(lastCacheType == 2 && op.seekOffset() == 123, "seek changed cache type or offset");
+        current.cancel();
+        current.cancel();
+        check(op.cancels == 1 && op.readers() == 0, "last reader did not release operation exactly once");
+
+        AnimatedFileDrawableStream paused = animation(doc, parent);
+        FileLoadOperation waiting = loadOperationPaths.get("27");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<Integer> read = pool.submit(() -> paused.read(0, 1));
+            check(waiting.checkedTwice.await(2, TimeUnit.SECONDS), "animation reader did not wait");
+            paused.cancel(false);
+            paused.reset();
+            check(read.get(2, TimeUnit.SECONDS) == 0 && !paused.isCanceled() && !paused.isWaitingForLoad(),
+                    "immediate reset revived stale read");
+            check(waiting.cancels == 0 && waiting.readers() == 0, "seek canceled underlying download or leaked listener");
+            waiting.readyAfter = 4;
+            check(paused.read(17, 1) == 1 && waiting.readers() == 1, "seek did not resubscribe");
+            waiting.failed = true;
+            check(paused.read(18, 1) == 0, "failed animation transfer ignored");
+        } finally {
+            pool.shutdownNow();
+        }
+        cancel(waiting);
+        AnimatedFileDrawableStream replacement = animation(doc, parent);
+        FileLoadOperation active = loadOperationPaths.get("27");
+        paused.cancel();
+        check(active.cancels == 0 && active.readers() == 1, "stale close canceled replacement");
+        enqueue(doc);
+        replacement.cancel();
+        check(active.cancels == 0 && active.readers() == 0, "reader canceled standalone download");
+        cancel(active);
+        AnimatedFileDrawableStream manual = animation(doc, new MessageObject());
+        manual.cancel();
+        check(loadOperationPaths.get("27").readers() == 0, "manual download canceled or listener retained");
+        cancelLoadAllFiles();
+    }
     public static void main(String[] args) throws Exception {
         accounts[0].ownership();
+        accounts[0].animations(new File(args[0]));
         accounts[0].readers(new File(args[0]));
     }
 }

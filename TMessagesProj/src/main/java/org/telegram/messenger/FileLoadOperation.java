@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipException;
@@ -41,9 +42,15 @@ public class FileLoadOperation {
     private final static int FINISH_CODE_FILE_ALREADY_EXIST = 1;
     public boolean preFinished;
 
-    FileLoadOperationStream stream;
-    boolean streamPriority;
-    long streamOffset;
+    // Allocate only for streamed files. Listener membership outlives a single pending seek.
+    private static final class StreamState {
+        final CopyOnWriteArrayList<FileLoadOperationStream> listeners = new CopyOnWriteArrayList<>();
+        FileLoadOperationStream pending;
+        boolean priority;
+        long offset;
+    }
+    private volatile StreamState streams;
+    private boolean standaloneDownload;
 
     public static volatile DispatchQueue2 filesQueue = new DispatchQueue2("writeFileQueue");
     public static ImmutableByteArrayOutputStream filesQueueByteBuffer;
@@ -62,26 +69,28 @@ public class FileLoadOperation {
     private boolean isVideoDocument;
 
     public volatile boolean caughtPremiumFloodWait;
-    public void setStream(FileLoadOperationStream stream, boolean streamPriority, long streamOffset) {
-//        FileLog.e("FileLoadOperation " + getFileName() + " setStream(" + stream + ")");
-        this.stream = stream;
-        this.streamOffset = streamOffset;
-        this.streamPriority = streamPriority;
-        Utilities.stageQueue.postRunnable(() -> {
-            if (streamListeners == null) {
-                streamListeners = new ArrayList<>();
-            }
-            if (stream != null && !streamListeners.contains(stream)) {
-                streamListeners.add(stream);
-            }
-            if (!streamListeners.isEmpty()) {
-                Utilities.stageQueue.cancelRunnable(cancelAfterNoStreamListeners);
-            }
-            if (stream != null && state != stateDownloading && state != stateIdle) {
-                stream.newDataAvailable();
-            }
-        });
+    // Called on fileLoaderQueue. A regular download must not overwrite an outstanding seek.
+    public void setStream(FileLoadOperationStream stream, boolean priority, long offset) {
+        if (stream == null) {
+            standaloneDownload = true;
+            return;
+        }
+        StreamState state = streams;
+        if (state == null) streams = state = new StreamState();
+        synchronized (state) {
+            state.listeners.addIfAbsent(stream);
+            state.pending = stream;
+            state.priority = priority;
+            state.offset = offset;
+        }
+        if (this.state != stateDownloading && this.state != stateIdle) stream.newDataAvailable();
     }
+
+    boolean canCancelUnusedStream() {
+        StreamState state = streams;
+        return !standaloneDownload && state != null && state.listeners.isEmpty();
+    }
+
 
     public int getPositionInQueue() {
         return getQueue().getPosition(this);
@@ -154,8 +163,6 @@ public class FileLoadOperation {
             length = l;
         }
     }
-
-    private ArrayList<FileLoadOperationStream> streamListeners;
 
     private final static int stateIdle = 0;
     private final static int stateDownloading = 1;
@@ -739,12 +746,9 @@ public class FileLoadOperation {
     }
 
     private void notifyStreamListeners() {
-        if (streamListeners != null) {
-            int count = streamListeners.size();
-            for (int a = 0; a < count; a++) {
-                streamListeners.get(a).newDataAvailable();
-            }
-        }
+        StreamState state = streams;
+        if (state == null) return;
+        for (FileLoadOperationStream listener : state.listeners) listener.newDataAvailable();
     }
 
     protected File getCacheFileFinal() {
@@ -854,26 +858,14 @@ public class FileLoadOperation {
         return documentId;
     }
 
-    protected void removeStreamListener(final FileLoadOperationStream operation) {
-        Utilities.stageQueue.postRunnable(() -> {
-            if (streamListeners == null) {
-                return;
-            }
-            FileLog.e("FileLoadOperation " + getFileName() + " removing stream listener " + operation);
-            streamListeners.remove(operation);
-//            if (!isStory && streamListeners.isEmpty()) {
-//                Utilities.stageQueue.cancelRunnable(cancelAfterNoStreamListeners);
-//                Utilities.stageQueue.postRunnable(cancelAfterNoStreamListeners, 1200);
-//            } else if (!streamListeners.isEmpty()) {
-//                Utilities.stageQueue.cancelRunnable(cancelAfterNoStreamListeners);
-//            }
-        });
+    protected void removeStreamListener(FileLoadOperationStream stream) {
+        StreamState state = streams;
+        if (state == null) return;
+        synchronized (state) {
+            if (state.pending == stream) state.pending = null;
+            state.listeners.remove(stream);
+        }
     }
-
-    private final Runnable cancelAfterNoStreamListeners = () -> {
-        pause();
-        FileLoader.getInstance(currentAccount).cancel(this);
-    };
 
     private void copyNotLoadedRanges() {
         if (notLoadedBytesRanges == null) {
@@ -903,7 +895,44 @@ public class FileLoadOperation {
     }
 
     public boolean start() {
-        return start(stream, streamOffset, streamPriority);
+        StreamState state = streams;
+        if (state == null) return start(null, 0, false);
+        final FileLoadOperationStream stream;
+        final long offset;
+        final boolean priority;
+        synchronized (state) {
+            stream = state.pending;
+            offset = stream == null ? 0 : state.offset;
+            priority = state.priority;
+            state.pending = null;
+        }
+        return start(stream, offset, priority);
+    }
+
+    // Runs on stageQueue. A displaced reservation must return exactly its own bytes,
+    // including a short last chunk, and cannot be resurrected by a late callback.
+    private void applyStreamSeek(FileLoadOperationStream stream, long streamOffset, boolean priority) {
+        if (!streams.listeners.contains(stream) || (state != stateDownloading && state != stateIdle)) return;
+        long offset = streamOffset / currentDownloadChunkSize * currentDownloadChunkSize;
+        if (!priority || (state == stateDownloading && notRequestedBytesRanges == null)) {
+            streamStartOffset = offset;
+            return;
+        }
+        RequestInfo previous = priorityRequestInfo;
+        if (previous != null && previous.offset != offset) {
+            priorityRequestInfo = null;
+            if (requestInfos.remove(previous)) {
+                previous.cancelled = true;
+                int token = previous.requestToken;
+                AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) token));
+                restoreFailedRequest(previous);
+                if (token != 0) {
+                    ConnectionsManager.getInstance(currentAccount).cancelRequest(token, true);
+                    if (requestsCount > 0) requestsCount--;
+                }
+            }
+        }
+        if (priorityRequestInfo == null) streamPriorityStartOffset = offset;
     }
 
     // Snapshot the policy for this operation, including its connection pool.
@@ -924,7 +953,7 @@ public class FileLoadOperation {
         return currentDownloadChunkSize != 0 && !forceSmallChunk && !isStory && !isStream;
     }
 
-    public boolean start(final FileLoadOperationStream stream, final long streamOffset, final boolean streamPriority) {
+    private boolean start(final FileLoadOperationStream stream, final long streamOffset, final boolean streamPriority) {
         startTime = System.currentTimeMillis();
         updateParams();
         if (currentDownloadChunkSize == 0) {
@@ -961,39 +990,7 @@ public class FileLoadOperation {
         paused = false;
         if (stream != null) {
             Utilities.stageQueue.postRunnable(() -> {
-                if (streamListeners == null) {
-                    streamListeners = new ArrayList<>();
-                }
-                if (streamPriority) {
-                    long offset = (streamOffset / (long) currentDownloadChunkSize) * (long) currentDownloadChunkSize;
-                    if (priorityRequestInfo != null && priorityRequestInfo.offset != offset) {
-                        final int requestToken = priorityRequestInfo.requestToken;
-                        requestInfos.remove(priorityRequestInfo);
-                        AndroidUtilities.runOnUIThread(() -> uiRequestTokens.remove((Integer) requestToken));
-                        requestedBytesCount -= currentDownloadChunkSize;
-                        removePart(notRequestedBytesRanges, priorityRequestInfo.offset, priorityRequestInfo.offset + currentDownloadChunkSize);
-                        if (priorityRequestInfo.requestToken != 0) {
-                            ConnectionsManager.getInstance(currentAccount).cancelRequest(priorityRequestInfo.requestToken, true);
-                            requestsCount--;
-                        }
-                        if (BuildVars.DEBUG_VERSION) {
-                            FileLog.d("frame get cancel request at offset " + priorityRequestInfo.offset);
-                        }
-                        priorityRequestInfo = null;
-                    }
-                    if (priorityRequestInfo == null) {
-                        streamPriorityStartOffset = offset;
-                    }
-                } else {
-                    streamStartOffset = streamOffset / currentDownloadChunkSize * currentDownloadChunkSize;
-                }
-                if (!streamListeners.contains(stream)) {
-                    streamListeners.add(stream);
-                    FileLog.e("FileLoadOperation " + getFileName() + " start, adding stream " + stream);
-                }
-                if (!streamListeners.isEmpty()) {
-                    Utilities.stageQueue.cancelRunnable(cancelAfterNoStreamListeners);
-                }
+                applyStreamSeek(stream, streamOffset, streamPriority);
                 if (alreadyStarted) {
                     if (preloadedBytesRanges != null && getDownloadedLengthFromOffsetInternal(notLoadedBytesRanges, streamStartOffset, 1) == 0) {
                         if (preloadedBytesRanges.get(streamStartOffset) != null) {
@@ -1002,9 +999,6 @@ public class FileLoadOperation {
                     }
                     startDownloadRequest(-1);
                     nextPartWasPreloaded = false;
-                }
-                if (notLoadedBytesRanges != null) {
-                    notifyStreamListeners();
                 }
             });
         } else if (alreadyStarted) {
@@ -2916,6 +2910,10 @@ public class FileLoadOperation {
 
     boolean hasFailed() {
         return state == stateFailed;
+    }
+
+    boolean isCanceled() {
+        return state == stateCancelling || state == stateCanceled;
     }
 
     // While its requests keep the link busy, consecutive chunks of a file arrive at the link's speed.

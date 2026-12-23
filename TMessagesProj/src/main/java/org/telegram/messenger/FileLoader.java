@@ -663,10 +663,20 @@ public class FileLoader extends BaseController {
     }
 
     public void cancel(FileLoadOperation operation) {
+        cancel(operation, false);
+    }
+
+    void cancelUnusedStream(FileLoadOperation operation) {
+        cancel(operation, true);
+    }
+
+    private void cancel(FileLoadOperation operation, boolean unusedStreamOnly) {
         if (operation == null) return;
         final String fileName = operation.getFileName();
         if (TextUtils.isEmpty(fileName)) return;
         fileLoaderQueue.postRunnable(() -> {
+            // Check on the owner queue after any new reader or standalone download attached.
+            if (unusedStreamOnly && !operation.canCancelUnusedStream()) return;
             // A stream may close after a replacement for the same file was scheduled.
             if (!loadOperationPaths.remove(fileName, operation)) return;
             boolean removed = removeDownloadUi(fileName, operation);
@@ -882,7 +892,8 @@ public class FileLoader extends BaseController {
             }
             operation.getQueue().add(operation);
             operation.updateProgress();
-            if (priorityChanged) {
+            // A seek can change the required byte range without changing the priority.
+            if (priorityChanged || stream != null) {
                 operation.getQueue().checkLoadingOperations();
             }
 //            FileLog.d("load operation update position fileName=" + finalFileName + " position in queue " + operation.getPositionInQueue() + " preloadFinish " + operation.isPreloadFinished() + " priority=" + operation.getPriority());
@@ -1083,11 +1094,10 @@ public class FileLoader extends BaseController {
         loadOperationPaths.put(finalFileName, operation);
         trackDownload(fileName, operation, cacheType, pending);
         operation.setPriority(priority);
+        operation.setStream(stream, streamPriority, streamOffset);
         if (stream == null) {
-            stream = activeStreams.get(documentId);
-        }
-        if (stream != null) {
-            operation.setStream(stream, streamPriority, streamOffset);
+            FileStreamLoadOperation active = activeStreams.get(documentId);
+            if (active != null) operation.setStream(active, streamPriority, streamOffset);
         }
 
         loaderQueue.add(operation);

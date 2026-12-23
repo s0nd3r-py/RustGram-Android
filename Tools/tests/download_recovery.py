@@ -22,7 +22,9 @@ package org.telegram.messenger;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+interface FileLoadOperationStream { void newDataAvailable(); }
 class DispatchQueue2 {
     final List<Runnable> work = new ArrayList<>();
     void cancelRunnable(Runnable r) { work.remove(r); }
@@ -91,6 +93,11 @@ class FileLoadOperation {
     __RECOVERY__
     __CANCEL__
     __FLOOR__
+    __STREAM_STATE__
+    __STREAM_ATTACH__
+    __STREAM_REMOVE__
+    __STREAM_NOTIFY__
+    __STREAM_START__
     static final int CHUNK = 32768, FINISH_CODE_FILE_ALREADY_EXIST = 1;
     static final boolean FULL_LOGS = false;
     int currentAccount, datacenterId, cdnDatacenterId, requestsCount, currentMaxDownloadRequests = 4;
@@ -115,7 +122,11 @@ class FileLoadOperation {
     boolean hasStoryStartData() { return true; }
     int getPriority() { return 65536; }
     boolean wasStarted() { return starts > 0; }
-    void start() { starts++; }
+    boolean start(FileLoadOperationStream stream, long offset, boolean priority) {
+        starts++;
+        if (stream != null) applyStreamSeek(stream, offset, priority);
+        return true;
+    }
     void pause() { paused = true; }
     void cancel() { cancels++; }
     int getMaxCancelledBytesPerConnection() { return 1024 * 1024; }
@@ -208,6 +219,48 @@ class FileLoadOperation {
         MessagesController.getInstance(1).config.smallQueueMaxActiveOperations.set(2);
         limited.checkLoadingOperations(); worker.drain();
         check(second.starts == 1, "updated typed queue limit ignored");
+    }
+    static void streamOwnership() {
+        FileLoadOperation op = new FileLoadOperation();
+        op.totalBytesCount = 3L * CHUNK + 7;
+        op.ranged();
+        int[] signals = {0, 0};
+        FileLoadOperationStream first = () -> signals[0]++, second = () -> signals[1]++;
+        op.setStream(first, true, 2L * CHUNK);
+        op.removeStreamListener(first);
+        op.start();
+        op.notifyStreamListeners();
+        check(op.canCancelUnusedStream() && signals[0] == 0 && op.streamPriorityStartOffset == -1,
+                "start restored a closed reader");
+        op.setStream(first, true, 0);
+        op.setStream(first, true, 0);
+        op.setStream(second, true, CHUNK + 1);
+        op.start();
+        check(op.streamPriorityStartOffset == CHUNK && signals[0] == 0 && signals[1] == 0, "newest seek lost or spurious wakeup");
+        op.streamPriorityStartOffset = -1;
+        op.start();
+        check(op.streamPriorityStartOffset == -1, "seek replayed on unrelated queue pass");
+        op.notifyStreamListeners();
+        check(signals[0] == 1 && signals[1] == 1, "duplicate stream registration");
+        op.removeStreamListener(second);
+        check(!op.canCancelUnusedStream(), "second reader cancelled the first");
+        ConnectionsManager.dropped.clear();
+        RequestInfo old = op.priorityRequestInfo = op.pending(211, 3L * CHUNK, 1024);
+        op.requestsCount = 1;
+        op.setStream(first, true, 0);
+        op.setStream(null, false, 123);
+        op.start();
+        check(old.cancelled && op.requestInfos.isEmpty() && op.uiRequestTokens.isEmpty() && op.requestsCount == 0
+                && ConnectionsManager.dropped.equals(List.of(211)), "displaced seek kept a native reservation");
+        check(op.requestedBytesCount == 0 && op.streamPriorityStartOffset == 0
+                && op.notRequestedBytesRanges.size() == 1 && op.notRequestedBytesRanges.get(0).start == 3L * CHUNK
+                && op.notRequestedBytesRanges.get(0).end == op.totalBytesCount, "seek did not restore exact EOF range");
+        op.removeStreamListener(first);
+        check(!op.canCancelUnusedStream(), "closed reader cancelled a standalone download");
+        op.state = stateFinished;
+        op.setStream(second, false, 0);
+        check(signals[1] == 2, "late reader not notified of terminal state");
+        ConnectionsManager.dropped.clear();
     }
     static void cancellationOwnership() {
         FileLoadOperation idle = new FileLoadOperation();
@@ -444,7 +497,7 @@ class FileLoadOperation {
         check(complete.finishes == 1 && complete.preloads == 0, "confirmed complete ranges were stranded");
     }
     public static void main(String[] args) throws Exception {
-        policyChecks(); queue(); cancelledOperationsStayTerminal(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
+        policyChecks(); queue(); streamOwnership(); cancelledOperationsStayTerminal(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
 }
@@ -460,6 +513,11 @@ pieces = {
     'RECOVERY': source[failure_end:source.index('    private void requestReference(')],
     'CANCEL': section('    private void cancelRequests(', '    private void cleanup()'),
     'FLOOR': section('    public static long floorDiv(', '\n    }\n') + '\n    }',
+    'STREAM_STATE': section('    private static final class StreamState', '    public static volatile DispatchQueue2 filesQueue'),
+    'STREAM_ATTACH': section('    public void setStream(', '    public int getPositionInQueue('),
+    'STREAM_REMOVE': section('    protected void removeStreamListener(', '    private void copyNotLoadedRanges('),
+    'STREAM_NOTIFY': section('    private void notifyStreamListeners(', '    protected File getCacheFileFinal('),
+    'STREAM_START': section('    public boolean start()', '    // Snapshot the policy'),
     'PRIORITY_FIELD': next(line for line in source.splitlines() if 'private long streamPriorityStartOffset' in line),
     'REQUEST_STATE': section('        if (state != stateDownloading)', '        if (paused || reuploadingCdn', '    protected void startDownloadRequest('),
     'OFFSET': section('            } else {', '            if (!isPreloadVideoOperation && notRequestedBytesRanges', 'preloadNotRequestedBytesCount -= currentDownloadChunkSize;'),
