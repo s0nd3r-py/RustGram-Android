@@ -32,7 +32,6 @@ import org.telegram.messenger.FingerprintController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.support.fingerprint.FingerprintManagerCompat;
 
-import java.util.ArrayList;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
@@ -180,47 +179,52 @@ public class CGBiometricPrompt {
         return R.drawable.fingerprint;
     }
 
-    // Octogram fix
-
-    private static final ArrayList<BiometricPrompt> pendingAuths = new ArrayList<>();
     private static final String TAG = "CGBiometricPrompt";
 
-    public static void fixFingerprint(Activity activity, CGBiometricListener callback) {
+    /** One settings check. Release the fragment even if AndroidX retains its callback. */
+    public static final class FingerprintTest extends BiometricPrompt.AuthenticationCallback {
+        private final BiometricPrompt prompt;
+        private CGBiometricListener listener;
 
-        FingerprintController.checkKeyReady();
-        FingerprintController.deleteInvalidKey();
-        FingerprintController.checkKeyReady();
+        public FingerprintTest(FragmentActivity activity, CGBiometricListener listener) {
+            this.listener = listener;
+            prompt = new BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), this);
+        }
 
-        cancelPendingAuthentications();
+        public void start() {
+            FingerprintController.checkKeyReady();
+            FingerprintController.deleteInvalidKey();
+            FingerprintController.checkKeyReady();
+            prompt.authenticate(createPromptInfo());
+        }
 
-        BiometricPrompt prompt = new BiometricPrompt(
-                (FragmentActivity) activity,
-                ContextCompat.getMainExecutor(activity),
-                createCallback(
-                        result -> {
-                            CherrygramLogger.d(TAG, () -> "PasscodeView onAuthenticationSucceeded");
-                            if (FingerprintController.isKeyReady() && FingerprintController.checkDeviceFingerprintsChanged()) {
-                                FingerprintController.deleteInvalidKey();
-                            }
-                            callback.onSuccess(result);
-                        },
-                        callback::onFailed,
-                        (code, errStr) -> {
-                            CherrygramLogger.d(TAG, () -> "PasscodeView onAuthenticationError: " + code + " \"" + errStr + "\"");
-                            callback.onError(code, errStr);
-                        }
-                )
-        );
-
-        pendingAuths.add(prompt);
-        prompt.authenticate(createPromptInfo());
-    }
-
-    public static void cancelPendingAuthentications() {
-        for (BiometricPrompt prompt : pendingAuths) {
+        public void cancel() {
+            listener = null;
             prompt.cancelAuthentication();
         }
-        pendingAuths.clear();
+
+        @Override
+        public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+            CGBiometricListener callback = listener;
+            listener = null;
+            if (callback == null) return;
+            if (FingerprintController.isKeyReady() && FingerprintController.checkDeviceFingerprintsChanged()) {
+                FingerprintController.deleteInvalidKey();
+            }
+            callback.onSuccess(result);
+        }
+
+        @Override
+        public void onAuthenticationFailed() {
+            if (listener != null) listener.onFailed();
+        }
+
+        @Override
+        public void onAuthenticationError(int errorCode, @NonNull CharSequence message) {
+            CGBiometricListener callback = listener;
+            listener = null;
+            if (callback != null) callback.onError(errorCode, message);
+        }
     }
 
     private static boolean isFirstCheck = true;

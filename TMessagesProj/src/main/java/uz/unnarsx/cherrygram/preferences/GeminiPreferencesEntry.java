@@ -30,6 +30,7 @@ import org.telegram.messenger.BotWebViewVibrationEffect;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.Cells.EditTextCell;
+import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
@@ -120,14 +121,14 @@ public class GeminiPreferencesEntry extends BaseCGPreferencesEntry {
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asHeader(getString(R.string.CP_GeminiAI_API_Key)));
-        items.add(SettingsHelper.asCustomWithBackground(geminiApiKeyField).slug("apiKeyField"));
+        items.add(SettingsHelper.asCustomWithBackground(geminiApiKeyField, LayoutHelper.WRAP_CONTENT).slug("apiKeyField"));
         items.add(UItem.asShadow(advice(R.string.RG_CompactGetKey)));
         items.add(UItem.asHeader(getString(R.string.CP_GeminiAI_Model)));
-        items.add(SettingsHelper.asCustomWithBackground(geminiModelNameField).slug("modelName"));
+        items.add(SettingsHelper.asCustomWithBackground(geminiModelNameField, LayoutHelper.WRAP_CONTENT).slug("modelName"));
         items.add(UItem.asButton(geminiModelsListButton, R.drawable.msg_list, getString(R.string.CP_GeminiAI_Model_Selector)).accent());
         items.add(UItem.asShadow(advice(R.string.RG_CompactModelHelp)));
         items.add(UItem.asHeader(getString(R.string.CP_GeminiAI_System_Prompt)));
-        items.add(SettingsHelper.asCustomWithBackground(geminiSystemPromptField).slug("systemPrompt"));
+        items.add(SettingsHelper.asCustomWithBackground(geminiSystemPromptField, LayoutHelper.WRAP_CONTENT).slug("systemPrompt"));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.CP_GeminiAI_Temperature)));
@@ -168,15 +169,15 @@ public class GeminiPreferencesEntry extends BaseCGPreferencesEntry {
             );
 
             if (geminiProxyAddressField == null) createProxyFields(getContext());
-            items.add(SettingsHelper.asCustomWithBackground(geminiProxyAddressField).slug("proxyAddress"));
-            items.add(SettingsHelper.asCustomWithBackground(geminiProxyPortField).slug("proxyPort"));
-            items.add(SettingsHelper.asCustomWithBackground(geminiProxyUserField).slug("proxyUser"));
-            items.add(SettingsHelper.asCustomWithBackground(geminiProxyPasswordField).slug("proxyPassword"));
+            items.add(SettingsHelper.asCustomWithBackground(geminiProxyAddressField, LayoutHelper.WRAP_CONTENT).slug("proxyAddress"));
+            items.add(SettingsHelper.asCustomWithBackground(geminiProxyPortField, LayoutHelper.WRAP_CONTENT).slug("proxyPort"));
+            items.add(SettingsHelper.asCustomWithBackground(geminiProxyUserField, LayoutHelper.WRAP_CONTENT).slug("proxyUser"));
+            items.add(SettingsHelper.asCustomWithBackground(geminiProxyPasswordField, LayoutHelper.WRAP_CONTENT).slug("proxyPassword"));
         }
         items.add(UItem.asShadow(getString(R.string.CP_GeminiAI_Proxy_Desc)));
 
         items.add(UItem.asHeader(getString(R.string.CP_GeminiAI_Base_URL)));
-        items.add(SettingsHelper.asCustomWithBackground(geminiBaseUrlField)
+        items.add(SettingsHelper.asCustomWithBackground(geminiBaseUrlField, LayoutHelper.WRAP_CONTENT)
                 .slug("baseUrl")
         );
         items.add(UItem.asShadow(getString(R.string.RG_CompactServerInfo)));

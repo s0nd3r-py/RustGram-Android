@@ -62,6 +62,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
     private AppIconsSelectorCell selector;
     private Bitmap customIcon;
     private boolean busy;
+    private int customIconRevision;
 
     @Override
     protected CharSequence getTitle() {
@@ -172,6 +173,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
     }
 
     private void updateCustomIcon(int action, Uri uri) {
+        final int revision = ++customIconRevision;
         busy = true;
         if (action != 0) updateRows(true);
         // Serialize imports with deletion and the initial read, including across recreation.
@@ -180,6 +182,7 @@ public class AppIconsPreferencesEntry extends BaseCGPreferencesEntry {
                     : action != REMOVE || RustCustomIconManager.clearCustomIcon();
             Bitmap bitmap = RustCustomIconManager.loadBitmap(192);
             AndroidUtilities.runOnUIThread(() -> {
+                if (revision != customIconRevision) return;
                 busy = false;
                 if (isFinished || getContext() == null) return;
                 customIcon = bitmap;
