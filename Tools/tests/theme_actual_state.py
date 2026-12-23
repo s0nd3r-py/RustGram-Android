@@ -524,6 +524,12 @@ cloud_methods = '\n'.join(method(theme_engine, signature) for signature in (
     'private static boolean updateAccentValues(', 'public static void applyPreviousTheme('))
 launch = (java / 'org/telegram/ui/LaunchActivity.java').read_text()
 assert launch.count('wallPaper = parseWallpaperLink(data, ') == 2
+links = (java / 'org/telegram/ui/LinkManager.java').read_text()
+web_app = method(links, 'public static boolean isWebAppLink(')
+for route in ('bg', 'addtheme'):
+    assert f'case "{route}":' in web_app
+    assert f'isThemeRoute(url, "{route}")' in launch
+cloud_methods += '\n' + method(launch, 'private static boolean isThemeRoute(')
 cloud_methods += '\n' + method(launch, 'private static TLRPC.TL_wallPaper parseWallpaperLink(')
 cloud_test = '''
 import java.util.*;
@@ -611,6 +617,15 @@ class ThemeCloud {
   accent.pattern = dark.wallpaper; dark.wallpaper = null; fillAccentValues(accent, dark);
   require(accentEquals(accent, dark) && accent.pattern == null && accent.patternSlug.isEmpty());
   require(accent.backgroundOverrideColor == 0 && accent.backgroundGradientOverrideColor3 == 0);
+  for (String route : List.of("addtheme", "bg")) {
+   for (String prefix : List.of("tg:", "tg://")) {
+    require(isThemeRoute(prefix + route + "?slug=name", route));
+    require(isThemeRoute(prefix + route.toUpperCase(Locale.ROOT) + "/?slug=name", route));
+    require(!isThemeRoute(prefix + route + "_other?slug=other", route));
+    require(!isThemeRoute(prefix + route + "/other?slug=other", route));
+    require(!isThemeRoute(prefix + route, route));
+   }
+  }
   Uri link = new Uri(); require(parseWallpaperLink(link, null) == null);
   link.put("rotation", "-90");
   String stops = "112233~aabbcc~334455~ffeedd";

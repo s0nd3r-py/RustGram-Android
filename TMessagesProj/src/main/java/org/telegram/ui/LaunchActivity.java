@@ -1721,6 +1721,16 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return overlayPasscodeViews.isEmpty() && this.passcodeDialog != null ? passcodeView == this.passcodeDialog.passcodeView : overlayPasscodeViews.get(overlayPasscodeViews.size() - 1) == passcodeView;
     }
 
+    private static boolean isThemeRoute(String url, String route) {
+        // Accept both tg:command? and tg://command/? without rewriting the query.
+        int start = url.startsWith("tg://") ? 5 : 3;
+        if (!url.startsWith("tg:") || !url.regionMatches(true, start, route, 0, route.length())) {
+            return false;
+        }
+        int end = start + route.length();
+        return url.startsWith("?", end) || url.startsWith("/?", end);
+    }
+
     private static TLRPC.TL_wallPaper parseWallpaperLink(Uri data, String path) {
         String slug = path;
         String colors = null;
@@ -2650,9 +2660,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         if (commentId == 0) {
                                             commentId = null;
                                         }
-                                    } else if (url.startsWith("tg:bg") || url.startsWith("tg://bg")) {
-                                        url = url.replace("tg:bg", "tg://telegram.org").replace("tg://bg", "tg://telegram.org");
-                                        data = Uri.parse(url);
+                                    } else if (isThemeRoute(url, "bg")) {
+                                        data = Uri.parse("tg://telegram.org" + url.substring(url.indexOf('?')));
                                         wallPaper = parseWallpaperLink(data, null);
                                     } else if (url.startsWith("tg:join") || url.startsWith("tg://join")) {
                                         url = url.replace("tg:join", "tg://telegram.org").replace("tg://join", "tg://telegram.org");
@@ -2763,9 +2772,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                                         url = url.replace("tg:setlanguage", "tg://telegram.org").replace("tg://setlanguage", "tg://telegram.org");
                                         data = Uri.parse(url);
                                         lang = data.getQueryParameter("lang");
-                                    } else if (url.startsWith("tg:addtheme") || url.startsWith("tg://addtheme")) {
-                                        url = url.replace("tg:addtheme", "tg://telegram.org").replace("tg://addtheme", "tg://telegram.org");
-                                        data = Uri.parse(url);
+                                    } else if (isThemeRoute(url, "addtheme")) {
+                                        data = Uri.parse("tg://telegram.org" + url.substring(url.indexOf('?')));
                                         theme = data.getQueryParameter("slug");
                                     } else if (url.startsWith("tg:settings") || url.startsWith("tg://settings")) {
                                         if (url.contains("themes") || url.contains("theme")) {

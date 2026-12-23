@@ -2640,9 +2640,9 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         if (sort == 0) {
                             value = getString("Default", R.string.Default);
                         } else if (sort == 1) {
-                            value = getString("FirstName", R.string.SortFirstName);
+                            value = getString(R.string.SortFirstName);
                         } else {
-                            value = getString("LastName", R.string.SortLastName);
+                            value = getString(R.string.SortLastName);
                         }
                         cell.setTextAndValue(getString("SortBy", R.string.SortBy), value, true);
                     } else if (position == contactsReimportRow) {

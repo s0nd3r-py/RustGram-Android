@@ -1893,6 +1893,7 @@ public class LinkManager {
                                     case "share":
                                     case "confirmphone":
                                     case "setlanguage":
+                                    case "bg":
                                     case "addtheme":
                                     case "boost":
                                     case "c":
