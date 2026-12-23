@@ -95,7 +95,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     private String uploadingVideo;
     private String videoPath;
     private MessageObject convertingVideo;
-    private MessageObject preparingPreview;
+    private volatile MessageObject preparingPreview;
     private File picturePath = null;
     private String finalPath;
     private boolean clearAfterUpdate;
@@ -128,6 +128,16 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     private int type;
     public final int setForType;
 
+    private static Bitmap loadAvatarBitmap(String path) {
+        if (path == null || path.isEmpty()) return null;
+        try {
+            return ImageLoader.loadBitmap(path, null, 800, 800, true);
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+            return null;
+        }
+    }
+
     public void processEntry(MediaController.PhotoEntry photoEntry) {
         String path = null;
         if (photoEntry.imagePath != null) {
@@ -148,9 +158,9 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             avatarObject.messageOwner.attachPath = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), SharedConfig.getLastLocalId() + "_avatar.mp4").getAbsolutePath();
             avatarObject.videoEditedInfo = photoEntry.editedInfo;
             avatarObject.emojiMarkup = photoEntry.emojiMarkup;
-            bitmap = ImageLoader.loadBitmap(photoEntry.thumbPath, null, 800, 800, true);
+            bitmap = loadAvatarBitmap(photoEntry.thumbPath);
         } else {
-            bitmap = ImageLoader.loadBitmap(path, null, 800, 800, true);
+            bitmap = loadAvatarBitmap(path);
         }
         processBitmap(false, bitmap, avatarObject);
     }
@@ -158,7 +168,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     public void cancel() {
         if (canceled) return;
         canceled = true;
-        failUpload(true);
+        if (isUploadingImage()) failUpload(true);
     }
 
     public boolean isCanceled() {
@@ -203,7 +213,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     }
 
     public boolean isUploadingImage() {
-        return uploadingImage != null || uploadingVideo != null || convertingVideo != null || preparingPreview != null;
+        return loadingSource || uploadingImage != null || uploadingVideo != null || convertingVideo != null || preparingPreview != null;
     }
 
     public String getUploadingFilePath() {
@@ -221,6 +231,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         if (isUploadingImage()) {
             clearAfterUpdate = true;
         } else {
+            clearAfterUpdate = false;
             parentFragment = null;
             delegate = null;
         }
@@ -604,6 +615,9 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
 
     private void didSelectPhotos(boolean fromAvatarConstructor, ArrayList<SendMessagesHelper.SendingMediaInfo> photos) {
         if (!photos.isEmpty()) {
+            // A pending remote download uses the same path and observers as the photo upload.
+            if (isUploadingImage()) stopUpload(true);
+            canceled = false;
             SendMessagesHelper.SendingMediaInfo info = photos.get(0);
             Bitmap bitmap = null;
             MessageObject avatarObject = null;
@@ -618,9 +632,9 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                 avatarObject.messageOwner.attachPath = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), SharedConfig.getLastLocalId() + "_avatar.mp4").getAbsolutePath();
                 avatarObject.videoEditedInfo = info.videoEditedInfo;
                 avatarObject.emojiMarkup = info.emojiMarkup;
-                bitmap = ImageLoader.loadBitmap(info.thumbPath, null, 800, 800, true);
+                bitmap = loadAvatarBitmap(info.thumbPath);
             } else if (info.path != null) {
-                bitmap = ImageLoader.loadBitmap(info.path, null, 800, 800, true);
+                bitmap = loadAvatarBitmap(info.path);
             } else if (info.searchImage != null) {
                 if (info.searchImage.photo != null) {
                     TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(info.searchImage.photo.sizes, AndroidUtilities.getPhotoSize());
@@ -634,7 +648,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                             }
                         }
                         if (path != null) {
-                            bitmap = ImageLoader.loadBitmap(path.getAbsolutePath(), null, 800, 800, true);
+                            bitmap = loadAvatarBitmap(path.getAbsolutePath());
                         } else {
                             loadingSource = true;
                             NotificationCenter.getInstance(currentAccount).addObserver(ImageUpdater.this, NotificationCenter.fileLoaded);
@@ -649,7 +663,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                     File cacheFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), md5);
                     finalPath = cacheFile.getAbsolutePath();
                     if (cacheFile.exists() && cacheFile.length() != 0) {
-                        bitmap = ImageLoader.loadBitmap(cacheFile.getAbsolutePath(), null, 800, 800, true);
+                        bitmap = loadAvatarBitmap(cacheFile.getAbsolutePath());
                     } else {
                         loadingSource = true;
                         uploadingImage = info.searchImage.imageUrl;
@@ -859,7 +873,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
     }
 
     private void processBitmap(boolean fromAvatarConstructor, Bitmap bitmap, MessageObject avatarObject) {
-        if (isUploadingImage()) failUpload(true);
+        if (isUploadingImage()) stopUpload(true);
         if (bitmap == null) {
             failUpload(false);
             return;
@@ -873,9 +887,12 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         smallPhotoBitmap = null;
         vectorMarkup = avatarObject == null ? null : avatarObject.emojiMarkup;
         isVideo = avatarObject != null && avatarObject.videoEditedInfo != null;
+        bigPhoto = smallPhoto = null;
         try {
             bigPhoto = ImageLoader.scaleAndSaveImage(bitmap, 800, 800, 80, false, 320, 320);
             smallPhoto = ImageLoader.scaleAndSaveImage(bitmap, 150, 150, 80, false, 150, 150);
+        } catch (RuntimeException e) {
+            FileLog.e(e);
         } finally {
             bitmap.recycle();
         }
@@ -911,7 +928,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                 center.addObserver(this, NotificationCenter.filePreparingStarted);
                 center.addObserver(this, NotificationCenter.filePreparingFailed);
                 center.addObserver(this, NotificationCenter.fileNewChunkAvailable);
-                if (!MediaController.getInstance().scheduleVideoConvert(avatarObject, true, true, false)) {
+                if (!MediaController.getInstance().scheduleVideoConvert(avatarObject, false, true, false)) {
                     failUpload(false);
                     return;
                 }
@@ -937,6 +954,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         preparingPreview = owner;
         long timestampMs = (long) (videoTimestamp * 1000);
         Utilities.globalQueue.postRunnable(() -> {
+            if (preparingPreview != owner) return;
             Bitmap bitmap = null;
             TLRPC.PhotoSize big = null, small = null;
             try {
@@ -953,21 +971,38 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             TLRPC.PhotoSize newBig = big, newSmall = small;
             AndroidUtilities.runOnUIThread(() -> {
                 // Cancellation, a failed upload or a new selection can race with frame extraction.
-                if (preparingPreview != owner) return;
+                if (preparingPreview != owner) {
+                    discardPreview(newBig, bigPhoto);
+                    discardPreview(newSmall, smallPhoto);
+                    return;
+                }
                 preparingPreview = null;
                 if (newBig != null && newBig.location != null && newSmall != null && newSmall.location != null) {
-                    FileLoader files = FileLoader.getInstance(currentAccount);
-                    File oldBig = files.getPathToAttach(bigPhoto, true);
-                    File oldSmall = files.getPathToAttach(smallPhoto, true);
+                    discardPreview(bigPhoto, newBig);
+                    discardPreview(smallPhoto, newSmall);
                     bigPhoto = newBig;
                     smallPhoto = newSmall;
                     cacheSmallPhoto();
-                    if (oldBig != null && !oldBig.equals(files.getPathToAttach(newBig, true))) oldBig.delete();
-                    if (oldSmall != null && !oldSmall.equals(files.getPathToAttach(newSmall, true))) oldSmall.delete();
+                } else {
+                    discardPreview(newBig, bigPhoto);
+                    discardPreview(newSmall, smallPhoto);
                 }
                 if (uploadedVideo != null) finishUpload();
             });
         });
+    }
+
+    private void discardPreview(TLRPC.PhotoSize photo, TLRPC.PhotoSize retained) {
+        if (photo == null || photo.location == null || photo == retained) return;
+        try {
+            FileLoader files = FileLoader.getInstance(currentAccount);
+            File file = files.getPathToAttach(photo, true);
+            if (file != null && (retained == null || retained.location == null || !file.equals(files.getPathToAttach(retained, true)))) {
+                file.delete();
+            }
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
     }
 
     private void cacheSmallPhoto() {
@@ -1013,6 +1048,11 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
 
     private void failUpload(boolean cancelConversion) {
         ImageUpdaterDelegate target = delegate;
+        stopUpload(cancelConversion);
+        if (target != null) target.didUploadFailed();
+    }
+
+    private void stopUpload(boolean cancelConversion) {
         String image = observingUpload ? uploadingImage : null;
         String video = uploadingVideo;
         MessageObject conversion = convertingVideo;
@@ -1020,7 +1060,6 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         if (cancelConversion && conversion != null) MediaController.getInstance().cancelVideoConvert(conversion);
         if (image != null) FileLoader.getInstance(currentAccount).cancelFileUpload(image, false);
         if (video != null) FileLoader.getInstance(currentAccount).cancelFileUpload(video, false);
-        if (target != null) target.didUploadFailed();
     }
 
     private void finishUpload() {
@@ -1047,6 +1086,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         uploadingVideo = null;
         videoPath = null;
         if (clearAfterUpdate) {
+            clearAfterUpdate = false;
             imageReceiver.setImageBitmap((Drawable) null);
             parentFragment = null;
             delegate = null;
@@ -1060,7 +1100,9 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         if (account != currentAccount) return;
         if (id == NotificationCenter.fileUploaded || id == NotificationCenter.fileUploadFailed) {
             String location = (String) args[0];
-            if (!observingUpload || (!location.equals(uploadingImage) && !location.equals(uploadingVideo))) return;
+            if (!observingUpload || location == null || (!location.equals(uploadingImage) && !location.equals(uploadingVideo))) return;
+            if (id == NotificationCenter.fileUploadFailed && args.length > 1 && Boolean.TRUE.equals(args[1])) return;
+            if (id == NotificationCenter.fileUploaded && args.length > 2 && args[2] != null) return;
             boolean photo = location.equals(uploadingImage);
             if (photo) uploadingImage = null;
             else uploadingVideo = null;
@@ -1074,11 +1116,13 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
         } else if (id == NotificationCenter.fileUploadProgressChanged) {
             String location = (String) args[0];
             String path = uploadingVideo != null ? uploadingVideo : uploadingImage;
-            if (delegate != null && location.equals(path)) {
-                Long loadedSize = (Long) args[1];
-                Long totalSize = (Long) args[2];
-                float progress = totalSize > 0 ? Math.min(1f, loadedSize / (float) totalSize) : 0f;
-                delegate.onUploadProgressChanged(currentImageProgress = progress);
+            if (observingUpload && delegate != null && path != null && path.equals(location)
+                    && (args.length <= 3 || !Boolean.TRUE.equals(args[3]))) {
+                long loadedSize = (long) args[1];
+                long totalSize = (long) args[2];
+                if (totalSize <= 0 || loadedSize <= 0) return;
+                float progress = Math.min(1f, loadedSize / (float) totalSize);
+                if (progress > currentImageProgress) delegate.onUploadProgressChanged(currentImageProgress = progress);
             }
         } else if (id == NotificationCenter.fileLoaded || id == NotificationCenter.fileLoadFailed || id == NotificationCenter.httpFileDidLoad || id == NotificationCenter.httpFileDidFailedLoad) {
             String path = (String) args[0];
@@ -1086,7 +1130,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
                 stopLoadingSource();
                 uploadingImage = null;
                 if (id == NotificationCenter.fileLoaded || id == NotificationCenter.httpFileDidLoad) {
-                    Bitmap bitmap = ImageLoader.loadBitmap(finalPath, null, 800, 800, true);
+                    Bitmap bitmap = loadAvatarBitmap(finalPath);
                     processBitmap(false, bitmap, null);
                 } else {
                     failUpload(false);
@@ -1094,21 +1138,24 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             }
         } else if (id == NotificationCenter.filePreparingFailed) {
             MessageObject messageObject = (MessageObject) args[0];
-            if (messageObject != convertingVideo || parentFragment == null) {
+            if (messageObject == null || messageObject != convertingVideo) {
                 return;
             }
             failUpload(false);
         } else if (id == NotificationCenter.fileNewChunkAvailable) {
             MessageObject messageObject = (MessageObject) args[0];
-            if (messageObject != convertingVideo || parentFragment == null) {
+            if (messageObject == null || messageObject != convertingVideo || !messageObject.messageOwner.attachPath.equals(args[1])) {
                 return;
             }
             String finalPath = (String) args[1];
             long availableSize = (Long) args[2];
-            startVideoUpload(finalPath);
             long finalSize = (Long) args[3];
-            FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(finalPath, false, availableSize, finalSize);
-            if (finalSize != 0) {
+            if (availableSize <= 0 && finalSize <= 0) return;
+            if (uploadedVideo == null) {
+                startVideoUpload(finalPath);
+                FileLoader.getInstance(currentAccount).checkUploadNewDataAvailable(finalPath, false, availableSize, finalSize);
+            }
+            if (finalSize > 0) {
                 double lastFrameTimestamp = Math.max(0L, (Long) args[5]) / 1000000.0;
                 videoTimestamp = Math.min(videoTimestamp, lastFrameTimestamp);
                 stopObservingConversion();
@@ -1117,7 +1164,7 @@ public class ImageUpdater implements NotificationCenter.NotificationCenterDelega
             }
         } else if (id == NotificationCenter.filePreparingStarted) {
             MessageObject messageObject = (MessageObject) args[0];
-            if (messageObject != convertingVideo || parentFragment == null) {
+            if (messageObject == null || messageObject != convertingVideo || !messageObject.messageOwner.attachPath.equals(args[1])) {
                 return;
             }
             startVideoUpload((String) args[1]);

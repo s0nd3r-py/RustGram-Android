@@ -25,6 +25,7 @@ def method(source, signature):
 updater = '\n'.join(method(UPDATER, signature) for signature in (
     'public interface ImageUpdaterDelegate', 'public void setDelegate(', 'public void cancel(',
     'public void clear(', 'public boolean isUploadingImage(', 'public void processEntry(',
+    'private static Bitmap loadAvatarBitmap(', 'private void discardPreview(', 'private void stopUpload(',
     'private void processBitmap(', 'private void startVideoUpload(', 'private void refreshVideoPreview(',
     'private void stopLoadingSource(', 'private void stopObservingConversion(', 'private void failUpload(',
     'private void finishUpload(', 'private void cleanup(', 'public void didReceivedNotification(',
@@ -171,12 +172,22 @@ public class AvatarUploadTest {
             boolean isVideo; VideoEditedInfo editedInfo; TLRPC.VideoSize emojiMarkup;
             boolean isLivePhoto() { return false; }
         }
-        boolean busy, cancelled;
+        boolean busy, cancelled, reject;
+        MessageObject queued;
         static MediaController getInstance() { return media; }
         boolean scheduleVideoConvert(MessageObject message, boolean empty, boolean foreground, boolean only) {
-            assert !message.videoEditedInfo.shouldLimitFps; return !busy;
+            assert !message.videoEditedInfo.shouldLimitFps;
+            if (reject || (empty && busy)) return false;
+            assert foreground && !only;
+            queued = message;
+            message.messageOwner.attachPath = PATH;
+            return true;
         }
-        void cancelVideoConvert(MessageObject message) { cancelled = true; }
+        void cancelVideoConvert(MessageObject message) {
+            assert queued == message;
+            queued = null;
+            cancelled = true;
+        }
     }
     static boolean noNativeFrame, noPlatformFrame, platformError;
     static int nativeReleased, platformReleased;
@@ -286,7 +297,8 @@ public class AvatarUploadTest {
         full = new TLRPC.UserFull(); lastPhoto = null; latestSmall = latestBig = null;
         done = applied = recycled = files.started = files.finalChunks = rpc.calls = 0;
         history = persisted = interfaceUpdates = 0;
-        noBitmap = decodeError = scaleError = thumbnailError = media.busy = media.cancelled = rpc.reject = false;
+        noBitmap = decodeError = scaleError = thumbnailError = media.busy = media.reject = media.cancelled = rpc.reject = false;
+        media.queued = null;
         noNativeFrame = noPlatformFrame = platformError = false;
         nativeReleased = platformReleased = 0;
         nativeMs = platformUs = -1;
@@ -333,10 +345,22 @@ public class AvatarUploadTest {
         reset(); noBitmap = true; select(false, false); terminal(0, 0);
         reset(); decodeError = true; select(false, false); terminal(0, 0);
         reset(); scaleError = true; select(false, false); terminal(0, 0); assert recycled == 1;
-        reset(); media.busy = true; select(true, false); terminal(0, 0); assert !media.cancelled;
+        reset(); media.reject = true; select(true, false); terminal(0, 0); assert !media.cancelled;
+        reset(); media.busy = true;
+        ImageUpdater pending = select(true, false);
+        assert media.queued == pending.convertingVideo && pending.isUploadingImage() && done == 0;
+        pending.cancel();
+        assert media.queued == null && media.busy && media.cancelled;
+        terminal(0, 0);
 
         reset(); ImageUpdater u = select(false, false);
         assert done == 0 && rpc.calls == 0 && files.started == 1;
+        u.didReceivedNotification(events.fileUploadProgressChanged, ACCOUNT, files.path, 50L, 100L, false);
+        u.didReceivedNotification(events.fileUploadProgressChanged, ACCOUNT, files.path, 10L, 200L, false);
+        u.didReceivedNotification(events.fileUploadProgressChanged, ACCOUNT, files.path, 100L, 100L, true);
+        assert u.currentImageProgress == .5f;
+        u.didReceivedNotification(events.fileUploaded, ACCOUNT, files.path, null, new Object());
+        u.didReceivedNotification(events.fileUploadFailed, ACCOUNT, files.path, true);
         u.didReceivedNotification(events.fileUploadFailed, 0, files.path);
         u.didReceivedNotification(events.fileUploadFailed, ACCOUNT, "other.jpg");
         assert u.isUploadingImage() && done == 0;
@@ -363,6 +387,10 @@ public class AvatarUploadTest {
         assert files.started == 0 && rpc.request.flags == 16 && rpc.request.video_emoji_markup != null;
         rpc.reply.run(new TLRPC.TL_photos_photo(), null); terminal(1, 1);
         reset(); u = select(true, false); MessageObject owner = u.convertingVideo;
+        u.didReceivedNotification(events.filePreparingStarted, ACCOUNT, owner, "foreign.mp4");
+        u.didReceivedNotification(events.fileNewChunkAvailable, ACCOUNT, owner, "foreign.mp4", 80L, 80L, 1f, 1000L);
+        u.didReceivedNotification(events.fileNewChunkAvailable, ACCOUNT, owner, PATH, 0L, 0L, 0.1f, 0L);
+        assert files.started == 0 && u.convertingVideo == owner;
         u.didReceivedNotification(events.filePreparingStarted, ACCOUNT, owner, PATH);
         u.didReceivedNotification(events.filePreparingFailed, ACCOUNT, owner, PATH);
         assert PATH.equals(files.cancelled); terminal(0, 0);
@@ -372,6 +400,7 @@ public class AvatarUploadTest {
         assert media.cancelled; terminal(0, 0);
         reset(); u = select(true, false); chunk(u, u.convertingVideo);
         u.cancel(); Utilities.globalQueue.pending.remove().run(); ack(u); terminal(0, 0);
+        assert nativeMs == -1 && platformUs == -1;
 
         for (int order = 0; order < 3; order++) {
             reset(); u = select(true, false); owner = u.convertingVideo;
@@ -380,7 +409,8 @@ public class AvatarUploadTest {
             if (order == 0) ack(u);
             chunk(u, owner); chunk(u, owner);
             if (order == 1) ack(u);
-            assert rpc.calls == 0 && u.isUploadingImage() && files.started == 1 && files.finalChunks == 1;
+            assert rpc.calls == 0 && u.isUploadingImage() && files.started == 1;
+            assert files.finalChunks == (order == 0 ? 0 : 1);
             thumbnailError = platformError = order == 0; scaleError = order == 1;
             Utilities.globalQueue.pending.remove().run();
             assert nativeMs == 1500 && nativeReleased == 1;
