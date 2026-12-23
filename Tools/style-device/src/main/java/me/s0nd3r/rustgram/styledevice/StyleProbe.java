@@ -229,6 +229,21 @@ public final class StyleProbe extends Instrumentation {
                 type(RV).getMethod("scrollToPosition", int.class).invoke(field(page, "listView"), position);
             });
             settle();
+            // Keep the thumb near the same screen coordinate even when the row
+            // moved between versions. Re-read bounds after scrolling and layout.
+            main(() -> {
+                View list = (View) field(page, "listView");
+                Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
+                        .invoke(list, (int) field(page, "bubbleRadiusRow"));
+                Object row = type(RV + "$ViewHolder").getField("itemView").get(holder);
+                View bar = (View) field(row, "sizeBar");
+                int[] location = new int[2];
+                bar.getLocationOnScreen(location);
+                int target = Math.round(activity.getWindow().getDecorView().getHeight() * .47f);
+                int dy = location[1] + bar.getHeight() / 2 - target;
+                if (Math.abs(dy) > dp(3)) list.scrollBy(0, dy);
+            });
+            settle();
             main(() -> {
                 Object holder = type(RV).getMethod("findViewHolderForAdapterPosition", int.class)
                         .invoke(field(page, "listView"), (int) field(page, "bubbleRadiusRow"));
