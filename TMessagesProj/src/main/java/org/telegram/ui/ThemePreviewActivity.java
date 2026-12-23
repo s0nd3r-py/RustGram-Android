@@ -3244,9 +3244,8 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
     @Override
     public void onFragmentDestroy() {
-        if (installingTheme && Theme.getActiveTheme() == applyingTheme) {
-            Theme.applyPreviousTheme();
-        }
+        // Replacing the navigation stack (for example on account switch) bypasses Back.
+        if (screenType == SCREEN_TYPE_PREVIEW) restorePreview();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.invalidateMotionBackground);
@@ -3487,11 +3486,13 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
     @Override
     public boolean onBackPressed(boolean invoked) {
-        if (!checkDiscard(invoked)) {
-            return false;
-        }
+        if (!super.onBackPressed(invoked)) return false;
+        // ActionBarLayout probes with false before a predictive gesture. A successful
+        // slide then destroys the screen directly, bypassing the preview's rollback.
+        if (!invoked) return isSwipeBackEnabled(null);
+        if (!checkDiscard(true)) return false;
         cancelThemeApply(true);
-        return super.onBackPressed(invoked);
+        return true;
     }
 
     @SuppressWarnings("unchecked")
@@ -3631,6 +3632,17 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
         }
     }
 
+    private void restorePreview() {
+        if (Theme.getPreviousTheme() == null || Theme.getActiveTheme() != applyingTheme) return;
+        Theme.applyPreviousTheme();
+        if (accent != null) {
+            Theme.saveThemeAccents(applyingTheme, false, deleteOnCancel, false, false);
+        }
+        if (deleteOnCancel && applyingTheme.pathToFile != null && !Theme.isThemeInstalled(applyingTheme)) {
+            new File(applyingTheme.pathToFile).delete();
+        }
+    }
+
     private void cancelThemeApply(boolean back) {
         if (screenType == SCREEN_TYPE_CHANGE_BACKGROUND) {
             if (!back) {
@@ -3638,9 +3650,9 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             }
             return;
         }
-        Theme.applyPreviousTheme();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewWallpapper);
         if (screenType == SCREEN_TYPE_ACCENT_COLOR) {
+            Theme.applyPreviousTheme();
             if (editingTheme) {
                 accent.accentColor = backupAccentColor;
                 accent.accentColor2 = backupAccentColor2;
@@ -3659,13 +3671,8 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             }
             Theme.saveThemeAccents(applyingTheme, false, true, false, false);
         } else {
-            if (accent != null) {
-                Theme.saveThemeAccents(applyingTheme, false, deleteOnCancel, false, false);
-            }
+            restorePreview();
             parentLayout.rebuildAllFragmentViews(false, false);
-            if (deleteOnCancel && applyingTheme.pathToFile != null && !Theme.isThemeInstalled(applyingTheme)) {
-                new File(applyingTheme.pathToFile).delete();
-            }
         }
         if (!back) {
             finishFragment();

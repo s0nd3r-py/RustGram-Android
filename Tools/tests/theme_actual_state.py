@@ -694,6 +694,9 @@ class ThemeCloud {
 '''.replace('METHODS', cloud_methods)
 
 # Exercise the actual copy, commit and cancellation branches on a private directory.
+preview_activity = (java / 'org/telegram/ui/ThemePreviewActivity.java').read_text()
+back_methods = '\n'.join(method(preview_activity, signature) for signature in (
+    'public boolean onBackPressed(boolean invoked)', 'private void restorePreview('))
 installer = '\n'.join(method(theme_engine, signature) for signature in (
     'private static ThemeInfo prepareThemeInstall(', 'private static ThemeInfo commitThemeInstall(',
     'public static void installThemePreview(')).replace('me.s0nd3r.rustgram.core.', '')
@@ -726,6 +729,52 @@ class ThemeInstall {
   void copyPreviewFrom(ThemeInfo staged) { preview = staged.preview; }
   SYNC_METHODS
   String getKey() { return info == null ? name : "remote" + info.id; }
+ }
+ static class Base {
+  boolean overlay;
+  public boolean onBackPressed(boolean invoked) { return !overlay; }
+ }
+ static class Preview extends Base {
+  boolean deleteOnCancel, unsaved, background;
+  Object accent;
+  ThemeInfo applyingTheme = currentTheme;
+  boolean isSwipeBackEnabled(Object event) { return background; }
+  boolean checkDiscard(boolean invoked) { return !unsaved; }
+  void cancelThemeApply(boolean back) { restorePreview(); }
+  BACK_METHODS
+ }
+ static class Theme {
+  static int restores, rollbacks;
+  static ThemeInfo getPreviousTheme() { return previousTheme; }
+  static ThemeInfo getActiveTheme() { return currentTheme; }
+  static boolean isThemeInstalled(ThemeInfo item) { return themes.contains(item); }
+  static void applyPreviousTheme() { restores++; currentTheme = previousTheme; previousTheme = null; }
+  static void saveThemeAccents(ThemeInfo item, boolean save, boolean remove, boolean index, boolean upload) {
+   if (save || index || upload || !remove) throw new AssertionError();
+   rollbacks++;
+  }
+ }
+ static void checkPreviewBack() {
+  ThemeInfo original = previousTheme = new ThemeInfo(), file = currentTheme = new ThemeInfo();
+  Preview page = new Preview();
+  if (page.onBackPressed(false) || currentTheme != file || previousTheme != original)
+   throw new AssertionError("predictive back probe dismissed a live preview");
+  page.overlay = true;
+  if (page.onBackPressed(true) || currentTheme != file) throw new AssertionError("overlay dismissed the preview");
+  page.overlay = false; page.unsaved = true;
+  if (page.onBackPressed(true) || currentTheme != file) throw new AssertionError("discard was bypassed");
+  page.unsaved = false;
+  if (!page.onBackPressed(true) || currentTheme != original) throw new AssertionError("preview was not dismissed");
+  page.restorePreview();
+  previousTheme = original; currentTheme = new ThemeInfo();
+  page.restorePreview();
+  if (Theme.restores != 1 || previousTheme != original) throw new AssertionError("stale preview changed a newer one");
+  Preview replacement = new Preview();
+  replacement.accent = new Object(); replacement.deleteOnCancel = true;
+  replacement.restorePreview(); replacement.restorePreview();
+  if (Theme.restores != 2 || Theme.rollbacks != 1) throw new AssertionError("wrong temporary accent rollback count");
+  page.background = true;
+  if (!page.onBackPressed(false)) throw new AssertionError("wallpaper slide disabled");
  }
  static int requests, refreshes, switches, callbacks, wallpapers, cancellations;
  static ThemeInfo currentNightTheme;
@@ -797,6 +846,7 @@ class ThemeInstall {
  public static void main(String[] args) throws Exception {
   dir = new File(args[0], "files"); dir.mkdirs(); source = new File(dir, "source.attheme");
   File remote = new File(dir, "remote314.attheme"), local = new File(dir, "imported_themes/remote314.attheme");
+  checkPreviewBack();
   Files.write(remote.toPath(), new byte[]{8});
   truncate = true; start(1, false); checkFailure(); truncate = false;
   start(0, false); checkFailure();
@@ -850,7 +900,7 @@ class ThemeInstall {
   System.out.println("PASS: atomic import, short copy, validation, cancellation, accounts, collisions and replacement");
  }
 }
-'''.replace('INSTALLER', installer).replace('SYNC_METHODS', sync_methods)
+'''.replace('INSTALLER', installer).replace('SYNC_METHODS', sync_methods).replace('BACK_METHODS', back_methods)
 
 # Reproduce startup cache reads and server refreshes on separate fake queues.
 media = (java / 'org/telegram/messenger/MediaDataController.java').read_text()
