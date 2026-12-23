@@ -862,6 +862,7 @@ public final class StyleProbe extends Instrumentation {
             Class<?> appearance = type(APPEARANCE);
             Object cfg = appearance.getField("INSTANCE").get(null);
             appearance.getMethod("setProfileDesign", int.class).invoke(cfg, 1);
+            appearance.getMethod("setDisablePremiumStatuses", boolean.class).invoke(cfg, false);
             appearance.getMethod("setProfileBannerMode", int.class).invoke(cfg, 1);
             appearance.getMethod("setBannerLocalCachePath", String.class).invoke(cfg, new File(output, "banner.jpg").getAbsolutePath());
             appearance.getMethod("setShowOtherBannersEnabled", boolean.class).invoke(cfg, true);
@@ -905,6 +906,17 @@ public final class StyleProbe extends Instrumentation {
             mark("profile-gifts-" + gifts.getClass().getSimpleName());
         });
         settle();
+        if (!baseline) main(() -> {
+            Object layer = field(page, "giftsView");
+            List<?> bubbles = (List<?>) field(layer, "gifts");
+            int drawn = 0;
+            for (Object bubble : bubbles) {
+                if (((Number) field(bubble, "drawAlpha")).floatValue() > .05f
+                        && !((android.graphics.RectF) field(bubble, "bounds")).isEmpty()) drawn++;
+            }
+            mark("profile-nft-drawn-" + drawn + "-of-" + bubbles.size());
+            require(drawn > 0 && bubbles.size() == stickerDocs.length);
+        });
         sync("snapshot", "profile-nft");
         stressScroll(page, "profile");
         stressClose(page);
@@ -1662,6 +1674,7 @@ public final class StyleProbe extends Instrumentation {
         boolean[] restoreRequired = new boolean[1];
         SharedPreferences auth = getTargetContext().getSharedPreferences("userconfing", Context.MODE_PRIVATE);
         Object persistedUser = auth.getAll().get("user");
+        if (stress) require(persistedUser == null);
         Throwable scenarioFailure = null;
         try {
             main(() -> {
@@ -1691,6 +1704,12 @@ public final class StyleProbe extends Instrumentation {
                         }
                     }
                     checkOffline();
+                    // Profile visits schedule saveConfig(true) when the app goes idle. Only the
+                    // fresh, air-gapped stress AVD has a synthetic self and no saved account.
+                    if (stress && restoreRequired[0] && persistedUser == null && auth.contains("user")) {
+                        auth.edit().remove("user").apply();
+                        mark("profile-cleared-ephemeral-self");
+                    }
                     require(java.util.Objects.equals(persistedUser, auth.getAll().get("user")));
                 });
             } catch (Exception | AssertionError cleanupFailure) {

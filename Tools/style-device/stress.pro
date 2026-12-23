@@ -91,3 +91,4 @@
 -keep class org.telegram.tgnet.TLObject
 -keep interface org.telegram.tgnet.RequestDelegate { *; }
 -keep class org.telegram.tgnet.TLRPC$TL_help_getConfig { public <init>(); }
+-keep class uz.unnarsx.cherrygram.profile.CGProfileGiftsView$GiftItem { *** drawAlpha; *** bounds; }
