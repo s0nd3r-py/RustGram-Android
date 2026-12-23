@@ -298,13 +298,14 @@ jobs:
           java -ea -cp "$RUNNER_TEMP" me.s0nd3r.rustgram.plugins.MenuConditionTest
           python3 Tools/tests/file_upload_operation.py
           python3 Tools/tests/video_note_delivery.py
+          python3 Tools/tests/video_conversion.py
           python3 Tools/tests/avatar_upload.py
           python3 Tools/tests/avatar_history.py
       - name: Verify notification swipes and cancellation
         run: python3 Tools/tests/notification_overlay.py --kotlinc "$RUNNER_TEMP/rustgram-kotlin/kotlinc/bin/kotlinc"
       - name: Verify text effects and edit recovery
         run: python3 Tools/tests/chat_effects.py
-      - name: Verify chat effect localization inputs
+      - name: Verify RustGram localization inputs
         run: python3 Tools/tests/chat_effects_localization.py
       - name: Verify gentle typing animation lifecycle
         run: python3 Tools/tests/typing_effect.py
@@ -1082,7 +1083,7 @@ jobs:
       - name: Verify isolated plugin runtime
         run: python3 Tools/ci/plugin_runtime.py --verify TMessagesProj_App/build/outputs/apk
 
-      - name: Verify chat effect labels inside release APKs
+      - name: Verify RustGram labels inside release APKs
         run: python3 Tools/tests/chat_effects_localization.py --apk-dir TMessagesProj_App/build/outputs/apk
 
       - name: Verify Python shared dependencies inside release APKs
