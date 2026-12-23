@@ -28,7 +28,7 @@ public class PluginRuntimeService extends Service {
     public static final class SlotC extends PluginRuntimeService {}
     public static final class SlotD extends PluginRuntimeService {}
 
-    private static native boolean initialize(String path);
+    private static native int initialize(String path);
     private static native byte[] execute(byte[] request, byte[] source);
 
     @Override public void onCreate() {
@@ -65,14 +65,20 @@ public class PluginRuntimeService extends Service {
     private void runPlugin(byte[] request, ParcelFileDescriptor source, IPluginResult result) {
         main.postDelayed(TERMINATE, 7000);
         byte[] response = null;
+        int failure = 9;
         try (ParcelFileDescriptor fd = source) {
             if (request != null && request.length > 0 && request.length <= MAX_PACKET) {
                 byte[] code = fd == null ? null : readSource(fd);
                 if (!ready && code != null) {
+                    failure = 10;
                     System.loadLibrary("rgplugins");
-                    ready = initialize(getApplicationInfo().sourceDir + "/assets/rgpython");
+                    failure = initialize(getApplicationInfo().sourceDir + "/assets/rgpython");
+                    ready = failure == 0;
                 }
-                if (ready) response = execute(request, code);
+                if (ready) {
+                    failure = 11;
+                    response = execute(request, code);
+                }
             }
         } catch (IOException | RuntimeException | LinkageError ignored) {
             // The broker disables this instance. Never send plugin exception text or stacks to logcat.
@@ -80,7 +86,8 @@ public class PluginRuntimeService extends Service {
             main.removeCallbacks(TERMINATE);
         }
         try {
-            result.complete(response);
+            // A one-byte response is reserved for fixed bootstrap diagnostics. Valid replies are JSON objects.
+            result.complete(response != null ? response : new byte[]{(byte) failure});
         } catch (RemoteException ignored) {
             main.post(TERMINATE);
         }

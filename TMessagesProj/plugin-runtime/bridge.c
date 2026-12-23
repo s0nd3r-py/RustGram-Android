@@ -17,19 +17,21 @@ static int extension(const char *name, const char *library, const char *symbol) 
     return init && PyImport_AppendInittab(name, init) == 0;
 }
 
-JNIEXPORT jboolean JNICALL
+// Only fixed stage numbers cross Binder on failure. Never expose paths, source, or exception text.
+JNIEXPORT jint JNICALL
 Java_me_s0nd3r_rustgram_plugins_PluginRuntimeService_initialize(JNIEnv *env, jclass cls, jstring root) {
     (void)cls;
-    if (started || !root) return JNI_FALSE;
+    if (started || !root) return 1;
     started = 1;
-#define EXTENSION(mod) if (!extension(#mod, "librgp_" #mod ".so", "PyInit_" #mod)) return JNI_FALSE;
+    int stage = 32;
+#define EXTENSION(mod) if (!extension(#mod, "librgp_" #mod ".so", "PyInit_" #mod)) return stage; stage++;
 #include "extensions.inc"
 #undef EXTENSION
     const char *apk = (*env)->GetStringUTFChars(env, root, NULL);
-    if (!apk) return JNI_FALSE;
+    if (!apk) return 2;
     wchar_t *path = Py_DecodeLocale(apk, NULL);
     (*env)->ReleaseStringUTFChars(env, root, apk);
-    if (!path) return JNI_FALSE;
+    if (!path) return 3;
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config);
     config.site_import = 0;
@@ -43,17 +45,20 @@ Java_me_s0nd3r_rustgram_plugins_PluginRuntimeService_initialize(JNIEnv *env, jcl
     if (!PyStatus_Exception(status)) status = PyConfig_SetString(&config, &config.program_name, L"rustgram");
     if (!PyStatus_Exception(status)) status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);
-    if (PyStatus_Exception(status)) return JNI_FALSE;
+    if (PyStatus_Exception(status)) return 4;
     PyObject *module = PyImport_ImportModule("rustgram_dispatch");
     if (module) {
         dispatch = PyObject_GetAttrString(module, "dispatch");
         Py_DECREF(module);
     }
     if (!dispatch || !PyCallable_Check(dispatch)) {
+        int error = PyErr_ExceptionMatches(PyExc_ModuleNotFoundError) ? 5 :
+                    PyErr_ExceptionMatches(PyExc_ImportError) ? 6 :
+                    PyErr_ExceptionMatches(PyExc_OSError) ? 7 : 8;
         PyErr_Clear();
-        return JNI_FALSE;
+        return error;
     }
-    return JNI_TRUE;
+    return 0;
 }
 
 static PyObject *copy_bytes(JNIEnv *env, jbyteArray array) {

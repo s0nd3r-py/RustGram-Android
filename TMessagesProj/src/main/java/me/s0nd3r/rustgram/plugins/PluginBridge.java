@@ -122,9 +122,9 @@ public final class PluginBridge implements ServiceConnection, AutoCloseable {
             IPluginRuntime runtime = service;
             if (closed || runtime == null) throw new IOException("Disconnected");
             runtime.execute(packet, fd, result);
-            if (!result.done.await(timeoutMs, TimeUnit.MILLISECONDS) || result.value == null) {
-                throw new IOException("Plugin did not respond");
-            }
+            if (!result.done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw new IOException("Plugin timed out");
+            if (result.value == null) throw new IOException("Plugin process disconnected or invalid packet");
+            if (result.value.length == 1) throw new IOException("Plugin runtime stage " + (result.value[0] & 255));
             return decode(result.value);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
