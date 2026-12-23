@@ -299,6 +299,7 @@ jobs:
           python3 Tools/tests/file_upload_operation.py
           python3 Tools/tests/video_note_delivery.py
           python3 Tools/tests/video_conversion.py
+          python3 Tools/tests/video_audio_pipeline.py
           python3 Tools/tests/avatar_upload.py
           python3 Tools/tests/avatar_history.py
       - name: Verify notification swipes and cancellation
