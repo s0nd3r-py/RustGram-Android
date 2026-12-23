@@ -228,6 +228,20 @@ class FileLoadOperation {
         check(second.starts == 1, "updated typed queue limit ignored");
     }
     static void streamOwnership() {
+        FileLoadOperation sequential = new FileLoadOperation();
+        int[] woken = {0};
+        sequential.setStream(() -> woken[0]++, false, 0);
+        sequential.publishPart(null, false);
+        check(woken[0] == 1, "sequential reader stalled until EOF");
+        sequential.publishPart(null, true);
+        check(woken[0] == 1, "last part woke a reader before file commit");
+        sequential.notLoadedBytesRanges = new ArrayList<>(List.of(new Range(CHUNK, 4L * CHUNK)));
+        sequential.publishPart(snapshotRanges(sequential.notLoadedBytesRanges), false);
+        sequential.notLoadedBytesRanges.get(0).start = 2L * CHUNK;
+        sequential.publishPart(null, false);
+        check(woken[0] == 2 && sequential.notLoadedBytesRangesCopy.get(0).start == CHUNK,
+                "duplicate part signalled or later write mutated the published snapshot");
+
         FileLoadOperation op = new FileLoadOperation();
         op.totalBytesCount = 3L * CHUNK + 7;
         op.ranged();
@@ -576,7 +590,7 @@ class FileLoadOperation {
             DownloadFileCommit.unpackIfNeeded(compressed, output);
             throw new AssertionError("oversized vector was silently truncated");
         } catch (IOException expected) {
-            check(!output.exists(), "oversized file is partially available");
+            check(!compressed.exists() && !output.exists(), "oversized vector can be resumed or partially read");
         }
 
         FileLoadOperation op = new FileLoadOperation();
@@ -624,7 +638,7 @@ pieces = {
     'STREAM_STATE': section('    private static final class StreamState', '    public static volatile DispatchQueue2 filesQueue'),
     'STREAM_ATTACH': section('    public void setStream(', '    public int getPositionInQueue('),
     'STREAM_REMOVE': section('    protected void removeStreamListener(', '    private void copyNotLoadedRanges('),
-    'STREAM_NOTIFY': section('    private void notifyStreamListeners(', '    protected File getCacheFileFinal('),
+    'STREAM_NOTIFY': section('    private static ArrayList<Range> snapshotRanges(', '    protected File getCacheFileFinal('),
     'READERS': section('    protected File getCurrentFile()', '    public String getFileName()'),
     'STREAM_START': section('    public boolean start()', '    // Snapshot the policy'),
     'PRIORITY_FIELD': next(line for line in source.splitlines() if 'private long streamPriorityStartOffset' in line),

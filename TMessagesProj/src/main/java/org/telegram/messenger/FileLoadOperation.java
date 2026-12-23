@@ -630,9 +630,9 @@ public class FileLoadOperation {
 
     long totalTime;
 
-    private void addPart(ArrayList<Range> ranges, long start, long end, boolean save) {
+    private ArrayList<Range> addPart(ArrayList<Range> ranges, long start, long end, boolean save) {
         if (ranges == null || end < start) {
-            return;
+            return null;
         }
         long[] nativeResult = computeMissingRangesBatch(ranges, 1, start, end);
         boolean modified;
@@ -673,10 +673,7 @@ public class FileLoadOperation {
         if (save) {
             if (modified) {
                 // The next chunk may mutate a range before filesQueue serializes it.
-                ArrayList<Range> rangesFinal = new ArrayList<>(ranges.size());
-                for (Range pending : ranges) {
-                    rangesFinal.add(new Range(pending.start, pending.end));
-                }
+                ArrayList<Range> rangesFinal = snapshotRanges(ranges);
                 if (fileWriteRunnable != null) {
                     filesQueue.cancelRunnable(fileWriteRunnable);
                 }
@@ -729,14 +726,29 @@ public class FileLoadOperation {
                     }
                     totalTime += System.currentTimeMillis() - time;
                 });
-                notifyStreamListeners();
-            } else {
-                if (BuildVars.LOGS_ENABLED) {
-                    FileLog.e(cacheFileFinal + " downloaded duplicate file part " + start + " - " + end);
-                }
+                return rangesFinal;
+            } else if (BuildVars.LOGS_ENABLED) {
+                FileLog.e(cacheFileFinal + " downloaded duplicate file part " + start + " - " + end);
             }
         }
+        return null;
+    }
 
+    private static ArrayList<Range> snapshotRanges(ArrayList<Range> ranges) {
+        ArrayList<Range> snapshot = new ArrayList<>(ranges.size());
+        for (Range pending : ranges) snapshot.add(new Range(pending.start, pending.end));
+        return snapshot;
+    }
+
+    private void publishPart(ArrayList<Range> snapshot, boolean finished) {
+        if (notLoadedBytesRanges != null) {
+            if (snapshot == null) return; // duplicate part
+            // Reuse the immutable snapshot queued for the .parts file.
+            notLoadedBytesRangesCopy = snapshot;
+        }
+        // Sequential downloads have no range map, but their readers also wait on each write.
+        // The final chunk is signalled by the file commit or preload completion.
+        if (!finished) notifyStreamListeners();
     }
 
     private void notifyStreamListeners() {
@@ -857,7 +869,7 @@ public class FileLoadOperation {
         if (notLoadedBytesRanges == null) {
             return;
         }
-        notLoadedBytesRangesCopy = new ArrayList<>(notLoadedBytesRanges);
+        notLoadedBytesRangesCopy = snapshotRanges(notLoadedBytesRanges);
     }
 
     public void pause() {
@@ -2022,7 +2034,7 @@ public class FileLoadOperation {
                     }
                     FileChannel channel = fileOutputStream.getChannel();
                     writeFully(channel, bytes.buffer);
-                    addPart(notLoadedBytesRanges, requestInfo.offset, requestInfo.offset + currentBytesSize, true);
+                    ArrayList<Range> remaining = addPart(notLoadedBytesRanges, requestInfo.offset, requestInfo.offset + currentBytesSize, true);
                     if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
                         FileLog.d(fileName + " add part " + requestInfo.offset + " " + (requestInfo.offset + currentBytesSize));
                         FileLog.d(fileName + " notLoadedBytesRanges=" + notLoadedBytesRanges);
@@ -2082,8 +2094,8 @@ public class FileLoadOperation {
                         fiv.seek(0);
                         fiv.write(iv);
                     }
+                    publishPart(remaining, finishedDownloading);
                     if (totalBytesCount > 0 && state == stateDownloading) {
-                        copyNotLoadedRanges();
                         delegate.didChangedLoadProgress(FileLoadOperation.this, downloadedBytes, totalBytesCount);
                     }
                 }

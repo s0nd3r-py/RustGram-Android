@@ -13,6 +13,10 @@ import java.util.zip.ZipException;
 final class DownloadFileCommit {
     private DownloadFileCommit() {}
 
+    private static final class SizeExceededException extends IOException {
+        SizeExceededException() { super("Download exceeds expected size"); }
+    }
+
     static boolean hasKnownFile(File target, boolean needsNewName) {
         return !needsNewName && target.isFile();
     }
@@ -67,7 +71,7 @@ final class DownloadFileCommit {
                 copy(gzip, unpacked, 2 * 1024 * 1024);
             }
         } catch (IOException e) {
-            if (e instanceof ZipException || e instanceof EOFException) source.delete();
+            if (e instanceof ZipException || e instanceof EOFException || e instanceof SizeExceededException) source.delete();
             unpacked.delete();
             throw e;
         }
@@ -82,7 +86,7 @@ final class DownloadFileCommit {
             int count;
             while ((count = in.read(buffer)) != -1) {
                 total += count;
-                if (total > limit) throw new IOException("Download exceeds expected size");
+                if (total > limit) throw new SizeExceededException();
                 out.write(buffer, 0, count);
             }
             out.getFD().sync();
