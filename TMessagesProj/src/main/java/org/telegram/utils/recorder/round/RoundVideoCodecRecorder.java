@@ -564,6 +564,9 @@ final class RoundVideoCodecRecorder implements RoundVideoGlProcessor.FrameTiming
     }
 
     private void bufferAudioSample(ByteBuffer source, MediaCodec.BufferInfo info) {
+        // Before the first video frame only the closest AAC packets can be used for alignment.
+        // Keep just over five seconds at 48 kHz even if the camera stalls indefinitely.
+        if (pendingAudioSamples.size() >= 256) pendingAudioSamples.remove(0);
         ByteBuffer copy = ByteBuffer.allocateDirect(info.size);
         int oldPosition = source.position();
         int oldLimit = source.limit();
