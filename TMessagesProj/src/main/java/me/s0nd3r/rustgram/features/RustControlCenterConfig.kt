@@ -30,8 +30,16 @@ object RustControlCenterConfig {
     private val overridePrefs: SharedPreferences =
         ApplicationLoader.applicationContext.getSharedPreferences("rustgram_chat_overrides", Activity.MODE_PRIVATE)
 
+    // Accessed from background avatar rendering as well as the UI thread.
+    private const val VANILLA_KEY = "RG_VanillaMode_v1"
     @JvmStatic
-    var vanillaModeEnabled by mainPrefs.boolean("RG_VanillaMode_v1", false)
+    @Volatile
+    var vanillaModeEnabled = mainPrefs.getBoolean(VANILLA_KEY, false)
+        set(value) {
+            if (field == value) return
+            field = value
+            mainPrefs.edit().putBoolean(VANILLA_KEY, value).apply()
+        }
 
     // Compose, Privacy & Guard Toggles (Section 4.4 - 4.8)
     @JvmStatic
@@ -386,16 +394,32 @@ object RustControlCenterConfig {
 
     // ---- Config Export / Import / Selective Reset ----
 
+    // Presets and exported JSON share this boundary, including imports created by older builds.
+    // Never copy a session, a per-account preference or the previous snapshot into a new one.
+    private fun isPortableCoreSetting(key: String): Boolean {
+        if (key.length <= 3 || key[2] != '_') return false
+        val scope = key.lastIndexOf("_u")
+        if (scope >= 0 && key.substring(scope + 2).toLongOrNull() != null) return false
+        return when (key.substring(0, 2)) {
+            "CP", "AP", "CG", "SP", "EP" -> true
+            "RG" -> !key.startsWith("RG_Worker") && !key.startsWith("RG_Banner") &&
+                !key.startsWith("RG_Presence") && !key.startsWith("RG_SharePresence") &&
+                !key.startsWith("RG_ShowOtherBanners") && !key.startsWith("RG_AcctScopedMigrated") &&
+                !key.startsWith("RG_LegacyBannerOwnerUid") && !key.startsWith("RG_CustomPresetSnapshot") &&
+                !key.startsWith("RG_ChangelogJson") && !key.startsWith("RG_NickFont") &&
+                !key.startsWith("RG_NickColor") && !key.startsWith("RG_MyAvatarShape")
+            else -> false
+        }
+    }
+
     @JvmStatic
     fun exportCoreConfigJson(): JSONObject {
         val obj = JSONObject()
         val all = mainPrefs.all
         for ((k, v) in all) {
-            if (k.startsWith("RG_") || k.startsWith("CP_") || k.startsWith("AP_") || k.startsWith("CG_") || k.startsWith("SP_") || k.startsWith("EP_")) {
-                if (k == "RG_ChangelogJson_v1" || k == "RG_WorkerToken_v1" || k == "RG_WorkerTokUid_v1") continue
-                when (v) {
-                    is Boolean, is Int, is Long, is Float, is Double, is String -> obj.put(k, v)
-                }
+            if (!isPortableCoreSetting(k)) continue
+            when (v) {
+                is Boolean, is Int, is Long, is Float, is Double, is String -> obj.put(k, v)
             }
         }
         val overrides = JSONObject()
@@ -427,7 +451,11 @@ object RustControlCenterConfig {
                 }
                 continue
             }
-            if (!(k.startsWith("RG_") || k.startsWith("CP_") || k.startsWith("AP_") || k.startsWith("CG_") || k.startsWith("SP_") || k.startsWith("EP_"))) {
+            if (!isPortableCoreSetting(k)) continue
+            if (k == VANILLA_KEY) {
+                val enabled = obj.opt(k) as? Boolean ?: continue
+                vanillaModeEnabled = enabled
+                applied++
                 continue
             }
             when (val v = obj.opt(k)) {

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.LongSparseArray
 import android.util.LruCache
 import me.s0nd3r.rustgram.core.RustAvatarShapeHelper
+import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import org.telegram.messenger.AndroidUtilities
@@ -73,14 +74,16 @@ object RustCosmeticsManager {
     @JvmStatic fun isSelfPro(account: Int) = CosmeticsSession.pro(account)
     @JvmStatic fun hasDraft(account: Int) = local.containsKey(owner(account))
     @JvmStatic @JvmOverloads
-    fun getCachedFast(userId: Long, account: Int = UserConfig.selectedAccount): UserCosmetics? =
-        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) null
-        else visibleCache.lookup(userId, account)?.data
+    fun getCachedFast(userId: Long, account: Int = UserConfig.selectedAccount): UserCosmetics? {
+        val data = visibleCache.lookup(userId, account)?.data ?: return null
+        return if (RustControlCenterConfig.isVanillaMode()) null else data
+    }
 
     @JvmStatic
-    fun getCachedShapeId(userId: Long, account: Int): Int =
-        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) -1
-        else visibleCache.lookup(userId, account)?.shapeId ?: -1
+    fun getCachedShapeId(userId: Long, account: Int): Int {
+        val shape = visibleCache.lookup(userId, account)?.shapeId ?: return -1
+        return if (shape < 0 || RustControlCenterConfig.isVanillaMode()) -1 else shape
+    }
 
     private fun owner(account: Int) = UserConfig.getInstance(account).clientUserId
 
@@ -95,7 +98,7 @@ object RustCosmeticsManager {
     /** Called on entry to a screen, never from a cell, binder or draw callback. */
     @JvmStatic
     fun prepareAccount(account: Int) {
-        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) return
+        if (RustControlCenterConfig.isVanillaMode()) return
         val uid = owner(account)
         if (owners[account] != uid) {
             if (owners.containsKey(account)) clearAccount(account)

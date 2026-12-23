@@ -36,6 +36,10 @@ def function(source, name):
 
 models = (JAVA / "me/s0nd3r/rustgram/cosmetics/RustCosmeticsModels.kt").read_text()
 cosmetics = models[models.index("data class UserCosmetics("):models.index("object CosmeticsDefaults")]
+control = (JAVA / "me/s0nd3r/rustgram/features/RustControlCenterConfig.kt").read_text()
+for operation in ("importCoreConfigJson", "exportCoreConfigJson"):
+    assert "if (!isPortableCoreSetting(k)) continue" in function(control, operation)
+portable_setting = function(control, "isPortableCoreSetting").replace("private fun", "fun")
 config = CONFIG.read_text()
 sync = SYNC.read_text()
 ownership = config[config.index("    private fun activeAccountUid"):config.index("    /** Header start */")]
@@ -56,7 +60,7 @@ prepared = prepared[:prepared.index("\n    )") + len("\n    )")]
 production = """
 import java.io.*
 import java.net.*
-""" + cosmetics + """
+""" + portable_setting + "\n" + cosmetics + """
 object RustAvatarShapeHelper { fun shapeKeyFromId(id: Int) = if (id == 2) "squircle" else "circle" }
 object CherrygramAppearanceConfig {
  val avatarShape = 2
@@ -181,6 +185,16 @@ import java.net.URL
 fun main(args: Array<String>) {
  ApplicationLoader.dir = File(args[0])
  if(args.size > 1) { persistentMigrationFixture(args[1]); return }
+ for (key in listOf("RG_WorkerToken_v1_u101", "RG_WorkerTokUid_v1", "RG_WorkerToken_v1",
+                    "RG_WorkerOrigin_v2_u202", "RG_WorkerUrl_v1", "RG_CustomPresetSnapshot_v1",
+                    "RG_ChangelogJson_v1", "RG_BannerTgRef_v1", "RG_BannerLocalPath_v1_u101",
+                    "RG_SharePresence_v1", "RG_LegacyBannerOwnerUid_v1", "RG_PresenceMusic_v1_u101",
+                    "RG_NickFont_v1_u202", "RG_MyAvatarShape_v1", "RG_FutureSetting_v1_u101", "foreign")) {
+     check(!isPortableCoreSetting(key)) { "private setting accepted: $key" }
+ }
+ for (key in listOf("RG_AvatarShape_v2", "RG_VanillaMode_v1", "CP_HideStories", "AP_CustomFont")) {
+     check(isPortableCoreSetting(key)) { "portable setting rejected: $key" }
+ }
  URL.setURLStreamHandlerFactory { protocol -> if(protocol == "https") OfflineHttp else null }
  val raw = CherrygramAppearanceConfig.sharedPreferences
  raw.edit().putString("RG_BannerGrad1_v1", "legacy-A")
