@@ -375,7 +375,7 @@ public class RustThemePresetsRowCell extends LinearLayout implements Theme.Color
             bubbleRect.set(cardRect.left + padX, inTop, cardRect.right - dp(20), inTop + inH);
             fillPaint.setColor(item.getBubbleInArgb());
             canvas.drawRoundRect(bubbleRect, dp(7), dp(7), fillPaint);
-            if (ColorUtils.calculateContrast(item.getBubbleInArgb(), item.getCanvasArgb()) < 1.2) {
+            if (ColorUtils.calculateContrast(item.getBubbleInArgb(), ColorUtils.setAlphaComponent(item.getCanvasArgb(), 255)) < 1.2) {
                 strokePaint.setColor(item.getDark() ? 0x2EFFFFFF : 0x1F000000);
                 strokePaint.setStrokeWidth(dp(0.75f));
                 canvas.drawRoundRect(bubbleRect, dp(7), dp(7), strokePaint);
@@ -396,7 +396,7 @@ public class RustThemePresetsRowCell extends LinearLayout implements Theme.Color
             bubbleRect.set(cardRect.left + dp(18), outTop, cardRect.right - padX, outTop + outH);
             fillPaint.setColor(item.getBubbleOutArgb());
             canvas.drawRoundRect(bubbleRect, dp(7), dp(7), fillPaint);
-            if (ColorUtils.calculateContrast(item.getBubbleOutArgb(), item.getCanvasArgb()) < 1.2) {
+            if (ColorUtils.calculateContrast(item.getBubbleOutArgb(), ColorUtils.setAlphaComponent(item.getCanvasArgb(), 255)) < 1.2) {
                 strokePaint.setColor(item.getDark() ? 0x2EFFFFFF : 0x1F000000);
                 strokePaint.setStrokeWidth(dp(0.75f));
                 canvas.drawRoundRect(bubbleRect, dp(7), dp(7), strokePaint);
@@ -417,7 +417,7 @@ public class RustThemePresetsRowCell extends LinearLayout implements Theme.Color
             bubbleRect.set(cardRect.left + padX, in2Top, cardRect.left + dp(38), in2Top + in2H);
             fillPaint.setColor(item.getBubbleInArgb());
             canvas.drawRoundRect(bubbleRect, dp(6), dp(6), fillPaint);
-            if (ColorUtils.calculateContrast(item.getBubbleInArgb(), item.getCanvasArgb()) < 1.2) {
+            if (ColorUtils.calculateContrast(item.getBubbleInArgb(), ColorUtils.setAlphaComponent(item.getCanvasArgb(), 255)) < 1.2) {
                 strokePaint.setColor(item.getDark() ? 0x2EFFFFFF : 0x1F000000);
                 strokePaint.setStrokeWidth(dp(0.75f));
                 canvas.drawRoundRect(bubbleRect, dp(6), dp(6), strokePaint);
@@ -429,7 +429,7 @@ public class RustThemePresetsRowCell extends LinearLayout implements Theme.Color
             bubbleRect.set(cardRect.left + dp(6), inputBottom - inputH, cardRect.right - dp(19), inputBottom);
             fillPaint.setColor(item.getSurfaceArgb());
             canvas.drawRoundRect(bubbleRect, inputH / 2f, inputH / 2f, fillPaint);
-            if (ColorUtils.calculateContrast(item.getSurfaceArgb(), item.getCanvasArgb()) < 1.2) {
+            if (ColorUtils.calculateContrast(item.getSurfaceArgb(), ColorUtils.setAlphaComponent(item.getCanvasArgb(), 255)) < 1.2) {
                 strokePaint.setColor(item.getDark() ? 0x28FFFFFF : 0x1C000000);
                 strokePaint.setStrokeWidth(dp(0.75f));
                 canvas.drawRoundRect(bubbleRect, inputH / 2f, inputH / 2f, strokePaint);
