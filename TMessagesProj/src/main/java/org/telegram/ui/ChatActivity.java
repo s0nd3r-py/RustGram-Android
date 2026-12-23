@@ -46798,6 +46798,14 @@ public class ChatActivity extends BaseFragment implements
         private void setupChatTheme(EmojiThemes chatTheme, TLRPC.WallPaper wallPaper, boolean withAnimation, boolean createNewResources) {
             if (parentThemeDelegate != null) return;
 
+            if (patternAlphaAnimator != null) {
+                patternAlphaAnimator.cancel();
+                patternAlphaAnimator = null;
+            }
+            if (patternIntensityAnimator != null) {
+                patternIntensityAnimator.end();
+                patternIntensityAnimator = null;
+            }
             this.chatTheme = chatTheme;
             this.wallpaper = wallPaper;
 
@@ -46859,9 +46867,6 @@ public class ChatActivity extends BaseFragment implements
                     backgroundDrawable = getBackgroundDrawableFromTheme(chatTheme, prevPhase);
                 }
 
-                if (patternAlphaAnimator != null) {
-                    patternAlphaAnimator.cancel();
-                }
                 if (withAnimation) {
                     patternAlphaAnimator = new AnimatorSet();
                     if (prevMotionDrawable != null) {
@@ -47273,50 +47278,41 @@ public class ChatActivity extends BaseFragment implements
                 int gradientColor2 = getColor(Theme.key_chat_wallpaper_gradient_to2);
                 int gradientColor3 = getColor(Theme.key_chat_wallpaper_gradient_to3);
 
-                MotionBackgroundDrawable motionDrawable = new MotionBackgroundDrawable();
-                motionDrawable.setPatternBitmap(chatTheme.getWallpaper(isDark ? 1 : 0).settings.intensity);
-                motionDrawable.setGiftDrawable(chatTheme.getEmojiAnimatedSticker());
-                motionDrawable.setColors(backgroundColor, gradientColor1, gradientColor2, gradientColor3,
-                        chatTheme.getWallpaper(isDark ? 1 : 0).settings.rotation, true);
+                final int themeIndex = isDark ? 1 : 0;
+                final TLRPC.WallPaper source = chatTheme.getWallpaper(themeIndex);
+                final int intensity = source == null || source.settings == null ? 0 : source.settings.intensity;
+                final int rotation = source == null || source.settings == null ? 0 : source.settings.rotation;
+                final MotionBackgroundDrawable motionDrawable = new MotionBackgroundDrawable();
+                motionDrawable.setPatternBitmap(intensity);
+                TLRPC.Document sticker = chatTheme.getEmojiAnimatedSticker();
+                if (sticker != null) motionDrawable.setGiftDrawable(sticker);
+                motionDrawable.setColors(backgroundColor, gradientColor1, gradientColor2, gradientColor3, rotation, true);
                 motionDrawable.setPhase(prevPhase);
-                int patternColor = motionDrawable.getPatternColor();
-                final boolean isDarkTheme = isDark;
-
-                chatTheme.loadWallpaperGiftPattern(isDark ? 1 : 0, pair -> {
-                    if (pair == null) {
-                        return;
-                    }
-                    long themeId = pair.first;
-                    Bitmap bitmap = pair.second;
-                    if (this.chatTheme != null && themeId == this.chatTheme.getThemeId(isDark ? 1 : 0) && bitmap != null) {
-                        motionDrawable.setGiftPatternBitmap(bitmap);
-                    }
+                // A memory-cache hit can deliver a result before this method returns. Compare drawable
+                // identity too, since two successive requests can refer to the same theme and mode.
+                backgroundDrawable = motionDrawable;
+                chatTheme.loadWallpaperGiftPattern(themeIndex, pair -> {
+                    if (isFinished || backgroundDrawable != motionDrawable || pair == null || pair.first == null ||
+                            pair.first != chatTheme.getThemeId(themeIndex) || pair.second == null || pair.second.isRecycled()) return;
+                    motionDrawable.setGiftPatternBitmap(pair.second);
                 });
-
-                chatTheme.loadWallpaper(isDark ? 1 : 0, pair -> {
-                    if (pair == null) {
-                        return;
-                    }
-                    long themeId = pair.first;
-                    Bitmap bitmap = pair.second.bitmap;
-                    if (this.chatTheme != null && themeId == this.chatTheme.getThemeId(isDark ? 1 : 0) && bitmap != null) {
-                        if (patternIntensityAnimator != null) {
-                            patternIntensityAnimator.cancel();
-                        }
-                        int intensity = chatTheme.getWallpaper(isDarkTheme ? 1 : 0).settings.intensity;
+                if (source != null && (source.document != null || source.pattern)) {
+                    chatTheme.loadWallpaper(themeIndex, pair -> {
+                        if (isFinished || backgroundDrawable != motionDrawable || pair == null || pair.first == null ||
+                                pair.first != chatTheme.getThemeId(themeIndex) || pair.second == null ||
+                                pair.second.bitmap == null || pair.second.bitmap.isRecycled()) return;
                         motionDrawable.setPatternGiftPositions(pair.second.giftPatternPositions);
                         motionDrawable.setGiftPatternRandomSeed(wallpaperRandomSeed);
-                        motionDrawable.setPatternBitmap(intensity, bitmap);
-                        motionDrawable.setPatternColorFilter(patternColor);
-                        patternIntensityAnimator = ValueAnimator.ofFloat(0, 1f);
-                        patternIntensityAnimator.addUpdateListener(animator -> {
-                            float value = (float) animator.getAnimatedValue();
-                            motionDrawable.setPatternAlpha(value);
-                        });
+                        motionDrawable.setPatternBitmap(intensity, pair.second.bitmap);
+                        motionDrawable.setPatternColorFilter(motionDrawable.getPatternColor());
+                        if (!motionDrawable.isAttached || (patternAlphaAnimator != null && patternAlphaAnimator.isRunning())) return;
+                        if (patternIntensityAnimator != null) patternIntensityAnimator.cancel();
+                        patternIntensityAnimator = ValueAnimator.ofFloat(0f, 1f);
+                        patternIntensityAnimator.addUpdateListener(animator -> motionDrawable.setPatternAlpha((float) animator.getAnimatedValue()));
                         patternIntensityAnimator.setDuration(250);
                         patternIntensityAnimator.start();
-                    }
-                });
+                    });
+                }
                 drawable = motionDrawable;
             }
             return drawable;

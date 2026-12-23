@@ -18,6 +18,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,7 +27,6 @@ import android.widget.FrameLayout;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LiteMode;
-import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AdjustPanLayoutHelper;
 import org.telegram.ui.ActionBar.INavigationLayout;
@@ -76,7 +76,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     private final android.graphics.Paint animatedWallpaperDimPaint = new android.graphics.Paint();
 
 
-    private float themeAnimationValue = 1f;
+    private long backgroundTransitionStart;
 
     public void invalidateBackground() {
         if (backgroundView != null) {
@@ -110,6 +110,18 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         }
 
         @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (backgroundView == this) checkLayerType();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            checkLayerType();
+        }
+
+        @Override
         public void setVisibility(int visibility) {
             super.setVisibility(visibility);
             if (giftContainer != null) {
@@ -129,6 +141,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 final int ver = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion();
                 if (ver != animatedWallpaperVersion && !animatedWallpaperLoading) {
                     animatedWallpaperLoading = true;
+                    requestLayerTypeCheck();
                     final int targetW = getMeasuredWidth();
                     final int targetH = getMeasuredHeight();
                     final View targetView = this;
@@ -136,6 +149,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         final AnimatedFileDrawable next = me.s0nd3r.rustgram.core.RustAnimatedWallpaper.createDrawable(targetView, targetW, targetH);
                         AndroidUtilities.runOnUIThread(() -> {
                             animatedWallpaperLoading = false;
+                            requestLayerTypeCheck();
                             if (!attached || ver != me.s0nd3r.rustgram.core.RustAnimatedWallpaper.getVersion()
                                     || !me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled()) {
                                 if (next != null) next.recycle();
@@ -176,6 +190,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 animatedWallpaperDrawable.recycle();
                 animatedWallpaperDrawable = null;
                 animatedWallpaperVersion = -1;
+                requestLayerTypeCheck();
             }
             Drawable newDrawable = getNewDrawable();
             boolean newMotion = getNewDrawableMotion();
@@ -185,7 +200,15 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                 backgroundMotion = newMotion;
                 checkMotion();
             }
-            themeAnimationValue = Utilities.clamp(themeAnimationValue + AndroidUtilities.screenRefreshTime / 200, 1f, 0);
+            // A glass capture can draw this view several times within one display frame.
+            final float themeAnimationValue = oldBackgroundDrawable == null ? 1f :
+                    Math.min(1f, (SystemClock.uptimeMillis() - backgroundTransitionStart) / 200f);
+            if (oldBackgroundDrawable != null && themeAnimationValue >= 1f) {
+                detachWallpaper(oldBackgroundDrawable);
+                oldBackgroundDrawable = null;
+                oldBackgroundMotion = false;
+                checkMotion();
+            }
             for (int a = 0; a < 2; a++) {
                 Drawable drawable = a == 0 ? oldBackgroundDrawable : backgroundDrawable;
                 if (drawable == null) {
@@ -325,12 +348,6 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
                         giftContainer.hide();
                     }
                     giftContainer.setAlpha(oldBackgroundDrawable != null && parentLayout != null ? themeAnimationValue : 1f);
-                }
-                if (a == 0 && oldBackgroundDrawable != null && themeAnimationValue >= 1.0f) {
-                    detachWallpaper(oldBackgroundDrawable);
-                    oldBackgroundDrawable = null;
-                    oldBackgroundMotion = false;
-                    checkMotion();
                 }
             }
             if (themeAnimationValue != 1f) {
@@ -544,7 +561,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         backgroundDrawable = next;
         backgroundMotion = next != null && motion;
         attachWallpaper(next, true);
-        themeAnimationValue = oldBackgroundDrawable == null ? 1f : 0f;
+        if (oldBackgroundDrawable != null) backgroundTransitionStart = SystemClock.uptimeMillis();
         onUpdateBackgroundDrawable(backgroundDrawable);
         checkMotion();
     }
@@ -576,25 +593,39 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             translationX = 0;
             translationY = 0;
         }
-        AndroidUtilities.runOnUIThread(staticChangedListener);
+        requestLayerTypeCheck();
     }
 
     private final Runnable staticChangedListener = this::checkLayerType;
+    private boolean layerCheckPosted;
 
-    /**
-     * A static wallpaper drawn in two passes is kept in a hardware layer: the passes run once, every frame of
-     * the window then draws the layer. Not while the wallpaper animates, moves with the parallax, cross-fades
-     * between themes or the holiday effect draws over it. An animated gift is drawn by its own view, over the layer.
-     */
-    private void checkLayerType() {
-        if (backgroundView == null) {
-            return;
+    // Wallpaper changes can happen inside onDraw. Defer layer changes until the next frame.
+    private void requestLayerTypeCheck() {
+        if (attached && !layerCheckPosted) {
+            layerCheckPosted = true;
+            postOnAnimation(staticChangedListener);
         }
-        final boolean cache = backgroundDrawable instanceof MotionBackgroundDrawable
+    }
+
+    // Limit the separate RGBA layer to 16 MiB. The animated gift has its own view above this layer.
+    private static final int MAX_LAYER_PIXELS = 4 * 1024 * 1024;
+
+    private void checkLayerType() {
+        if (layerCheckPosted) {
+            removeCallbacks(staticChangedListener);
+            layerCheckPosted = false;
+        }
+        if (backgroundView == null) return;
+        final long pixels = (long) backgroundView.getWidth() * backgroundView.getHeight();
+        final boolean cache = attached && !paused && !skipBackgroundDrawing
+            && pixels > 0 && pixels <= MAX_LAYER_PIXELS
+            && backgroundView.isShown() && backgroundView.isHardwareAccelerated()
+            && backgroundDrawable instanceof MotionBackgroundDrawable
+            && ((MotionBackgroundDrawable) backgroundDrawable).hasParentView(backgroundView)
             && ((MotionBackgroundDrawable) backgroundDrawable).isStatic()
-            && parallaxEffect == null
-            && oldBackgroundDrawable == null
-            && snowflakesEffect == null;
+            && parallaxEffect == null && oldBackgroundDrawable == null && snowflakesEffect == null
+            && animatedWallpaperDrawable == null && !animatedWallpaperLoading
+            && !me.s0nd3r.rustgram.core.RustAnimatedWallpaper.isEnabled();
         final int type = cache ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE;
         if (backgroundView.getLayerType() != type) {
             backgroundView.setLayerType(type, null);
@@ -625,6 +656,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(false);
         }
         paused = true;
+        checkLayerType();
         if (snowflakesEffect != null) {
             snowflakesEffect.setPaused(true);
         }
@@ -638,6 +670,13 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
             parallaxEffect.setEnabled(true);
         }
         paused = false;
+        if (attached && backgroundDrawable instanceof MotionBackgroundDrawable &&
+                !((MotionBackgroundDrawable) backgroundDrawable).hasParentView(backgroundView)) {
+            // A chat higher in the stack may have borrowed the process-wide wallpaper.
+            attachWallpaper(backgroundDrawable, true);
+            backgroundView.invalidate();
+        }
+        checkLayerType();
         if (animatedWallpaperDrawable != null && attached) {
             animatedWallpaperDrawable.start();
             if (backgroundView != null) {
@@ -757,10 +796,15 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         if (backgroundView != null && CherrygramChatsConfig.INSTANCE.getDrawSnowInChat() /*Theme.canStartHolidayAnimation() && LiteMode.isEnabled(LiteMode.FLAG_CHAT_BACKGROUND)*/) {
             if (snowflakesEffect == null) {
                 snowflakesEffect = new CGSnowflakesEffect(1);
+                requestLayerTypeCheck();
                 snowflakesEffect.setForcedColor(0xFFFFFFFF);
                 snowflakesEffect.setPaused(paused);
             }
             snowflakesEffect.onDraw(backgroundView, canvas);
+        } else if (snowflakesEffect != null) {
+            snowflakesEffect.setPaused(true);
+            snowflakesEffect = null;
+            requestLayerTypeCheck();
         }
     }
 
@@ -783,6 +827,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
     public void setSkipBackgroundDrawing(boolean skipBackgroundDrawing) {
         if (this.skipBackgroundDrawing != skipBackgroundDrawing) {
             this.skipBackgroundDrawing = skipBackgroundDrawing;
+            requestLayerTypeCheck();
             if (backgroundView != null) {
                 backgroundView.invalidate();
             }
@@ -820,6 +865,7 @@ public class SizeNotifierFrameLayout extends FrameLayout implements Theme.Colora
         detachWallpaper(backgroundDrawable);
         detachWallpaper(oldBackgroundDrawable);
         attached = false;
+        checkLayerType();
         if (parallaxEffect != null) {
             parallaxEffect.setEnabled(false);
         }

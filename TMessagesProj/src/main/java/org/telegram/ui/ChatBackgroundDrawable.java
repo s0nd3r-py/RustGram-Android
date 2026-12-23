@@ -107,13 +107,12 @@ public class ChatBackgroundDrawable extends Drawable {
                     wallPaper.settings.fourth_background_color,
                     wallPaper.settings.rotation, false
             );
-            if (wallPaper.document != null) {
+            if (isPattern) {
+                final int intensity = wallPaper.settings.intensity;
                 EmojiThemes.loadWallpaperImage(UserConfig.selectedAccount, wallPaper.id, wallPaper, result -> {
-                    motionBackgroundDrawable.setPatternBitmap(wallPaper.settings.intensity, result.bitmap);
+                    if (result == null || result.bitmap == null || result.bitmap.isRecycled()) return;
+                    motionBackgroundDrawable.setPatternBitmap(intensity, result.bitmap);
                     motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
-                    if (parent != null) {
-                        parent.invalidate();
-                    }
                 });
             }
         } else {

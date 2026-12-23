@@ -189,27 +189,13 @@ public class MessageDrawable extends Drawable {
     }
 
     public void applyMatrixScale() {
-        if (gradientShader instanceof BitmapShader) {
-            if (isCrossfadeBackground && crosfadeFromBitmap != null) {
-                int num = currentType == TYPE_PREVIEW ? 1 : 0;
-                float scaleW = (crosfadeFromBitmap.getWidth() / (float) motionBackground[num].getBounds().width());
-                float scaleH = (crosfadeFromBitmap.getHeight() / (float) motionBackground[num].getBounds().height());
-                float scale = 1.0f / Math.min(scaleW, scaleH);
-                matrix.postScale(scale, scale);
-            } else {
-                int num;
-                if (themePreview) {
-                    num = 2;
-                } else {
-                    num = currentType == TYPE_PREVIEW ? 1 : 0;
-                }
-                Bitmap bitmap = motionBackground[num].getBitmap();
-                float scaleW = (bitmap.getWidth() / (float) motionBackground[num].getBounds().width());
-                float scaleH = (bitmap.getHeight() / (float) motionBackground[num].getBounds().height());
-                float scale = 1.0f / Math.min(scaleW, scaleH);
-                matrix.postScale(scale, scale);
-            }
-        }
+        if (!(gradientShader instanceof BitmapShader)) return;
+        MotionBackgroundDrawable motion = getMotionBackgroundDrawable();
+        if (motion == null || motion.getBounds().isEmpty()) return;
+        Bitmap bitmap = isCrossfadeBackground && crosfadeFromBitmap != null ? crosfadeFromBitmap : motion.getBitmap();
+        float scale = Math.max(motion.getBounds().width() / (float) bitmap.getWidth(),
+                motion.getBounds().height() / (float) bitmap.getHeight());
+        matrix.postScale(scale, scale);
     }
 
     public Shader getGradientShader() {

@@ -14,7 +14,9 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -118,7 +120,8 @@ public class MotionBackgroundDrawable extends Drawable {
     private GenericProvider<MotionBackgroundDrawable, Float> animationProgressProvider;
     private boolean rotationBack;
     private boolean rotatingPreview;
-    private final Runnable updateAnimationRunnable = this::updateAnimation;
+    private boolean messageFramePosted;
+    private final Choreographer.FrameCallback messageFrame = this::onMessageFrame;
 
     private float indeterminateSpeedScale = 1f;
     private boolean isIndeterminateAnimation;
@@ -315,6 +318,9 @@ public class MotionBackgroundDrawable extends Drawable {
     public void setParentView(View view) {
         if (view != null && hasParentView(view)) return;
         parentView = view != null ? new WeakReference<>(view) : null;
+        // Ownership can move before the previous chat detaches. Drop its strong references now.
+        setOnStaticChangedListener(null);
+        setGiftView(null);
     }
 
     public boolean hasParentView(View view) {
@@ -343,14 +349,9 @@ public class MotionBackgroundDrawable extends Drawable {
         invalidateParent();
     }
 
-    /**
-     * The wallpaper is static: drawn in two passes and nothing in it animates (the gift is drawn by its own view,
-     * see {@link #setGiftView}). The view that draws it may then
-     * keep it in a hardware layer, so the two passes run once instead of on every frame of the window; the view
-     * decides about its own layer, see {@link #setOnStaticChangedListener}.
-     */
+    /** A motionless mask can be cached after its first hardware draw on any shader backend. */
     public boolean isStatic() {
-        return lastHardwareBackend == BACKEND_TWO_PASS
+        return lastHardwareBackend != -1 && patternBitmap != null
             && posAnimationProgress >= 1f
             && !isIndeterminateAnimation
             && patternAlpha >= 1f;
@@ -392,6 +393,7 @@ public class MotionBackgroundDrawable extends Drawable {
     }
 
     public void setPatternAlpha(float alpha) {
+        if (patternAlpha == alpha) return;
         this.patternAlpha = alpha;
         checkStatic();
         invalidateParent();
@@ -860,7 +862,7 @@ public class MotionBackgroundDrawable extends Drawable {
     }
 
     public void generateNextGradient() {
-        if (linearRotation != MESH || isSolid()) return;
+        if (postInvalidateParent || linearRotation != MESH || isSolid()) return;
         ensureAnimationCache();
         for (int i = -1; i < ANIMATION_CACHE_BITMAPS_COUNT; i++) {
             float p = (i + 1) / (float) ANIMATION_CACHE_BITMAPS_COUNT;
@@ -885,13 +887,18 @@ public class MotionBackgroundDrawable extends Drawable {
         setColors(c1, c2, c3, c4, MESH, true);
     }
 
+    // The outgoing crossfade uses a snapshot. Mutating the shared live palette here makes every
+    // following bubble regenerate its gradient while the theme is changing.
     public void setColors(int c1, int c2, int c3, int c4, Bitmap bitmap) {
-        linearRotation = MESH;
-        colors[0] = c1;
-        colors[1] = c2;
-        colors[2] = c3;
-        colors[3] = c4;
-        generateGradient(bitmap, phase, interpolator.getInterpolation(posAnimationProgress));
+        meshColors[0] = c1;
+        meshColors[1] = c2;
+        meshColors[2] = c3;
+        meshColors[3] = c4;
+        if (c3 == 0 && c4 == 0) {
+            meshColors[1] = c1;
+            meshColors[2] = meshColors[3] = c2 == 0 ? c1 : c2;
+        }
+        Utilities.generateGradient(bitmap, phase, interpolator.getInterpolation(posAnimationProgress), meshColors);
     }
 
     public void setColors(int c1, int c2, int c3, int c4, int rotation, boolean invalidate) {
@@ -981,11 +988,31 @@ public class MotionBackgroundDrawable extends Drawable {
             parent.invalidate();
         }
         if (postInvalidateParent) {
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.invalidateMotionBackground);
-            updateAnimation();
-            AndroidUtilities.cancelRunOnUIThread(updateAnimationRunnable);
-            AndroidUtilities.runOnUIThread(updateAnimationRunnable, 16);
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                requestMessageFrame();
+            } else {
+                AndroidUtilities.runOnUIThread(this::requestMessageFrame);
+            }
         }
+    }
+
+    // All outgoing bubbles share one shader. Coalesce changes and update it once before traversal.
+    private void requestMessageFrame() {
+        if (!messageFramePosted && postInvalidateParent) {
+            messageFramePosted = true;
+            Choreographer.getInstance().postFrameCallback(messageFrame);
+        }
+    }
+
+    private void onMessageFrame(long frameTimeNanos) {
+        if (!postInvalidateParent) {
+            messageFramePosted = false;
+            return;
+        }
+        updateAnimation();
+        messageFramePosted = false;
+        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.invalidateMotionBackground);
+        if (posAnimationProgress < 1f || isIndeterminateAnimation) requestMessageFrame();
     }
 
     public void setAnimationProgressProvider(GenericProvider<MotionBackgroundDrawable, Float> animationProgressProvider) {
@@ -1021,13 +1048,11 @@ public class MotionBackgroundDrawable extends Drawable {
         if (linearRotation != MESH || isSolid() || (posAnimationProgress >= 1f && !isIndeterminateAnimation)) return;
         long newTime = SystemClock.elapsedRealtime();
         long dt = newTime - lastUpdateTime;
-        if (dt > 20) {
-            dt = 17;
+        if (dt <= 1) return;
+        if (lastUpdateTime == 0 || dt > 250) {
+            dt = Math.max(1L, Math.round(AndroidUtilities.screenRefreshTime));
         }
         lastUpdateTime = newTime;
-        if (dt <= 1) {
-            return;
-        }
 
         if (isIndeterminateAnimation && posAnimationProgress == 1.0f) {
             posAnimationProgress = 0f;
