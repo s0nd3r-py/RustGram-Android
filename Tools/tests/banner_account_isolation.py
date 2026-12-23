@@ -68,6 +68,7 @@ object CherrygramAppearanceConfig {
 """ + ownership + legacy + "\n".join(style_slices) + "\n}\nobject RustPresenceSync {\n const val TAG = \"test\"\n" + prepared + "\n" + "\n".join(function(sync, name) for name in functions) + """
  val transportQueue = Utilities.globalQueue
  val bannerQueue = Utilities.globalQueue
+ val bannerTransportQueue = Utilities.globalQueue
  fun isVideoBytes(bytes: ByteArray) = false
  fun prepareCompressedBannerFile(path: String): PreparedBanner? = draft
  var draft: PreparedBanner? = null
@@ -270,6 +271,18 @@ fun main(args: Array<String>) {
  Utilities.globalQueue.drain()
  check(raw.all == beforeInvalid)
  println("PASS inactive account: no banner/token preference writes")
+ val tooLarge = File(ApplicationLoader.dir, "oversize-banner.jpg")
+ java.io.RandomAccessFile(tooLarge, "rw").use { it.setLength(3L * 1024 * 1024 + 1) }
+ var rejections = 0
+ val previousUid = UserConfig.accounts[0].clientUserId
+ UserConfig.accounts[0].clientUserId = 101L
+ RustNativeBridge.uploadHook = { error("invalid upload reached the native bridge") }
+ RustPresenceSync.uploadPreparedBannerFile(0, prepared.copy(fullFile = tooLarge), 1f, 0f, 0f) { check(!it); rejections++ }
+ RustPresenceSync.uploadPreparedBannerFile(0, prepared, Float.NaN, 0f, 0f) { check(!it); rejections++ }
+ Utilities.globalQueue.drain()
+ UserConfig.accounts[0].clientUserId = previousUid
+ check(rejections == 2 && raw.all == beforeInvalid)
+ println("PASS oversized file and non-finite crop do not reach upload or mutate account state")
  // Legacy UI properties remain selected-account based with original defaults.
  check(CherrygramAppearanceConfig.bannerImageVersion == "B-version")
  check(CherrygramAppearanceConfig.bannerScale == 1.7f)

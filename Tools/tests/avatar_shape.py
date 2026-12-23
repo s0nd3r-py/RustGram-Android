@@ -38,18 +38,19 @@ def method(source, signature):
 classifier = "\n".join(method(receiver, signature) for signature in (
     "private static boolean isAvatarLocation(",
     "private static boolean isAvatarRequest(",
+    "private static long avatarUserId(",
 ))
 
 # Guard both shader branches and the helper's non-avatar fast path. These guards
 # supplement the executable decision tests; they are not rendering assertions.
 draw = method(receiver, "protected void drawDrawable(")
-assert draw.count("drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid)") == 2
+assert draw.count("drawShapedBitmapRect(canvas, roundRect, roundRadius[0], roundPaint, isAvatar, avatarUid, avatarAccount)") == 2
 assert "pushUserAvatarShape" not in draw and "popUserAvatarShape" not in draw
 assert "drawable == backgroundThreadDrawHolder.crossfadeImage ? backgroundThreadDrawHolder.crossfadeIsAvatar : backgroundThreadDrawHolder.isAvatar" in draw
 assert "drawable == crossfadeImage ? crossfadeIsAvatar : currentIsAvatar" in draw
 helper_draw = method(helper, "fun drawShapedBitmapRect(")
 content_fallback = helper_draw.index("if (!isAvatar)")
-setting_read = helper_draw.index("val effectiveShape = shapeForUser(userId)")
+setting_read = helper_draw.index("val effectiveShape = shapeForUser(userId, account)")
 assert content_fallback < helper_draw.index("canvas.drawRoundRect") < helper_draw.index("return") < setting_read
 assert "ThreadLocal<PathCache>" in helper
 assert avatar_drawable.count("RustAvatarShapeHelper.drawShapedCircle(") == 2  # background and archive progress
@@ -57,26 +58,33 @@ assert avatar_drawable.count("RustAvatarShapeHelper.drawShapedCircle(") == 2  # 
 snapshot = method(receiver, "public BackgroundThreadDrawHolder setDrawInBackgroundThread(")
 assert "holder.isAvatar = currentIsAvatar;" in snapshot
 assert "holder.crossfadeIsAvatar = crossfadeIsAvatar;" in snapshot
+assert "holder.avatarAccount = currentAccount;" in snapshot
+assert "holder.avatarUserId = currentAvatarUserId;" in snapshot
+assert "holder.crossfadeAvatarUserId = crossfadeAvatarUserId;" in snapshot
 bitmap_setter = method(receiver, "public void setImageBitmap(Drawable bitmap)")
 assert "currentIsAvatar = bitmap instanceof AvatarDrawable || bitmap instanceof VectorAvatarThumbDrawable;" in bitmap_setter
 assert bitmap_setter.count("crossfadeIsAvatar = currentIsAvatar;") == 3
 request_setter = method(receiver, "private void setImage(ImageLocation mediaLocation,")
 assert request_setter.count("crossfadeIsAvatar = currentIsAvatar;") == 4
+assert request_setter.count("crossfadeAvatarUserId = currentAvatarUserId;") == 4
+assert bitmap_setter.count("crossfadeAvatarUserId = currentAvatarUserId;") == 3
+assert request_setter.count("currentAvatarUserId = avatarUserId(currentIsAvatar,") == 3
 assert "setImageBackup.isAvatar = isAvatarRequest(" in request_setter
 assert "currentIsAvatar = isAvatarRequest(null," in request_setter  # static-only request
 assert "currentIsAvatar = isAvatarRequest(" in request_setter[request_setter.index("if (!canceledLoading)"):]
 detach = method(receiver, "public void onDetachedFromWindow()")
 assert "setImageBackup.isAvatar = currentIsAvatar;" in detach
 restore = method(receiver, "public boolean setBackupImage()")
-assert "temp.cacheType, temp.isAvatar);" in restore
-assert "currentCacheType, currentIsAvatar);" in receiver  # retry after bitmap error
+assert "setImageBackup.avatarUserId = currentAvatarUserId;" in detach
+assert "temp.cacheType, temp.isAvatar, temp.avatarUserId);" in restore
+assert "currentCacheType, currentIsAvatar, currentAvatarUserId);" in receiver  # retry after bitmap error
 explicit = method(receiver, "public void setForUserOrChat(TLObject object, Drawable avatarDrawable, Object parentObject, boolean animationEnabled,")
-assert explicit.count(", 0, true);") == 4
+assert explicit.count(", 0, true, avatarUserId);") == 4
 
 test = r"""
 class Drawable {}
 class BitmapDrawable extends Drawable {}
-class AvatarDrawable extends Drawable {}
+class AvatarDrawable extends Drawable { long getAvatarUserId() { return 57L; } }
 class VectorAvatarThumbDrawable extends Drawable {}
 class SvgDrawable extends Drawable {}
 class TLRPC {
@@ -84,7 +92,8 @@ class TLRPC {
     static class TL_photoStrippedSize extends PhotoSize {}
     static class TL_photoPathSize extends PhotoSize {}
     static class Photo { Drawable strippedBitmap; }
-    static class User { Photo photo; }
+    static class User { long id; Photo photo; }
+    static class InputPeer { long user_id; }
     static class Chat { Photo photo; }
     static class StickerSet {}
 }
@@ -98,7 +107,7 @@ class MessageObject {
 }
 class ImageLocation {
     static final int TYPE_BIG = 0, TYPE_SMALL = 1, TYPE_STRIPPED = 2;
-    Object photoPeer;
+    TLRPC.InputPeer photoPeer;
     int photoPeerType;
     TLRPC.PhotoSize photoSize;
     Object document, stickerSet, photo;
@@ -115,7 +124,7 @@ public class AvatarShapeTest {
     }
     static ImageLocation peer(int type) {
         ImageLocation location = new ImageLocation();
-        location.photoPeer = new Object(); location.photoPeerType = type;
+        location.photoPeer = new TLRPC.InputPeer(); location.photoPeerType = type;
         return location;
     }
     public static void main(String[] args) {
@@ -126,6 +135,21 @@ public class AvatarShapeTest {
         user.photo.strippedBitmap = new BitmapDrawable();
         TLRPC.Chat chat = new TLRPC.Chat(); chat.photo = new TLRPC.Photo();
         chat.photo.strippedBitmap = new BitmapDrawable();
+        user.id = 44L;
+        ImageLocation owner = peer(ImageLocation.TYPE_SMALL);
+        owner.photoPeer.user_id = 39L;
+        ImageLocation group = peer(ImageLocation.TYPE_BIG);
+        AvatarDrawable stale = new AvatarDrawable();
+        if (avatarUserId(true, true, 81L, null, null, null, chat, stale) != 81L
+                || avatarUserId(true, true, 0L, null, null, null, user, stale) != 0L
+                || avatarUserId(false, true, 81L, owner, null, null, user, stale) != 0L
+                || avatarUserId(true, false, 0L, group, null, null, user, stale) != 0L
+                || avatarUserId(true, false, 0L, owner, null, null, user, stale) != 39L
+                || avatarUserId(true, false, 0L, null, null, null, user, stale) != 44L
+                || avatarUserId(true, false, 0L, null, null, null, chat, stale) != 0L
+                || avatarUserId(true, false, 0L, null, null, null, null, stale) != 57L)
+            throw new AssertionError("A reused portrait must follow the photo peer and clear stale user shapes");
+        assertions += 8;
         Object[] contentParents = {null, user, chat, new TLRPC.StickerSet(), new MessageObject(false)};
         for (Object parent : contentParents) {
             for (ImageLocation content : new ImageLocation[]{ordinary, sticker, document}) {
@@ -240,6 +264,8 @@ public class AvatarRetryTest {
         static final int TYPE_IMAGE=0, TYPE_THUMB=1;
         int currentAccount=1, currentGuid, loads;
         boolean canceledLoading, currentIsAvatar=true, avatarLoadFailed;
+        long currentAvatarUserId;
+        long avatarUserId(Object... args) { return (long) args[2]; }
         String currentImageKey="peer@50_50", currentMediaKey;
         ImageLocation currentImageLocation=new ImageLocation();
         Drawable currentImageDrawable,currentThumbDrawable,currentMediaDrawable,staticThumbDrawable=new Drawable();
@@ -255,6 +281,7 @@ public class AvatarRetryTest {
             String imageKey=currentImageKey, mediaKey=null, mediaFilter=null;
             ImageLocation imageLocation=new ImageLocation(), mediaLocation=null, thumbLocation=null;
             Drawable thumb=staticThumbDrawable; Object parentObject=new Object(); boolean avatarIntent=true;
+            long explicitAvatarUserId = 42L;
             __SAME_KEY__
             throw new AssertionError("same-key retry discarded its existing thumbnail");
         }
@@ -280,6 +307,7 @@ public class AvatarRetryTest {
     public static void main(String[] args) {
         ImageReceiver r=new ImageReceiver(); Drawable preview=r.staticThumbDrawable;
         r.loadImage(); r.rebind();
+        if (r.currentAvatarUserId != 42L) throw new AssertionError("same key lost the portrait owner");
         if (r.loads!=1) throw new AssertionError("duplicate in-flight avatar");
         new CacheImage().fail(r,r.currentImageKey,0); AndroidUtilities.drain();
         r.rebind(); r.rebind();

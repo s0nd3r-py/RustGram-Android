@@ -12409,6 +12409,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
 
+    /** Avatar-only updates read their new shape in ImageReceiver without rebuilding the message. */
+    public void refreshSenderCosmetics() {
+        if (nameLayout != null && drawNameLayout && currentMessageObject != null
+                && currentMessageObject.customName == null && !currentMessageObject.isSponsored()) {
+            forceResetMessageObject();
+        }
+        invalidate();
+    }
+
     public void forceResetMessageObject() {
         MessageObject messageObject = messageObjectToSet != null ? messageObjectToSet : currentMessageObject;
         currentMessageObject = null;
@@ -16345,7 +16354,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             final int authorWidth = nameWidth + additionalWidth - (viaBot ? viaWidth : 0);
             if (needAuthorName && !viaGuestBot && !messageObject.isSponsored()) {
                 me.s0nd3r.rustgram.cosmetics.UserCosmetics style = messageObject.customName != null ? getPreviewNameStyle() :
-                        currentUser == null ? null : me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(currentUser.id);
+                        currentUser == null ? null : me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(currentUser.id, currentAccount);
                 if (style != null) {
                     nameStringFinal = me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(
                             nameStringFinal, style, Theme.chat_namePaint, authorWidth);

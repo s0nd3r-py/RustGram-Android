@@ -22,7 +22,8 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
     private RecyclerView list;
     private int account;
     private boolean scheduled;
-    private final Set<Long> changed = new HashSet<>();
+    private long visibleRevision = RustCosmeticsManager.currentRevision();
+    private boolean refreshPosted;
     private final Runnable collect = this::collectVisible;
 
     public void start(int account, RecyclerView list, boolean allowNetwork) {
@@ -30,12 +31,12 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
         if (list == null || RustControlCenterConfig.isVanillaMode()) return;
         this.account = account;
         this.list = list;
-        if (allowNetwork) RustCosmeticsManager.prepareAccount(account);
         NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
-        if (allowNetwork && RustCosmeticsManager.isEnabled()) {
-            list.addOnScrollListener(this);
-            schedule();
-        }
+        if (allowNetwork) RustCosmeticsManager.prepareAccount(account);
+        networkEnabled = allowNetwork && RustCosmeticsManager.isEnabled();
+        list.addOnScrollListener(this);
+        schedule();
+        scheduleRefresh();
     }
 
     public void stop() {
@@ -43,22 +44,26 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.rustGramCosmeticsUpdated);
         list.removeOnScrollListener(this);
         AndroidUtilities.cancelRunOnUIThread(collect);
-        AndroidUtilities.cancelRunOnUIThread(refresh);
+        list.removeCallbacks(refresh);
         list = null;
-        scheduled = false;
-        changed.clear();
+        scheduled = refreshPosted = networkEnabled = false;
     }
 
     @Override public void onScrollStateChanged(RecyclerView view, int state) {
-        if (state == RecyclerView.SCROLL_STATE_IDLE) schedule();
+        if (state == RecyclerView.SCROLL_STATE_IDLE) {
+            schedule();
+            scheduleRefresh();
+        }
     }
 
     @Override public void onScrolled(RecyclerView view, int dx, int dy) {
         if (view.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) schedule();
     }
 
+    private boolean networkEnabled;
+
     private void schedule() {
-        if (scheduled || list == null) return;
+        if (!networkEnabled || scheduled || list == null) return;
         scheduled = true;
         AndroidUtilities.runOnUIThread(collect, 100);
     }
@@ -86,27 +91,36 @@ public final class CosmeticsViewport extends RecyclerView.OnScrollListener imple
 
     @Override public void didReceivedNotification(int id, int account, Object... args) {
         if (list == null || id != NotificationCenter.rustGramCosmeticsUpdated) return;
-        for (Object uid : (Set<?>) args[0]) if (uid instanceof Long) changed.add((Long) uid);
-        // A draft can be restored while a fragment is creating views. Never rebind inside layout.
-        AndroidUtilities.cancelRunOnUIThread(refresh);
-        AndroidUtilities.runOnUIThread(refresh, 16);
+        scheduleRefresh();
+    }
+
+    private void scheduleRefresh() {
+        if (list == null || refreshPosted || visibleRevision == RustCosmeticsManager.currentRevision()
+                || list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return;
+        refreshPosted = true;
+        list.postOnAnimation(refresh);
     }
 
     private final Runnable refresh = () -> {
-        if (list == null) return;
+        refreshPosted = false;
+        if (list == null || list.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return;
+        if (list.isComputingLayout()) {
+            scheduleRefresh();
+            return;
+        }
+        Set<Long> changed = RustCosmeticsManager.changesSince(visibleRevision);
+        visibleRevision = RustCosmeticsManager.currentRevision();
         for (int i = 0; i < list.getChildCount(); i++) {
             View cell = list.getChildAt(i);
             if (cell instanceof ChatMessageCell) {
                 ChatMessageCell message = (ChatMessageCell) cell;
                 TLRPC.User user = message.getCurrentUser();
-                if (user != null && changed.contains(user.id) && message.getMessageObject() != null) {
-                    message.forceResetMessageObject();
-                    message.invalidate();
+                if (user != null && (changed == null || changed.contains(user.id))) {
+                    message.refreshSenderCosmetics();
                 }
-            } else if (cell instanceof DialogCell && changed.contains(((DialogCell) cell).getDialogId())) {
+            } else if (cell instanceof DialogCell && (changed == null || changed.contains(((DialogCell) cell).getDialogId()))) {
                 cell.invalidate();
             }
         }
-        changed.clear();
     };
 }

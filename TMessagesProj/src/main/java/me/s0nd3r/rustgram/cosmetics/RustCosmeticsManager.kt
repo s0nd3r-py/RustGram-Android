@@ -32,7 +32,36 @@ object RustCosmeticsManager {
         CosmeticsStore.save(ramCache.snapshot())
     }
 
-    @Volatile private var visibleCache = LongSparseArray<CacheEntry>()
+    // Drafts are local to their account. Other accounts on this device must still
+    // see the published version, including when the server has no such entry.
+    private class VisibleCache(val published: LongSparseArray<CacheEntry> = LongSparseArray()) {
+        val drafts = arrayOfNulls<CacheEntry>(UserConfig.MAX_ACCOUNT_COUNT)
+
+        fun lookup(uid: Long, account: Int): CacheEntry? {
+            val own = drafts.getOrNull(account)
+            return if (own?.data?.uid == uid) own else published[uid]
+        }
+    }
+
+    @Volatile private var visibleCache = VisibleCache()
+    // A paused list misses notifications. Keep only a small history of changed IDs so
+    // returning to a chat does not normally rebind unrelated messages or media.
+    private val recentChanges = java.util.ArrayDeque<Set<Long>>(8)
+    private var revision = 0L
+    @JvmStatic fun currentRevision() = revision
+
+    /** UI thread only. Null means the viewport was absent for longer than our history. */
+    @JvmStatic
+    fun changesSince(previous: Long): Set<Long>? {
+        val count = revision - previous
+        if (count == 0L) return emptySet()
+        if (count !in 1L..recentChanges.size.toLong()) return null
+        if (count == 1L) return recentChanges.peekLast()
+        val changed = mutableSetOf<Long>()
+        val iterator = recentChanges.descendingIterator()
+        repeat(count.toInt()) { changed.addAll(iterator.next()) }
+        return changed
+    }
     var currentCatalog: CosmeticsCatalog = CosmeticsDefaults.catalog
         private set
     private var catalogTime = 0L
@@ -43,16 +72,22 @@ object RustCosmeticsManager {
     @JvmStatic fun isEnabled() = CosmeticsApi.enabled
     @JvmStatic fun isSelfPro(account: Int) = CosmeticsSession.pro(account)
     @JvmStatic fun hasDraft(account: Int) = local.containsKey(owner(account))
-    @JvmStatic fun getCachedFast(userId: Long): UserCosmetics? =
-        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) null else visibleCache[userId]?.data
-    @JvmStatic fun getCachedShapeId(userId: Long): Int =
-        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) -1 else visibleCache[userId]?.shapeId ?: -1
+    @JvmStatic @JvmOverloads
+    fun getCachedFast(userId: Long, account: Int = UserConfig.selectedAccount): UserCosmetics? =
+        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) null
+        else visibleCache.lookup(userId, account)?.data
+
+    @JvmStatic
+    fun getCachedShapeId(userId: Long, account: Int): Int =
+        if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) -1
+        else visibleCache.lookup(userId, account)?.shapeId ?: -1
+
     private fun owner(account: Int) = UserConfig.getInstance(account).clientUserId
 
     @JvmStatic
     fun getSelfCosmetics(account: Int): UserCosmetics {
         val uid = owner(account)
-        getCachedFast(uid)?.let { return it }
+        getCachedFast(uid, account)?.let { return it }
         val shape = RustAvatarShapeHelper.shapeKeyFromId(CherrygramAppearanceConfig.avatarShape)
         return UserCosmetics(uid = uid, avatarShape = shape)
     }
@@ -69,7 +104,7 @@ object RustCosmeticsManager {
             NotificationCenter.getInstance(account).addObserver(onLogout, NotificationCenter.appDidLogout)
             CherrygramAppearanceConfig.forOwnerUid(uid).localCosmetics()?.let {
                 local[uid] = CacheEntry(it, 0)
-                publishCache()
+                publishCache(localOnly = true)
             }
         }
         if (uid > 0) requestUsersBatch(listOf(uid))
@@ -79,34 +114,59 @@ object RustCosmeticsManager {
         NotificationCenter.getInstance(account).removeObserver(onLogout, NotificationCenter.appDidLogout)
         CosmeticsSession.close(account)
         val uid = owners.remove(account) ?: return
-        if (local.remove(uid) != null) publishCache()
+        if (local.remove(uid) != null) publishCache(localOnly = true)
     }
 
-    private fun publishCache() {
-        val snapshot = ramCache.snapshot()
+    private fun publishCache(localOnly: Boolean = false) {
         val old = visibleCache
-        val next = LongSparseArray<CacheEntry>(snapshot.size + local.size)
-        for ((uid, entry) in snapshot) if (entry.data != null) next.put(uid, entry)
-        for ((uid, entry) in local) next.put(uid, entry)
+        val published = if (localOnly) old.published else {
+            val snapshot = ramCache.snapshot()
+            LongSparseArray<CacheEntry>(snapshot.size).also { result ->
+                for ((uid, entry) in snapshot) if (entry.data != null) result.put(uid, entry)
+            }
+        }
+        val next = VisibleCache(published)
+        for ((account, uid) in owners) next.drafts[account] = local[uid]
         visibleCache = next
         val changed = mutableSetOf<Long>()
-        for (i in 0 until old.size()) {
-            val id = old.keyAt(i)
-            if (old.valueAt(i).data != next[id]?.data) changed.add(id)
-        }
-        for (i in 0 until next.size()) if (old.indexOfKey(next.keyAt(i)) < 0) changed.add(next.keyAt(i))
-        if (changed.isNotEmpty()) {
-            notifyChanges(changed)
-            RustNameStyleHelper.preload(changed.mapNotNullTo(mutableSetOf()) { next[it]?.data?.font }) { fonts ->
-                val current = visibleCache
-                val ready = mutableSetOf<Long>()
-                for (i in 0 until current.size()) if (current.valueAt(i).data?.font?.let { it in fonts } == true) ready.add(current.keyAt(i))
-                if (ready.isNotEmpty()) notifyChanges(ready)
+        if (!localOnly) {
+            for (i in 0 until old.published.size()) {
+                val id = old.published.keyAt(i)
+                if (old.published.valueAt(i).data != published[id]?.data) changed.add(id)
             }
+            for (i in 0 until published.size()) {
+                if (old.published.indexOfKey(published.keyAt(i)) < 0) changed.add(published.keyAt(i))
+            }
+        }
+        for (i in next.drafts.indices) {
+            val before = old.drafts[i]?.data
+            val after = next.drafts[i]?.data
+            if (before != after) {
+                before?.let { changed.add(it.uid) }
+                after?.let { changed.add(it.uid) }
+            }
+        }
+        if (changed.isEmpty()) return
+        notifyChanges(changed)
+        val requested = changed.mapNotNullTo(mutableSetOf()) { published[it]?.data?.font }
+        next.drafts.forEach { it?.data?.let { draft -> if (draft.uid in changed) requested.add(draft.font) } }
+        RustNameStyleHelper.preload(requested) { fonts ->
+            val current = visibleCache
+            val ready = mutableSetOf<Long>()
+            fun collect(entry: CacheEntry?) {
+                val data = entry?.data ?: return
+                if (data.font in fonts) ready.add(data.uid)
+            }
+            for (i in 0 until current.published.size()) collect(current.published.valueAt(i))
+            current.drafts.forEach { collect(it) }
+            if (ready.isNotEmpty()) notifyChanges(ready)
         }
     }
 
     private fun notifyChanges(changed: Set<Long>) {
+        if (recentChanges.size == 8) recentChanges.removeFirst()
+        recentChanges.addLast(changed)
+        revision++
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.rustGramCosmeticsUpdated, changed)
     }
 
@@ -223,7 +283,7 @@ object RustCosmeticsManager {
         val draft = data.copy(updatedAt = 0)
         CherrygramAppearanceConfig.forOwnerUid(data.uid).saveLocalCosmetics(draft)
         local[data.uid] = CacheEntry(draft, 0)
-        publishCache()
+        publishCache(localOnly = true)
         return true
     }
 

@@ -62,7 +62,14 @@ object RustNameStyleHelper {
         }
     }
 
-    private class NameSpan(private val face: Typeface?, private val color: Int?, private val gradient: Shader?) : MetricAffectingSpan() {
+    private class NameSpan(
+        private val face: Typeface?, private val color: Int?, private val gradient: Shader?,
+        private val original: UserCosmetics, private val textSize: Float, private val baseFace: Typeface?
+    ) : MetricAffectingSpan() {
+        fun matches(style: UserCosmetics, paint: TextPaint): Boolean =
+            original.color == style.color && original.color2 == style.color2 && original.font == style.font &&
+                textSize == paint.textSize && baseFace === paint.typeface && face === typefaces[style.font]
+
         override fun updateMeasureState(paint: TextPaint) {
             if (face != null) paint.typeface = face
         }
@@ -92,20 +99,21 @@ object RustNameStyleHelper {
             LinearGradient(0f, 0f, width, 0f, color, end, Shader.TileMode.CLAMP)
         } else null
         return SpannableString(text).apply {
-            setSpan(NameSpan(face, color, gradient), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(NameSpan(face, color, gradient, cosmetics, paint.textSize, paint.typeface), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 
     @JvmStatic
     fun applyToTextView(view: TextView, data: UserCosmetics, fallbackColor: Int, fallbackTypeface: Typeface) {
-        view.typeface = fallbackTypeface
-        view.setTextColor(fallbackColor)
+        if (view.typeface !== fallbackTypeface) view.typeface = fallbackTypeface
+        if (view.currentTextColor != fallbackColor) view.setTextColor(fallbackColor)
         val source = view.text
-        val name = if (source is Spanned && source.getSpans(0, source.length, NameSpan::class.java).isNotEmpty()) {
-            SpannableString(source).apply {
-                for (span in getSpans(0, length, NameSpan::class.java)) removeSpan(span)
-            }
-        } else source
-        view.text = styledName(name, data, view.paint, Int.MAX_VALUE)
+        val previous = (source as? Spanned)?.getSpans(0, source.length, NameSpan::class.java)
+        if (previous?.singleOrNull()?.matches(data, view.paint) == true) return
+        val name = if (previous.isNullOrEmpty()) source else SpannableString(source).apply {
+            for (span in previous) removeSpan(span)
+        }
+        val styled = styledName(name, data, view.paint, Int.MAX_VALUE)
+        if (styled !== source) view.text = styled
     }
 }

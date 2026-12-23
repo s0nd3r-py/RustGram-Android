@@ -206,6 +206,8 @@ public class PeerAvatarTest {
         String currentImageKey, currentMediaKey, uniqKeyPrefix;
         ImageLocation currentImageLocation;
         boolean canceledLoading, currentIsAvatar, avatarLoadFailed, currentKeyQuality, needsQualityThumb;
+        long currentAvatarUserId;
+        long avatarUserId(Object... args) { return 0L; }
         TLRPC.Document qulityThumbDocument;
         Object currentParentObject, preloadReceivers;
         Drawable currentImageDrawable, currentMediaDrawable, currentThumbDrawable, staticThumbDrawable;
@@ -218,12 +220,13 @@ public class PeerAvatarTest {
         void invalidate() {}
         Drawable placeholder;
         void setImage(ImageLocation media, String mf, ImageLocation main, String f, ImageLocation small,
-                      String sf, Drawable preview, long size, String ext, Object parent, int cache, boolean avatar) {
+                      String sf, Drawable preview, long size, String ext, Object parent, int cache, boolean avatar, long avatarUserId) {
             if (main == null || !avatar) throw new AssertionError("avatar load missing");
             placeholder = preview;
         }
         void avatar(TLObject object, Drawable avatarDrawable, BitmapDrawable strippedBitmap, ImageLocation videoLocation) {
             Object parentObject = object; boolean hasStripped = strippedBitmap != null, big = false;
+            long avatarUserId = object instanceof TLRPC.User ? ((TLRPC.User) object).id : 0L;
             __AVATAR__
         }
         __RECEIVER__
@@ -231,6 +234,7 @@ public class PeerAvatarTest {
             String imageFilter="24_24", mediaFilter=null;
             ImageLocation mediaLocation=null, thumbLocation=null;
             Object parentObject=new Object(); Drawable thumb=null; boolean avatarIntent=false;
+            long explicitAvatarUserId = 0L;
             __KEYS__
             currentImageKey=imageKey; currentMediaKey=mediaKey; currentImageLocation=imageLocation;
             loadImage();

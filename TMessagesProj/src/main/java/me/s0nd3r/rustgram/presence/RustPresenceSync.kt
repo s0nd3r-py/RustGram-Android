@@ -1369,7 +1369,13 @@ object RustPresenceSync {
                 AndroidUtilities.runOnUIThread { callback(false) }
                 return@postRunnable
             }
-            uploadPreparedBannerInternal(prefs, workerUrl, prepared, scale, offsetX, offsetY, callback)
+            bannerTransportQueue.postRunnable {
+                uploadPreparedBannerInternal(prefs, workerUrl, prepared, scale, offsetX, offsetY) { ok ->
+                    // Only this entry point owns the temporary prepared copy.
+                    if (!ok) bannerQueue.postRunnable { prepared.fullFile.delete() }
+                    callback(ok)
+                }
+            }
         }
     }
 
@@ -1384,7 +1390,7 @@ object RustPresenceSync {
     ) {
         val prefs = bannerPreferencesForAccount(account)
         val workerUrl = getWorkerUrl()
-        bannerQueue.postRunnable {
+        bannerTransportQueue.postRunnable {
             uploadPreparedBannerInternal(prefs, workerUrl, prepared, scale, offsetX, offsetY, callback)
         }
     }
@@ -1410,7 +1416,9 @@ object RustPresenceSync {
         callback: (Boolean) -> Unit
     ) {
         val outFile = prepared.fullFile
-        if (prefs == null) {
+        val size = outFile.length()
+        if (prefs == null || workerUrl.isEmpty() || workerUrl != getWorkerUrl() || size !in 1L..(3L * 1024 * 1024)
+            || !scale.isFinite() || !offsetX.isFinite() || !offsetY.isFinite()) {
             AndroidUtilities.runOnUIThread { callback(false) }
             return
         }
@@ -1422,9 +1430,20 @@ object RustPresenceSync {
             return
         }
         val imageBytes = try {
-            outFile.readBytes()
-        } catch (t: Throwable) {
-            Log.e(TAG, "uploadPreparedBannerInternal readBytes failed", t)
+            // A file may have been replaced after preparation. Never grow the buffer
+            // to follow an unexpectedly large file or send a truncated upload.
+            java.io.DataInputStream(outFile.inputStream()).use { stream ->
+                ByteArray(size.toInt()).also {
+                    stream.readFully(it)
+                    if (stream.read() != -1) throw java.io.IOException("Banner size changed")
+                }
+            }
+        } catch (_: java.io.IOException) {
+            Log.e(TAG, "Unable to read the prepared banner")
+            AndroidUtilities.runOnUIThread { callback(false) }
+            return
+        }
+        if (workerUrl != getWorkerUrl()) {
             AndroidUtilities.runOnUIThread { callback(false) }
             return
         }

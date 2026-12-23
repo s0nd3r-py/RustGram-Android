@@ -394,6 +394,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private SearchAdapter searchAdapter;
     /** The name: one view in every state, it moves from the header of the chat while the profile opens. */
     private SimpleTextView nameTextView;
+    private CharSequence profileDisplayName;
     private String nameTextViewRightDrawableContentDescription = null;
     private String nameTextViewRightDrawable2ContentDescription = null;
     /** The status under the name, or the description of the photo while the avatar is expanded. */
@@ -958,6 +959,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     public static class AvatarImageView extends BackupImageView implements IViewWithInvalidateCallback {
         private long shapeUserId;
+        private int shapeAccount;
 
         private boolean isPulledDown;
         private float blurSizeFraction;
@@ -969,6 +971,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private boolean blurEnabled;
 
         public final Path clipPath = new Path();
+        private int clipWidth = -1, clipHeight, clipRadius, clipShape;
+        private float clipInset;
         private final RectF rect = new RectF();
         private final Paint placeholderPaint;
         public boolean drawAvatar = true;
@@ -1140,21 +1144,32 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             ImageReceiver imageReceiver = animatedEmojiDrawable != null ? animatedEmojiDrawable.getImageReceiver() : this.imageReceiver;
 
-            int r = /*isMetaballWorking && !hasStories ? roundRadiusCollapse : */roundRadiusExpand;
+            final int r = roundRadiusExpand;
             if (r > 0) {
-                clipPath.rewind();
-                AndroidUtilities.rectTmp.set(inset, inset, thisWidth - inset, thisHeight - inset);
-                final int shape = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(shapeUserId);
-                if (!isMetaballWorking && shape != me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE
-                        && r >= Math.min(thisWidth, thisHeight) * 0.32f) {
-                    clipPath.set(me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
-                            shape,
-                            AndroidUtilities.rectTmp.width(),
-                            AndroidUtilities.rectTmp.height()
-                    ));
-                    clipPath.offset(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);
-                } else {
-                    clipPath.addRoundRect(AndroidUtilities.rectTmp, r, r, Path.Direction.CW);
+                final int shape = !isMetaballWorking && r >= Math.min(thisWidth, thisHeight) * 0.32f
+                        ? me.s0nd3r.rustgram.core.RustAvatarShapeHelper.shapeForUser(shapeUserId, shapeAccount)
+                        : me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE;
+                final int radius = shape == me.s0nd3r.rustgram.core.RustAvatarShapeHelper.SHAPE_CIRCLE ? r : 0;
+                if (clipWidth != thisWidth || clipHeight != thisHeight || clipInset != inset
+                        || clipShape != shape || clipRadius != radius) {
+                    clipWidth = thisWidth;
+                    clipHeight = thisHeight;
+                    clipInset = inset;
+                    clipShape = shape;
+                    clipRadius = radius;
+                    if (radius == 0) {
+                        Path origin = me.s0nd3r.rustgram.core.RustAvatarShapeHelper.obtainOriginPath(
+                                shape, thisWidth - 2f * inset, thisHeight - 2f * inset);
+                        if (inset == 0f) {
+                            clipPath.set(origin);
+                        } else {
+                            origin.offset(inset, inset, clipPath);
+                        }
+                    } else {
+                        clipPath.rewind();
+                        clipPath.addRoundRect(inset, inset, thisWidth - inset, thisHeight - inset,
+                                radius, radius, Path.Direction.CW);
+                    }
                 }
                 canvas.clipPath(clipPath);
             }
@@ -6178,6 +6193,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
         avatarImage.createBlurEffect(getActionsExtraHeight());
         avatarImage.shapeUserId = userId;
+        avatarImage.shapeAccount = currentAccount;
         avatarImage.getImageReceiver().setAllowDecodeSingleFrame(true);
         avatarImage.getImageReceiver().setDelegate((imageReceiver, set, thumb, memCache) -> {
             if (set && !thumb && userId != 0) {
@@ -10385,7 +10401,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (id == NotificationCenter.rustGramCosmeticsUpdated) {
             if (((java.util.Set<?>) args[0]).contains(userId)) {
                 updateRustProfileCosmetics();
-                if (nameTextView != null) updateProfileData(false);
+                if (nameTextView != null && profileDisplayName != null) updateProfileNameStyle();
             }
             return;
         }
@@ -11185,10 +11201,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         });
     }
 
+    private void updateProfileNameStyle() {
+        nameTextView.setText(me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(profileDisplayName,
+                me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId, currentAccount), nameTextView.getPaint(), Integer.MAX_VALUE));
+    }
+
     private void updateRustProfileCosmetics() {
         if (avatarImage != null) avatarImage.invalidate();
         if (rustBannerParticles == null || userId <= 0) return;
-        final me.s0nd3r.rustgram.cosmetics.UserCosmetics style = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId);
+        final me.s0nd3r.rustgram.cosmetics.UserCosmetics style = me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(userId, currentAccount);
         final boolean enabled = style != null && CherrygramAppearanceConfig.INSTANCE.getShowOtherBannersEnabled()
                 && (userId != getUserConfig().getClientUserId() || CherrygramAppearanceConfig.INSTANCE.forOwnerUid(userId).getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_OFF);
         rustBannerParticles.setEffect(enabled ? style.getBannerEffect() : null);
@@ -13450,8 +13471,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 avatarImage.setAnimateFromImageReceiver(fromAvatarImage.getImageReceiver());
             }
             {
-                nameTextView.setText(me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper.styledName(newString,
-                        me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager.getCachedFast(user.id), nameTextView.getPaint(), Integer.MAX_VALUE), true);
+                profileDisplayName = newString;
+                updateProfileNameStyle();
                 if (simpleActionBar != null) {
                     simpleActionBar.setTitle(newString);
                 }

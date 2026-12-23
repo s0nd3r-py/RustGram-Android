@@ -49,6 +49,8 @@ class RustBannerParticlesView(context: Context) : View(context) {
 
     private var effectId: String = EFFECT_NONE
     private var lastFrameMs: Long = 0L
+    private var elapsedMs = 0L
+    private val updateVisibility = Runnable { refreshAnimation() }
     private var initialized = false
     private var visibleToUser = false
     private var externallyPaused = false
@@ -75,6 +77,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
         }
         if (next == effectId) return
         effectId = next
+        elapsedMs = 0L
         initialized = false
         lastFrameMs = 0L
         visibility = if (next == EFFECT_NONE) GONE else VISIBLE
@@ -88,9 +91,16 @@ class RustBannerParticlesView(context: Context) : View(context) {
     fun setBannerHeight(value: Int) {
         val next = value.coerceAtLeast(0)
         if (next == bannerHeight) return
+        val wasVisible = bannerHeight > 0
         val previous = minOf(bannerHeight, height)
         bannerHeight = next
         if (effectId == EFFECT_NONE) return
+        if (wasVisible != (next > 0) && isAttachedToWindow) {
+            // Called by the host's onDraw. Register the power receiver outside that frame.
+            removeCallbacks(updateVisibility)
+            postOnAnimation(updateVisibility)
+        }
+        if (minOf(next, height) == previous && wasVisible == (next > 0)) return
         if (previous <= 0 || next == 0) {
             initialized = false
             lastFrameMs = 0L
@@ -119,12 +129,13 @@ class RustBannerParticlesView(context: Context) : View(context) {
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(updateVisibility)
         visibleToUser = false
         refreshAnimation()
         super.onDetachedFromWindow()
     }
 
-    private fun isActive() = effectId != EFFECT_NONE && !externallyPaused &&
+    private fun isActive() = effectId != EFFECT_NONE && bannerHeight > 0 && !externallyPaused &&
         visibleToUser && isAttachedToWindow && hasWindowFocus() && visibility == VISIBLE
 
     // Keep binder calls off the per-frame path, including when the banner is covered.
@@ -216,13 +227,19 @@ class RustBannerParticlesView(context: Context) : View(context) {
         val h = minOf(height, bannerHeight).toFloat()
         if (w <= 0f || h <= 0f) return
         val checkpoint = canvas.save()
-        canvas.clipRect(0f, 0f, w, h)
+        if (!canvas.clipRect(0f, 0f, w, h)) {
+            canvas.restoreToCount(checkpoint)
+            lastFrameMs = 0L
+            return
+        }
         if (!initialized) seedParticles(w, h, true)
 
         val now = SystemClock.uptimeMillis()
-        val dt = if (lastFrameMs == 0L) 0.016f else ((now - lastFrameMs).coerceIn(1L, 64L)) / 1000f
-        lastFrameMs = now
         val animate = shouldAnimate()
+        val elapsed = if (lastFrameMs == 0L || !animate) 0L else (now - lastFrameMs).coerceIn(0L, 64L)
+        lastFrameMs = if (animate) now else 0L
+        elapsedMs += elapsed
+        val dt = elapsed / 1000f
         val count = activeCount()
         val isDark = Theme.isCurrentThemeDark()
         val baseRgb = when (effectId) {
@@ -232,7 +249,7 @@ class RustBannerParticlesView(context: Context) : View(context) {
             EFFECT_PETALS -> if (isDark) 0xFF9EBB else 0xE06088
             else -> if (isDark) 0xFFFFFF else 0xCBD5E1
         }
-        val tSec = (now % 314159L) / 1000f
+        val tSec = (elapsedMs % 314159L) / 1000f
         val drift = dp(9f)
         val edge = dp(8f)
         val wrap = dp(6f)
