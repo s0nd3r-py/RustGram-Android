@@ -6936,7 +6936,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     center.postNotificationName(NotificationCenter.filePreparingFailed, message.messageObject, path, progress, lastFrameTimestamp);
                     return;
                 }
-                if (!message.preparingStarted) {
+                // WebM progress can arrive before any bytes are safe for upload.
+                if (!message.preparingStarted && availableSize > 0) {
                     message.preparingStarted = true;
                     center.postNotificationName(NotificationCenter.filePreparingStarted, message.messageObject, path, progress, lastFrameTimestamp);
                 }

@@ -265,11 +265,14 @@ public class VideoConversion {
             assert next == 3 && center.events.equals(Arrays.asList(1, 1, 1));
             VideoConvertMessage success = enqueue(output);
             runVideoConversion(canceled); // stale terminal callback
+            didWriteData(success, false, 0, 0, false, .2f); // progress only, unsafe to upload
+            AndroidUtilities.flush();
+            assert !success.preparingStarted && center.events.equals(Arrays.asList(1, 1, 1, 3));
             didWriteData(success, false, 0, 8, false, .5f);
             runVideoConversion(success);
             try (OutputStream writer = new FileOutputStream(output)) { writer.write(1); }
             AndroidUtilities.flush();
-            assert next == 4 && center.events.equals(Arrays.asList(1, 1, 1, 2, 3, 3));
+            assert next == 4 && center.events.equals(Arrays.asList(1, 1, 1, 3, 2, 3, 3));
             assert center.size == 16 && videoConvertQueue.isEmpty() && foregroundConvertingMessages.isEmpty();
         }
     }
