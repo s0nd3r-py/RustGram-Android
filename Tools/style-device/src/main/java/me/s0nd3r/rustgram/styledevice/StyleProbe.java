@@ -20,6 +20,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -114,6 +115,44 @@ public final class StyleProbe extends Instrumentation {
         }
     }
 
+    // Shell input swipe can be delivered as a tap when the software renderer
+    // stalls longer than the gesture. Dispatch every MOVE through the real
+    // activity on its main thread. Do not call scrollTo or mutate the slider.
+    private void dragWindow(float x1, float y1, float x2, float y2, int duration) throws Exception {
+        final long[] down = new long[1];
+        for (int i = 0; i <= 8; i++) {
+            final int step = i;
+            if (step > 0) {
+                long wait = down[0] + (duration * step) / 8 - SystemClock.uptimeMillis();
+                if (wait > 0) SystemClock.sleep(wait);
+            }
+            main(() -> {
+                long time = SystemClock.uptimeMillis();
+                if (step == 0) down[0] = time;
+                float mix = step / 8f;
+                int action = step == 0 ? MotionEvent.ACTION_DOWN : step == 8 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+                MotionEvent input = MotionEvent.obtain(down[0], time, action, x1 + mix * (x2 - x1), y1 + mix * (y2 - y1), 0);
+                input.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+                try { activity.dispatchTouchEvent(input); } finally { input.recycle(); }
+            });
+        }
+    }
+
+    private void stressScroll(Object expected, String scenario) throws Exception {
+        View decor = activity.getWindow().getDecorView();
+        float x = decor.getWidth() * .64f, low = decor.getHeight() * .78f, high = decor.getHeight() * .26f;
+        for (int i = 1; i <= 3; i++) {
+            main(() -> require(top() == expected));
+            String name = scenario + "-" + i;
+            sync("start", name);
+            for (int j = 0; j < 12; j++) {
+                dragWindow(x, j < 6 ? low : high, x, j < 6 ? high : low, 200);
+                main(() -> require(top() == expected));
+            }
+            sync("end", name);
+        }
+    }
+
     private void stressClose(Object page) throws Exception {
         main(() -> {
             require(top() == page);
@@ -146,7 +185,7 @@ public final class StyleProbe extends Instrumentation {
         settle();
         main(() -> require(hasAdaRows((View) base.getMethod("getFragmentView").invoke(page[1]), false)));
         sync("snapshot", "dialogs-initial");
-        for (int i = 1; i <= 3; i++) sync("scroll", "dialogs-" + i);
+        stressScroll(page[0], "dialogs");
         for (int round = 0; round <= 3; round++) {
             if (round > 0) sync("start", "chat-" + round);
             for (int k = 0; k < (round == 0 ? 1 : 5); k++) {
@@ -168,7 +207,7 @@ public final class StyleProbe extends Instrumentation {
         Object page = screen(UI + "ThemeActivity", int.class, 0);
         settle();
         sync("snapshot", "theme-initial");
-        for (int i = 1; i <= 3; i++) sync("scroll", "themes-" + i);
+        stressScroll(page, "themes");
         for (int i = 1; i <= 3; i++) {
             sync("start", "switch-" + i);
             for (String id : new String[]{"ios_coral", "ios_graphite", "ios_lavender", "ios_blue"}) {
@@ -202,7 +241,11 @@ public final class StyleProbe extends Instrumentation {
             });
             int before = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
             mark("slider-" + coords[0] + "-" + coords[1] + "-" + coords[2]);
-            sync("radius", "radius-" + i, coords);
+            sync("start", "radius-" + i);
+            for (int j = 0; j < 7; j++) {
+                dragWindow(coords[j % 2 == 0 ? 0 : 2], coords[1], coords[j % 2 == 0 ? 2 : 0], coords[1], 320);
+            }
+            sync("end", "radius-" + i);
             settle();
             int after = type(MESSENGER + "SharedConfig").getField("bubbleRadius").getInt(null);
             mark("radius-" + before + "-to-" + after);
@@ -244,10 +287,11 @@ public final class StyleProbe extends Instrumentation {
         Object center = screen(PREFS + "RustControlCenterEntry", null, null);
         settle();
         sync("snapshot", "settings-initial");
-        for (int i = 1; i <= 3; i++) sync("scroll", "settings-" + i);
+        stressScroll(center, "settings");
         stressClose(center);
         stressThemes();
         withOfflineSelf(this::stressProfile);
+        stressProfileCustomization();
         main(this::checkOffline);
         stressRadio(true, 1);
         stressRadio(false, 2);
@@ -257,6 +301,180 @@ public final class StyleProbe extends Instrumentation {
         main(() -> require(top() == settings));
         sync("snapshot", "settings-returned");
         sync("memory", "after");
+    }
+
+    private void tapProfileControl(View target, View excluded) throws Exception {
+        int[] xy = new int[2];
+        main(() -> {
+            checkFixtureIdentity();
+            Rect visible = new Rect();
+            require(target.isShown() && target.isEnabled() && target.isClickable()
+                    && target.isAttachedToWindow() && target.getLocalVisibleRect(visible));
+            target.getLocationOnScreen(xy);
+            xy[0] += visible.centerX();
+            xy[1] += visible.centerY();
+            if (excluded != null) {
+                int[] pos = new int[2];
+                excluded.getLocationOnScreen(pos);
+                require(!new Rect(pos[0], pos[1], pos[0] + excluded.getWidth(), pos[1] + excluded.getHeight())
+                        .contains(xy[0], xy[1]));
+            }
+        });
+        long start = SystemClock.uptimeMillis();
+        for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
+            android.view.MotionEvent event = android.view.MotionEvent.obtain(start, SystemClock.uptimeMillis(),
+                    action, xy[0], xy[1], 0);
+            event.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+            try { sendPointerSync(event); } finally { event.recycle(); }
+            SystemClock.sleep(45);
+        }
+        SystemClock.sleep(120);
+        main(() -> require(top() == settings));
+    }
+
+    private ViewGroup profilePickerRoot() throws Exception {
+        Dialog sheet = (Dialog) base.getMethod("getVisibleDialog").invoke(settings);
+        require(sheet != null && sheet.isShowing() && top() == settings);
+        android.widget.ScrollView scroll = (android.widget.ScrollView) fieldFrom(type(UI + "ActionBar.BottomSheet"), sheet, "customView");
+        require(scroll.isShown() && scroll.getChildCount() == 1);
+        return (ViewGroup) scroll.getChildAt(0);
+    }
+
+    private void verifyProfileStyle(CharSequence text, android.graphics.Typeface expected) {
+        require(text instanceof android.text.Spanned && text.toString().contains("Ада"));
+        android.text.Spanned styled = (android.text.Spanned) text;
+        android.text.TextPaint paint = new android.text.TextPaint();
+        for (android.text.style.MetricAffectingSpan span : styled.getSpans(0, styled.length(), android.text.style.MetricAffectingSpan.class)) {
+            span.updateDrawState(paint);
+        }
+        require(expected != null && expected != android.graphics.Typeface.DEFAULT_BOLD && paint.getTypeface() == expected
+                && paint.getColor() == 0xfff48444 && paint.hasGlyph("Ж"));
+    }
+
+    private void stressProfileCustomization() throws Exception {
+        mark("avd-profile-gestures");
+        Class<?> cache;
+        try {
+            cache = type("me.s0nd3r.rustgram.cosmetics.RustCosmeticsManager");
+            cache.getMethod("prepareAccount", int.class);
+            type(UI + "Cells.ThemePreviewMessagesCell").getField("TYPE_COSMETICS");
+        } catch (NoSuchMethodException | NoSuchFieldException | ClassNotFoundException olderClient) {
+            mark("legacy-profile-gestures-unavailable");
+            return;
+        }
+        // Preserve the absence of each key too. Do not publish, open a bot, or change a real identity.
+        Map<String, String> original = new HashMap<>();
+        for (String key : new String[]{"RG_NickFont", "RG_NickColor1", "RG_NickColor2", "RG_MyAvatarShape", "RG_BannerEffect"}) {
+            String scoped = key + "_v1_u800100";
+            original.put(scoped, config.getString(scoped, null));
+        }
+        View[] controls = new View[4]; // Display name, subtitle, avatar hit area and separate camera.
+        View[] choice = new View[4];   // Font/shape, color, Apply and message preview.
+        CharSequence[] header = new CharSequence[2];
+        Step[] restoreAvatar = new Step[1];
+        Object first = localUser.getClass().getField("first_name").get(localUser);
+        try {
+            withOfflineSelf(() -> {
+                main(() -> {
+                    checkFixtureIdentity();
+                    require(top() == settings && base.getMethod("getVisibleDialog").invoke(settings) == null);
+                    controls[0] = (View) field(settings, "titleView");
+                    controls[1] = (View) field(settings, "subtitleView");
+                    controls[2] = (View) field(settings, "avatarTouchView");
+                    controls[3] = (View) field(settings, "cameraButton");
+                    header[0] = ((TextView) controls[0]).getText();
+                    header[1] = ((TextView) controls[1]).getText();
+                    restoreAvatar[0] = bindAvatar(field(settings, "avatarView"));
+                    set(localUser, "first_name", "Ада");
+                    cache.getMethod("prepareAccount", int.class).invoke(null, 0);
+                    settings.getClass().getMethod("setInfo").invoke(settings);
+                });
+                settle();
+                mark("avd-profile-name-hit");
+                tapProfileControl(controls[0], controls[1]);
+                settle();
+                main(() -> {
+                    ViewGroup root = profilePickerRoot();
+                    choice[3] = find(root, type(UI + "Cells.ThemePreviewMessagesCell"));
+                    require(choice[3] != null && choice[3].isShown());
+                    int groups = 0;
+                    for (int i = 0; i < root.getChildCount(); i++) {
+                        if (root.getChildAt(i) instanceof android.widget.HorizontalScrollView scroll) {
+                            ViewGroup row = (ViewGroup) scroll.getChildAt(0);
+                            require(groups < 2 && row.getChildCount() > 1);
+                            choice[groups++] = row.getChildAt(1);
+                        }
+                    }
+                    require(groups == 2 && "Geologica".contentEquals(((TextView) choice[0]).getText()));
+                    choice[2] = root.getChildAt(root.getChildCount() - 1);
+                });
+                tapProfileControl(choice[0], null);
+                tapProfileControl(choice[1], null);
+                settle();
+                main(() -> {
+                    require(choice[0].isSelected() && choice[1].isSelected());
+                    View[] cells = (View[]) choice[3].getClass().getMethod("getCells").invoke(choice[3]);
+                    android.text.Layout layout = (android.text.Layout) fieldFrom(type(UI + "Cells.ChatMessageCell"), cells[1], "nameLayout");
+                    require(layout != null && cells[1].isShown());
+                    verifyProfileStyle(layout.getText(), ((TextView) choice[0]).getTypeface());
+                    require(java.util.Objects.equals(original.get("RG_NickFont_v1_u800100"), config.getString("RG_NickFont_v1_u800100", null)));
+                });
+                sync("snapshot", "profile-name-preview");
+                tapProfileControl(choice[2], null);
+                settle();
+                main(() -> {
+                    require("geologica".equals(config.getString("RG_NickFont_v1_u800100", null)));
+                    require("#F48444".equals(config.getString("RG_NickColor1_v1_u800100", null)));
+                    verifyProfileStyle(((TextView) controls[0]).getText(), ((TextView) choice[0]).getTypeface());
+                });
+                mark("avd-profile-avatar-hit");
+                tapProfileControl(controls[2], controls[3]);
+                settle();
+                main(() -> {
+                    ViewGroup root = profilePickerRoot();
+                    int count = 0;
+                    for (int i = 0; i < root.getChildCount(); i++) {
+                        if (root.getChildAt(i) instanceof LinearLayout row) count += row.getChildCount();
+                    }
+                    require(count == 12);
+                    choice[0] = ((ViewGroup) root.getChildAt(0)).getChildAt(3);
+                    require(!choice[0].isSelected() && choice[0].getContentDescription() != null);
+                    choice[2] = root.getChildAt(root.getChildCount() - 1);
+                });
+                tapProfileControl(choice[0], null);
+                settle();
+                main(() -> require(choice[0].isSelected()));
+                sync("snapshot", "profile-avatar-picker");
+                tapProfileControl(choice[2], null);
+                settle();
+                main(() -> {
+                    require(top() == settings && base.getMethod("getVisibleDialog").invoke(settings) == null);
+                    Object data = cache.getMethod("getSelfCosmetics", int.class).invoke(null, 0);
+                    require("hexagon".equals(data.getClass().getMethod("getAvatarShape").invoke(data)));
+                    require("geologica".equals(data.getClass().getMethod("getFont").invoke(data)));
+                    require("hexagon".equals(config.getString("RG_MyAvatarShape_v1_u800100", null)));
+                    checkFixtureIdentity();
+                });
+                sync("snapshot", "profile-style-applied");
+            });
+        } finally {
+            SharedPreferences.Editor restore = config.edit();
+            original.forEach(restore::putString);
+            boolean restored = restore.commit();
+            main(() -> {
+                checkOffline();
+                Dialog dialog = (Dialog) base.getMethod("getVisibleDialog").invoke(settings);
+                if (dialog != null && dialog.isShowing()) dialog.dismiss();
+                set(localUser, "first_name", first);
+                cache.getMethod("prepareAccount", int.class).invoke(null, 0);
+                if (restoreAvatar[0] != null) restoreAvatar[0].run();
+                if (header[0] != null) ((TextView) controls[0]).setText(header[0]);
+                if (header[1] != null) ((TextView) controls[1]).setText(header[1]);
+            });
+            require(restored);
+            original.forEach((key, value) -> require(java.util.Objects.equals(value, config.getString(key, null))));
+            mark("avd-profile-gestures-restored");
+        }
     }
 
     private Object photoDoc;
@@ -418,7 +636,7 @@ public final class StyleProbe extends Instrumentation {
         });
         settle();
         sync("snapshot", "profile-nft");
-        for (int i = 1; i <= 3; i++) sync("scroll", "profile-" + i);
+        stressScroll(page, "profile");
         stressClose(page);
     }
 

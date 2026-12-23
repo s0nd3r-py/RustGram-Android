@@ -78,7 +78,6 @@ def setup():
     time.sleep(12)
     save('startup-window.txt', sh('dumpsys window displays', check=False))
     adb('logcat', '-c')
-    return [int(x) for x in re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1]]
 
 
 def network(online):
@@ -99,6 +98,35 @@ def mem(name):
     return {key.lower() + '_kb': int(re.search(f'TOTAL {key}:\\s+(\\d+)', data)[1]) for key in ['PSS', 'RSS']}
 
 
+def phases(data):
+    # API 36's per-window ring also contains frames from before gfxinfo reset.
+    # Keep only completed UI frames inside this measurement interval. Durations
+    # can overlap across frames; the host's software GPU is not a phone GPU.
+    since = int(re.search(r'Stats since:\s*(\d+)ns', data)[1])
+    metrics = collections.defaultdict(list)
+    for block in data.split('---PROFILEDATA---')[1::2]:
+        lines = block.strip().splitlines()
+        if not lines:
+            continue
+        fields = lines[0].rstrip(',').split(',')
+        for line in lines[1:]:
+            values = line.rstrip(',').split(',')
+            if len(values) != len(fields) or not all(s.lstrip('-').isdigit() for s in values):
+                continue
+            frame = dict(zip(fields, map(int, values)))
+            if frame['Flags'] != 0 or frame['IntendedVsync'] < since:
+                continue
+            start, queued, completed = [frame[k] for k in ('HandleInputStart', 'SyncQueued', 'FrameCompleted')]
+            if not 0 < start <= queued <= completed < 2 ** 63 - 1:
+                continue
+            metrics['ui'].append((queued - start) / 1e6)
+            metrics['draw'].append((queued - frame['DrawStart']) / 1e6)
+            metrics['render'].append((completed - queued) / 1e6)
+            metrics['vsync'].append(frame['FrameInterval'] / 1e6)
+    return {f'{name}_p{p}_ms': round(sorted(samples)[(len(samples) * p - 1) // 100], 2)
+            for name, samples in metrics.items() for p in (50, 95)}
+
+
 def collect(name):
     data = sh(f'dumpsys gfxinfo {PACKAGE} framestats')
     save(name + '.gfxinfo', data)
@@ -110,6 +138,7 @@ def collect(name):
     result['janky_pct'] = round(result['janky'] * 100 / result['frames'], 2)
     for p in [50, 90, 95, 99]:
         result['p%d_ms' % p] = int(re.search(r'%dth percentile:\s*(\d+)ms' % p, data)[1])
+    result.update(phases(data))
     SAMPLES.append(result)
     print(result, flush=True)
     save('samples.json', json.dumps(SAMPLES, indent=2))
@@ -121,30 +150,19 @@ def summarize():
         rows[sample['name'].rsplit('-', 1)[0]].append(sample)
     summary = {}
     for k, samples in rows.items():
-        summary[k] = {key: statistics.median(s[key] for s in samples) for key in samples[0] if key != 'name'}
+        summary[k] = {key: statistics.median(s[key] for s in samples) for key in samples[0] if key != 'name' and all(key in s for s in samples)}
         summary[k]['runs'] = len(samples)
     save('median.json', json.dumps(summary, indent=2))
     return summary
 
 
-def drive(event, width, height):
-    op, name, *coords = event.split()
+def drive(event):
+    op, name = event.split()
     require(re.fullmatch('[a-z0-9-]{1,68}', name) and op in
-            ('snapshot', 'start', 'end', 'memory', 'scroll', 'radius', 'offline', 'online'), event)
-    if op in ['start', 'scroll', 'radius']:
+            ('snapshot', 'start', 'end', 'memory', 'offline', 'online'), event)
+    if op == 'start':
         sh(f'dumpsys gfxinfo {PACKAGE} reset')
-    if op == 'scroll':
-        x = int(width * .64)
-        a, b = int(height * .78), int(height * .26)
-        sh(' && '.join(f'input swipe {x} {y} {x} {z} 155' for y, z in [(a, b)] * 6 + [(b, a)] * 6), timeout=55)
-    elif op == 'radius':
-        a, y, b = map(int, coords)
-        require(0 < a < b < width and 0 < y < height, event)
-        sh(' && '.join(f'input swipe {x} {y} {z} {y} 410' for x, z in [(a, b), (b, a)] * 3 + [(a, b)]))
-        # Let the final layout settle before selecting a distinct, measured endpoint.
-        time.sleep(.65)
-        sh(f'input tap {b} {y}')
-    elif op in ('offline', 'online'):
+    if op in ('offline', 'online'):
         network(op == 'online')
         time.sleep(2)
         save(name + '.network', '\n'.join(l for l in sh('dumpsys connectivity').splitlines()
@@ -153,7 +171,7 @@ def drive(event, width, height):
         save(name + '.json', json.dumps(mem(name)))
     elif op == 'snapshot':
         screenshot(name)
-    if op in ['scroll', 'radius', 'end']:
+    if op == 'end':
         time.sleep(.7)
         collect(name)
     sh(f'touch {SYNC}/ack-{op}-{name}')
@@ -174,7 +192,7 @@ def logs(uid):
 
 
 def run():
-    size = setup()
+    setup()
     uid = re.search('^package:' + re.escape(PACKAGE) + r' uid:(\d+)$',
                     sh('cmd package list packages -U ' + PACKAGE), re.M)[1]
     out = OUT / 'instrumentation.txt'
@@ -190,7 +208,7 @@ def run():
                 event = sh(f'if [ -f {SYNC}/ready ]; then cat {SYNC}/ready; fi')
                 if event and event != last:
                     print('AVD', event, flush=True)
-                    drive(event, *size)
+                    drive(event)
                     last = event
                     started = time.monotonic()
                 require(time.monotonic() - started < 150, 'No progress after ' + str(last))
