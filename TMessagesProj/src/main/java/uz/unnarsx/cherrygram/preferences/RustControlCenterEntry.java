@@ -53,11 +53,16 @@ import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 public class RustControlCenterEntry extends BaseCGPreferencesEntry {
 
     private static final int ROW_VANILLA = 1;
-    private static final int ROW_PRESET_STOCK = 2;
-    private static final int ROW_PRESET_GHOST = 3;
-    private static final int ROW_PRESET_MAX = 4;
-    private static final int ROW_PRESET_ECO = 5;
-    private static final int ROW_PRESET_CUSTOM_LOAD = 6;
+    private static final int ROW_PRESET = 2;
+    private static final String[] PRESET_IDS = {
+            RustControlCenterConfig.PRESET_STOCK, RustControlCenterConfig.PRESET_GHOST,
+            RustControlCenterConfig.PRESET_MAX, RustControlCenterConfig.PRESET_ECO,
+            RustControlCenterConfig.PRESET_CUSTOM
+    };
+    private static final int[] PRESET_LABELS = {
+            R.string.RG_Preset_Stock, R.string.RG_Preset_Ghost, R.string.RG_Preset_Max,
+            R.string.RG_Preset_Eco, R.string.RG_Preset_CustomLoad
+    };
     private static final int ROW_PRESET_CUSTOM_SAVE = 7;
 
     private static final int ROW_FOCUS_TIMER = 10;
@@ -81,7 +86,10 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
 
     private String searchQuery = "";
     private RustFeatureCatalog.Category expandedCategory = null;
-    private List<RustFeatureCatalog.FeatureEntry> visibleFeatures = new ArrayList<>();
+    private static final RustFeatureCatalog.Category[] CATEGORIES = RustFeatureCatalog.Category.values();
+    private List<RustFeatureCatalog.FeatureEntry> catalog;
+    private Locale catalogLocale;
+    private String[] searchIndex;
 
     @Override
     protected CharSequence getTitle() {
@@ -106,20 +114,20 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         final ActionBarMenuItem.ActionBarMenuItemSearchListener searchListener =
                 new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
                     @Override
-                    public void onSearchExpand() {
-                        updateRows(true);
-                    }
-
-                    @Override
                     public void onSearchCollapse() {
-                        searchQuery = "";
-                        updateRows(true);
+                        if (!searchQuery.isEmpty()) {
+                            searchQuery = "";
+                            updateRows(true);
+                        }
                     }
 
                     @Override
                     public void onTextChanged(EditText editText) {
-                        searchQuery = editText.getText() != null ? editText.getText().toString().trim() : "";
-                        updateRows(false);
+                        String next = normalize(editText.getText().toString().trim());
+                        if (!searchQuery.equals(next)) {
+                            searchQuery = next;
+                            updateRows(false);
+                        }
                     }
                 };
         if (simpleActionBar != null) {
@@ -154,33 +162,28 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        List<RustFeatureCatalog.FeatureEntry> all = RustFeatureCatalog.getAllFeatures();
-        visibleFeatures = new ArrayList<>();
-
-        if (!TextUtils.isEmpty(searchQuery)) {
-            String q = searchQuery.toLowerCase(Locale.ROOT).replace('ё', 'е');
-            for (RustFeatureCatalog.FeatureEntry entry : all) {
-                String hay = (entry.getTitle() + " " + entry.getSubtitle() + " " + entry.getKeywords() + " "
-                        + entry.getCategory().getTitleRu() + " " + entry.getCategory().getTitleEn())
-                        .toLowerCase(Locale.ROOT).replace('ё', 'е');
-                if (hay.contains(q)) {
-                    visibleFeatures.add(entry);
+        if (!searchQuery.isEmpty()) {
+            ensureCatalog();
+            if (searchIndex == null) {
+                searchIndex = new String[catalog.size()];
+                for (int i = 0; i < catalog.size(); i++) {
+                    searchIndex[i] = searchableText(catalog.get(i));
                 }
             }
-            items.add(UItem.asHeader(getString(R.string.Search) + " (" + visibleFeatures.size() + ")"));
-            if (visibleFeatures.isEmpty()) {
-                items.add(UItem.asShadow(getString(R.string.NoResult)));
-                return;
+            int start = items.size();
+            for (int i = 0; i < searchIndex.length; i++) {
+                if (searchIndex[i].contains(searchQuery)) {
+                    items.add(buildFeatureUItem(ROW_FEATURE_BASE + i, catalog.get(i)));
+                }
             }
-            for (int i = 0; i < visibleFeatures.size(); i++) {
-                items.add(buildFeatureUItem(ROW_FEATURE_BASE + i, visibleFeatures.get(i)));
-            }
-            items.add(UItem.asShadow(null));
+            items.add(UItem.asShadow(items.size() == start ? getString(R.string.NoResult) : null));
             return;
         }
 
-        // Master Switch: Vanilla Mode
-        items.add(UItem.asHeader(getString(R.string.RG_Vanilla_Header)));
+        int selected = selectedPreset();
+        items.add(UItem.asButton(ROW_PRESET, R.drawable.msg_photo_settings_solar,
+                getString(R.string.RG_Presets_Header), selected < 0 ? "" : getString(PRESET_LABELS[selected])));
+        items.add(UItem.asButton(ROW_PRESET_CUSTOM_SAVE, R.drawable.msg_saved, getString(R.string.RG_Preset_CustomSave)));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_VANILLA,
                         getString(R.string.RG_Vanilla_Title)
@@ -189,29 +192,12 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
                 .slug("vanillaMode"));
         items.add(UItem.asShadow(null));
 
-        // 1-Tap Presets
-        items.add(UItem.asHeader(getString(R.string.RG_Presets_Header)));
-        String active = RustControlCenterConfig.getActivePresetId();
-        items.add(UItem.asRadio(ROW_PRESET_STOCK, getString(R.string.RG_Preset_Stock))
-                .setChecked(RustControlCenterConfig.PRESET_STOCK.equals(active)));
-        items.add(UItem.asRadio(ROW_PRESET_GHOST, getString(R.string.RG_Preset_Ghost))
-                .setChecked(RustControlCenterConfig.PRESET_GHOST.equals(active)));
-        items.add(UItem.asRadio(ROW_PRESET_MAX, getString(R.string.RG_Preset_Max))
-                .setChecked(RustControlCenterConfig.PRESET_MAX.equals(active)));
-        items.add(UItem.asRadio(ROW_PRESET_ECO, getString(R.string.RG_Preset_Eco))
-                .setChecked(RustControlCenterConfig.PRESET_ECO.equals(active)));
-        items.add(UItem.asRadio(ROW_PRESET_CUSTOM_LOAD, getString(R.string.RG_Preset_CustomLoad))
-                .setChecked(RustControlCenterConfig.PRESET_CUSTOM.equals(active)
-                        && !TextUtils.isEmpty(RustControlCenterConfig.getCustomPresetSnapshotJson())));
-        items.add(UItem.asButton(ROW_PRESET_CUSTOM_SAVE, R.drawable.msg_saved, getString(R.string.RG_Preset_CustomSave)));
-        items.add(UItem.asShadow(null));
-
-        // Automation & Focus Mode
         items.add(UItem.asHeader(getString(R.string.RG_Automation_Header)));
         items.add(UItem.asButton(ROW_FOCUS_TIMER, R.drawable.msg_autodelete, getString(R.string.RG_Focus_Title), getFocusValueText()));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_BATTERY,
-                        getString(R.string.RG_Auto_Battery)
+                        LocaleController.formatString(R.string.RG_Auto_Battery,
+                                RustControlCenterConfig.getBatteryEcoThreshold())
                 )
                 .setChecked(RustControlCenterConfig.getAutoEcoOnLowBattery()));
         items.add(SettingsHelper.asSwitchCG(
@@ -221,60 +207,83 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
                 .setChecked(RustControlCenterConfig.getPausePresenceOnCellular()));
         items.add(SettingsHelper.asSwitchCG(
                         ROW_AUTO_QUIET,
-                        getString(R.string.RG_Auto_Quiet)
+                        LocaleController.formatString(R.string.RG_Auto_Quiet,
+                                RustControlCenterConfig.getQuietStartHour(), RustControlCenterConfig.getQuietEndHour())
                 )
                 .setChecked(RustControlCenterConfig.getQuietScheduleEnabled()));
         items.add(UItem.asShadow(null));
 
         // Per-chat & Compose tools
         items.add(UItem.asHeader(getString(R.string.RG_PerChatAndText_Header)));
-        int overrideCount = RustControlCenterConfig.listOverriddenDialogIds().size();
-        items.add(UItem.asButton(ROW_CHAT_OVERRIDES, R.drawable.msg_chats_remove, getString(R.string.RG_PerChat_ListTitle), overrideCount > 0 ? String.valueOf(overrideCount) : ""));
+        int overrideCount = RustControlCenterConfig.overrideCount();
+        items.add(UItem.asButton(ROW_CHAT_OVERRIDES, R.drawable.msg_chats_remove, getString(R.string.RG_PerChat_ListTitle), countLabel(overrideCount)));
         items.add(SettingsHelper.asSwitchCG(
                 ROW_ENABLE_MACROS,
-                "Text Macros"
+                getString(R.string.RG_Macros_Enabled)
         ).setChecked(RustControlCenterConfig.getEnableTextMacros()));
-        items.add(UItem.asButton(ROW_TEXT_MACROS, R.drawable.msg_edit, getString(R.string.RG_Macros_Title), String.valueOf(RustControlCenterConfig.getMacrosMap().size())));
-        items.add(UItem.asButton(ROW_QUICK_SNIPPETS, R.drawable.msg_forward, getString(R.string.RG_Snippets_Title), String.valueOf(RustControlCenterConfig.getSnippetsList().size())));
+        items.add(UItem.asButton(ROW_TEXT_MACROS, R.drawable.msg_edit, getString(R.string.RG_Macros_Title),
+                countLabel(RustControlCenterConfig.macroCount())));
+        items.add(UItem.asButton(ROW_QUICK_SNIPPETS, R.drawable.msg_forward, getString(R.string.RG_Snippets_Title)));
         items.add(UItem.asShadow(null));
 
         // Tools & Diagnostics
         items.add(UItem.asHeader(getString(R.string.RG_Tools_Header)));
         items.add(UItem.asButton(ROW_DIAGNOSTICS, R.drawable.bug_solar, getString(R.string.RG_Diagnostics_Title)));
-        items.add(UItem.asButton(ROW_CHANGELOG, R.drawable.msg_log, getString(R.string.RG_Changelog_Title), String.valueOf(RustControlCenterConfig.getChangelog().size())));
+        items.add(UItem.asButton(ROW_CHANGELOG, R.drawable.msg_log, getString(R.string.RG_Changelog_Title)));
         items.add(UItem.asButton(ROW_EXPORT_JSON, R.drawable.msg_shareout_solar, getString(R.string.RG_Config_ExportClipboard)));
         items.add(UItem.asButton(ROW_IMPORT_JSON, R.drawable.msg_photo_settings_solar, getString(R.string.RG_Config_ImportClipboard)));
         items.add(UItem.asButton(ROW_RESET_SELECTIVE, R.drawable.msg_reset_solar, getString(R.string.RG_Config_SelectiveReset)).red());
         items.add(UItem.asShadow(null));
 
-        // 130+ Modular Feature Catalog grouped by Category
-        items.add(UItem.asHeader(getString(R.string.RG_Catalog_Header) + " (" + all.size() + ")"));
-        boolean isRussian = "ru".equals(LocaleController.getInstance().getCurrentLocale().getLanguage());
-        RustFeatureCatalog.Category[] cats = RustFeatureCatalog.Category.values();
-        for (int cIdx = 0; cIdx < cats.length; cIdx++) {
-            RustFeatureCatalog.Category cat = cats[cIdx];
-            int countInCat = 0;
-            for (RustFeatureCatalog.FeatureEntry e : all) {
-                if (e.getCategory() == cat) countInCat++;
-            }
+        items.add(UItem.asHeader(getString(R.string.RG_Catalog_Header)));
+        for (int cIdx = 0; cIdx < CATEGORIES.length; cIdx++) {
+            RustFeatureCatalog.Category cat = CATEGORIES[cIdx];
             boolean isExpanded = expandedCategory == cat;
-            items.add(UItem.asButton(
-                    ROW_CAT_BASE + cIdx,
-                    isExpanded ? R.drawable.arrow_more : R.drawable.msg_folders,
-                    cat.localizedTitle(isRussian),
-                    String.valueOf(countInCat)
-            ));
+            items.add(UItem.asButton(ROW_CAT_BASE + cIdx,
+                    isExpanded ? R.drawable.arrow_more : R.drawable.msg_folders, cat.getLocalizedTitle()));
             if (isExpanded) {
-                for (RustFeatureCatalog.FeatureEntry e : all) {
-                    if (e.getCategory() == cat) {
-                        int idx = visibleFeatures.size();
-                        visibleFeatures.add(e);
-                        items.add(buildFeatureUItem(ROW_FEATURE_BASE + idx, e));
+                ensureCatalog();
+                for (int i = 0; i < catalog.size(); i++) {
+                    RustFeatureCatalog.FeatureEntry entry = catalog.get(i);
+                    if (entry.getCategory() == cat) {
+                        items.add(buildFeatureUItem(ROW_FEATURE_BASE + i, entry));
                     }
                 }
             }
         }
         items.add(UItem.asShadow(null));
+    }
+
+    private void ensureCatalog() {
+        Locale current = LocaleController.getInstance().getCurrentLocale();
+        if (catalog == null || !current.equals(catalogLocale)) {
+            catalogLocale = current;
+            catalog = RustFeatureCatalog.getAllFeatures();
+            searchIndex = null;
+        }
+    }
+
+    private static String normalize(String value) {
+        return value.toLowerCase(Locale.ROOT).replace('ё', 'е');
+    }
+
+    private static String searchableText(RustFeatureCatalog.FeatureEntry entry) {
+        return normalize(entry.getTitle() + " " + entry.getSubtitle() + " " + entry.getKeywords() + " "
+                + entry.getCategory().getLocalizedTitle() + " " + entry.getId().replace('_', ' '));
+    }
+
+    private static int selectedPreset() {
+        String active = RustControlCenterConfig.getActivePresetId();
+        if (RustControlCenterConfig.PRESET_CUSTOM.equals(active)
+                && TextUtils.isEmpty(RustControlCenterConfig.getCustomPresetSnapshotJson())) return -1;
+        for (int i = 0; i < PRESET_IDS.length; i++) {
+            if (PRESET_IDS[i].equals(active)) return i;
+        }
+        return -1;
+    }
+
+    private static String countLabel(int count) {
+        return count > 0 ? String.valueOf(count) : "";
     }
 
     private UItem buildFeatureUItem(int rowId, RustFeatureCatalog.FeatureEntry entry) {
@@ -295,31 +304,26 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         if (id == ROW_VANILLA) {
             boolean next = !RustControlCenterConfig.getVanillaModeEnabled();
             RustControlCenterConfig.setVanillaModeEnabled(next);
-            RustControlCenterConfig.recordChange("vanilla_mode", "Vanilla Mode", String.valueOf(!next), String.valueOf(next));
+            RustControlCenterConfig.recordChange("vanilla_mode", getString(R.string.RG_Vanilla_Title), String.valueOf(!next), String.valueOf(next));
             RustControlCenterConfig.notifyUiChanged(true);
             item.checked = next;
             SettingsHelper.updateCheckState(view, next);
-            BulletinFactory.of(this).createSimpleBulletin(
-                    R.raw.info,
-                    getString(next ? R.string.RG_Vanilla_EnabledMsg : R.string.RG_Vanilla_DisabledMsg)
-            ).show();
             return;
         }
-        if (id == ROW_PRESET_STOCK || id == ROW_PRESET_GHOST || id == ROW_PRESET_MAX || id == ROW_PRESET_ECO || id == ROW_PRESET_CUSTOM_LOAD) {
-            String preset = switch (id) {
-                case ROW_PRESET_STOCK -> RustControlCenterConfig.PRESET_STOCK;
-                case ROW_PRESET_GHOST -> RustControlCenterConfig.PRESET_GHOST;
-                case ROW_PRESET_MAX -> RustControlCenterConfig.PRESET_MAX;
-                case ROW_PRESET_ECO -> RustControlCenterConfig.PRESET_ECO;
-                default -> RustControlCenterConfig.PRESET_CUSTOM;
-            };
-            if (id == ROW_PRESET_CUSTOM_LOAD && TextUtils.isEmpty(RustControlCenterConfig.getCustomPresetSnapshotJson())) {
-                BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Preset_CustomEmpty)).show();
-                return;
+        if (id == ROW_PRESET) {
+            ArrayList<String> labels = new ArrayList<>(PRESET_LABELS.length);
+            for (int res : PRESET_LABELS) labels.add(getString(res));
+            if (TextUtils.isEmpty(RustControlCenterConfig.getCustomPresetSnapshotJson())) {
+                labels.remove(labels.size() - 1);
             }
-            RustControlCenterConfig.applyPreset(preset);
-            BulletinFactory.of(this).createSuccessBulletin(getString(R.string.RG_Preset_Applied)).show();
-            updateRows(true);
+            PopupHelper.show(labels, getString(R.string.RG_Presets_Header), selectedPreset(), getContext(), idx -> {
+                if (idx < 0 || idx >= labels.size() || getParentActivity() == null) return;
+                if (RustControlCenterConfig.applyPreset(PRESET_IDS[idx])) {
+                    updateRows(true);
+                } else {
+                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.RG_Config_ImportFail)).show();
+                }
+            }, getResourceProvider());
             return;
         }
         if (id == ROW_PRESET_CUSTOM_SAVE) {
@@ -399,17 +403,16 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         }
         if (id >= ROW_CAT_BASE && id < ROW_FEATURE_BASE) {
             int cIdx = id - ROW_CAT_BASE;
-            RustFeatureCatalog.Category[] cats = RustFeatureCatalog.Category.values();
-            if (cIdx >= 0 && cIdx < cats.length) {
-                expandedCategory = expandedCategory == cats[cIdx] ? null : cats[cIdx];
+            if (cIdx < CATEGORIES.length) {
+                expandedCategory = expandedCategory == CATEGORIES[cIdx] ? null : CATEGORIES[cIdx];
                 updateRows(true);
             }
             return;
         }
         if (id >= ROW_FEATURE_BASE) {
             int fIdx = id - ROW_FEATURE_BASE;
-            if (fIdx >= 0 && fIdx < visibleFeatures.size()) {
-                RustFeatureCatalog.FeatureEntry entry = visibleFeatures.get(fIdx);
+            if (catalog != null && fIdx < catalog.size()) {
+                RustFeatureCatalog.FeatureEntry entry = catalog.get(fIdx);
                 if (entry.isToggle() && entry.getGetChecked() != null && entry.getSetChecked() != null) {
                     boolean next = !Boolean.TRUE.equals(entry.getGetChecked().invoke());
                     entry.getSetChecked().invoke(next);
@@ -430,23 +433,22 @@ public class RustControlCenterEntry extends BaseCGPreferencesEntry {
         if (!RustControlCenterConfig.isFocusModeActive()) {
             return getString(R.string.RG_Focus_Off);
         }
-        long mins = Math.max(1L, (RustControlCenterConfig.getFocusModeUntilMs() - System.currentTimeMillis()) / 60_000L);
-        return mins + "m";
+        long remainingMs = RustControlCenterConfig.getFocusModeUntilMs() - System.currentTimeMillis();
+        int mins = (int) Math.min(Integer.MAX_VALUE / 60, Math.max(1L, (remainingMs + 59_999L) / 60_000L));
+        return LocaleController.formatTTLString(mins * 60);
     }
 
     private void showFocusTimerDialog(View view) {
         ArrayList<String> labels = new ArrayList<>();
         labels.add(getString(R.string.RG_Focus_Off));
-        labels.add("15 min");
-        labels.add("30 min");
-        labels.add("1 h");
-        labels.add("2 h");
-        int[] mins = new int[]{0, 15, 30, 60, 120};
-        PopupHelper.show(labels, getString(R.string.RG_Focus_Title), 0, getContext(), idx -> {
-            RustAutomationManager.startFocusTimerMinutes(mins[Math.max(0, Math.min(idx, mins.length - 1))]);
+        int[] mins = {0, 15, 30, 60, 120};
+        for (int i = 1; i < mins.length; i++) labels.add(LocaleController.formatTTLString(mins[i] * 60));
+        int selected = RustControlCenterConfig.isFocusModeActive() ? -1 : 0;
+        PopupHelper.show(labels, getString(R.string.RG_Focus_Title), selected, getContext(), idx -> {
+            if (idx < 0 || idx >= mins.length) return;
+            RustAutomationManager.startFocusTimerMinutes(mins[idx]);
             SettingsHelper.updateButtonValue(view, getFocusValueText());
-            BulletinFactory.of(this).createSimpleBulletin(R.raw.info, getString(R.string.RG_Focus_Title) + ": " + getFocusValueText()).show();
-        });
+        }, getResourceProvider());
     }
 
     private void showOverriddenChatsDialog() {

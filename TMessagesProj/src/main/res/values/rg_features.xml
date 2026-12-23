@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="RG_Category_CORE_UI">Interface</string>
+    <string name="RG_Category_PETS">Clawd</string>
+    <string name="RG_Category_PRESENCE">Profile and activity</string>
+    <string name="RG_Category_PRIVACY">Privacy</string>
+    <string name="RG_Category_CHATS">Chats and messages</string>
+    <string name="RG_Category_MEDIA">Media and storage</string>
+    <string name="RG_Category_PERFORMANCE">Performance</string>
+    <string name="RG_Category_POWER">Tools</string>
+</resources>

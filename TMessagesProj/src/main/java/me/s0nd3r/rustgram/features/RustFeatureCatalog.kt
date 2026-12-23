@@ -14,23 +14,19 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramMessagesConfig
 import uz.unnarsx.cherrygram.core.configs.CherrygramPrivacyConfig
 import uz.unnarsx.cherrygram.preferences.CherrygramPreferencesNavigator
 
-/**
- * Searchable catalog of 140+ real modular RustGram features across 8 categories.
- * Every switch mutates a live persisted preference and logs into RustControlCenterConfig changelog.
- */
 object RustFeatureCatalog {
 
-    enum class Category(val titleEn: String, val titleRu: String) {
-        CORE_UI("Core & Interface", "Ядро и интерфейс"),
-        PETS("Clawd Pets", "Питомец Clawd"),
-        PRESENCE("Banner & Live Activity", "Баннер и Live-активность"),
-        PRIVACY("Privacy & Security", "Приватность и сессии"),
-        CHATS("Chats & Compose", "Чаты, текст и макросы"),
-        MEDIA("Media & Cache", "Медиа, звук и кэш"),
-        PERFORMANCE("Motion, Themes & Engine", "Анимации, темы и Rust"),
-        POWER("Automation & Tools", "Автоматизация и инструменты");
+    enum class Category(private val title: Int) {
+        CORE_UI(R.string.RG_Category_CORE_UI),
+        PETS(R.string.RG_Category_PETS),
+        PRESENCE(R.string.RG_Category_PRESENCE),
+        PRIVACY(R.string.RG_Category_PRIVACY),
+        CHATS(R.string.RG_Category_CHATS),
+        MEDIA(R.string.RG_Category_MEDIA),
+        PERFORMANCE(R.string.RG_Category_PERFORMANCE),
+        POWER(R.string.RG_Category_POWER);
 
-        fun localizedTitle(isRu: Boolean): String = if (isRu) titleRu else titleEn
+        val localizedTitle: String get() = getString(title)
     }
 
     data class FeatureEntry(

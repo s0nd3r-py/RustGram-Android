@@ -319,7 +319,7 @@ object RustControlCenterConfig {
     }
 
     @JvmStatic
-    fun applyPreset(presetId: String) {
+    fun applyPreset(presetId: String): Boolean {
         val prevPreset = activePresetId
         when (presetId) {
             PRESET_STOCK -> {
@@ -371,13 +371,13 @@ object RustControlCenterConfig {
                 CherrygramMessagesConfig.disableReactionAnim = true
                 CherrygramCoreConfig.scrollThrottleBackground = true
             }
-            PRESET_CUSTOM -> {
-                restoreCustomPresetSnapshot()
-            }
+            PRESET_CUSTOM -> if (!restoreCustomPresetSnapshot()) return false
+            else -> return false
         }
         activePresetId = presetId
         recordChange("preset", "Preset", prevPreset, presetId)
         notifyUiChanged(reloadTheme = true)
+        return true
     }
 
     @JvmStatic
@@ -393,9 +393,8 @@ object RustControlCenterConfig {
         val raw = customPresetSnapshotJson
         if (raw.isBlank()) return false
         return try {
-            importCoreConfigJson(JSONObject(raw))
-            true
-        } catch (_: Throwable) {
+            importCoreConfigJson(JSONObject(raw), notify = false) > 0
+        } catch (_: org.json.JSONException) {
             false
         }
     }
@@ -446,7 +445,9 @@ object RustControlCenterConfig {
     }
 
     @JvmStatic
-    fun importCoreConfigJson(obj: JSONObject): Int {
+    fun importCoreConfigJson(obj: JSONObject): Int = importCoreConfigJson(obj, notify = true)
+
+    private fun importCoreConfigJson(obj: JSONObject, notify: Boolean): Int {
         var applied = 0
         val editor = mainPrefs.edit()
         val keys = obj.keys()
@@ -469,7 +470,7 @@ object RustControlCenterConfig {
             }
         }
         editor.apply()
-        notifyUiChanged()
+        if (notify && applied > 0) notifyUiChanged()
         return applied
     }
 
