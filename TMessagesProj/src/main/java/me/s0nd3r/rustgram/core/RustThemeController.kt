@@ -61,6 +61,8 @@ object RustThemeController {
     @JvmStatic
     fun getUiStyleTitle(styleId: Int): String {
         return when (styleId) {
+            UI_STYLE_DEFAULT -> getString(R.string.Default)
+            UI_STYLE_MIUIX -> getString(R.string.RG_UiStyle_MIUIX)
             UI_STYLE_MATERIAL3 -> getString(R.string.RG_UiStyle_Material3)
             else -> getString(R.string.RG_UiStyle_AIOS)
         }
@@ -361,7 +363,7 @@ object RustThemeController {
     @JvmStatic
     fun showUiStyleDialog(fragment: BaseFragment, view: View?, onUpdated: Runnable?) {
         val context = fragment.context ?: return
-        val selected = if (InterfaceStyle.isModern()) InterfaceStyle.current() else UI_STYLE_AIOS
+        val selected = InterfaceStyle.current()
         fun select(selectedStyle: Int) {
             if (selectedStyle == selected) return
             applyUiStyle(selectedStyle, fragment)
@@ -416,6 +418,7 @@ object RustThemeController {
     }
 
     private fun mapRustPalette(colors: SparseIntArray, currentDark: Boolean, rawPresetId: String, customAccent: Int) {
+        if (InterfaceStyle.current() == UI_STYLE_DEFAULT && rawPresetId == SCHEME_AUTO_RUST && customAccent == 0) return
         val presetId = if (rawPresetId == SCHEME_AUTO_RUST) {
             autoPresetId(currentDark)
         } else {

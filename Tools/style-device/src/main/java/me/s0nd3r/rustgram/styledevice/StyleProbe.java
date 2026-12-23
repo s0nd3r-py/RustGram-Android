@@ -1191,7 +1191,7 @@ public final class StyleProbe extends Instrumentation {
                     runPaletteScreens();
                     // Keep the full API 36 gallery available for diagnosis if the AVD disconnects on contacts.
                     if (android.os.Build.VERSION.SDK_INT >= 36) {
-                        for (int style : new int[]{3, 2, 1}) {
+                        for (int style : new int[]{3, 2, 1, 0}) {
                             apply(style);
                             contactScreens(style);
                         }
@@ -1898,14 +1898,14 @@ public final class StyleProbe extends Instrumentation {
         settle();
         HashSet<Integer> captured = new HashSet<>();
         Map<String, Rect> ios = new LinkedHashMap<>();
-        for (int style : new int[]{2, 3, 1, 3, 2}) {
+        for (int style : new int[]{2, 3, 1, 0, 3, 2}) {
             apply(style);
             String name = style + "-cells-draft" + (captured.add(style) ? "" : "-return");
             mark(name + "-check");
             main(() -> {
                 require(editor.isShown() && DRAFT.contentEquals((CharSequence) type(UI + "Components.ChatActivityEnterView")
                         .getMethod("getFieldText").invoke(editor)));
-                if (style != 1) checkBounds(ios);
+                if (style == 2 || style == 3) checkBounds(ios);
                 else require(find(cells, type(UI + "Cells.ChatMessageCell")).isShown());
             });
             capture(name, settings);
@@ -1914,7 +1914,7 @@ public final class StyleProbe extends Instrumentation {
             content.removeView(cells);
             type(UI + "Components.ChatActivityEnterView").getMethod("onDestroy").invoke(editor);
         });
-        for (int style : new int[]{1, 3, 2}) {
+        for (int style : new int[]{0, 1, 3, 2}) {
             apply(style);
             capture(style + "-settings", settings);
             screen(style, "appearance", PREFS + "AppearancePreferencesEntry", null);
@@ -2095,10 +2095,10 @@ public final class StyleProbe extends Instrumentation {
 
     private void runLiveScreens() throws Exception {
         attempt("history", () -> main(() -> seedHistory(false)));
-        for (int id : new int[]{1, 3, 2}) {
+        for (int id : new int[]{0, 1, 3, 2}) {
             apply(id);
-            selectPalette(id);
-            if (id != 2) {
+            if (id != 0) selectPalette(id);
+            if (id == 1 || id == 3) {
                 for (String key : new String[]{"windowBackgroundWhite", "actionBarDefault", "dialogBackground",
                         "chat_messagePanelBackground"}) {
                     attempt(id + "-palette-" + key, () -> main(() -> {
@@ -2163,11 +2163,13 @@ public final class StyleProbe extends Instrumentation {
                 require(active.invoke(null) == night && day.invoke(null) == night && nightSlot.invoke(null) == original[2]);
             });
             darkPass = true;
-            for (int id : new int[]{1, 3, 2}) {
+            for (int id : new int[]{0, 1, 3, 2}) {
                 apply(id);
                 // Verify restoration before any explicit selection could hide a lost palette.
-                checkPalette(id);
-                selectPalette(id);
+                if (id != 0) {
+                    checkPalette(id);
+                    selectPalette(id);
+                }
                 attempt(id + "-settings", () -> capture(id + "-settings", settings));
                 Bundle profile = new Bundle();
                 profile.putLong("user_id", ADA);
@@ -2855,7 +2857,7 @@ public final class StyleProbe extends Instrumentation {
     private void modal(int id, boolean sheet) throws Exception {
         String name = id + (sheet ? "-bottom-sheet" : "-dialog");
         CharSequence[] entries = {"View profile", "Mute notifications", "Archive chat"};
-        if (id != 2) {
+        if (id == 1 || id == 3) {
             View[] host = new View[1];
             try {
                 main(() -> {
@@ -3934,7 +3936,7 @@ public final class StyleProbe extends Instrumentation {
             if (name.equals("profile")) settle(); // Let the tab strip finish animating its clipping bounds.
             if (qaLane > 0) observeQaPage(id + "-" + name, page[0]);
             else capture(id + "-" + name, page[0]);
-            if (name.equals("appearance") && id != 2) composePicker(id, page[0]);
+            if (name.equals("appearance") && (id == 1 || id == 3)) composePicker(id, page[0]);
             if (name.equals("appearance-nested")) {
                 attempt("3-appearance-tabs", () -> screen(id, "appearance-tabs", PREFS + "tabs.MainTabsPreferencesEntry", null, page[0]));
                 attempt("3-appearance-messages", () -> screen(id, "appearance-messages", PREFS + "MessagesAndProfilesPreferencesEntry", null, page[0]));

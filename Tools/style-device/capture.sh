@@ -171,14 +171,14 @@ assert transition_shot == 'ios-theme-gradient-to-solid.png', transition
 assert (Path('device-results') / transition_shot).stat().st_size > 0
 PY
 fi
-for shot in {1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
-    {1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
+for shot in {0,1,3,2}-{cells-draft,settings,appearance,contacts,search,profile,dialog,bottom-sheet,dialogs,chat} {1,3}-compose-picker {3,2}-cells-draft-return \
+    {0,1,3,2}-palettes 1-dialogs-blur blur-evidence-{0,1} dark-{0,1,3,2}-{settings,profile,dialog,bottom-sheet,dialogs,chat,palettes} \
     {,dark-}3-{appearance-nested,appearance-tabs,appearance-messages,chat-overflow,chat-attachment} \
     {,dark-}3-{rust_auto,material_monochrome,material_mint}-{settings,chat}; do
     test -s "device-results/$shot.png"
 done
 for mode in '' dark-; do
-    for style in 1 3 2; do
+    for style in 0 1 3 2; do
         for page in ThemeActivity PrivacySettingsActivity NotificationsSettingsActivity DataSettingsActivity FiltersSetupActivity SessionsActivity LiteModeSettingsActivity LanguageSelectActivity; do
             for state in '' -scrolled; do
                 test -s "device-results/${mode}${style}-telegram-${page}${state}.png"
