@@ -1976,12 +1976,7 @@ public class PreviewView extends FrameLayout {
     public static Drawable getBackgroundDrawableFromTheme(int currentAccount, EmojiThemes chatTheme, int prevPhase, boolean isDark, boolean preview) {
         Drawable drawable;
         if (chatTheme.isAnyStub()) {
-            Theme.ThemeInfo themeInfo = EmojiThemes.getDefaultThemeInfo(isDark);
-            SparseIntArray currentColors = chatTheme.getPreviewColors(currentAccount, isDark ? 1 : 0);
-            String wallpaperLink = chatTheme.getWallpaperLink(isDark ? 1 : 0);
-            Theme.BackgroundDrawableSettings settings = Theme.createBackgroundDrawable(themeInfo, currentColors, wallpaperLink, prevPhase, false);
-            drawable = settings.wallpaper;
-            drawable = new ColorDrawable(Color.BLACK);
+            drawable = chatTheme.getDefaultWallpaper(isDark, prevPhase);
         } else {
             SparseIntArray currentColors = chatTheme.getPreviewColors(currentAccount, isDark ? 1 : 0);
             int backgroundColor = currentColors.get(Theme.key_chat_wallpaper, Theme.getColor(Theme.key_chat_wallpaper));
@@ -1989,20 +1984,20 @@ public class PreviewView extends FrameLayout {
             int gradientColor2 = currentColors.get(Theme.key_chat_wallpaper_gradient_to2, Theme.getColor(Theme.key_chat_wallpaper_gradient_to2));
             int gradientColor3 = currentColors.get(Theme.key_chat_wallpaper_gradient_to3, Theme.getColor(Theme.key_chat_wallpaper_gradient_to3));
 
-            MotionBackgroundDrawable motionDrawable = new MotionBackgroundDrawable();
-            motionDrawable.setPatternBitmap(chatTheme.getWallpaper(isDark ? 1 : 0).settings.intensity);
-            motionDrawable.setColors(backgroundColor, gradientColor1, gradientColor2, gradientColor3, 0,true);
+            final int themeIndex = isDark ? 1 : 0;
+            final TLRPC.WallPaper source = chatTheme.getWallpaper(themeIndex);
+            final int intensity = source == null || source.settings == null ? 0 : source.settings.intensity;
+            final int rotation = source == null || source.settings == null ? 0 : source.settings.rotation;
+            MotionBackgroundDrawable motionDrawable = new MotionBackgroundDrawable(backgroundColor,
+                    gradientColor1, gradientColor2, gradientColor3, rotation, preview);
+            motionDrawable.setPatternBitmap(intensity);
             motionDrawable.setPhase(prevPhase);
             int patternColor = motionDrawable.getPatternColor();
-            final boolean isDarkTheme = isDark;
-            chatTheme.loadWallpaper(isDark ? 1 : 0, pair -> {
-                if (pair == null) {
-                    return;
-                }
-                long themeId = pair.first;
+            chatTheme.loadWallpaper(themeIndex, pair -> {
+                if (pair == null || pair.first == null || pair.second == null
+                        || pair.first != chatTheme.getThemeId(themeIndex) || source != chatTheme.getWallpaper(themeIndex)) return;
                 Bitmap bitmap = pair.second.bitmap;
-                if (themeId == chatTheme.getThemeId(isDark ? 1 : 0) && bitmap != null) {
-                    int intensity = chatTheme.getWallpaper(isDarkTheme ? 1 : 0).settings.intensity;
+                if (bitmap != null && !bitmap.isRecycled()) {
                     motionDrawable.setPatternBitmap(intensity, bitmap);
                     motionDrawable.setPatternColorFilter(patternColor);
                     motionDrawable.setPatternAlpha(1f);

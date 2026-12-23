@@ -46816,7 +46816,7 @@ public class ChatActivity extends BaseFragment implements
             final MotionBackgroundDrawable prevMotionDrawable = (prevDrawable instanceof MotionBackgroundDrawable) ? (MotionBackgroundDrawable) prevDrawable : null;
             final int prevPhase = prevMotionDrawable != null ? prevMotionDrawable.getPhase() : 0;
 
-            if ((chatTheme == null || chatTheme.showAsDefaultStub) && wallPaper == null) {
+            if ((chatTheme == null || chatTheme.isAnyStub()) && wallPaper == null) {
                 currentColor = Theme.getServiceMessageColor();
             }
             if (chatTheme == null && wallPaper == null) {
@@ -47266,12 +47266,8 @@ public class ChatActivity extends BaseFragment implements
 
         private Drawable getBackgroundDrawableFromTheme(EmojiThemes chatTheme, int prevPhase) {
             Drawable drawable;
-            if (chatTheme.showAsDefaultStub) {
-                Theme.ThemeInfo themeInfo = EmojiThemes.getDefaultThemeInfo(isDark);
-                SparseIntArray currentColors = chatTheme.getPreviewColors(currentAccount, isDark ? 1 : 0);
-                String wallpaperLink = chatTheme.getWallpaperLink(isDark ? 1 : 0);
-                Theme.BackgroundDrawableSettings settings = Theme.createBackgroundDrawable(themeInfo, currentColors, wallpaperLink, prevPhase, true);
-                drawable = settings.wallpaper != null ? settings.wallpaper : new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundGray));
+            if (chatTheme.isAnyStub()) {
+                drawable = chatTheme.getDefaultWallpaper(isDark, prevPhase);
             } else {
                 int backgroundColor = getColor(Theme.key_chat_wallpaper);
                 int gradientColor1 = getColor(Theme.key_chat_wallpaper_gradient_to1);

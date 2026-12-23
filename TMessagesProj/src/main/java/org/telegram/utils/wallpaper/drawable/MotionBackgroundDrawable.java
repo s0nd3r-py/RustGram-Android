@@ -180,6 +180,19 @@ public class MotionBackgroundDrawable extends Drawable {
         init();
     }
 
+    // Share only the immutable pattern. Bounds, animation and callbacks belong to
+    // the preview and must not steal the active wallpaper's view or phase.
+    public MotionBackgroundDrawable copyForPreview(int phase) {
+        MotionBackgroundDrawable copy = new MotionBackgroundDrawable(colors[0], colors[1], colors[2], colors[3],
+                linearRotation, true, bitmapWidth == bitmapHeight);
+        copy.setPhase(phase);
+        if (patternBitmap != null && !patternBitmap.isRecycled()) {
+            copy.setPatternBitmap(intensity, patternBitmap, doNotScalePattern);
+            copy.setPatternColorFilter(patternColor);
+        }
+        return copy;
+    }
+
     private void init() {
         currentBitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
         currentBitmap.setHasAlpha(false);

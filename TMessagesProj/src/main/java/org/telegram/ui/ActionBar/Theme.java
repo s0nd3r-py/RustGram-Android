@@ -1115,6 +1115,7 @@ public class Theme {
 
         public ThemeInfo(ThemeInfo other) {
             this.name = other.name;
+            this.isDark = other.isDark;
             this.pathToFile = other.pathToFile;
             this.assetName = other.assetName;
             copyPreviewFrom(other);
@@ -1400,7 +1401,7 @@ public class Theme {
             } else if ("Blue".equals(name) || "Arctic Blue".equals(name) || "Day".equals(name) || "Monet Light".equals(name)) {
                 isDark = LIGHT;
             }
-            if (isDark == UNKNOWN) {
+            if (isDark == UNKNOWN && pathToFile != null) {
                 String[] wallpaperLink = new String[1];
                 SparseIntArray colors = getThemeFileValues(new File(pathToFile), null, wallpaperLink);
                 checkIsDark(colors, this);
@@ -1699,7 +1700,7 @@ public class Theme {
                 themeAccent.id = id;
                 themeAccent.info = info;
                 themeAccent.account = account;
-                chatAccentsByThemeId.put(id, themeAccent);
+                chatAccentsByThemeId.put(themeId, themeAccent);
                 return themeAccent;
             } else {
                 ThemeAccent themeAccent = accentsByThemeId.get(themeId);
@@ -3349,7 +3350,7 @@ public class Theme {
     // Blue normally resolves its default accent before looking in the table. Keep the
     // exact set of style overrides with the table, including values equal to the base.
     private static final class StyleColors extends SparseIntArray {
-        private final java.util.BitSet roles = new java.util.BitSet();
+        private java.util.BitSet roles = new java.util.BitSet();
         private final SparseIntArray baseWallpaper = new SparseIntArray(5);
 
         StyleColors(SparseIntArray base) {
@@ -3362,6 +3363,12 @@ public class Theme {
             for (int i = 0; i < base.size(); i++) {
                 super.append(base.keyAt(i), base.valueAt(i));
             }
+        }
+
+        @Override public StyleColors clone() {
+            StyleColors copy = (StyleColors) super.clone();
+            copy.roles = (java.util.BitSet) roles.clone();
+            return copy;
         }
 
         @Override public void put(int key, int value) {
@@ -6270,6 +6277,19 @@ public class Theme {
         return currentTheme;
     }
 
+    static boolean matchesActiveTheme(ThemeInfo theme) {
+        return theme != null && currentTheme != null && theme.currentAccentId == currentTheme.currentAccentId
+                && TextUtils.equals(theme.getKey(), currentTheme.getKey())
+                && TextUtils.equals(theme.pathToFile, currentTheme.pathToFile);
+    }
+
+    static SparseIntArray copyActiveThemeColors(String[] wallpaperLink) {
+        SparseIntArray copy = currentColors.clone();
+        copy.put(key_wallpaperFileOffset, themedWallpaperFileOffset);
+        wallpaperLink[0] = themedWallpaperLink;
+        return copy;
+    }
+
     private static long getAutoNightSwitchThemeDelay() {
         long newTime = SystemClock.elapsedRealtime();
         if (Math.abs(lastThemeSwitchTime - newTime) >= LIGHT_SENSOR_THEME_SWITCH_NEAR_THRESHOLD) {
@@ -6645,6 +6665,7 @@ public class Theme {
         if (useDefaultColors) {
             for (int i = 0; i < defaultColors.length; i++) {
                 int key = i;
+                if (key == key_wallpaperFileOffset) continue;
                 int color = defaultColors[i];
                 if (wallpaperToSave instanceof BitmapDrawable || wallpaperLink != null) {
                     if (key_chat_wallpaper == key || key_chat_wallpaper_gradient_to1 == key || key_chat_wallpaper_gradient_to2 == key || key_chat_wallpaper_gradient_to3 == key) {
@@ -6656,6 +6677,7 @@ public class Theme {
         } else {
             for (int i = 0; i < colorsMap.size(); i++) {
                 int key = colorsMap.keyAt(i);
+                if (key == key_wallpaperFileOffset) continue;
                 int color = colorsMap.valueAt(i);
                 if (wallpaperToSave instanceof BitmapDrawable || wallpaperLink != null) {
                     if (key_chat_wallpaper == key || key_chat_wallpaper_gradient_to1 == key || key_chat_wallpaper_gradient_to2 == key || key_chat_wallpaper_gradient_to3 == key) {
