@@ -22,6 +22,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -173,7 +174,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     private boolean mirrorX;
     private boolean isFlippedVertically;
     private float flipVerticalProgress;
-    private long lastUpdate;
+    private final AnimatedFloat flipAnimation = new AnimatedFloat(0f, this, 0, 220, null);
+    private long pressedAt;
 
     ValueAnimator cancelPressedAnimation;
     FrameLayout premiumLockContainer;
@@ -222,8 +224,9 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     float pullingLeftOffset;
 
-    HashSet<View> lastVisibleViews = new HashSet<>();
-    HashSet<View> lastVisibleViewsTmp = new HashSet<>();
+    // A short strip of visible children. Swap buffers without allocating hash entries per frame.
+    private ArrayList<View> lastVisibleViews = new ArrayList<>();
+    private ArrayList<View> lastVisibleViewsTmp = new ArrayList<>();
     private boolean allReactionsAvailable;
     private boolean showExpandableReactions;
     private boolean allReactionsIsDefault;
@@ -314,6 +317,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         customReactionsContainer.invalidate();
                     }
                     recyclerListView.invalidate();
+                    ReactionsContainerLayout.this.invalidate();
                 }
                 int scrolled = super.scrollHorizontallyBy(dx, recycler, state);
                 if (dx > 0 && scrolled == 0 && recyclerListView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING && showCustomEmojiReaction()) {
@@ -341,6 +345,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         customReactionsContainer.invalidate();
                     }
                     recyclerListView.invalidate();
+                    ReactionsContainerLayout.this.invalidate();
                 }
                 return scrolled;
             }
@@ -580,11 +585,13 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void setFlippedVertically(boolean flippedVertically) {
+        if (isFlippedVertically == flippedVertically) return;
         isFlippedVertically = flippedVertically;
         invalidate();
     }
 
     public void setMirrorX(boolean mirrorX) {
+        if (this.mirrorX == mirrorX) return;
         this.mirrorX = mirrorX;
         invalidate();
     }
@@ -652,18 +659,21 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
 
 
-    @Override
-    protected void dispatchDraw(Canvas canvas) {
-        long dt = Math.min(16, System.currentTimeMillis() - lastUpdate);
-        lastUpdate = System.currentTimeMillis();
-
-        if (isFlippedVertically && flipVerticalProgress != 1f) {
-            flipVerticalProgress = Math.min(1f, flipVerticalProgress + dt / 220f);
-            invalidate();
-        } else if (!isFlippedVertically && flipVerticalProgress != 0f) {
-            flipVerticalProgress = Math.max(0f, flipVerticalProgress - dt / 220f);
+    private void updatePressProgress() {
+        if (pressedReaction == null || clicked || cancelPressedAnimation != null || type == TYPE_MESSAGE_EFFECTS
+                || delegate == null || !delegate.allowLongPress() || pressedProgress >= 1f) {
+            return;
+        }
+        int duration = pressedReaction.isStar ? ViewConfiguration.getLongPressTimeout() : 1500;
+        pressedProgress = Math.min(1f, (SystemClock.uptimeMillis() - pressedAt) / (float) Math.max(1, duration));
+        if (pressedProgress < 1f) {
             invalidate();
         }
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        flipVerticalProgress = flipAnimation.set(isFlippedVertically);
 
         if (hintView != null) {
             hintView.setTranslationY(-expandSize());
@@ -672,24 +682,16 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         float cPr = (Math.max(CLIP_PROGRESS, Math.min(transitionProgress, 1f)) - CLIP_PROGRESS) / (1f - CLIP_PROGRESS);
         float br = bigCircleRadius * cPr, sr = smallCircleRadius * cPr;
 
-        lastVisibleViewsTmp.clear();
-        lastVisibleViewsTmp.addAll(lastVisibleViews);
+        ArrayList<View> buffer = lastVisibleViewsTmp;
+        lastVisibleViewsTmp = lastVisibleViews;
+        lastVisibleViews = buffer;
         lastVisibleViews.clear();
 
         if (prepareAnimation) {
             invalidate();
         }
 
-        if (pressedReaction != null && type != TYPE_MESSAGE_EFFECTS && (delegate == null || delegate.allowLongPress())) {
-            if (pressedProgress != 1f) {
-                pressedProgress += 16f / (pressedReaction.isStar ? ViewConfiguration.getLongPressTimeout() : 1500f);
-                if (pressedProgress >= 1f) {
-                    pressedProgress = 1f;
-                }
-                invalidate();
-            }
-        }
-
+        updatePressProgress();
 
         if (pressedReaction != null && pressedReaction.isStar) {
             pressedViewScale = 1f;
@@ -812,7 +814,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                             delay += 30;
                         }
                         lastVisibleViews.add(view);
-                    } else if (!view.isEnter) {
+                    } else if (view.waitingAnimation) {
                         view.resetAnimation();
                     }
                 } else {
@@ -913,7 +915,6 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         canvas.restoreToCount(s);
 
         drawBubbles(canvas, br, cPr, sr, 255);
-        invalidate();
     }
 
     public void drawBubbles(Canvas canvas) {
@@ -988,7 +989,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void setMiniBubblesOffset(float miniBubblesOffset) {
-        this.miniBubblesOffset = miniBubblesOffset;
+        if (this.miniBubblesOffset != miniBubblesOffset) {
+            this.miniBubblesOffset = miniBubblesOffset;
+            invalidate();
+        }
     }
 
     private void checkPressedProgressForOtherViews(View view) {
@@ -1048,7 +1052,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                     view.pressedBackupImageView.setAlpha(1f - cancelPressedProgress);
                     imageView.setAlpha(cancelPressedProgress);
                 }
-                if (pressedProgress == 1f) {
+                if (pressedProgress == 1f && cancelPressedAnimation == null && delegate != null) {
                     clicked = true;
                     if (System.currentTimeMillis() - lastReactionSentTime > 300) {
                         lastReactionSentTime = System.currentTimeMillis();
@@ -1736,17 +1740,28 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         fragment = lastFragment;
     }
 
-    public void reset() {
+    private void clearGestures() {
+        if (cancelPressedAnimation != null) {
+            cancelPressedAnimation.cancel();
+        }
+        if (pullingDownBackAnimator != null) {
+            pullingDownBackAnimator.cancel();
+            pullingDownBackAnimator = null;
+        }
         isHiddenNextReaction = true;
         pressedReactionPosition = 0;
         pressedProgress = 0;
         pullingLeftOffset = 0;
         pressedReaction = null;
         clicked = false;
+    }
+
+    public void reset() {
+        clearGestures();
         AndroidUtilities.forEachViews(recyclerListView, view -> {
             if (view instanceof ReactionHolderView) {
                 ReactionHolderView reactionHolderView = (ReactionHolderView) view;
-                reactionHolderView.pressed = false;
+                reactionHolderView.cancelPendingInput();
                 reactionHolderView.loopImageView.setAlpha(1f);
                 if (skipEnterAnimation) {
                     reactionHolderView.loopImageView.setScaleX(reactionHolderView.enterScale * (reactionHolderView.selected ? 0.76f : 1f));
@@ -1835,7 +1850,10 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     public void setBubbleOffset(float v) {
-        bubblesOffset = v;
+        if (bubblesOffset != v) {
+            bubblesOffset = v;
+            invalidate();
+        }
     }
 
     private final class LeftRightShadowsListener extends RecyclerView.OnScrollListener {
@@ -1902,6 +1920,47 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         public boolean waitingAnimation;
         public StarsReactionsSheet.Particles particles;
 
+        private void cancelPendingInput() {
+            AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
+            pressed = false;
+        }
+
+        private void cancelPendingEnter() {
+            AndroidUtilities.cancelRunOnUIThread(playRunnable);
+            waitingAnimation = false;
+            if (enterAnimator != null) {
+                enterAnimator.cancel();
+                enterAnimator = null;
+            }
+        }
+
+        private boolean enterFinished(RLottieDrawable enter) {
+            // Limited-FPS drawables step by two and can stop on the penultimate frame.
+            return enter.isLastFrame() || !enter.isRunning() && enter.getCurrentFrame() > 0
+                    && enter.getCurrentFrame() == enter.getFramesCount() - 2;
+        }
+
+        private void onEnterFrameReady() {
+            if (currentReaction != null && currentReaction.isStar) {
+                // The particles are drawn by the holder, outside the animated image.
+                invalidate();
+            }
+            if (!isEnter || pressedReaction != null || prepareAnimation) {
+                ReactionsContainerLayout.this.invalidate();
+            }
+        }
+
+        private void onLoopFrameReady() {
+            // The hidden loop can finish decoding after the one-shot animation has stopped.
+            if (shouldSwitchToLoopView && !switchedToLoopView && !waitingAnimation && enterImageView != null
+                    && enterImageView.getVisibility() == VISIBLE) {
+                RLottieDrawable enter = enterImageView.getImageReceiver().getLottieAnimation();
+                if (enter != null && enterFinished(enter)) {
+                    enterImageView.invalidate();
+                }
+            }
+        }
+
         Runnable playRunnable = new Runnable() {
             @Override
             public void run() {
@@ -1948,21 +2007,30 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 @Override
                 protected void dispatchDraw(Canvas canvas) {
                     super.dispatchDraw(canvas);
-                    if (imageReceiver.getLottieAnimation() != null && !waitingAnimation) {
-                        imageReceiver.getLottieAnimation().start();
+                    RLottieDrawable enter = imageReceiver.getLottieAnimation();
+                    if (enter == null || waitingAnimation || switchedToLoopView) {
+                        return;
                     }
-                    if (shouldSwitchToLoopView && !switchedToLoopView && imageReceiver.getLottieAnimation() != null && imageReceiver.getLottieAnimation().isLastFrame() && loopImageView.imageReceiver.getLottieAnimation() != null && loopImageView.imageReceiver.getLottieAnimation().hasBitmap()) {
+                    if (!enterFinished(enter)) {
+                        if (animationEnabled && !enter.isRunning() && !enter.isGeneratingCache()) {
+                            enter.start();
+                        }
+                        return;
+                    }
+                    RLottieDrawable loop = loopImageView.imageReceiver.getLottieAnimation();
+                    if (shouldSwitchToLoopView && loop != null && loop.hasBitmap()) {
                         switchedToLoopView = true;
-                        loopImageView.imageReceiver.getLottieAnimation().setCurrentFrame(0, false, true);
+                        loop.setCurrentFrame(0, false, true);
                         loopImageView.setVisibility(View.VISIBLE);
                         if (onSwitchedToLoopView != null) {
                             onSwitchedToLoopView.run();
                         }
                         AndroidUtilities.runOnUIThread(() -> {
-                            enterImageView.setVisibility(View.INVISIBLE);
+                            if (switchedToLoopView && shouldSwitchToLoopView) {
+                                enterImageView.setVisibility(View.INVISIBLE);
+                            }
                         });
                     }
-                    invalidate();
                 }
 
                 @Override
@@ -1971,7 +2039,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         return;
                     }
                     super.invalidate();
-                    ReactionsContainerLayout.this.invalidate();
+                    onEnterFrameReady();
                 }
 
                 @Override
@@ -1980,7 +2048,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         return;
                     }
                     super.invalidate(dirty);
-                    ReactionsContainerLayout.this.invalidate();
+                    onEnterFrameReady();
                 }
 
                 @Override
@@ -1989,6 +2057,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         return;
                     }
                     super.invalidate(l, t, r, b);
+                    onEnterFrameReady();
                 }
             };
             loopImageView = new BackupImageView(context) {
@@ -2024,6 +2093,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         return;
                     }
                     super.invalidate();
+                    onLoopFrameReady();
                 }
 
                 @Override
@@ -2032,6 +2102,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                         return;
                     }
                     super.invalidate(l, t, r, b);
+                    onLoopFrameReady();
                 }
             };
             enterImageView.getImageReceiver().setAutoRepeat(0);
@@ -2114,6 +2185,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 lockIconView.setVisibility(isLocked ? View.VISIBLE : View.GONE);
             }
 
+            cancelPendingInput();
             resetAnimation();
             currentReaction = react;
             hasEnterAnimation = currentReaction.isStar || (currentReaction.emojicon != null && (showCustomEmojiReaction() || allReactionsIsDefault)) && LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS);
@@ -2230,6 +2302,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
         @Override
         protected void onDetachedFromWindow() {
+            cancelPendingInput();
+            cancelPendingEnter();
             super.onDetachedFromWindow();
             preloadImageReceiver.onDetachedFromWindow();
         }
@@ -2290,8 +2364,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         }
 
         public void resetAnimation() {
+            cancelPendingEnter();
             if (hasEnterAnimation) {
-                AndroidUtilities.cancelRunOnUIThread(playRunnable);
                 if (enterImageView.getImageReceiver().getLottieAnimation() != null && !enterImageView.getImageReceiver().getLottieAnimation().isGeneratingCache()) {
                     enterImageView.getImageReceiver().getLottieAnimation().stop();
                     if (animationEnabled) {
@@ -2321,10 +2395,15 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
         Runnable longPressRunnable = new Runnable() {
             @Override
             public void run() {
+                if (!pressed || !isAttachedToWindow() || !isShown() || currentReaction == null
+                        || delegate == null || !delegate.allowLongPress()) {
+                    return;
+                }
                 try {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 } catch (Exception ignored) {}
                 pressedReactionPosition = visibleReactionsList.indexOf(currentReaction);
+                pressedAt = SystemClock.uptimeMillis();
                 pressedReaction = currentReaction;
                 ReactionsContainerLayout.this.invalidate();
             }
@@ -2340,6 +2419,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 return false;
             }
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                clicked = false;
                 pressed = true;
                 pressedX = event.getX();
                 pressedY = event.getY();
@@ -2350,7 +2430,8 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
             float touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop() * 2f;
             boolean cancelByMove = event.getAction() == MotionEvent.ACTION_MOVE && (Math.abs(pressedX - event.getX()) > touchSlop || Math.abs(pressedY - event.getY()) > touchSlop);
             if (cancelByMove || event.getAction() == MotionEvent.ACTION_UP || event.getAction() == MotionEvent.ACTION_CANCEL) {
-                if (event.getAction() == MotionEvent.ACTION_UP && pressed && (pressedReaction == null || pressedProgress > 0.8f) && delegate != null) {
+                if (event.getAction() == MotionEvent.ACTION_UP && pressed && !clicked
+                        && (pressedReaction == null || pressedProgress > 0.8f) && delegate != null) {
                     clicked = true;
                     if (System.currentTimeMillis() - lastReactionSentTime > 300) {
                         lastReactionSentTime = System.currentTimeMillis();
@@ -2361,8 +2442,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                     cancelPressed();
                 }
 
-                AndroidUtilities.cancelRunOnUIThread(longPressRunnable);
-                pressed = false;
+                cancelPendingInput();
             }
             return true;
         }
@@ -2380,15 +2460,17 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
                 }
             }
             if (currentReaction != null && currentReaction.isStar && particles != null && LiteMode.isEnabled(LiteMode.FLAG_ANIMATED_EMOJI_REACTIONS) && LiteMode.isEnabled(LiteMode.FLAG_PARTICLES)) {
-                final int sz = (int) (getHeight() * .7f);
-                AndroidUtilities.rectTmp.set(getWidth() / 2f - sz / 2f, getHeight() / 2f - sz / 2f, getWidth() / 2f + sz / 2f, getHeight() / 2f + sz / 2f);
                 RLottieDrawable lottieDrawable = enterImageView.getImageReceiver().getLottieAnimation();
-                final int startframe = 30, dur = 30;
-                particles.setVisible(lottieDrawable != null && lottieDrawable.getCurrentFrame() > startframe ? Utilities.clamp01((float) (lottieDrawable.getCurrentFrame() - startframe) / dur) : 0f);
-                particles.setBounds(AndroidUtilities.rectTmp);
-                particles.process();
-                particles.draw(canvas, 0xFFF5B90E);
-                invalidate();
+                final int startFrame = 30, duration = 30;
+                if (lottieDrawable != null && lottieDrawable.getCurrentFrame() > startFrame) {
+                    final int sz = (int) (getHeight() * .7f);
+                    AndroidUtilities.rectTmp.set(getWidth() / 2f - sz / 2f, getHeight() / 2f - sz / 2f, getWidth() / 2f + sz / 2f, getHeight() / 2f + sz / 2f);
+                    particles.setVisible(Utilities.clamp01((float) (lottieDrawable.getCurrentFrame() - startFrame) / duration));
+                    particles.setBounds(AndroidUtilities.rectTmp);
+                    particles.process();
+                    particles.draw(canvas, 0xFFF5B90E);
+                    invalidate();
+                }
             }
             super.dispatchDraw(canvas);
         }
@@ -2408,7 +2490,7 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     }
 
     private void cancelPressed() {
-        if (pressedReaction != null) {
+        if (pressedReaction != null && cancelPressedAnimation == null) {
             cancelPressedProgress = 0f;
             float fromProgress = pressedProgress;
             cancelPressedAnimation = ValueAnimator.ofFloat(0, 1f);
@@ -2481,6 +2563,9 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        clearGestures();
+        lastVisibleViews.clear();
+        lastVisibleViewsTmp.clear();
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
         if (type != TYPE_MESSAGE_EFFECTS) {
@@ -2519,16 +2604,25 @@ public class ReactionsContainerLayout extends FrameLayout implements Notificatio
 
     @Override
     public void setAlpha(float alpha) {
-        if (getAlpha() != alpha && alpha == 0) {
+        if (getAlpha() == alpha) {
+            return;
+        }
+        if (alpha == 0) {
+            clearGestures();
             lastVisibleViews.clear();
+            lastVisibleViewsTmp.clear();
             for (int i = 0; i < recyclerListView.getChildCount(); i++) {
                 if (recyclerListView.getChildAt(i) instanceof ReactionHolderView) {
                     ReactionHolderView view = (ReactionHolderView) recyclerListView.getChildAt(i);
+                    view.cancelPendingInput();
                     view.resetAnimation();
                 }
             }
         }
         super.setAlpha(alpha);
+        if (alpha == 1f) {
+            invalidate();
+        }
     }
 
     @Override

@@ -40498,13 +40498,20 @@ public class ChatActivity extends BaseFragment implements
                                     return photoViewerProvider.getPlaceForPhoto(message, fileLocation, index, needPreview, false);
                                 }
 
+                                private void setApplyingPhoto(boolean applying) {
+                                    message.settingAvatar = applying;
+                                    // The list can recycle the original cell while the photo picker is open.
+                                    BaseCell visibleCell = findMessageCell(message.getId(), false);
+                                    if (visibleCell instanceof ChatActionCell && ((ChatActionCell) visibleCell).getMessageObject() == message) {
+                                        visibleCell.invalidate();
+                                    }
+                                }
+
                                 @Override
                                 public void sendButtonPressed(int index, VideoEditedInfo videoEditedInfo, boolean notify, int scheduleDate, int scheduleRepeatPeriod, boolean forceDocument) {
-                                    message.settingAvatar = true;
+                                    setApplyingPhoto(true);
                                     if (entry.imagePath != null || entry.isVideo) {
-                                        PhotoUtilities.setImageAsAvatar(entry, ChatActivity.this, () -> {
-                                            message.settingAvatar = false;
-                                        });
+                                        PhotoUtilities.setImageAsAvatar(entry, ChatActivity.this, () -> setApplyingPhoto(false));
                                     } else {
                                         TLRPC.TL_photos_updateProfilePhoto req = new TLRPC.TL_photos_updateProfilePhoto();
                                         req.id = new TLRPC.TL_inputPhoto();
@@ -40532,7 +40539,7 @@ public class ChatActivity extends BaseFragment implements
                                                     }
                                                 }
                                             }
-                                            message.settingAvatar = false;
+                                            setApplyingPhoto(false);
                                         }));
                                     }
                                 }
