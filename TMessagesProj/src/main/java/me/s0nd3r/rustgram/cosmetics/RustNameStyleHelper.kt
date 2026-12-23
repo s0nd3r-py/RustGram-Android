@@ -60,12 +60,24 @@ object RustNameStyleHelper {
     }
 
     private class NameSpan(
-        private val face: Typeface?, private val color: Int, private val gradient: Shader?,
-        private val original: UserCosmetics, private val textSize: Float, private val baseFace: Typeface?
+        private val face: Typeface?, private var gradient: Shader?,
+        private var original: UserCosmetics, private val textSize: Float, private val baseFace: Typeface?
     ) : MetricAffectingSpan() {
+        private fun sameMetrics(style: UserCosmetics, paint: TextPaint): Boolean =
+            original.font == style.font && textSize == paint.textSize &&
+                baseFace === paint.typeface && face === nameTypeface(style)
+
         fun matches(style: UserCosmetics, paint: TextPaint): Boolean =
-            original.color == style.color && original.color2 == style.color2 && original.font == style.font &&
-                textSize == paint.textSize && baseFace === paint.typeface && face === typefaces[style.font]
+            original.color == style.color && original.color2 == style.color2 && sameMetrics(style, paint)
+
+        fun recolorPreview(style: UserCosmetics, layout: Layout): Boolean {
+            if (style.uid != original.uid || !sameMetrics(style, layout.paint)) return false
+            if (original.nameColor != style.nameColor || original.nameColor2 != style.nameColor2) {
+                gradient = nameGradient(style) { layout.getLineWidth(0) }
+                original = style
+            }
+            return true
+        }
 
         override fun updateMeasureState(paint: TextPaint) {
             if (face != null) paint.typeface = face
@@ -73,6 +85,7 @@ object RustNameStyleHelper {
 
         override fun updateDrawState(paint: TextPaint) {
             updateMeasureState(paint)
+            val color = original.nameColor
             if (color != 0) {
                 val alpha = paint.alpha
                 paint.color = color
@@ -82,21 +95,32 @@ object RustNameStyleHelper {
         }
     }
 
+    /** The draft's single-line layout belongs only to the picker. Never mutate a shared chat layout. */
+    @JvmStatic fun recolorPreview(layout: Layout?, style: UserCosmetics): Boolean {
+        if (layout == null || layout.lineCount != 1) return false
+        val text = layout.text as? Spanned ?: return false
+        val span = text.getSpans(0, text.length, NameSpan::class.java).singleOrNull() ?: return false
+        return span.recolorPreview(style, layout)
+    }
+
+    private inline fun nameGradient(style: UserCosmetics, width: () -> Float): Shader? {
+        val end = style.nameColor2
+        if (end == 0 || style.nameColor == end) return null
+        return LinearGradient(0f, 0f, width().coerceAtLeast(1f), 0f, style.nameColor, end, Shader.TileMode.CLAMP)
+    }
+
     /** A span isolates the sender's style from bot attribution, badges, other cells and shared Theme paints. */
     @JvmStatic @JvmOverloads
     fun styledName(text: CharSequence, cosmetics: UserCosmetics?, paint: TextPaint, maxWidth: Int,
                    face: Typeface? = nameTypeface(cosmetics)): CharSequence {
         if (cosmetics == null || text.isEmpty()) return text
-        val color = cosmetics.nameColor
-        val end = cosmetics.nameColor2
-        if (face == null && color == 0) return text
-        val gradient = if (end != 0 && color != end) {
+        if (face == null && cosmetics.nameColor == 0) return text
+        val gradient = nameGradient(cosmetics) {
             val metrics = TextPaint(paint).also { if (face != null) it.typeface = face }
-            val width = minOf(Layout.getDesiredWidth(text, metrics), maxWidth.toFloat()).coerceAtLeast(1f)
-            LinearGradient(0f, 0f, width, 0f, color, end, Shader.TileMode.CLAMP)
-        } else null
+            minOf(Layout.getDesiredWidth(text, metrics), maxWidth.toFloat())
+        }
         return SpannableString(text).apply {
-            setSpan(NameSpan(face, color, gradient, cosmetics, paint.textSize, paint.typeface), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(NameSpan(face, gradient, cosmetics, paint.textSize, paint.typeface), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 

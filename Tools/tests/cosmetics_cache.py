@@ -26,8 +26,17 @@ manager = kotlin("RustCosmeticsManager")
 store = kotlin("CosmeticsStore")
 models = kotlin("RustCosmeticsModels")
 api = kotlin("CosmeticsApi")
+name = kotlin("RustNameStyleHelper")
 production = "\n".join((
     models[models.index("data class FontAsset"):],
+    """
+object RustNameStyleHelper {
+    val typefaces = mutableMapOf<String, Typeface>()
+    fun preload(ids: Set<String>, callback: (Set<String>) -> Unit) {}
+    """,
+    name[name.index("    @JvmStatic fun nameTypeface("):name.index("    internal fun preload(")],
+    name[name.index("    private class NameSpan("):name.index("    @JvmStatic\n    fun applyToTextView(")],
+    "}",
     manager[manager.index("object RustCosmeticsManager {"):],
     store[store.index("internal class CacheEntry"):store.index("    private val disk")],
     store[store.index("    private val hex"):store.index("    private fun file()")],
@@ -132,7 +141,37 @@ object RustAvatarShapeHelper {
     fun shapeKeyFromId(id: Int) = CosmeticsDefaults.catalog.shapes[id].id
 }
 object RustControlCenterConfig { var vanilla = false; fun isVanillaMode() = vanilla }
-object RustNameStyleHelper { fun preload(ids: Set<String>, callback: (Set<String>) -> Unit) {} }
+class Typeface
+open class Shader { enum class TileMode { CLAMP } }
+class LinearGradient(x: Float, y: Float, val width: Float, y2: Float, val start: Int, val end: Int, tile: Shader.TileMode) : Shader()
+class TextPaint(source: TextPaint? = null) {
+    var typeface: Typeface? = source?.typeface
+    var textSize = source?.textSize ?: 14f
+    var shader: Shader? = null
+    var color = 1234
+    var alpha = 180
+}
+abstract class MetricAffectingSpan {
+    abstract fun updateMeasureState(paint: TextPaint)
+    abstract fun updateDrawState(paint: TextPaint)
+}
+interface Spanned : CharSequence {
+    companion object { const val SPAN_EXCLUSIVE_EXCLUSIVE = 33 }
+    fun <T> getSpans(from: Int, to: Int, type: Class<T>): List<T>
+}
+class SpannableString(source: CharSequence) : Spanned, CharSequence by source {
+    val spans = mutableListOf<Any>()
+    fun setSpan(span: Any, from: Int, to: Int, flags: Int) { spans.add(span) }
+    override fun <T> getSpans(from: Int, to: Int, type: Class<T>) = spans.filterIsInstance(type)
+}
+class Layout(val text: CharSequence, val paint: TextPaint, val lineCount: Int = 1) {
+    var reads = 0
+    fun getLineWidth(i: Int): Float { check(i == 0); reads++; return 47.5f }
+    companion object {
+        var measures = 0
+        fun getDesiredWidth(text: CharSequence, paint: TextPaint): Float { measures++; return 98f }
+    }
+}
 object CherrygramAppearanceConfig {
     const val avatarShape = 0
     class Owner {
@@ -180,7 +219,41 @@ private fun catalog(gift: Any? = 275): JSONObject {
         .put("pricing", JSONObject().put("min_uah_equivalent", 100).put("tiers", JSONObject().put("pro", pro)))
 }
 
+private fun previewColors() {
+    val helper = RustNameStyleHelper
+    val name = UserCosmetics(101, "geologica", "#332211")
+    val base = TextPaint()
+    val face = Typeface()
+    val cold = Layout(helper.styledName("Ада", name, base, 50), base)
+    helper.typefaces[name.font] = face
+    // A font can arrive while the sheet is open. Even unchanged draft data then needs a new layout.
+    check(!helper.recolorPreview(cold, name))
+    val text = helper.styledName("Ада", name, base, 50) as SpannableString
+    val layout = Layout(text, base)
+    val span = text.spans.single() as MetricAffectingSpan
+    fun rendered() = TextPaint().also { span.updateDrawState(it); check(it.alpha == 180 && it.typeface === face) }
+    check(rendered().color == name.nameColor)
+    val pair = name.copy(color = "#FF6633", color2 = "#99EE00")
+    check(helper.recolorPreview(layout, pair))
+    val shader = rendered().shader as LinearGradient
+    check(shader.width == 47.5f && shader.start == pair.nameColor && shader.end == pair.nameColor2)
+    check(helper.recolorPreview(layout, pair) && rendered().shader === shader)
+    check(!helper.recolorPreview(layout, name.copy(uid = 202)))
+    check(!helper.recolorPreview(layout, name.copy(font = "default")))
+    check(!helper.recolorPreview(Layout(text, base, 2), name))
+    base.textSize++
+    check(!helper.recolorPreview(layout, name) && rendered().shader === shader)
+    base.textSize--
+    check(helper.recolorPreview(layout, name) && rendered().shader == null)
+    check(helper.recolorPreview(layout, name.copy(color = "")) && rendered().color == 1234)
+    check(base.color == 1234 && base.typeface == null && base.shader == null)
+    check(layout.reads == 1 && Layout.measures == 0)
+    check(!helper.recolorPreview(null, name) && !helper.recolorPreview(Layout("Ада", base), name))
+    println("PASS name preview, color changes, inherited ink, gradient width, delayed typeface and layout fallback")
+}
+
 fun main() {
+    previewColors()
     val styled = UserCosmetics(1, color = "#000000", color2 = "#abFD09")
     check(styled.nameColor == 0xff000000.toInt() && styled.nameColor2 == 0xffabfd09.toInt())
     check(styled.copy(avatarShape = "heart").nameColor2 == styled.nameColor2)

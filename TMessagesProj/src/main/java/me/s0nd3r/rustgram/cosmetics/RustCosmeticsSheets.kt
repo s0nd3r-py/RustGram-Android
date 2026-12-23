@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Shader
 import android.text.InputFilter
 import android.text.InputType
@@ -145,11 +146,18 @@ object RustCosmeticsSheets {
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
             setPadding(0, dp(8f), 0, 0)
         }
+        val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = picker.color(Theme.key_dialogButton)
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2f).toFloat()
+        }
         val tiles = mutableMapOf<String, View>()
         fun select(id: String) {
+            tiles[selected]?.isSelected = false
             selected = id
-            title.text = RustAvatarShapeHelper.getShapeTitle(RustAvatarShapeHelper.shapeIdFromKey(id))
-            tiles.forEach { (key, tile) -> tile.isSelected = key == id }
+            val tile = tiles[id]
+            tile?.isSelected = true
+            title.text = tile?.contentDescription
         }
         for (group in RustCosmeticsManager.currentCatalog.shapes.chunked(4)) {
             val row = LinearLayout(context).apply {
@@ -158,44 +166,38 @@ object RustCosmeticsSheets {
             }
             for (shape in group) {
                 val shapeId = RustAvatarShapeHelper.shapeIdFromKey(shape.id)
-                val tile = object : FrameLayout(context) {
-                    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = picker.color(Theme.key_dialogButton)
-                        style = Paint.Style.STROKE
-                        strokeWidth = dp(2f).toFloat()
+                val tile = object : BackupImageView(context) {
+                    private val crop = Path()
+                    private val outline = Path()
+
+                    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                        super.onSizeChanged(w, h, oldw, oldh)
+                        val inset = dp(8f)
+                        val side = (minOf(w, h) - 2 * inset).coerceAtLeast(0)
+                        setSize(side, side)
+                        // Match the receiver's integer-centred bounds, including odd column widths.
+                        val left = ((w - side) / 2).toFloat()
+                        val top = ((h - side) / 2).toFloat()
+                        val gap = (inset - dp(3f)).toFloat()
+                        val outer = side + 2f * gap
+                        RustAvatarShapeHelper.buildShapePath(crop, shapeId, left, top, side.toFloat(), side.toFloat())
+                        RustAvatarShapeHelper.buildShapePath(outline, shapeId, left - gap, top - gap, outer, outer)
                     }
 
-                    override fun dispatchDraw(canvas: Canvas) {
-                        val size = minOf(width, height).toFloat()
+                    override fun onDraw(canvas: Canvas) {
+                        if (isSelected) canvas.drawPath(outline, ring)
                         val save = canvas.save()
-                        canvas.translate((width - size) / 2f, (height - size) / 2f)
-                        if (isSelected) {
-                            val inset = dp(3f).toFloat()
-                            canvas.translate(inset, inset)
-                            canvas.drawPath(RustAvatarShapeHelper.obtainOriginPath(shapeId, size - 2 * inset, size - 2 * inset), ring)
-                            canvas.translate(-inset, -inset)
-                        }
-                        val inset = dp(8f).toFloat()
-                        canvas.translate(inset, inset)
-                        val side = size - 2 * inset
-                        if (side > 0) {
-                            canvas.clipPath(RustAvatarShapeHelper.obtainOriginPath(shapeId, side, side))
-                            canvas.translate((size - width) / 2f - inset, (size - height) / 2f - inset)
-                            super.dispatchDraw(canvas)
-                        }
+                        if (canvas.clipPath(crop)) super.onDraw(canvas)
                         canvas.restoreToCount(save)
                     }
                 }
                 tile.contentDescription = RustAvatarShapeHelper.getShapeTitle(shapeId)
                 tile.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 tile.background = Theme.getSelectorDrawable(false)
-                tile.addView(BackupImageView(context).apply {
-                    val placeholder = AvatarDrawable().apply { setInfo(picker.account, user); setRoundRadius(1) }
-                    imageReceiver.setCurrentAccount(picker.account)
-                    setRoundRadius(0)
-                    setImage(location, "50_50", placeholder, user)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, FrameLayout.LayoutParams(dp(52f), dp(52f), Gravity.CENTER))
+                val placeholder = AvatarDrawable().apply { setInfo(picker.account, user); setRoundRadius(1) }
+                tile.imageReceiver.setCurrentAccount(picker.account)
+                tile.setRoundRadius(0)
+                tile.setImage(location, "50_50", placeholder, user)
                 tile.setOnClickListener {
                     shapeChosen = true
                     if (selected != shape.id) select(shape.id)
@@ -218,29 +220,33 @@ object RustCosmeticsSheets {
         var style = picker.initial
         var fontChosen = false
         var colorsChosen = false
-        val preview = ThemePreviewMessagesCell(context, fragment.parentLayout, ThemePreviewMessagesCell.TYPE_COSMETICS,
-            style.uid, picker.provider, picker.account)
+        val preview = ThemePreviewMessagesCell(context, fragment.parentLayout, style, picker.provider, picker.account)
         picker.root.addView(preview, MATCH_PARENT, WRAP_CONTENT)
         val fonts = picker.choices(R.string.RG_CosmeticsFont)
         val colors = picker.choices(R.string.RG_CosmeticsGradient)
         val fontViews = mutableMapOf<String, TextView>()
         val colorViews = mutableMapOf<String, View>()
-        fun update() {
-            for ((id, view) in fontViews) {
-                view.isSelected = id == style.font
-                view.setTextColor(picker.color(if (view.isSelected) Theme.key_dialogButton else Theme.key_dialogTextBlack))
-            }
-            val colorId = catalog.colors.firstOrNull {
-                it.id != "custom" && style.color.equals(it.color, true) && style.color2.equals(it.color2, true)
-            }?.id ?: "custom"
-            colorViews.forEach { (id, view) -> view.isSelected = id == colorId }
-            preview.setPreviewNameStyle(style)
+        val selectedInk = picker.color(Theme.key_dialogButton)
+        val normalInk = picker.color(Theme.key_dialogTextBlack)
+        fun TextView.markFont(selected: Boolean) {
+            isSelected = selected
+            setTextColor(if (selected) selectedInk else normalInk)
         }
+        fun colorKey() = catalog.colors.firstOrNull {
+            it.id != "custom" && style.color.equals(it.color, true) && style.color2.equals(it.color2, true)
+        }?.id ?: "custom"
+        var selectedColor = colorKey()
         fun chooseColors(first: String, second: String) {
             colorsChosen = true
             if (style.color.equals(first, true) && style.color2.equals(second, true)) return
             style = style.copy(color = first, color2 = second)
-            update()
+            val next = colorKey()
+            if (selectedColor != next) {
+                colorViews[selectedColor]?.isSelected = false
+                selectedColor = next
+                colorViews[next]?.isSelected = true
+            }
+            preview.setPreviewNameStyle(style)
         }
         for (font in catalog.fonts) {
             val sample = TextView(context).apply {
@@ -249,12 +255,15 @@ object RustCosmeticsSheets {
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f)
                 setPadding(dp(12f), 0, dp(12f), 0)
                 typeface = RustNameStyleHelper.cachedTypeface(font.id) ?: AndroidUtilities.bold()
+                markFont(style.font == font.id)
                 background = Theme.getSelectorDrawable(false)
                 setOnClickListener {
                     fontChosen = true
                     if (style.font == font.id) return@setOnClickListener
+                    fontViews[style.font]?.markFont(false)
+                    markFont(true)
                     style = style.copy(font = font.id)
-                    update()
+                    preview.setPreviewNameStyle(style)
                 }
             }
             fontViews[font.id] = sample
@@ -262,6 +271,7 @@ object RustCosmeticsSheets {
         }
         for (color in catalog.colors) {
             val view = Swatch(context, color, picker.provider)
+            view.isSelected = color.id == selectedColor
             view.setOnClickListener {
                 if (color.id == "custom") {
                     pickHex(picker, style, ::chooseColors)
@@ -272,7 +282,6 @@ object RustCosmeticsSheets {
             colorViews[color.id] = view
             colors.addView(view, dp(52f), dp(52f))
         }
-        update()
         picker.show { it.applyNameEdit(style, fontChosen, colorsChosen) }
         RustNameStyleHelper.preload(fontViews.keys) { ready ->
             if (picker.sheet.isShowing) {
@@ -390,9 +399,10 @@ object RustCosmeticsSheets {
                 setOnClickListener {
                     effectChosen = true
                     if (selected == effect.id) return@setOnClickListener
+                    cells[selected]?.setChecked(false, true)
                     selected = effect.id
+                    setChecked(true, true)
                     particles.setEffect(selected)
-                    cells.forEach { (id, radio) -> radio.setChecked(id == selected, true) }
                 }
             }
             cells[effect.id] = cell

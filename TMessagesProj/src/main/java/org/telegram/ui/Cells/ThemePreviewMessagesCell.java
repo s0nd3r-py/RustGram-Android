@@ -47,6 +47,8 @@ import org.telegram.ui.Components.Reactions.ReactionsEffectOverlay;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
 import org.telegram.ui.Stories.recorder.StoryEntry;
 
+import me.s0nd3r.rustgram.cosmetics.RustNameStyleHelper;
+import me.s0nd3r.rustgram.cosmetics.UserCosmetics;
 import uz.unnarsx.cherrygram.misc.Constants;
 
 public class ThemePreviewMessagesCell extends LinearLayout {
@@ -56,7 +58,7 @@ public class ThemePreviewMessagesCell extends LinearLayout {
     public final static int TYPE_GROUP_PEER_COLOR = 4;
     public final static int TYPE_CLAWD_PREVIEW = 5;
     public static final int TYPE_COSMETICS = 6;
-    private me.s0nd3r.rustgram.cosmetics.UserCosmetics nameStyle;
+    private UserCosmetics nameStyle;
     public final static int TYPE_PEER_COLOR_CHERRY = 1390;
 
     private final Runnable invalidateRunnable = this::invalidate;
@@ -98,9 +100,18 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         this(context, layout, type, dialogId, resourcesProvider, UserConfig.selectedAccount);
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     public ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
+        this(context, layout, type, dialogId, resourcesProvider, currentAccount, null);
+    }
+
+    public ThemePreviewMessagesCell(Context context, INavigationLayout layout, UserCosmetics draft, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
+        this(context, layout, TYPE_COSMETICS, draft.getUid(), resourcesProvider, currentAccount, draft);
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private ThemePreviewMessagesCell(Context context, INavigationLayout layout, int type, long dialogId, Theme.ResourcesProvider resourcesProvider, int currentAccount, UserCosmetics draft) {
         super(context);
+        nameStyle = draft;
         NotificationCenter.getGlobalInstance().listen(this, NotificationCenter.didSetNewWallpapper, args -> invalidate());
         this.type = type;
         parentLayout = layout;
@@ -387,9 +398,11 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         }
 
         for (int a = 0; a < cells.length; a++) {
+            // The name picker has only the incoming sample, in the usual slot at index 1.
+            if (type == TYPE_COSMETICS && a == 0) continue;
             cells[a] = new ChatMessageCell(context, currentAccount, false, null, resourcesProvider) {
                 @Override
-                protected me.s0nd3r.rustgram.cosmetics.UserCosmetics getPreviewNameStyle() {
+                protected UserCosmetics getPreviewNameStyle() {
                     return ThemePreviewMessagesCell.this.nameStyle;
                 }
 
@@ -540,10 +553,14 @@ public class ThemePreviewMessagesCell extends LinearLayout {
         }
     }
 
-    public void setPreviewNameStyle(me.s0nd3r.rustgram.cosmetics.UserCosmetics style) {
+    public void setPreviewNameStyle(UserCosmetics style) {
         if (type != TYPE_COSMETICS) return;
         nameStyle = style;
         ChatMessageCell cell = cells[1];
+        if (style != null && RustNameStyleHelper.recolorPreview(cell.nameLayout, style)) {
+            cell.invalidate();
+            return;
+        }
         MessageObject message = cell.getMessageObject();
         if (message != null) {
             message.forceUpdate = true;
