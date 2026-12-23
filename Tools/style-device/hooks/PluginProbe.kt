@@ -49,9 +49,21 @@ object PluginProbe {
 
     @JvmStatic fun run(): String {
         check(Looper.myLooper() != Looper.getMainLooper())
+        val start = android.os.SystemClock.elapsedRealtime()
+        var inspected = start
         worker("enable") {
             install(OK, """
                 def on_plugin_load(self):
+                    from markdown_utils import parse_markdown
+                    from extera_utils.text_formatting import parse_text
+                    rich = parse_markdown('😀 *а _бв_ г*')
+                    assert [(e.offset, e.length) for e in rich.entities] == [(3, 6), (5, 2)]
+                    assert parse_text('😀 <b>Да</b>')['entities'][0].offset == 3
+                    assert self.enabled and not self.stop_event.is_set()
+                    records = []
+                    self.logger.add_handler(records.append)
+                    self.log('тест')
+                    assert [r.message for r in records] == ['тест']
                     self.add_on_send_message_hook(priority=40)
                     self.add_menu_item(MenuItemData(MenuItemType.MAIN_MENU, 'Demo', self.menu))
                 def menu(self, ctx): pass
@@ -60,9 +72,11 @@ object PluginProbe {
                     params.message = '✅ ' + params.message
                     return HookResult(strategy=HookStrategy.MODIFY_FINAL, params=params)
             """)
+            inspected = android.os.SystemClock.elapsedRealtime()
             check(PluginHost.toggle(OK, true))
             check(PluginHost.menus("main_menu").any { it.pluginId == OK })
         }
+        val loaded = android.os.SystemClock.elapsedRealtime()
         worker("settings") {
             val page = checkNotNull(PluginHost.settings(OK, emptyList()))
             check(page.getJSONArray("rows").getJSONObject(0).getBoolean("value"))
@@ -90,7 +104,7 @@ object PluginProbe {
             check(PluginHost.remove(OK))
             check(PluginHost.menus("main_menu").none { it.pluginId == OK })
         }
-        return "settings-persisted-error-isolated-hook-ok"
+        return "settings-persisted-error-isolated-hook-ok-inspect-${inspected - start}ms-enable-${loaded - inspected}ms"
     }
 
     @JvmStatic fun icons(): String {

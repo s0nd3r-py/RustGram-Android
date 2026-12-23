@@ -65,6 +65,7 @@ public final class PluginBridge implements ServiceConnection, AutoCloseable {
             if (!bridge.bound || !bridge.connected.await(5000, TimeUnit.MILLISECONDS) || bridge.service == null) {
                 throw new IOException("Plugin service unavailable");
             }
+            bridge.prepare();
             started = true;
             return bridge;
         } catch (InterruptedException e) {
@@ -72,6 +73,23 @@ public final class PluginBridge implements ServiceConnection, AutoCloseable {
             throw new IOException(e);
         } finally {
             if (!started) bridge.close();
+        }
+    }
+
+    private void prepare() throws InterruptedException, IOException {
+        Result result = new Result();
+        pending.set(result);
+        try {
+            IPluginRuntime runtime = service;
+            if (runtime == null) throw new IOException("Disconnected before startup");
+            runtime.prepare(result);
+            if (!result.done.await(12000, TimeUnit.MILLISECONDS)) throw new IOException("Interpreter startup timed out");
+            if (result.value == null || result.value.length != 1) throw new IOException("Interpreter disconnected");
+            if (result.value[0] != 0) throw new IOException("Interpreter startup stage " + (result.value[0] & 255));
+        } catch (RemoteException e) {
+            throw new IOException(e);
+        } finally {
+            pending.compareAndSet(result, null);
         }
     }
 

@@ -43,10 +43,38 @@ public class PluginRuntimeService extends Service {
     }
 
     private final IPluginRuntime.Stub binder = new IPluginRuntime.Stub() {
+        @Override public void prepare(IPluginResult result) {
+            worker.post(() -> bootstrap(result));
+        }
+
         @Override public void execute(byte[] request, ParcelFileDescriptor source, IPluginResult result) {
             worker.post(() -> runPlugin(request, source, result));
         }
     };
+
+    // No plugin, descriptor or untrusted input reaches the interpreter during cold startup.
+    private void bootstrap(IPluginResult result) {
+        main.postDelayed(TERMINATE, 13000);
+        int status = 10;
+        try {
+            if (!ready) {
+                System.loadLibrary("rgplugins");
+                status = initialize(getApplicationInfo().sourceDir + "/assets/rgpython");
+                ready = status == 0;
+            } else {
+                status = 0;
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // Do not return linker diagnostics or paths.
+        } finally {
+            main.removeCallbacks(TERMINATE);
+        }
+        try {
+            result.complete(new byte[]{(byte) status});
+        } catch (RemoteException ignored) {
+            main.post(TERMINATE);
+        }
+    }
 
     private static byte[] readSource(ParcelFileDescriptor fd) throws IOException {
         long size = fd.getStatSize();
@@ -69,12 +97,6 @@ public class PluginRuntimeService extends Service {
         try (ParcelFileDescriptor fd = source) {
             if (request != null && request.length > 0 && request.length <= MAX_PACKET) {
                 byte[] code = fd == null ? null : readSource(fd);
-                if (!ready && code != null) {
-                    failure = 10;
-                    System.loadLibrary("rgplugins");
-                    failure = initialize(getApplicationInfo().sourceDir + "/assets/rgpython");
-                    ready = failure == 0;
-                }
                 if (ready) {
                     failure = 11;
                     response = execute(request, code);

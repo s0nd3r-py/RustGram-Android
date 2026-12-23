@@ -94,7 +94,9 @@ class BasePlugin:
         instance = super().__new__(cls)
         for key in ('id', 'name', 'description', 'version', 'author', 'icon', 'min_version'):
             setattr(instance, key, _current['meta'].get(key, ''))
+        from threading import Event
         instance.enabled = True
+        instance.stop_event = Event()
         instance.error_message = None
         instance._hooks = {}
         instance._menus = {}
@@ -170,6 +172,15 @@ class BasePlugin:
     def remove_menu_item(self, item_id: str) -> bool:
         return self._menus.pop(str(item_id), None) is not None
 
+    @property
+    def logger(self):
+        from log_utils import _plugin_logger
+        custom = self.__dict__.get('_custom_logger')
+        return custom if custom is not None else _plugin_logger(self.id)
+
+    @logger.setter
+    def logger(self, value):
+        self._custom_logger = value
+
     def log(self, message: str):
-        from android_utils import log
-        log(message)
+        self.logger.info(message)

@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import http.client
+import importlib.util
+import py_compile
 import time
 import os
 from pathlib import Path, PurePosixPath
@@ -76,6 +78,19 @@ def unpack(z, entry, path):
     path.write_bytes(z.read(entry))
 
 
+# zipimport cannot persist caches for a read-only APK. Compile only the interpreter and SDK
+# startup graph on the pinned 3.11 builder. Keep source for inspection and other host versions.
+BOOTSTRAP = frozenset(('ast collections contextlib copy copyreg dataclasses enum functools keyword '
+                       'linecache operator reprlib threading tokenize token traceback types typing warnings '
+                       '_weakrefset weakref inspect dis opcode textwrap string struct').split())
+
+
+def startup_module(relative):
+    return (relative.parts[0] in ('json', 're', 'collections', 'html')
+            or relative.as_posix() in ('encodings/__init__.py', 'encodings/utf_8.py', 'encodings/aliases.py')
+            or relative.stem in BOOTSTRAP or (SRC / 'sdk' / relative).is_file())
+
+
 def sources(cache, assets):
     python = assets / 'rgpython'
     with artifact(cache, 'stdlib') as z:
@@ -84,6 +99,13 @@ def sources(cache, assets):
             if name.endswith('.py') and not path.is_absolute() and '..' not in path.parts:
                 unpack(z, name, python / path)
     shutil.copytree(SRC / 'sdk', python, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'), dirs_exist_ok=True)
+    if sys.version_info[:2] == (3, 11):
+        for source in sorted(python.rglob('*.py')):
+            relative = source.relative_to(python)
+            if startup_module(relative):
+                py_compile.compile(str(source), cfile=str(source) + 'c', dfile=relative.as_posix(),
+                                   doraise=True, optimize=0,
+                                   invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
     shutil.copytree(SRC / 'licenses', assets / 'plugin-licenses', dirs_exist_ok=True)
 
 
@@ -112,15 +134,32 @@ def verify(apk, abis):
     with zipfile.ZipFile(apk) as z:
         files = set(z.namelist())
         required = {'assets/rgpython/' + p for p in ('encodings/__init__.py', 'json/__init__.py',
-                                                       'rustgram_dispatch.py', 'base_plugin.py', 'ui/settings.py')}
+                                                       'rustgram_dispatch.py', 'base_plugin.py', 'ui/settings.py',
+                                                       'log_utils.py', 'markdown_utils.py', 'extera_utils/entities.py',
+                                                       'extera_utils/text_formatting.py')}
         for abi in abis:
             for lib in ['python3.11', 'rgplugins'] + ['rgp_' + m for m in EXTENSIONS]:
                 required.add(f'lib/{abi}/lib{lib}.so')
         missing = required - files
         if missing:
             raise ValueError(f'{apk.name}: missing {sorted(missing)}')
-        if any(n.endswith(('.pyc', '.plugin')) and n.startswith('assets/rgpython/') for n in files):
-            raise ValueError('unexpected compiled or third-party plugin source')
+        for name in files:
+            if not name.startswith('assets/rgpython/'):
+                continue
+            if name.endswith(('.plugin', '.rgp', '.rgplugin')):
+                raise ValueError('third-party plugin in runtime')
+            if not name.endswith('.pyc'):
+                continue
+            src = name[:-1]
+            path = PurePosixPath(src).relative_to('assets/rgpython')
+            if src not in files or '..' in path.parts or not startup_module(path):
+                raise ValueError('unexpected compiled module')
+            data = z.read(name)
+            expected = importlib.util.MAGIC_NUMBER + b'\x01\x00\x00\x00' + importlib.util.source_hash(z.read(src))
+            if data[:16] != expected or data != (ROOT / 'build/generated/plugins' / name).read_bytes():
+                raise ValueError('runtime bytecode does not match the generated asset')
+        if sys.version_info[:2] == (3, 11) and 'assets/rgpython/rustgram_dispatch.pyc' not in files:
+            raise ValueError('missing 3.11 bootstrap cache')
         print('Isolated Python runtime verified in', apk.name, ','.join(abis))
 
 

@@ -80,6 +80,44 @@ def rpc(op, source=None, **kw):
 
 
 class IsolationProtocol(unittest.TestCase):
+    def test_formatting(self):
+        from markdown_utils import parse_markdown
+        from extera_utils.text_formatting import parse_text
+        rich = parse_markdown('😀 *а _бв_ г*')
+        self.assertEqual(rich.text, '😀 а бв г')
+        self.assertEqual([(e.offset, e.length) for e in rich.entities], [(3, 6), (5, 2)])
+        caption = parse_text('😀 <b>Да</b>', is_caption=True)
+        self.assertEqual(caption['caption'], '😀 Да')
+        self.assertEqual([(e.offset, e.length) for e in caption['entities']], [(3, 2)])
+        self.assertEqual(type(caption['entities'][0]).__name__, 'TL_messageEntityBold')
+
+    def test_failed_load(self):
+        import rustgram_dispatch as runtime
+        from plugin_settings import _current
+        import log_utils
+        key = 'Test_Plugin-01'
+        failed = FIXTURE.replace(b'self.add_on_send_message_hook(priority=40)', b'self.log("start"); raise KeyError()')
+        for source in (failed, FIXTURE + b'\nraise ImportError()\n'):
+            self.assertFalse(rpc('load', source, id=key)['ok'])
+            self.assertIsNone(runtime._instance)
+            self.assertNotIn('_rg_plugin', sys.modules)
+            self.assertNotIn(key, log_utils._plugin_loggers)
+            self.assertFalse(_current['callbacks'])
+        self.assertTrue(rpc('load', FIXTURE, id=key)['ok'])
+        plugin = runtime._instance
+        self.assertTrue(plugin.enabled)
+        self.assertFalse(plugin.stop_event.is_set())
+        records = []
+        plugin.logger.add_handler(records.append)
+        plugin.log('тест')
+        self.assertEqual([r.message for r in records], ['тест'])
+        self.assertTrue(rpc('unload')['ok'])
+        self.assertNotIn(key, log_utils._plugin_loggers)
+        self.assertFalse(plugin.enabled)
+        self.assertTrue(plugin.stop_event.is_set())
+        self.assertFalse(_current['callbacks'])
+
+
     def test_inspect(self):
         for source in (FIXTURE, b'\xef\xbb\xbf' + FIXTURE + b'\nraise RuntimeError("never execute")\n'):
             meta = rpc('inspect', source)['metadata']

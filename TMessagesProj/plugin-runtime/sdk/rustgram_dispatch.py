@@ -30,31 +30,44 @@ def _load(request, source):
                  'MenuItemType', 'MenuItemData', 'PluginError'):
         setattr(module, name, getattr(base_plugin, name))
     sys.modules[module.__name__] = module
-    exec(compile(source, module.__file__, 'exec', dont_inherit=True), vars(module))
-    classes = {cls for cls in vars(module).values() if isinstance(cls, type)
-               and cls is not BasePlugin and issubclass(cls, BasePlugin)
-               and cls.__module__ in ('_rg_plugin', meta['name'])}
-    # Some SDK plugins factor out an internal helper base class.
-    candidates = [cls for cls in classes if not any(cls != c and issubclass(c, cls) for c in classes)]
-    if len(candidates) != 1:
-        raise TypeError('one plugin class required')
-    _instance = candidates[0]()
-    _instance.on_plugin_load()
+    try:
+        exec(compile(source, module.__file__, 'exec', dont_inherit=True), vars(module))
+        classes = {cls for cls in vars(module).values() if isinstance(cls, type)
+                   and cls is not BasePlugin and issubclass(cls, BasePlugin)
+                   and cls.__module__ in ('_rg_plugin', meta['name'])}
+        # Some SDK plugins factor out an internal helper base class.
+        candidates = [cls for cls in classes if not any(cls != c and issubclass(c, cls) for c in classes)]
+        if len(candidates) != 1:
+            raise TypeError('one plugin class required')
+        _instance = candidates[0]()
+        _instance.on_plugin_load()
+    except BaseException:
+        try:
+            _unload()
+        except BaseException:
+            pass  # Report the original load error.
+        raise
 
 
 def _unload():
     global _instance, _page
     plugin, _instance, _page = _instance, None, None
     try:
-        plugin.on_plugin_unload()
+        if plugin is not None:
+            plugin.enabled = False
+            plugin.stop_event.set()
+            plugin.on_plugin_unload()
     finally:
-        for fn in reversed(plugin._cleanup):
+        for fn in reversed(plugin._cleanup if plugin is not None else ()):
             try:
                 fn()
             except BaseException:
                 pass
-        _current['callbacks'].clear()
         sys.modules.pop('_rg_plugin', None)
+        _current['callbacks'].clear()
+        logger = sys.modules.get('log_utils')
+        if logger is not None:
+            logger._reset_plugin_logger(_current['meta']['id'])
 
 
 def _rows(path):
