@@ -252,12 +252,10 @@ public class FileLoadOperation {
     private byte[] cdnKey;
     private byte[] cdnToken;
     private int cdnDatacenterId;
-    private boolean reuploadingCdn;
     protected boolean requestingReference;
     private boolean requestedReference;
     private RandomAccessFile fileReadStream;
     private byte[] cdnCheckBytes;
-    private boolean requestingCdnOffsets;
 
     public final ArrayList<Integer> uiRequestTokens = new ArrayList<>();
     public ArrayList<RequestInfo> requestInfos;
@@ -1419,7 +1417,7 @@ public class FileLoadOperation {
                 if (AndroidUtilities.isENOSPC(e)) {
                     LaunchActivity.checkFreeDiscSpaceStatic(1);
                     onFail(true, -1);
-                } if (AndroidUtilities.isEROFS(e)) {
+                } else if (AndroidUtilities.isEROFS(e)) {
                     SharedConfig.checkSdCard(cacheFileFinal);
                     onFail(true, -1);
                     return false;
@@ -1523,6 +1521,26 @@ public class FileLoadOperation {
         if (fullyCancelled != null && --remaining[0] == 0) fullyCancelled.run();
     }
 
+    // A terminal error, a short final part or a completed preload may leave other reads in flight.
+    // They must not retain this file until a network timeout, or attach to a later full download.
+    private void retireRequests() {
+        cancelCdnRequests();
+        if (requestInfos != null && !requestInfos.isEmpty()) {
+            // Explicit cancel waits for all its listeners before reaching cleanup().
+            if (state != stateCancelling) cancelRequests(null);
+            requestInfos.clear();
+            AndroidUtilities.runOnUIThread(() -> uiRequestTokens.clear());
+        }
+        if (cancelledRequestInfos != null) {
+            for (RequestInfo info : cancelledRequestInfos) {
+                info.cancelled = true;
+                info.whenCancelled = null;
+            }
+            cancelledRequestInfos.clear();
+        }
+        priorityRequestInfo = null;
+    }
+
     private void discardBackloggedDownloads(RequestInfo except) {
         if (requestInfos.isEmpty()) return;
         // FILE_MIGRATE and CDN redirects can leave outstanding reads in more than one DC.
@@ -1550,7 +1568,27 @@ public class FileLoadOperation {
         }
     }
 
+    // These metadata RPCs do not occupy a chunk reservation. Use identity as well as
+    // the token so a late callback cannot reset a newer request after pause/resume.
+    private static final class CdnRequest {
+        int token;
+    }
+
+    private CdnRequest requestingCdnOffsets, reuploadingCdn;
+
+    private void cancelCdnRequests() {
+        CdnRequest offsets = requestingCdnOffsets, reupload = reuploadingCdn;
+        requestingCdnOffsets = reuploadingCdn = null;
+        if (offsets != null && offsets.token != 0) {
+            ConnectionsManager.getInstance(currentAccount).cancelRequest(offsets.token, true);
+        }
+        if (reupload != null && reupload.token != 0) {
+            ConnectionsManager.getInstance(currentAccount).cancelRequest(reupload.token, true);
+        }
+    }
+
     private void cleanup() {
+        retireRequests();
         try {
             if (fileOutputStream != null) {
                 try {
@@ -1783,28 +1821,27 @@ public class FileLoadOperation {
     }
 
     private void requestFileOffsets(long offset) {
-        if (requestingCdnOffsets) {
-            return;
-        }
-        requestingCdnOffsets = true;
+        if (requestingCdnOffsets != null) return;
+        CdnRequest pending = requestingCdnOffsets = new CdnRequest();
         TLRPC.TL_upload_getCdnFileHashes req = new TLRPC.TL_upload_getCdnFileHashes();
         req.file_token = cdnToken;
         req.offset = offset;
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
-            if (state != stateDownloading) return;
-            if (error != null) {
+        pending.token = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
+            if (requestingCdnOffsets != pending || state != stateDownloading) return;
+            requestingCdnOffsets = null;
+            if (error != null || !(response instanceof Vector)) {
                 onFail(false, 0);
-            } else if (response instanceof Vector) {
-                requestingCdnOffsets = false;
+            } else {
                 final Vector<TLRPC.TL_fileHash> vector = (Vector) response;
-                if (!vector.objects.isEmpty()) {
-                    if (cdnHashes == null) {
-                        cdnHashes = new HashMap<>();
-                    }
-                    for (int a = 0; a < vector.objects.size(); a++) {
-                        final TLRPC.TL_fileHash hash = vector.objects.get(a);
-                        cdnHashes.put(hash.offset, hash);
-                    }
+                if (cdnHashes == null) cdnHashes = new HashMap<>();
+                for (int a = 0; a < vector.objects.size(); a++) {
+                    final TLRPC.TL_fileHash hash = vector.objects.get(a);
+                    cdnHashes.put(hash.offset, hash);
+                }
+                // Reprocessing without the requested hash would enqueue the same RPC forever.
+                if (!cdnHashes.containsKey(offset)) {
+                    onFail(false, 0);
+                    return;
                 }
                 for (int a = 0; a < delayedRequestInfos.size(); a++) {
                     RequestInfo delayedRequestInfo = delayedRequestInfos.get(a);
@@ -2122,6 +2159,7 @@ public class FileLoadOperation {
     }
 
     protected void onFail(boolean thread, final int reason) {
+        if (state == stateCanceled || state == stateFailed || (state == stateCancelling && reason != 1)) return;
         cleanup();
         state = reason == 1 ? stateCanceled : stateFailed;
         if (delegate != null) {
@@ -2222,6 +2260,7 @@ public class FileLoadOperation {
     }
 
     private void clearOperation(RequestInfo currentInfo, boolean preloadChanged, boolean acceptChunksAfterCancel) {
+        cancelCdnRequests();
         long minOffset = Long.MAX_VALUE;
         for (int a = 0; a < requestInfos.size(); a++) {
             RequestInfo info = requestInfos.get(a);
@@ -2320,7 +2359,7 @@ public class FileLoadOperation {
         if (state != stateDownloading) {
             return;
         }
-        if (paused || reuploadingCdn || requestingReference ||
+        if (paused || reuploadingCdn != null || requestingReference ||
                 (!isStory && streamPriorityStartOffset < 0 && (!nextPartWasPreloaded && (requestInfos.size() + delayedRequestInfos.size() >= currentMaxDownloadRequests))) ||
                 (isPreloadVideoOperation && (requestedBytesCount > preloadMaxBytes || moovFound != 0 && requestInfos.size() > 0))) {
             if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
@@ -2672,16 +2711,16 @@ public class FileLoadOperation {
                         startDownloadRequest(connectionType);
                     }
                 } else if (response instanceof TLRPC.TL_upload_cdnFileReuploadNeeded) {
-                    if (!reuploadingCdn) {
+                    if (reuploadingCdn == null) {
                         clearOperation(requestInfo, false, false);
-                        reuploadingCdn = true;
+                        CdnRequest reupload = reuploadingCdn = new CdnRequest();
                         TLRPC.TL_upload_cdnFileReuploadNeeded res = (TLRPC.TL_upload_cdnFileReuploadNeeded) response;
                         TLRPC.TL_upload_reuploadCdnFile req = new TLRPC.TL_upload_reuploadCdnFile();
                         req.file_token = cdnToken;
                         req.request_token = res.request_token;
-                        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response1, error1) -> {
-                            if (state != stateDownloading) return;
-                            reuploadingCdn = false;
+                        reupload.token = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response1, error1) -> {
+                            if (reuploadingCdn != reupload || state != stateDownloading) return;
+                            reuploadingCdn = null;
                             if (response1 instanceof Vector) {
                                 final Vector<TLRPC.TL_fileHash> vector = (Vector) response1;
                                 if (!vector.objects.isEmpty()) {
@@ -2694,8 +2733,8 @@ public class FileLoadOperation {
                                     }
                                 }
                                 startDownloadRequest(connectionType);
-                            } else if (error1 != null) {
-                                if (error1.text.equals("FILE_TOKEN_INVALID") || error1.text.equals("REQUEST_TOKEN_INVALID")) {
+                            } else {
+                                if (error1 != null && ("FILE_TOKEN_INVALID".equals(error1.text) || "REQUEST_TOKEN_INVALID".equals(error1.text))) {
                                     isCdn = false;
                                     clearOperation(requestInfo, false, false);
                                     startDownloadRequest(connectionType);

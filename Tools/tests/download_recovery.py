@@ -72,7 +72,14 @@ class BuildVars { static final boolean LOGS_ENABLED = false, DEBUG_VERSION = fal
 class FileLog { static void e(Exception e) {} static void d(String s) {} static void e(String s) {} static void e(Exception e, boolean report) {} }
 class FileRefController { static boolean isFileRefError(String s) { return false; } }
 class ConnectionsManager {
-    static final int DownloadConnectionsCount = 4, ConnectionTypeDownload = 2;
+    static final int DownloadConnectionsCount = 4, ConnectionTypeDownload = 2, ConnectionTypeGeneric = 1;
+    static final List<java.util.function.BiConsumer<Object, TLRPC.TL_error>> metadata = new ArrayList<>();
+    int sendRequest(TLRPC.TL_upload_getCdnFileHashes request,
+                    java.util.function.BiConsumer<Object, TLRPC.TL_error> callback,
+                    Object ack, Object write, int flags, int dc, int type, boolean immediate) {
+        metadata.add(callback);
+        return 500 + metadata.size();
+    }
     static final DispatchQueue2 cancellations = new DispatchQueue2();
     static ConnectionsManager getInstance(int account) { return new ConnectionsManager(); }
     static final List<Integer> dropped = new ArrayList<>();
@@ -84,7 +91,10 @@ class ConnectionsManager {
     }
     void discardConnection(int dc, int type) { discarded.add(dc + "/" + (type >>> 16)); }
 }
+class Vector<T> { final ArrayList<T> objects = new ArrayList<>(); }
 class TLRPC {
+    static class TL_upload_getCdnFileHashes { byte[] file_token; long offset; }
+    static class TL_fileHash { long offset; TL_fileHash(long offset) { this.offset = offset; } }
     static class TL_error { int code = -2000; String text = "CANCELLED_REQUEST"; }
     static class TL_upload_file { boolean disableFree = true; int frees; void freeResources() { if (!disableFree) frees++; } }
     static class TL_upload_webFile extends TL_upload_file {}
@@ -96,6 +106,13 @@ class FileLoadOperation {
     __RANGES__
     __RECOVERY__
     __CANCEL__
+    __CDN_OFFSETS__
+    byte[] cdnToken;
+    HashMap<Long,TLRPC.TL_fileHash> cdnHashes;
+    boolean processRequestResult(RequestInfo info, TLRPC.TL_error error) {
+        accepted.add(info.requestToken);
+        return false;
+    }
     __FLOOR__
     __STREAM_STATE__
     __STREAM_ATTACH__
@@ -137,10 +154,10 @@ class FileLoadOperation {
     void pause() { paused = true; }
     int getMaxCancelledBytesPerConnection() { return 1024 * 1024; }
     boolean canFinishPreload() { return isStory; }
-    void onFail(boolean thread, int reason) {
-        if (thread || reason != 1 || state != stateCancelling) throw new AssertionError("unexpected failure");
-        state = stateCanceled;
-        cancels++;
+    int failures;
+    void cleanup() { retireRequests(); }
+    __FAILURE_STATE__
+        if (reason == 1) cancels++; else failures++;
     }
     void onFinishLoadingFile(boolean increment, int code, boolean preload) {
         if (isPreloadVideoOperation || preload) preloads++; else finishes++;
@@ -305,6 +322,7 @@ class FileLoadOperation {
         ConnectionsManager.cancellations.drain();
         active.cancel();
         check(active.state == stateCanceled && active.cancels == 1, "duplicate terminal callback");
+        check(active.requestInfos.isEmpty() && active.uiRequestTokens.isEmpty(), "cancel retained chunk tokens");
         for (boolean immediate : new boolean[]{false, true}) {
             ConnectionsManager.immediate = immediate;
             ConnectionsManager.discarded.clear();
@@ -335,6 +353,63 @@ class FileLoadOperation {
         check(op.retryInDatacenter(failed, "FILE_MIGRATE_12"), "redirect rejected");
         check(ConnectionsManager.discarded.equals(List.of("4/0")) && op.datacenterId == 12,
                 "redirect cancelled a socket on its destination DC");
+    }
+    static void terminalRequests() {
+        ConnectionsManager.dropped.clear();
+        ConnectionsManager.metadata.clear();
+        FileLoadOperation op = new FileLoadOperation();
+        RequestInfo chunk = op.priorityRequestInfo = op.pending(79, CHUNK, CHUNK);
+        RequestInfo late = new RequestInfo();
+        late.whenCancelled = () -> { throw new AssertionError("retired listener ran"); };
+        op.cancelledRequestInfos.add(late);
+        op.requestFileOffsets(0);
+        op.requestFileOffsets(CHUNK);
+        check(ConnectionsManager.metadata.size() == 1, "duplicate hash lookup");
+        op.reuploadingCdn = new CdnRequest(); op.reuploadingCdn.token = 81;
+        op.onFail(false, 0);
+        op.onFail(false, -1);
+        check(op.state == stateFailed && op.failures == 1 && op.cancels == 0, "duplicate failure");
+        check(op.requestInfos.isEmpty() && op.uiRequestTokens.isEmpty() && op.cancelledRequestInfos.isEmpty()
+                && op.priorityRequestInfo == null && chunk.cancelled && late.cancelled && late.whenCancelled == null,
+                "failed transfer retained a chunk or listener");
+        check(ConnectionsManager.dropped.equals(List.of(501, 81, 79)), "terminal failure left native tokens");
+        op.callback(chunk, null);
+        ConnectionsManager.metadata.get(0).accept(new Vector<>(), null);
+        check(op.accepted.isEmpty() && op.cdnHashes == null, "late data received after failure");
+
+        ConnectionsManager.dropped.clear();
+        FileLoadOperation resumed = new FileLoadOperation();
+        resumed.requestFileOffsets(0);
+        resumed.clearOperation(null, false, true);
+        resumed.requestFileOffsets(CHUNK);
+        CdnRequest current = resumed.requestingCdnOffsets;
+        ConnectionsManager.metadata.get(1).accept(null, new TLRPC.TL_error());
+        check(current != null && resumed.requestingCdnOffsets == current && resumed.failures == 0
+                && ConnectionsManager.dropped.equals(List.of(502)), "stale CDN response cancelled new lookup");
+        RequestInfo waiting = new RequestInfo(); waiting.requestToken = 82;
+        waiting.responseCdn = new TLRPC.TL_upload_cdnFile();
+        resumed.delayedRequestInfos.add(waiting);
+        Vector<TLRPC.TL_fileHash> hashes = new Vector<>();
+        hashes.objects.add(new TLRPC.TL_fileHash(CHUNK));
+        ConnectionsManager.metadata.get(2).accept(hashes, null);
+        check(resumed.requestingCdnOffsets == null && resumed.accepted.equals(List.of(82))
+                && waiting.responseCdn.frees == 1 && resumed.delayedRequestInfos.isEmpty(), "CDN chunk never resumed");
+        for (Object response : new Object[]{new Vector<>(), hashes, null}) {
+            FileLoadOperation invalid = new FileLoadOperation();
+            invalid.requestFileOffsets(0);
+            int requests = ConnectionsManager.metadata.size();
+            ConnectionsManager.metadata.get(requests - 1).accept(response, null);
+            check(invalid.state == stateFailed && invalid.failures == 1 && invalid.requestingCdnOffsets == null
+                    && ConnectionsManager.metadata.size() == requests, "missing CDN hash spun or stalled");
+        }
+        ConnectionsManager.dropped.clear();
+        FileLoadOperation complete = new FileLoadOperation();
+        complete.pending(83, CHUNK, CHUNK);
+        complete.state = stateFinished;
+        complete.cleanup(); complete.cleanup();
+        check(ConnectionsManager.dropped.equals(List.of(83)), "finished preload kept or re-cancelled speculative read");
+        ConnectionsManager.dropped.clear();
+        ConnectionsManager.metadata.clear();
     }
     static void lateStoryChunk() {
         for (boolean resumeFirst : new boolean[]{false, true}) {
@@ -635,7 +710,8 @@ class FileLoadOperation {
     }
     public static void main(String[] args) throws Exception {
         publication(Path.of(args[0]));
-        policyChecks(); queue(); streamOwnership(); cancelledOperationsStayTerminal(); recovery(); redirectsAndEof(); cancellationOwnership(); lateStoryChunk(); completion(Path.of(args[0]));
+        policyChecks(); queue(); streamOwnership(); cancelledOperationsStayTerminal(); recovery(); redirectsAndEof();
+        cancellationOwnership(); terminalRequests(); lateStoryChunk(); completion(Path.of(args[0]));
         System.out.println("Download recovery checks passed");
     }
 }
@@ -650,6 +726,8 @@ pieces = {
     'RANGES': section('    private void removePart(', '    long totalTime;'),
     'RECOVERY': source[failure_end:source.index('    private void requestReference(')],
     'CANCEL': section('    public void cancel()', '    private void cleanup()'),
+    'CDN_OFFSETS': section('    private void requestFileOffsets(', '    protected boolean processRequestResult('),
+    'FAILURE_STATE': section('    protected void onFail(', '        if (delegate != null)'),
     'FLOOR': section('    public static long floorDiv(', '\n    }\n') + '\n    }',
     'STREAM_STATE': section('    private static final class StreamState', '    public static volatile DispatchQueue2 filesQueue'),
     'STREAM_ATTACH': section('    public void setStream(', '    public int getPositionInQueue('),
