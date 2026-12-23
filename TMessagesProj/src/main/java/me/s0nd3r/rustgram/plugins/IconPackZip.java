@@ -8,8 +8,9 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /** The ExteraGram .icons format is a ZIP with a root metadata.json. Never extract paths. */
-final class IconPackZip {
-    static final int MAX_BYTES = 24 * 1024 * 1024;
+public final class IconPackZip {
+    private IconPackZip() {}
+    public static final int MAX_BYTES = 24 * 1024 * 1024;
     static final int MAX_METADATA = 256 * 1024;
     static final int MAX_ENTRIES = 3000;
     private static final int MAX_UNPACKED = 100 * 1024 * 1024;
