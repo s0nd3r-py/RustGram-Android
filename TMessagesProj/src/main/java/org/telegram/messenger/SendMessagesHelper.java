@@ -1266,9 +1266,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 for (int a = 0; a < arr.size(); a++) {
                     DelayedMessage obj = arr.get(a);
                     if (enc && obj.sendEncryptedRequest != null || !enc && obj.sendRequest != null) {
-                        obj.markAsError();
-                        arr.remove(a);
-                        a--;
+                        arr.remove(a--);
+                        if (enc || !sendRoundVideoWithoutFailedThumb(obj, location)) {
+                            obj.markAsError();
+                        }
                     }
                 }
                 if (arr.isEmpty()) {
@@ -6642,6 +6643,31 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         }
     }
 
+    private static String videoThumbLocation(DelayedMessage message) {
+        boolean sticker = message.obj != null && message.obj.videoEditedInfo != null && message.obj.videoEditedInfo.isSticker;
+        return FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + message.photoSize.location.volume_id
+                + "_" + message.photoSize.location.local_id + (sticker ? ".webp" : ".jpg");
+    }
+
+    private boolean sendRoundVideoWithoutFailedThumb(DelayedMessage message, String location) {
+        // Only the cache JPEG of an already uploaded, standalone video note is
+        // optional. The original, covers and encrypted media must still fail.
+        if (message.type != 1 || message.sendEncryptedRequest != null || message.isLivePhoto
+                || !(message.sendRequest instanceof TLRPC.TL_messages_sendMedia)
+                || message.obj == null || !MessageObject.isRoundVideoMessage(message.obj.messageOwner)
+                || message.coverPhotoSize != null || message.photoSize == null || message.photoSize.location == null
+                || location == null || !location.endsWith(".jpg") || !location.equals(videoThumbLocation(message))) {
+            return false;
+        }
+        TLRPC.InputMedia media = ((TLRPC.TL_messages_sendMedia) message.sendRequest).media;
+        if (!(media instanceof TLRPC.TL_inputMediaUploadedDocument) || media.file == null || media.thumb != null) {
+            return false;
+        }
+        media.flags &= ~4;
+        performSendMessageRequest(message.sendRequest, message.obj, message.originalPath, null, message.parentObject, null, message.scheduled);
+        return true;
+    }
+
     private void performSendDelayedMessage(final DelayedMessage message) {
         performSendDelayedMessage(message, -1);
     }
@@ -6916,11 +6942,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                             performSendMessageRequest(message.sendRequest, message.obj, message.originalPath, message, message.parentObject, null, message.scheduled);
                             return;
                         }
-                        String ext = "jpg";
-                        if (message.obj != null && message.obj.videoEditedInfo != null && message.obj.videoEditedInfo.isSticker) {
-                            ext = "webp";
-                        }
-                        String location = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE) + "/" + message.photoSize.location.volume_id + "_" + message.photoSize.location.local_id + "." + ext;
+                        String location = videoThumbLocation(message);
                         putToDelayedMessages(location, message);
                         getFileLoader().uploadFile(location, false, true, ConnectionsManager.FileTypePhoto);
                         putToUploadingMessages(message.obj);
