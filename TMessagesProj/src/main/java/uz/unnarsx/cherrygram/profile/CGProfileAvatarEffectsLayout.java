@@ -56,7 +56,8 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
     private float storyRingDim;
     private final RectF avatarBounds = new RectF();
 
-    private boolean active, playing;
+    private boolean active, playing, listening;
+    private float musicVisibility;
     private float amplitude;
     private long lastSampleTime, lastFrameTime;
     private float level, heldPeak, holdTime, presence;
@@ -122,44 +123,49 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
             if (active) center.addObserver(this, event);
             else center.removeObserver(this, event);
         }
-        if (!active) {
-            level = heldPeak = holdTime = presence = amplitude = 0f;
-            lastSampleTime = lastFrameTime = 0;
-            giftsView.setMusicLevel(0f, 0f);
-        }
-        updatePlayback();
-        if (active) {
-            onPlayingChanged.run(playing);
-        }
+        if (!active) resetMusic();
+        updatePlayback(true);
         invalidate();
     }
 
-    private void updatePlayback() {
+    private void resetMusic() {
+        if (level > 0f) patternView.invalidate();
+        level = heldPeak = holdTime = presence = amplitude = musicVisibility = 0f;
+        lastSampleTime = lastFrameTime = 0;
+        giftsView.setMusicLevel(0f, 0f);
+    }
+
+    private void setListening(boolean enabled) {
+        if (listening == enabled) return;
+        listening = enabled;
+        if (enabled) CGProfileMusicBeat.addListener(this);
+        else CGProfileMusicBeat.removeListener(this);
+    }
+
+    private boolean updatePlayback(boolean initial) {
         final MediaController player = MediaController.getInstance();
-        final MessageObject message = player.getPlayingMessageObject();
-        final boolean playing = active && message != null && message.currentAccount == currentAccount && message.isMusic()
+        final MessageObject message = active ? player.getPlayingMessageObject() : null;
+        final boolean playing = message != null && message.currentAccount == currentAccount && message.isMusic()
                 && !player.isMessagePaused() && !player.isDownloadingCurrentMessage();
-        if (this.playing == playing) return;
+        if (!initial && this.playing == playing) return false;
         this.playing = playing;
-        if (playing) {
-            CGProfileMusicBeat.addListener(this);
-        } else {
-            CGProfileMusicBeat.removeListener(this);
+        if (!playing) {
+            setListening(false);
             amplitude = 0f;
             lastSampleTime = 0;
         }
         if (active) onPlayingChanged.run(playing);
+        return true;
     }
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        updatePlayback();
-        postInvalidateOnAnimation();
+        if (active && updatePlayback(false)) postInvalidateOnAnimation();
     }
 
     @Override
     public void onMusicBeat(float level) {
-        if (!playing) return;
+        if (!listening || (level == 0f && amplitude == 0f)) return;
         if (level > amplitude + 0.25f) giftsView.onMusicBeat(level);
         amplitude = level;
         lastSampleTime = SystemClock.uptimeMillis();
@@ -167,7 +173,14 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
     }
 
     private void updateMusicFrame() {
-        updatePlayback();
+        // Playback may move to another account without a reset notification here.
+        if (playing) updatePlayback(false);
+        musicVisibility = giftsView.getMusicVisibility();
+        setListening(playing && musicVisibility > 0f);
+        if (musicVisibility <= 0f) {
+            if (lastFrameTime != 0 || level != 0f || presence != 0f || amplitude != 0f) resetMusic();
+            return;
+        }
         final long now = SystemClock.uptimeMillis();
         final float dt = lastFrameTime == 0 ? 1f / 60f : Math.min((now - lastFrameTime) / 1000f, 0.05f);
         lastFrameTime = now;
@@ -192,13 +205,14 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
         if (level != previousLevel) patternView.invalidate();
 
         giftsView.setMusicLevel(level, presence);
-        if (presence != target || level > 0f || playing) postInvalidateOnAnimation();
+        if (presence != target || level > 0f || heldPeak > 0f) postInvalidateOnAnimation();
+        else lastFrameTime = 0;
     }
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (giftsView != null) {
-            if (active) updateMusicFrame();
+            if (active && (playing || presence > 0f || level > 0f)) updateMusicFrame();
             final float x = avatarView.getX() + avatarContainer.getX();
             final float y = avatarView.getY() + avatarContainer.getY();
             final float width = avatarContainer.getWidth() * avatarContainer.getScaleX();
@@ -206,7 +220,7 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
             avatarBounds.set(x, y, x + width, y + height);
             foregroundAnchor = storyView != null && indexOfChild(storyView) > indexOfChild(avatarView) ? storyView : avatarView;
 
-            final float alpha = presence * giftsView.getMusicVisibility() * avatarView.getAlpha() * (0.12f + 0.88f * level);
+            final float alpha = presence * musicVisibility * avatarView.getAlpha() * (0.12f + 0.88f * level);
             final float radius = Math.min(width, height) / 2f;
             if (alpha > 0.001f && radius > 0f) {
                 final float size = radius * (1.35f + 0.95f * level);
@@ -226,15 +240,16 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
         if (giftsView == null || child != avatarView && child != storyView) {
             return super.drawChild(canvas, child, drawingTime);
         }
-        final float scale = 1f + 0.09f * level * giftsView.getMusicVisibility();
-        final int save = canvas.save();
-        canvas.scale(scale, scale, avatarBounds.centerX(), avatarBounds.centerY());
-        if (child == storyView && storyRingDim > 0 && giftsView.expandProgress <= 0f) {
+        final float scale = 1f + 0.09f * level * musicVisibility;
+        final boolean dim = child == storyView && storyRingDim > 0f && giftsView.expandProgress <= 0f;
+        final int save = scale != 1f || dim ? canvas.save() : -1;
+        if (scale != 1f) canvas.scale(scale, scale, avatarBounds.centerX(), avatarBounds.centerY());
+        if (dim) {
             final float pad = dp(12);
             canvas.saveLayer(avatarBounds.left - pad, avatarBounds.top - pad, avatarBounds.right + pad, avatarBounds.bottom + pad, storyDimPaint);
         }
         final boolean result = super.drawChild(canvas, child, drawingTime);
-        canvas.restoreToCount(save);
+        if (save >= 0) canvas.restoreToCount(save);
         if (child == foregroundAnchor) {
             giftsView.drawForeground(canvas, scale);
         }

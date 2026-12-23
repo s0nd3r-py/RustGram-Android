@@ -934,9 +934,139 @@ public class ProfileTransitionTextTest {
 }
 """
 
+gift_dir = JAVA / "uz/unnarsx/cherrygram/profile"
+effects = (gift_dir / "CGProfileAvatarEffectsLayout.java").read_text()
+start = effects.index("    private void setActive(boolean active) {")
+music_methods = effects[start:effects.index("    @Override\n    protected void dispatchDraw", start)].replace("    @Override\n", "")
+frame_update = next(line for line in effects.splitlines() if "updateMusicFrame();" in line)
+SOURCES["androidx/media3/common/C.java"] = """
+package androidx.media3.common;
+public class C {
+    public static final int ENCODING_PCM_8BIT=1, ENCODING_PCM_16BIT=2, ENCODING_PCM_24BIT=3,
+        ENCODING_PCM_32BIT=4, ENCODING_PCM_FLOAT=5;
+}
+"""
+SOURCES["ProfileMusicStateTest.java"] = """
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import uz.unnarsx.cherrygram.profile.CGProfileMusicBeat;
+public class ProfileMusicStateTest implements CGProfileMusicBeat.Listener {
+    static class SystemClock { static long now=1000; static long uptimeMillis(){ return now; } }
+    static class NotificationCenter {
+        static final NotificationCenter instance=new NotificationCenter();
+        static NotificationCenter getInstance(int account){return instance;}
+        int count;
+        void addObserver(Object target,int event){count++;}
+        void removeObserver(Object target,int event){count--;}
+    }
+    static class MessageObject { int currentAccount=1; boolean isMusic(){return true;} }
+    static class MediaController {
+        static final MediaController instance=new MediaController();
+        static MediaController getInstance(){ return instance; }
+        MessageObject track;
+        boolean paused,downloading;
+        int reads;
+        MessageObject getPlayingMessageObject(){reads++; return track;}
+        boolean isMessagePaused(){return paused;}
+        boolean isDownloadingCurrentMessage(){return downloading;}
+    }
+    static class Gifts {
+        float visibility=1f;
+        int beats;
+        float getMusicVisibility(){return visibility;}
+        void setMusicLevel(float l,float p){}
+        void onMusicBeat(float l){beats++;}
+    }
+    interface Callback { void run(boolean playing); }
+    static final int[] PLAYER_EVENTS={1,2,3};
+    int currentAccount=1, frames, callbacks;
+    boolean headerVisible=true,active,playing,listening;
+    float level,heldPeak,holdTime,presence,amplitude,musicVisibility;
+    long lastSampleTime,lastFrameTime;
+    Gifts giftsView=new Gifts();
+    ProfileMusicStateTest patternView=this;
+    Callback onPlayingChanged=playing -> callbacks++;
+    boolean isAttachedToWindow(){return true;}
+    void invalidate(){}
+    void postInvalidateOnAnimation(){frames++;}
+    void draw(){
+        SystemClock.now+=16;
+""" + frame_update + """
+    }
+""" + music_methods + """
+    static void check(boolean value,String message){ if (!value) throw new AssertionError(message); }
+    void settle(){
+        for(int i=0;i<300;i++){
+            int before=frames;
+            draw();
+            if (frames==before) return;
+        }
+        throw new AssertionError("Music animation never settled");
+    }
+    public static void main(String[] args){
+        var player=MediaController.instance;
+        var header=new ProfileMusicStateTest();
+        header.setActive(true);
+        int reads=player.reads;
+        header.draw();
+        check(player.reads==reads && !CGProfileMusicBeat.hasListeners(),"Idle draw polled player");
+        header.setActive(false);
+        player.track=new MessageObject();
+        header.setActive(true);
+        check(header.callbacks==2 && NotificationCenter.instance.count==3,"Duplicate activation");
+        header.settle();
+        check(header.presence==1f && CGProfileMusicBeat.hasListeners(),"Missing visible playback");
+        int settled=header.frames;
+        header.didReceivedNotification(1,1);
+        CGProfileMusicBeat.dispatch(0f);
+        check(header.frames==settled && header.callbacks==2,"Duplicate state woke idle view");
+        CGProfileMusicBeat.dispatch(0.8f);
+        header.draw();
+        check(header.level>0f && header.giftsView.beats==1,"Beat failed to wake view");
+        header.giftsView.visibility=0f;
+        header.draw();
+        check(header.level==0f && header.presence==0f && !CGProfileMusicBeat.hasListeners(),"Collapsed header listened");
+        header.giftsView.visibility=1f;
+        header.draw();
+        check(CGProfileMusicBeat.hasListeners() && header.level==0f,"Reopen kept stale beat");
+        player.paused=true;
+        header.didReceivedNotification(2,1);
+        header.settle();
+        check(!CGProfileMusicBeat.hasListeners() && header.presence==0f,"Pause left listeners");
+        player.paused=false;
+        player.downloading=true;
+        header.didReceivedNotification(2,1);
+        header.draw();
+        check(!header.playing,"Pending download treated as playback");
+        player.downloading=false;
+        header.didReceivedNotification(1,1);
+        header.draw();
+        player.track.currentAccount=2;
+        header.draw();
+        check(!CGProfileMusicBeat.hasListeners(),"Playback moved to another account");
+        player.track.currentAccount=1;
+        header.didReceivedNotification(1,1);
+        header.draw();
+        header.setActive(false);
+        check(!CGProfileMusicBeat.hasListeners() && NotificationCenter.instance.count==0,"Detached header leaked");
+
+        var detector=new CGProfileMusicBeat();
+        detector.configure(48000,1,androidx.media3.common.C.ENCODING_PCM_16BIT);
+        var silence=ByteBuffer.allocate(960);
+        var tone=ByteBuffer.allocate(960).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i=0;i<480;i++) tone.putShort(i*2,(short)(28000*Math.sin(i*Math.PI/240)));
+        check(detector.consume(silence)<0,"Silent audio scheduled work");
+        check(detector.consume(tone)>0 && tone.position()==0,"Lost pulse or consumed player buffer");
+        int ends=0;
+        for (int i=0;i<200;i++) if (detector.consume(silence)==0f) ends++;
+        check(ends==1 && detector.consume(silence)<0,"Repeated or missing fade signal");
+    }
+}
+"""
+
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
-    sources = [str(movie_class), str(photo_class)]
+    sources = [str(movie_class), str(photo_class), str(gift_dir / "CGProfileMusicBeat.java")]
     for name, text in SOURCES.items():
         path = tmp / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -946,6 +1076,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileBannerSurfaceTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerMovieTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "SettingsBannerStatusTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileMusicStateTest"], check=True)
     if "ProfileTransitionTextTest.java" in SOURCES:
         subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileTransitionTextTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")

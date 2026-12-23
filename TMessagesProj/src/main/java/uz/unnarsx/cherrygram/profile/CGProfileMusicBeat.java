@@ -25,7 +25,7 @@ public final class CGProfileMusicBeat {
 
     private float[] previous, high, low1, low2, low3, low4;
     private int channels, sampleBytes, windowSize, windowFrames, cooldown;
-    private boolean floatingPoint, armed;
+    private boolean floatingPoint, armed, emittedPulse;
     private float highCoefficient, lowCoefficient;
     private float fast, average, peak, pulse;
     private double energy;
@@ -76,8 +76,11 @@ public final class CGProfileMusicBeat {
         fast = average = pulse = 0f;
         peak = 0.03f;
         armed = true;
+        emittedPulse = false;
     }
 
+    // Negative means no UI callback is needed. Send a single zero after a pulse
+    // so the visualizer can fade without queueing silent buffers on the UI thread.
     public float consume(ByteBuffer buffer) {
         final int frameSize = channels * sampleBytes;
         if (frameSize == 0) return -1f;
@@ -113,6 +116,8 @@ public final class CGProfileMusicBeat {
                 windowFrames = 0;
             }
         }
+        if (strongest < 0f || (strongest == 0f && !emittedPulse)) return -1f;
+        emittedPulse = strongest > 0f;
         return strongest;
     }
 

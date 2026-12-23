@@ -167,12 +167,12 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         if (musicLevel == level && musicPresence == presence) return;
         musicLevel = level;
         musicPresence = presence;
-        invalidate();
+        if (!gifts.isEmpty() && isBubbleAreaOpen()) invalidate();
     }
 
     void onMusicBeat(float strength) {
         final float visibility = getMusicVisibility();
-        if (visibility <= 0f || !isSettled()) return;
+        if (visibility <= 0f || gifts.isEmpty() || !isSettled()) return;
         final float speed = dp(150) * strength * visibility;
         for (GiftItem gift : gifts) {
             final CGGiftBubble bubble = gift.bubble;
@@ -184,7 +184,10 @@ public class CGProfileGiftsView extends ProfileGiftsView {
     }
 
     float getMusicVisibility() {
-        if (!active || !isEffectivelyVisible()) return 0f;
+        return active && isEffectivelyVisible() ? musicVisibilityFactor() : 0f;
+    }
+
+    private float musicVisibilityFactor() {
         return Utilities.clamp01((collapseProgress - 0.5f) / 0.4f) * (1f - expandProgress) * (1f - actionBarProgress);
     }
 
@@ -432,7 +435,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
             }
         }
 
-        final float musicScale = 1f + 0.15f * musicLevel * getMusicVisibility();
+        final float musicScale = musicLevel > 0f ? 1f + 0.15f * musicLevel * musicVisibilityFactor() : 1f;
         final float frontness = Utilities.clamp01((collapseProgress - 0.25f) / 0.25f) * (1f - expandProgress);
         drawOrder.clear();
         for (GiftItem gift : gifts) {
@@ -582,12 +585,14 @@ public class CGProfileGiftsView extends ProfileGiftsView {
     }
 
     private void drawLayer(Canvas canvas, boolean foreground) {
+        final float musicGlow = musicPresence > 0f ? musicPresence * musicVisibilityFactor() * (0.25f + 0.75f * musicLevel) : 0f;
+        final float opacity = foreground ? getAlpha() : 1f;
         canvas.save();
         canvas.clipRect(0, 0, getWidth(), expandY);
         for (GiftItem gift : drawOrder) {
             final float share = foreground ? gift.front : 1f - gift.front;
             if (share > 0f) {
-                gift.draw(canvas, gift.drawAlpha * share * (foreground ? getAlpha() : 1f));
+                gift.draw(canvas, gift.drawAlpha * share * opacity, musicGlow);
             }
         }
         canvas.restore();
@@ -780,7 +785,7 @@ public class CGProfileGiftsView extends ProfileGiftsView {
             bubble = b.bubble;
         }
 
-        void draw(Canvas canvas, float alpha) {
+        void draw(Canvas canvas, float alpha, float musicGlow) {
             if (alpha <= 0.0f) return;
             final float radius = dp(BUBBLE_RADIUS_DP);
             canvas.save();
@@ -788,9 +793,10 @@ public class CGProfileGiftsView extends ProfileGiftsView {
             final float scale = drawScale * bubble.scale * bounce.getScale(0.06f);
             canvas.scale(scale, scale);
 
-            if (musicPresence > 0f) {
+            final int glowAlpha = Math.round(255f * alpha * musicGlow);
+            if (glowAlpha > 0) {
                 final float glowRadius = radius * (1.65f + 0.6f * musicLevel);
-                musicGlowPaint.setAlpha(Math.round(255f * alpha * getMusicVisibility() * musicPresence * (0.25f + 0.75f * musicLevel)));
+                musicGlowPaint.setAlpha(glowAlpha);
                 canvas.save();
                 canvas.scale(glowRadius, glowRadius);
                 canvas.drawCircle(0f, 0f, 1f, musicGlowPaint);
