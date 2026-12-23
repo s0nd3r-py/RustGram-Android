@@ -33,7 +33,7 @@ start = profile.index("    private void applyRustRemoteProfile(")
 start = profile.index("        me.s0nd3r.rustgram.presence.RemoteBannerInfo b =", start)
 banner_selection = profile[start:profile.index("\n        if (topView != null) {", start)]
 start = profile.index("    private void loadRustRemoteBanner(")
-remote_loader = profile[start:profile.index("    private static android.graphics.Bitmap decodeRustProfileBanner(", start)]
+remote_loader = profile[start:profile.index("    private void setRustBannerMedia(", start)]
 
 SOURCES = {
     "kotlin/Unit.java": "package kotlin; public enum Unit { INSTANCE }",

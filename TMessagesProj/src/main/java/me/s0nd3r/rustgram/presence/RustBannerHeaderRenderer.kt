@@ -14,7 +14,6 @@ import androidx.core.graphics.ColorUtils
 import me.s0nd3r.rustgram.features.RustControlCenterConfig
 import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.UserConfig
-import org.telegram.messenger.Utilities
 import org.telegram.ui.Components.AnimatedFileDrawable
 import uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig
 import java.io.File
@@ -60,7 +59,12 @@ class RustBannerHeaderRenderer {
     private var bannerVideoDrawable: AnimatedFileDrawable? = null
     private var bannerPlayback: RustBannerPlayback? = null
     private var bannerVideoPath: String = ""
-    private var loadedLocalPath: String = ""
+    private var boundLocalPath = ""
+    private var boundGradient: String? = null
+    private var boundOrigin = ""
+    private var localPending = false
+    private var localShown = false
+    private var remoteBanner: RemoteBannerInfo? = null
     private var boundUid: Long = 0L
     private var boundAccount = -1
     private var bindingGeneration = 0L
@@ -79,181 +83,140 @@ class RustBannerHeaderRenderer {
             (bannerVideoDrawable != null || bannerMovie != null)
 
     fun bindSelf(account: Int, host: View, force: Boolean = false, onUpdated: Runnable? = null) {
-        if (hostView !== host) {
-            bindingGeneration++
-            lastFetchMs = 0L
-            loadedLocalPath = ""
-            setMedia(null, null, null, account)
+        val uid = UserConfig.getInstance(account).getClientUserId()
+        if (uid <= 0L || RustControlCenterConfig.isVanillaMode()) {
+            val visible = bannerVisible
+            release()
+            if (visible) host.invalidate()
+            return
         }
+        val owner = CherrygramAppearanceConfig.forOwnerUid(uid)
+        val mode = owner.profileBannerMode
+        val path = if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) owner.bannerLocalCachePath else ""
+        val gradient = if (mode == CherrygramAppearanceConfig.BANNER_MODE_AUTO) owner.autoBannerGradient else null
+        val origin = RustPresenceSync.getWorkerUrl()
+        val changed = hostView !== host || boundUid != uid || boundAccount != account || boundMode != mode ||
+            boundLocalPath != path || boundGradient != gradient || boundOrigin != origin
         this.hostView = host
         this.onUpdated = onUpdated
-        if (RustControlCenterConfig.isVanillaMode()) {
-            bindingGeneration++
-            lastFetchMs = 0L
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
-            return
-        }
-        val uid = UserConfig.getInstance(account).getClientUserId()
-        if (uid <= 0L) {
-            bindingGeneration++
-            lastFetchMs = 0L
-            setMedia(null, null, null, account)
-            bannerVisible = false
-            host.invalidate()
-            return
-        }
-        if (boundUid != uid || boundAccount != account) {
+        if (changed) {
             bindingGeneration++
             boundUid = uid
             boundAccount = account
-            loadedLocalPath = ""
-            lastFetchMs = 0L
-            setMedia(null, null, null, account)
-        }
-
-        val now = SystemClock.elapsedRealtime()
-        val owner = CherrygramAppearanceConfig.forOwnerUid(uid)
-        val mode = owner.profileBannerMode
-        if (boundMode != mode) {
-            bindingGeneration++
             boundMode = mode
+            boundLocalPath = path
+            boundGradient = gradient
+            boundOrigin = origin
             lastFetchMs = 0L
-            loadedLocalPath = ""
+            localPending = false
+            localShown = false
+            remoteBanner = null
             setMedia(null, null, null, account)
-        }
-        if (applyLocalGradient(owner, account, host)) return
-        // Keep an already fetched remote image until the cache is due for refresh.
-        if (mode == CherrygramAppearanceConfig.BANNER_MODE_AUTO && !force && lastFetchMs != 0L && now - lastFetchMs < 15_000L) return
-        val generation = bindingGeneration
-        if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF) {
-            bindingGeneration++
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
-            return
-        }
-
-        gradColor1 = parseHexColor(owner.bannerGradientHex1, 0xFF2C6FB8.toInt())
-        gradColor2 = parseHexColor(owner.bannerGradientHex2, 0xFF163B66.toInt())
-        bannerScale = owner.bannerScale
-        bannerOffsetX = owner.bannerOffsetX
-        bannerOffsetY = owner.bannerOffsetY
-        // Never display a fallback blue gradient when the user has no banner configured.
-        bannerVisible = mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM && hasUsableLocalCustomBanner()
-        // The first bind can happen before the RecyclerView has laid out its
-        // header. Request another frame so the banner is not lost when the
-        // initial draw happened with a zero-height header.
-        host.invalidate()
-        host.post {
-            if (bindingGeneration == generation && hostView === host) {
-                host.invalidate()
+            bannerVisible = gradient != null
+            if (gradient != null) {
+                gradColor1 = parseHexColor(gradient.substringBefore('|'), 0xFF2C6FB8.toInt())
+                gradColor2 = parseHexColor(gradient.substringAfter('|'), 0xFF163B66.toInt())
             }
-        }
-
-        if (mode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-            val localPath = owner.bannerLocalCachePath
-            if (localPath.isNotEmpty() && (localPath != loadedLocalPath || (bannerBitmap == null && bannerMovie == null && bannerVideoDrawable == null && bannerVideoPath.isEmpty()))) {
-                remoteMediaGeneration++
-                loadedLocalPath = localPath
-                Utilities.themeQueue.postRunnable {
-                    val f = File(localPath)
-                    if (!f.exists()) return@postRunnable
-                    val isVid = RustPresenceSync.isVideoFile(f)
-                    val isGif = !isVid && RustPresenceSync.isGifFile(f)
-                    val bmp = if (isVid) null else RustPresenceSync.decodeScaledBitmap(localPath)
-                    AndroidUtilities.runOnUIThread {
-                        if (bindingGeneration == generation && hostView === host && boundUid == uid &&
-                            loadedLocalPath == localPath && owner.profileBannerMode == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-                            setMedia(bmp, if (isGif) f else null, if (isVid) f else null, account)
-                            host.invalidate()
-                            onUpdated?.run()
-                        } else if (bmp != null && !bmp.isRecycled) {
-                            bmp.recycle()
-                        }
-                    }
-                }
-            }
-        } else {
-            loadedLocalPath = ""
-            setMedia(null, null, null, account)
-        }
-
-        if (force || lastFetchMs == 0L || now - lastFetchMs >= 15_000L) {
-            lastFetchMs = now
-            RustPresenceSync.getCachedProfileFast(uid)?.let { applyRemoteProfile(it, account, host) }
-            RustPresenceSync.fetchProfileAsync(uid, force) { data ->
-                if (data != null && bindingGeneration == generation && hostView === host && boundUid == uid) {
-                    applyRemoteProfile(data, account, host)
-                }
-            }
-        } else {
-            host.invalidate()
-        }
-    }
-
-    private fun applyLocalGradient(owner: CherrygramAppearanceConfig.OwnerPreferences, account: Int, host: View): Boolean {
-        if (owner.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO) return false
-        val colors = owner.autoBannerGradient ?: return false
-        val first = parseHexColor(colors.substringBefore('|'), gradColor1)
-        val second = parseHexColor(colors.substringAfter('|'), gradColor2)
-        if (!bannerVisible || gradColor1 != first || gradColor2 != second || hasCustomMedia || bannerVideoPath.isNotEmpty()) {
-            remoteMediaGeneration++
-            setMedia(null, null, null, account)
-            gradColor1 = first
-            gradColor2 = second
-            bannerVisible = true
             host.invalidate()
             onUpdated?.run()
         }
+        if (mode == CherrygramAppearanceConfig.BANNER_MODE_OFF || gradient != null) return
+        if (localShown) {
+            if (updateLocalCrop(owner)) host.invalidate()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (localPending || (!force && lastFetchMs != 0L && now - lastFetchMs < 15_000L)) return
+        lastFetchMs = now
+        val generation = bindingGeneration
+        if (path.isNotEmpty()) {
+            localPending = true
+            RustPresenceSync.loadLocalBanner(path) { media ->
+                if (generation != bindingGeneration) return@loadLocalBanner
+                localPending = false
+                if (!matchesBinding(generation)) return@loadLocalBanner
+                if (media == null) {
+                    fetchRemote(account, host, force, generation)
+                } else {
+                    remoteMediaGeneration++
+                    remoteBanner = null
+                    localShown = true
+                    updateLocalCrop(owner)
+                    setMedia(media.bitmap, media.gifFile, media.videoFile, account)
+                    bannerVisible = true
+                    host.invalidate()
+                    this.onUpdated?.run()
+                }
+            }
+        } else {
+            fetchRemote(account, host, force, generation)
+        }
+    }
+
+    private fun updateLocalCrop(owner: CherrygramAppearanceConfig.OwnerPreferences): Boolean {
+        val scale = owner.bannerScale
+        val x = owner.bannerOffsetX
+        val y = owner.bannerOffsetY
+        if (scale == bannerScale && x == bannerOffsetX && y == bannerOffsetY) return false
+        bannerScale = scale
+        bannerOffsetX = x
+        bannerOffsetY = y
         return true
+    }
+
+    private fun matchesBinding(generation: Long): Boolean {
+        if (bindingGeneration != generation || hostView == null || RustControlCenterConfig.isVanillaMode() ||
+            UserConfig.getInstance(boundAccount).getClientUserId() != boundUid ||
+            RustPresenceSync.getWorkerUrl() != boundOrigin) return false
+        val owner = CherrygramAppearanceConfig.forOwnerUid(boundUid)
+        return owner.profileBannerMode == boundMode &&
+            (boundMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM || owner.bannerLocalCachePath == boundLocalPath) &&
+            (boundMode != CherrygramAppearanceConfig.BANNER_MODE_AUTO || owner.autoBannerGradient == boundGradient)
+    }
+
+    private fun fetchRemote(account: Int, host: View, force: Boolean, generation: Long) {
+        if (boundOrigin.isEmpty()) return
+        val cached = RustPresenceSync.getCachedProfileFast(boundUid)
+        if (cached != null) applyRemoteProfile(cached, account, host)
+        RustPresenceSync.fetchProfileAsync(boundUid, force) { data ->
+            if (data != null && data !== cached && matchesBinding(generation) && !localShown) {
+                applyRemoteProfile(data, account, host)
+            }
+        }
     }
 
     private fun applyRemoteProfile(data: RemoteProfileData, account: Int, host: View) {
         if (data.userId != boundUid) return
-        if (applyLocalGradient(CherrygramAppearanceConfig.forOwnerUid(boundUid), account, host)) return
-        // A self-authored banner is stored locally before the profile upload is
-        // visible to the profile endpoint. Keep that local source authoritative
-        // so a cached `off`/older response cannot make the settings header blink.
-        if (hasUsableLocalCustomBanner()) {
-            host.invalidate()
-            onUpdated?.run()
-            return
-        }
         val banner = data.banner
-        if (banner == null) {
-            remoteMediaGeneration++
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
+        if (banner == null || banner.userId != boundUid || (banner.bannerType != "custom" &&
+            banner.bannerType != "gradient" && banner.bannerType != "auto")) {
+            if (bannerVisible || remoteBanner != null) {
+                remoteMediaGeneration++
+                remoteBanner = null
+                bannerVisible = false
+                setMedia(null, null, null, account)
+                host.invalidate()
+                onUpdated?.run()
+            }
             return
         }
+        if (remoteBanner == banner && (banner.bannerType != "custom" || banner.imageVersion.isNotEmpty() || banner.tgDocId != 0L)) return
         val generation = bindingGeneration
-        // A newer profile response can replace a cached custom banner while
-        // its media is still loading, without changing the account or host.
-        val mediaGeneration = ++remoteMediaGeneration
-        if (banner.bannerType != "custom" && banner.bannerType != "gradient" && banner.bannerType != "auto") {
-            bannerVisible = false
-            setMedia(null, null, null, account)
-            host.invalidate()
-            return
-        }
-        gradColor1 = parseHexColor(banner.gradientHex1, gradColor1)
-        gradColor2 = parseHexColor(banner.gradientHex2, gradColor2)
+        val request = ++remoteMediaGeneration
+        remoteBanner = banner
+        gradColor1 = parseHexColor(banner.gradientHex1, 0xFF2C6FB8.toInt())
+        gradColor2 = parseHexColor(banner.gradientHex2, 0xFF163B66.toInt())
         bannerScale = banner.scale
         bannerOffsetX = banner.offsetX
         bannerOffsetY = banner.offsetY
         bannerVisible = true
         if (banner.bannerType == "custom") {
             RustPresenceSync.loadBannerMedia(account, banner) { media ->
-                if (media != null && bindingGeneration == generation && remoteMediaGeneration == mediaGeneration &&
-                    hostView === host && boundAccount == account && boundUid == banner.userId &&
-                    !hasUsableLocalCustomBanner() && !applyLocalGradient(CherrygramAppearanceConfig.forOwnerUid(boundUid), account, host)) {
-                    setMedia(media.bitmap, media.gifFile, media.videoFile, account)
-                    host.invalidate()
-                    onUpdated?.run()
-                }
+                if (request != remoteMediaGeneration || !matchesBinding(generation) || localShown) return@loadBannerMedia
+                if (media == null) remoteBanner = null // Retry on the next refresh.
+                setMedia(media?.bitmap, media?.gifFile, media?.videoFile, account)
+                host.invalidate()
+                onUpdated?.run()
             }
         } else {
             setMedia(null, null, null, account)
@@ -511,7 +474,12 @@ class RustBannerHeaderRenderer {
         boundUid = 0L
         boundAccount = -1
         boundMode = -1
-        loadedLocalPath = ""
+        boundLocalPath = ""
+        boundGradient = null
+        boundOrigin = ""
+        localPending = false
+        localShown = false
+        remoteBanner = null
         lastFetchMs = 0L
         bannerVisible = false
         hasCustomMedia = false
@@ -537,16 +505,6 @@ class RustBannerHeaderRenderer {
     private fun releaseMovie() {
         bannerMovie?.release()
         bannerMovie = null
-    }
-
-    private fun hasUsableLocalCustomBanner(): Boolean {
-        if (boundUid <= 0) return false
-        val owner = CherrygramAppearanceConfig.forOwnerUid(boundUid)
-        if (owner.profileBannerMode != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-            return false
-        }
-        val path = owner.bannerLocalCachePath
-        return path.isNotEmpty() && File(path).isFile
     }
 
     private fun parseHexColor(hex: String?, fallback: Int): Int {

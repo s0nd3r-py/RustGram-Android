@@ -1755,6 +1755,42 @@ object RustPresenceSync {
 
     private val inFlightBannerMediaDownloads = HashMap<String, MutableList<(BannerMediaResult?) -> Unit>>()
 
+    private fun beginBannerLoad(key: String, callback: (BannerMediaResult?) -> Unit): Boolean = synchronized(lock) {
+        val waiting = inFlightBannerMediaDownloads[key]
+        if (waiting != null) {
+            waiting.add(callback)
+            false
+        } else {
+            inFlightBannerMediaDownloads[key] = mutableListOf(callback)
+            true
+        }
+    }
+
+    // The settings header and self profile can be on the back stack together. Share the
+    // decoded frame, never a running decoder. Receivers must not recycle the bitmap.
+    @JvmStatic
+    fun loadLocalBanner(path: String, callback: (BannerMediaResult?) -> Unit) {
+        if (path.isEmpty()) {
+            callback(null)
+            return
+        }
+        val key = "local:$path"
+        if (!beginBannerLoad(key, callback)) return
+        bannerQueue.postRunnable {
+            val media = try {
+                decodeCachedBanner(File(path))
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            AndroidUtilities.runOnUIThread {
+                val callbacks = synchronized(lock) { inFlightBannerMediaDownloads.remove(key) }
+                callbacks?.forEach { it(media) }
+            }
+        }
+    }
+
     @JvmStatic
     fun loadBannerBitmap(account: Int, info: RemoteBannerInfo, callback: (Bitmap?) -> Unit) {
         loadBannerMedia(account, info) { media ->
@@ -1779,14 +1815,7 @@ object RustPresenceSync {
                 return
             }
         }
-        synchronized(lock) {
-            val waiting = inFlightBannerMediaDownloads[key]
-            if (waiting != null) {
-                waiting.add(callback)
-                return
-            }
-            inFlightBannerMediaDownloads[key] = mutableListOf(callback)
-        }
+        if (!beginBannerLoad(key, callback)) return
 
         // Cache lookup includes opening media headers. Keep it off the UI thread,
         // and do not let cache hits queue behind slow HTTP requests.

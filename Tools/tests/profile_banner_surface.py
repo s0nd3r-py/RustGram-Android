@@ -47,6 +47,7 @@ start = profile.index("    private MessagesController.PeerColor getProfileTintCo
 profile_tint = profile[start:profile.index("\n    private MessagesController.PeerColor resolvePeerColor", start)]
 
 # The navigation regression job supplies a pre-fix ProfileActivity with its own Movie buffer.
+photo_class = JAVA / "me/s0nd3r/rustgram/presence/RustBannerPhoto.java"
 movie_class = JAVA / "me/s0nd3r/rustgram/presence/RustBannerMovie.java"
 if "rustBannerMovie.frame(" in overlay:
     movie_fields = """
@@ -82,10 +83,60 @@ public class Color {
     public static int blue(int c) { return c&255; }
 }
 """,
+    "android/os/Build.java": """
+package android.os;
+public class Build { public static class VERSION { public static int SDK_INT=35; } }
+""",
+    "android/graphics/Matrix.java": """
+package android.graphics;
+public class Matrix {
+    float sx=1,sy=1,dx,dy;
+    public void setScale(float x,float y) { sx=x;sy=y;dx=dy=0; }
+    public void postTranslate(float x,float y) { dx+=x;dy+=y; }
+}
+""",
+    "android/graphics/BitmapShader.java": """
+package android.graphics;
+public class BitmapShader extends Shader {
+    public static final int FILTER_MODE_LINEAR=2;
+    public static int created;
+    public static BitmapShader last;
+    final Bitmap bitmap;
+    public BitmapShader(Bitmap bitmap,TileMode x,TileMode y) { this.bitmap=bitmap;last=this;created++; }
+    public void setFilterMode(int mode) {}
+    public int at(float y) { return bitmap.color; }
+}
+""",
+    "android/graphics/ComposeShader.java": """
+package android.graphics;
+public class ComposeShader extends Shader {
+    public static int created;
+    final Shader dst,src;
+    final PorterDuff.Mode mode;
+    public ComposeShader(Shader dst,Shader src,PorterDuff.Mode mode) {
+        this.dst=dst;this.src=src;this.mode=mode;created++;
+    }
+    public int at(float y) {
+        int a=dst.at(y), b=src.at(y);
+        float retained=(a>>>24)*(1-(b>>>24)/255f);
+        if(mode==PorterDuff.Mode.DST_OUT) return (a&0xffffff)|(Math.round(retained)<<24);
+        if(mode!=PorterDuff.Mode.SRC_OVER) throw new AssertionError("Unexpected blend mode");
+        float opacity=(b>>>24)+retained;
+        int result=Math.round(opacity)<<24;
+        if(opacity>0) for(int shift=0;shift<=16;shift+=8) {
+            float color=((b>>>shift)&255)*(b>>>24)+((a>>>shift)&255)*retained;
+            result|=Math.round(color/opacity)<<shift;
+        }
+        return result;
+    }
+}
+""",
     "android/graphics/Shader.java": """
 package android.graphics;
 public abstract class Shader {
     public enum TileMode { CLAMP }
+    public float sx=1,sy=1,dx,dy;
+    public void setLocalMatrix(Matrix m) { sx=m.sx;sy=m.sy;dx=m.dx;dy=m.dy; }
     public abstract int at(float y);
 }
 """,
@@ -101,6 +152,7 @@ public class LinearGradient extends Shader {
         created++; top=y1; bottom=y2; colors=c; stops=s;
     }
     public int at(float y) {
+        y=(y-dy)/sy;
         float p=Math.max(0,Math.min(1,(y-top)/(bottom-top)));
         int i=1; while(i<stops.length-1 && p>stops[i]) i++;
         float t=Math.max(0,Math.min(1,(p-stops[i-1])/(stops[i]-stops[i-1])));
@@ -115,7 +167,7 @@ public class LinearGradient extends Shader {
 """,
     "android/graphics/PorterDuff.java": """
 package android.graphics;
-public class PorterDuff { public enum Mode { DST_OUT, CLEAR } }
+public class PorterDuff { public enum Mode { DST_OUT, CLEAR, SRC_OVER } }
 """,
     "android/graphics/PorterDuffXfermode.java": """
 package android.graphics;
@@ -127,7 +179,7 @@ public class PorterDuffXfermode {
     "android/graphics/Paint.java": """
 package android.graphics;
 public class Paint {
-    public static final int ANTI_ALIAS_FLAG=1;
+    public static final int ANTI_ALIAS_FLAG=1, FILTER_BITMAP_FLAG=2, DITHER_FLAG=4;
     public int color=0xff000000, alpha=255; public Shader shader;
     public PorterDuffXfermode xfermode;
     public Paint(int flags) {}
@@ -144,6 +196,12 @@ public class Paint {
 package android.graphics;
 public class RectF {
     public float left,top,right,bottom;
+    public float width() { return right-left; }
+    public float height() { return bottom-top; }
+    public void set(RectF r) { set(r.left,r.top,r.right,r.bottom); }
+    public boolean equals(Object other) {
+        return other instanceof RectF r && left==r.left && top==r.top && right==r.right && bottom==r.bottom;
+    }
     public void set(float l,float t,float r,float b) { left=l;top=t;right=r;bottom=b; }
 }
 """,
@@ -252,6 +310,8 @@ public class Canvas {
     private final ArrayDeque<State> stack=new ArrayDeque<>();
     private float[] pixel; private boolean visible=true;
     public final float x,y;
+    public boolean accelerated;
+    public boolean isHardwareAccelerated() { return accelerated; }
     public int layers; public float layerWidth,layerHeight;
     public boolean sampledInsideLayer; public float isolatedLayerAlpha=Float.NaN;
     public Canvas(Bitmap bitmap) { this(0,0,bitmap.color); }
@@ -629,6 +689,48 @@ public class ProfileBannerSurfaceTest {
             require(render(view,base,probe.layerHeight).color()==base,"Content escaped integer layer edge");
         }
     }
+    static void hardwarePhotoCases() {
+        TopView view=new TopView(new Context());view.media(0);
+        int base=0xff31547e;
+        int textures=BitmapShader.created,compositions=ComposeShader.created;
+        for(int h:new int[]{420,320,181,124,782,420}) {
+            view.y1=h;view.v=h;view.extraHeight=h-view.height;
+            for(boolean capture:new boolean[]{true,false}) for(float progress:new float[]{.4f,1f}) {
+                view.capturing=capture;view.playProfileAnimation=1;view.avatarAnimationProgress=progress;
+                for(float fraction:new float[]{0,.04f,.2f,.3f,.43f,.55f,.619f,.62f,.63f,.98f}) {
+                    float y=h*fraction;
+                    Canvas soft=render(view,base,y),fast=new Canvas(160,y,base);
+                    fast.accelerated=true;view.draw(fast);
+                    require(soft.layers==1 && fast.balanced() && fast.layers==0,"Photo used an extra layer");
+                    require(near(soft.color(),fast.color()),"Photo mask or scrim changed at "+y+" / "+h);
+                    require(Math.abs(BitmapShader.last.sy-h/800f)<.0001f,"Stale photo scale");
+                }
+            }
+        }
+        require(BitmapShader.created==textures+1 && ComposeShader.created==compositions+2,
+                "Resizing recreated a photo shader");
+        view.rustBannerBitmap=new Bitmap(320,500,0xff224488);
+        Canvas replaced=new Canvas(160,64,base);replaced.accelerated=true;view.draw(replaced);
+        require(near(replaced.color(),render(view,base,64).color()) && BitmapShader.created==textures+2,
+                "Previous photo retained");
+        android.os.Build.VERSION.SDK_INT=27;
+        Canvas legacy=new Canvas(160,64,base);legacy.accelerated=true;view.draw(legacy);
+        require(legacy.layers==1,"Nested shaders used before API 28");
+        android.os.Build.VERSION.SDK_INT=35;
+        var photo=new me.s0nd3r.rustgram.presence.RustBannerPhoto();
+        RectF crop=new RectF();crop.set(-10,2,350,500);
+        require(!photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255),
+                "Uncovered top edge stretched");
+        crop.set(-10,-12,350,248);
+        require(!photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255),
+                "Uncovered bottom edge stretched");
+        crop.set(-10,-12,350,488);
+        require(photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255)
+                && BitmapShader.last.dx==-10 && BitmapShader.last.dy==-12,"Lost photo offset");
+        photo.clear();textures=BitmapShader.created;
+        require(photo.draw(replaced,view.rustBannerBitmap,crop,320,420,263,88,255)
+                && BitmapShader.created==textures+1,"Cleared photo kept a stale texture");
+    }
     static void repeatedScroll() {
         for(int kind=0;kind<4;kind++) {
             TopView view=new TopView(new Context());view.media(kind);
@@ -650,6 +752,7 @@ public class ProfileBannerSurfaceTest {
     }
     public static void main(String[] args) {
         navigationCases();
+        if (""" + ("true" if "drawRustStaticPhoto(" in overlay else "false") + """) hardwarePhotoCases();
         if (""" + ("true" if "drawRustBannerMask(" in overlay else "false") + """) repeatedScroll();
         statusCases();
         transparentTailCases();
@@ -697,7 +800,7 @@ public class ProfileBannerSurfaceTest {
 
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
-    sources = [str(movie_class)]
+    sources = [str(movie_class), str(photo_class)]
     for name, text in SOURCES.items():
         path = tmp / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -717,7 +820,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
         target.write_text(text)
         command = ["javac", "--release", "17", "-classpath", android_jar,
                    "-d", str(tmp / "android-classes"), str(target),
-                   str(movie_class), str(tmp / "me/s0nd3r/rustgram/presence/RustPresenceSync.java")]
+                   str(movie_class), str(photo_class), str(tmp / "me/s0nd3r/rustgram/presence/RustPresenceSync.java")]
         print("Android API subset compile:", " ".join(command), flush=True)
         subprocess.run(command, check=True)
         print("Production banner block compiles against real android.jar; full ProfileActivity/APK not compiled here.")

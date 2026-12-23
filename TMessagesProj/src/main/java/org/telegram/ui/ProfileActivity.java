@@ -1717,6 +1717,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private final Paint rustBannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private me.s0nd3r.rustgram.presence.RustBannerPhoto rustPhoto;
         private final Paint rustScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rustBannerMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rustBannerRect = new RectF();
@@ -1755,12 +1756,22 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             rustBannerPaint.setShader(null);
         }
 
+        private boolean drawRustStaticPhoto(Canvas canvas, int width, int height, int bottom, float alpha) {
+            final android.graphics.Bitmap bitmap = rustBannerBitmap;
+            if (bitmap == null || bitmap.isRecycled() || android.os.Build.VERSION.SDK_INT < 28
+                    || !canvas.isHardwareAccelerated()) return false;
+            me.s0nd3r.rustgram.presence.RustPresenceSync.computeBannerDrawRect(
+                    width, height, bitmap.getWidth(), bitmap.getHeight(), rustBannerScale, rustBannerOffsetX,
+                    rustBannerOffsetY, -(extraHeight + searchTransitionOffset) * 0.014f, rustBannerRect);
+            if (rustPhoto == null) rustPhoto = new me.s0nd3r.rustgram.presence.RustBannerPhoto();
+            return rustPhoto.draw(canvas, bitmap, rustBannerRect, width, height, bottom,
+                    Math.max(1, AndroidUtilities.statusBarHeight + dp(64)), Math.round(255 * alpha));
+        }
+
         private void drawRustBannerMask(Canvas canvas, int width, int height) {
             if (rustBannerMaskPaint.getShader() == null) {
                 // DST_OUT uses only alpha, so the mask cannot tint the profile.
-                rustBannerMaskPaint.setShader(new android.graphics.LinearGradient(0, 0.20f, 0, 0.62f,
-                        new int[]{Color.TRANSPARENT, 0x40000000, 0xC8000000, Color.BLACK},
-                        new float[]{0f, 0.42f, 0.80f, 1f}, Shader.TileMode.CLAMP));
+                rustBannerMaskPaint.setShader(me.s0nd3r.rustgram.presence.RustBannerPhoto.newFade());
             }
             canvas.save();
             canvas.scale(1f, height);
@@ -1996,7 +2007,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         if (!capturing && hasVideo) {
                             rustBannerPlayback.setVisible(shouldAnimateRustBanner() && alpha > 0.01f);
                         }
-                        if (alpha > 0.01f) {
+                        if (alpha > 0.01f && (hasVideo || hasGif || !hasMedia
+                                || !drawRustStaticPhoto(canvas, w, bannerH, bannerLayerBottom, alpha))) {
                             // Only the visible part needs an offscreen layer. Masking must
                             // never erase the backdrop or the glass capture beneath it.
                             // Keep the fractional fade endpoint inside the layer, with
@@ -2109,8 +2121,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         private void drawForCapture(Canvas canvas) {
             capturing = true;
-            draw(canvas);
-            capturing = false;
+            try {
+                draw(canvas);
+            } finally {
+                capturing = false;
+            }
+        }
+
+        @Override
+        protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+            // Particles are a foreground overlay. Capturing them for the backdrop blur
+            // would also advance and invalidate their animation a second time.
+            if (capturing && child == rustBannerParticles) return false;
+            return super.drawChild(canvas, child, drawingTime);
         }
     }
 
@@ -11043,8 +11066,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 ? ownerPrefs.getAutoBannerGradient() : null;
         boolean keepSelfLocalCustom = isSelf
                 && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
-                && !TextUtils.isEmpty(ownerPrefs.getBannerLocalCachePath())
-                && new java.io.File(ownerPrefs.getBannerLocalCachePath()).isFile();
+                && !rustSelfLocalPathLoaded.isEmpty()
+                && rustSelfLocalPathLoaded.equals(ownerPrefs.getBannerLocalCachePath());
 
         if (localGradient != null) {
             applyRustAvatarGradient(localGradient);
@@ -11175,11 +11198,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         rustBannerOffsetY = banner.getOffsetY();
     }
 
-    private static android.graphics.Bitmap decodeRustProfileBanner(String path) {
-        return me.s0nd3r.rustgram.presence.RustPresenceSync.decodeScaledBitmap(path);
-    }
-
     private void setRustBannerMedia(android.graphics.Bitmap bitmap, java.io.File gifFile, java.io.File videoFile) {
+        if (topView != null && topView.rustPhoto != null && rustBannerBitmap != bitmap) {
+            topView.rustPhoto.clear();
+        }
         rustBannerBitmap = bitmap;
         java.io.File animFile = videoFile != null ? videoFile : gifFile;
         if (animFile != null && animFile.getAbsolutePath().equals(rustBannerVideoPath)) {
@@ -11252,6 +11274,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         if (me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+            ++rustBannerMediaGeneration;
+            rustSelfLocalPathLoaded = rustLoadedBannerKey = "";
             rustBannerVisible = false;
             setRustBannerMedia(null, null, null);
             rustRemoteProfile = null;
@@ -11262,49 +11286,50 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final boolean isSelf = userId == accountUid;
         final CherrygramAppearanceConfig.OwnerPreferences ownerPrefs = isSelf ? CherrygramAppearanceConfig.INSTANCE.forOwnerUid(accountUid) : null;
         final long nowMs = android.os.SystemClock.elapsedRealtime();
-        if (!force && lastRustFetchMs > 0L && nowMs - lastRustFetchMs < 15_000L && rustRemoteProfile != null) {
+        final boolean custom = isSelf && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM;
+        final String localPath = custom ? ownerPrefs.getBannerLocalCachePath() : "";
+        final boolean changedSource = !localPath.equals(rustSelfLocalPathLoaded);
+        if (!force && !changedSource && lastRustFetchMs > 0L && nowMs - lastRustFetchMs < 15_000L && rustRemoteProfile != null) {
             return;
         }
         lastRustFetchMs = nowMs;
+        if (changedSource) {
+            ++rustBannerMediaGeneration;
+            rustSelfLocalPathLoaded = localPath;
+            rustLoadedBannerKey = "";
+            rustBannerVisible = false;
+            setRustBannerMedia(null, null, null);
+        }
 
         if (isSelf && avatarImage != null && avatarImage.getImageReceiver().hasImageLoaded()) {
             maybeUpdateBannerFromAvatarBitmap(avatarImage.getImageReceiver().getBitmap());
         }
-        if (isSelf && ownerPrefs.getProfileBannerMode() == CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
+        if (custom) {
             rustBannerScale = ownerPrefs.getBannerScale();
             rustBannerOffsetX = ownerPrefs.getBannerOffsetX();
             rustBannerOffsetY = ownerPrefs.getBannerOffsetY();
             if (topView != null) topView.invalidate();
-            String localPath = ownerPrefs.getBannerLocalCachePath();
-            if (!TextUtils.isEmpty(localPath) && (!TextUtils.equals(localPath, rustSelfLocalPathLoaded)
-                    || (rustBannerBitmap == null && rustBannerMovie == null && rustBannerVideoDrawable == null && rustBannerVideoPath.isEmpty()))) {
-                rustSelfLocalPathLoaded = localPath;
-                final long generation = ++rustBannerMediaGeneration;
-                Utilities.themeQueue.postRunnable(() -> {
-                    java.io.File srcF = new java.io.File(localPath);
-                    boolean isVid = me.s0nd3r.rustgram.presence.RustPresenceSync.isVideoFile(srcF);
-                    java.io.File gifFile = !isVid && me.s0nd3r.rustgram.presence.RustPresenceSync.isGifFile(srcF) ? srcF : null;
-                    java.io.File videoFile = isVid ? srcF : null;
-                    android.graphics.Bitmap localBmp = isVid ? null : decodeRustProfileBanner(localPath);
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (getParentActivity() == null || generation != rustBannerMediaGeneration
-                                || accountUid != getUserConfig().getClientUserId() || accountUid != userId
-                                || !localPath.equals(ownerPrefs.getBannerLocalCachePath())
-                                || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM) {
-                            if (localBmp != null) localBmp.recycle();
-                            return;
-                        }
-                        if (localBmp != null || gifFile != null || videoFile != null) {
-                            setRustBannerMedia(localBmp, gifFile, videoFile);
-                            rustBannerVisible = true;
-                            if (topView != null) topView.invalidate();
-                            refreshRustBannerForegroundColors();
-                        } else if (rustRemoteProfile != null && rustRemoteProfile.getBanner() != null
-                                && "custom".equals(rustRemoteProfile.getBanner().getBannerType())) {
-                            // A removed or corrupt local cache must not suppress the uploaded banner.
-                            loadRustRemoteBanner(rustRemoteProfile.getBanner(), true);
-                        }
-                    });
+            if (changedSource && !localPath.isEmpty()) {
+                final long generation = rustBannerMediaGeneration;
+                me.s0nd3r.rustgram.presence.RustPresenceSync.loadLocalBanner(localPath, media -> {
+                    if (getParentActivity() == null || generation != rustBannerMediaGeneration
+                            || accountUid != getUserConfig().getClientUserId() || accountUid != userId
+                            || !localPath.equals(ownerPrefs.getBannerLocalCachePath())
+                            || ownerPrefs.getProfileBannerMode() != CherrygramAppearanceConfig.BANNER_MODE_CUSTOM
+                            || me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
+                        return kotlin.Unit.INSTANCE;
+                    }
+                    if (media != null) {
+                        setRustBannerMedia(media.getBitmap(), media.getGifFile(), media.getVideoFile());
+                        rustBannerVisible = true;
+                        if (topView != null) topView.invalidate();
+                        refreshRustBannerForegroundColors();
+                    } else {
+                        // A missing or corrupt file must not suppress the remote version.
+                        rustSelfLocalPathLoaded = "";
+                        applyRustRemoteProfile(rustRemoteProfile, true);
+                    }
+                    return kotlin.Unit.INSTANCE;
                 });
             }
         }
@@ -11316,7 +11341,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         final long targetUid = userId;
         me.s0nd3r.rustgram.presence.RustPresenceSync.fetchProfileAsync(targetUid, force, data -> {
-            if (getParentActivity() == null || targetUid != userId || accountUid != getUserConfig().getClientUserId()) {
+            if (getParentActivity() == null || targetUid != userId || accountUid != getUserConfig().getClientUserId()
+                    || me.s0nd3r.rustgram.features.RustControlCenterConfig.isVanillaMode()) {
                 return kotlin.Unit.INSTANCE;
             }
             applyRustRemoteProfile(data, isSelf);
