@@ -6095,24 +6095,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 super.dispatchDraw(canvas);
-                if (transitionTitleText != null) {
-                    canvas.save();
-                    cgTranslateToTransitionText(canvas, nameTextView, cgPrevTitleCaptured, cgPrevTitleRect, true);
-                    canvas.saveLayerAlpha(0, 0, transitionTitleText.getMeasuredWidth(), transitionTitleText.getMeasuredHeight(), (int) (255 * (1f - avatarAnimationProgress)), Canvas.ALL_SAVE_FLAG);
-                    transitionTitleText.draw(canvas);
-                    canvas.restore();
-                    canvas.restore();
-                    invalidate();
-                }
-                if (transitionOnlineText != null) {
-                    canvas.save();
-                    cgTranslateToTransitionText(canvas, onlineTextView, cgPrevSubtitleCaptured, cgPrevSubtitleRect, false);
-                    canvas.translate(transitionOnlineTextOffsetX, 0);
-                    canvas.saveLayerAlpha(0, 0, transitionOnlineText.getMeasuredWidth(), transitionOnlineText.getMeasuredHeight(), (int) (255 * (1f - avatarAnimationProgress)), Canvas.ALL_SAVE_FLAG);
-                    transitionOnlineText.draw(canvas);
-                    canvas.restore();
-                    canvas.restore();
-                    invalidate();
+                if (transitionTitleText != null || transitionOnlineText != null) {
+                    final int alpha = (int) (255 * (1f - avatarAnimationProgress));
+                    drawTransitionText(canvas, transitionTitleText, true, alpha);
+                    drawTransitionText(canvas, transitionOnlineText, false, alpha);
                 }
                 if (hasFallbackPhoto && photoDescriptionProgress != 0 && customAvatarProgress != 1f) {
                     float cy = onlineTextView.getY() + onlineTextView.getMeasuredHeight() / 2f;
@@ -11734,6 +11720,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Keep
     public void setAvatarAnimationProgress(float progress) {
         avatarAnimationProgress = currentExpandAnimatorValue = progress;
+        if (transitionTitleText != null || transitionOnlineText != null) {
+            avatarContainer2.invalidate();
+        }
         checkPhotoDescriptionAlpha();
         if (simpleActionBar != null) {
             simpleActionBar.setAlpha(progress);
@@ -11891,7 +11880,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         }
 
-        final boolean prevTitleCentered = previousTransitionFragment != null && previousTransitionFragment.getAvatarContainer() != null && previousTransitionFragment.getAvatarContainer().isCentered();
+        final ChatAvatarContainer previousHeader = previousTransitionFragment != null ? previousTransitionFragment.getAvatarContainer() : null;
+        final boolean prevTitleCentered = previousHeader != null && previousHeader.isCentered();
 
         final ActionBar previousActionBar;
         if (previousTransitionFragment != null && previousTransitionFragment.getActionBar() != null) {
@@ -12036,19 +12026,16 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             boolean onlineTextCrosafade = false;
 
             if (previousTransitionFragment != null) {
-                ChatAvatarContainer avatarContainer = previousTransitionFragment.getAvatarContainer();
-                if (avatarContainer != null) {
-                    capturePrevChatHeaderPositions(avatarContainer, previousTransitionFragment.getContentView());
-                    prevAvatarTranslation = computePreviousAvatarX(avatarContainer);
+                if (previousHeader != null) {
+                    capturePrevChatHeaderPositions(previousHeader, previousTransitionFragment.getContentView());
+                    prevAvatarTranslation = computePreviousAvatarX(previousHeader);
                 }
                 if (prevTitleCentered) {
-                    transitionTitleText = avatarContainer.getTitleTextView();
-                    avatarContainer2.invalidate();
+                    transitionTitleText = previousHeader.getTitleTextView();
                 }
-                if (prevTitleCentered && avatarContainer.getSubtitleTextView().getVisibility() == View.VISIBLE || avatarContainer != null && avatarContainer.getSubtitleTextView() instanceof SimpleTextView && ((SimpleTextView) avatarContainer.getSubtitleTextView()).getLeftDrawable() != null || avatarContainer.statusMadeShorter[0] || isPreviousTopicsSubtitleDifferent(avatarContainer)) {
-                    transitionOnlineText = avatarContainer.getSubtitleTextView();
+                if (shouldCrossfadeSubtitle(previousHeader)) {
+                    transitionOnlineText = previousHeader.getSubtitleTextView();
                     transitionOnlineTextOffsetX = getTransitionOnlineTextOffsetX();
-                    avatarContainer2.invalidate();
                     onlineTextCrosafade = true;
                     onlineTextView.setAlpha(0f);
                     animators.add(ObjectAnimator.ofFloat(onlineTextView, View.ALPHA, 1.0f));
@@ -12137,33 +12124,30 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             boolean crossfadeOnlineText = false;
             BaseFragment previousFragment = parentLayout.getFragmentStack().size() > 1 ? parentLayout.getFragmentStack().get(parentLayout.getFragmentStack().size() - 2) : null;
-            if (previousFragment instanceof ChatActivity) {
-                ChatAvatarContainer avatarContainer = ((ChatActivity) previousFragment).getAvatarContainer();
-                AndroidUtilities.doOnPreDraw(avatarContainer, () -> {
-                    capturePrevChatHeaderPositions(avatarContainer, (ViewGroup) previousFragment.fragmentView);
+            final ChatAvatarContainer chatHeader = previousFragment instanceof ChatActivity ? ((ChatActivity) previousFragment).getAvatarContainer() : null;
+            if (chatHeader != null) {
+                AndroidUtilities.doOnPreDraw(chatHeader, () -> {
+                    capturePrevChatHeaderPositions(chatHeader, (ViewGroup) previousFragment.fragmentView);
                     fixAvatarImageInCenter();
                 });
-                final boolean centered = avatarContainer.isCentered();
-                if (centered) {
-                    transitionTitleText = avatarContainer.getTitleTextView();
+                if (chatHeader.isCentered()) {
+                    transitionTitleText = chatHeader.getTitleTextView();
                     avatarContainer2.invalidate();
                 }
-                View subtitleTextView = avatarContainer.getSubtitleTextView();
-                if (centered && subtitleTextView.getVisibility() == View.VISIBLE || subtitleTextView instanceof SimpleTextView && ((SimpleTextView) subtitleTextView).getLeftDrawable() != null || avatarContainer.statusMadeShorter[0] || isPreviousTopicsSubtitleDifferent(avatarContainer)) {
-                    transitionOnlineText = avatarContainer.getSubtitleTextView();
+                if (shouldCrossfadeSubtitle(chatHeader)) {
+                    transitionOnlineText = chatHeader.getSubtitleTextView();
                     avatarContainer2.invalidate();
                     crossfadeOnlineText = true;
                     animators.add(ObjectAnimator.ofFloat(onlineTextView, View.ALPHA, 0.0f));
                 }
-            } else if (previousTransitionFragment != null && previousTransitionFragment.getAvatarContainer() != null) {
-                // topics, also in the side panel of the chat list: the avatar goes back to where the header shows it
-                final ChatAvatarContainer avatarContainer = previousTransitionFragment.getAvatarContainer();
-                AndroidUtilities.doOnPreDraw(avatarContainer, () -> {
-                    prevAvatarTranslation = computePreviousAvatarX(avatarContainer);
+            } else if (previousHeader != null) {
+                // Topics, including those in the side panel of the chat list.
+                AndroidUtilities.doOnPreDraw(previousHeader, () -> {
+                    prevAvatarTranslation = computePreviousAvatarX(previousHeader);
                     fixAvatarImageInCenter();
                 });
-                if (isPreviousTopicsSubtitleDifferent(avatarContainer)) {
-                    transitionOnlineText = avatarContainer.getSubtitleTextView();
+                if (isPreviousTopicsSubtitleDifferent(previousHeader)) {
+                    transitionOnlineText = previousHeader.getSubtitleTextView();
                     transitionOnlineTextOffsetX = getTransitionOnlineTextOffsetX();
                     avatarContainer2.invalidate();
                     crossfadeOnlineText = true;
@@ -12303,6 +12287,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return previousX - (previousAvatarRect.left + view.getLeft());
         }
         return previousX + previousView.getPaddingLeft() - (previousAvatarRect.left + view.getLeft() + view.getPaddingLeft());
+    }
+
+    private boolean shouldCrossfadeSubtitle(ChatAvatarContainer header) {
+        final View subtitle = header != null ? header.getSubtitleTextView() : null;
+        return subtitle != null && (header.isCentered() && subtitle.getVisibility() == View.VISIBLE
+                || subtitle instanceof SimpleTextView && ((SimpleTextView) subtitle).getLeftDrawable() != null
+                || header.statusMadeShorter[0] || isPreviousTopicsSubtitleDifferent(header));
     }
 
     /**
@@ -13219,9 +13210,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private Drawable getPremiumCrossfadeDrawable() {
         if (premiumCrossfadeDrawable == null) {
             int starDrawable = R.drawable.settings_premium;
-            if (previousTransitionFragment != null) {
-                ChatAvatarContainer avatarContainer = previousTransitionFragment.getAvatarContainer();
-                starDrawable = avatarContainer.isCentered() ? R.drawable.msg_premium_badge : R.drawable.msg_premium_liststar;
+            final ChatAvatarContainer header = previousTransitionFragment != null ? previousTransitionFragment.getAvatarContainer() : null;
+            if (header != null) {
+                starDrawable = header.isCentered() ? R.drawable.msg_premium_badge : R.drawable.msg_premium_liststar;
             }
             premiumStarDrawable = ContextCompat.getDrawable(getParentActivity(), starDrawable).mutate();
             premiumStarDrawable.setColorFilter(dontApplyPeerColor(getThemedColor(Theme.key_profile_verifiedBackground)), PorterDuff.Mode.MULTIPLY);
@@ -19404,6 +19395,26 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 && ViewPositionWatcher.computeRectInParent(container.getTitleTextView(), avatarContainer2, cgPrevTitleRect);
         cgPrevSubtitleCaptured = container != null && container.isCentered() && avatarContainer2 != null
                 && ViewPositionWatcher.computeRectInParent(container.getSubtitleTextView(), avatarContainer2, cgPrevSubtitleRect);
+    }
+
+    private void drawTransitionText(Canvas canvas, View source, boolean title, int alpha) {
+        if (source == null || alpha <= 0) return;
+        final int width = source.getMeasuredWidth(), height = source.getMeasuredHeight();
+        if (width <= 0 || height <= 0) return;
+        final int save = canvas.save();
+        if (title) {
+            cgTranslateToTransitionText(canvas, nameTextView, cgPrevTitleCaptured, cgPrevTitleRect, true);
+        } else {
+            cgTranslateToTransitionText(canvas, onlineTextView, cgPrevSubtitleCaptured, cgPrevSubtitleRect, false);
+            canvas.translate(transitionOnlineTextOffsetX, 0);
+        }
+        if (alpha < 255) {
+            canvas.saveLayerAlpha(0, 0, width, height, alpha);
+        } else {
+            canvas.clipRect(0, 0, width, height);
+        }
+        source.draw(canvas);
+        canvas.restoreToCount(save);
     }
 
     private void cgTranslateToTransitionText(Canvas canvas, View target, boolean captured, RectF from, boolean scale) {

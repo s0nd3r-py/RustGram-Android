@@ -860,6 +860,80 @@ public class ProfileBannerSurfaceTest {
 """,
 }
 
+# The comparison job also supplies a revision predating the transition helpers.
+if "    private void drawTransitionText(" in profile:
+    def transition_method(signature):
+        start = profile.index("    private " + signature)
+        return profile[start:profile.index("\n    }", start) + 6]
+
+    SOURCES["ProfileTransitionTextTest.java"] = """
+public class ProfileTransitionTextTest {
+    static class Canvas {
+        int depth, clips, alpha, layers;
+        float dx;
+        int save() { return depth++; }
+        void translate(float x,float y) { dx=x; }
+        void saveLayerAlpha(int l,int t,int w,int h,int a) { depth++;layers++;alpha=a; }
+        void clipRect(int l,int t,int w,int h) { clips++; }
+        void restoreToCount(int count) { depth=count; }
+    }
+    static class View {
+        static final int VISIBLE=0;
+        int visibility, draws, width=180;
+        int getVisibility() { return visibility; }
+        int getMeasuredWidth() { return width; }
+        int getMeasuredHeight() { return 22; }
+        void draw(Canvas canvas) { draws++; }
+    }
+    static class SimpleTextView extends View {
+        Object icon;
+        Object getLeftDrawable() { return icon; }
+    }
+    static class ChatAvatarContainer {
+        boolean centered, different;
+        boolean[] statusMadeShorter={false};
+        View text;
+        View getSubtitleTextView() { return text; }
+        boolean isCentered() { return centered; }
+    }
+    View nameTextView=new View(),onlineTextView=new View();
+    Object cgPrevTitleRect,cgPrevSubtitleRect;
+    boolean cgPrevTitleCaptured,cgPrevSubtitleCaptured;
+    float transitionOnlineTextOffsetX=7;
+    boolean isPreviousTopicsSubtitleDifferent(ChatAvatarContainer header) { return header.different; }
+    void cgTranslateToTransitionText(Canvas c,View v,boolean captured,Object rect,boolean title) {
+        if(v!=(title?nameTextView:onlineTextView)) throw new AssertionError("Wrong target");
+    }
+""" + transition_method("void drawTransitionText(") + transition_method("boolean shouldCrossfadeSubtitle(") + """
+    public static void main(String[] args) {
+        var page=new ProfileTransitionTextTest();
+        var header=new ChatAvatarContainer();
+        var subtitle=new SimpleTextView();
+        if(page.shouldCrossfadeSubtitle(null) || page.shouldCrossfadeSubtitle(header)) throw new AssertionError("No header");
+        header.text=subtitle;
+        if(page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Static subtitle");
+        header.centered=true;
+        if(!page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Centered subtitle");
+        subtitle.visibility=8;
+        if(page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Hidden subtitle");
+        subtitle.icon=new Object();
+        if(!page.shouldCrossfadeSubtitle(header)) throw new AssertionError("Status icon");
+        var canvas=new Canvas();
+        page.drawTransitionText(canvas,null,true,120);
+        page.drawTransitionText(canvas,subtitle,false,0);
+        subtitle.width=0;
+        page.drawTransitionText(canvas,subtitle,false,120);
+        if(subtitle.draws!=0 || canvas.layers!=0 || canvas.depth!=0) throw new AssertionError("Empty draw");
+        subtitle.width=180;
+        page.drawTransitionText(canvas,subtitle,true,255);
+        if(subtitle.draws!=1 || canvas.layers!=0 || canvas.clips!=1 || canvas.depth!=0) throw new AssertionError("Opaque title");
+        page.drawTransitionText(canvas,subtitle,false,112);
+        if(subtitle.draws!=2 || canvas.layers!=1 || canvas.alpha!=112 || canvas.dx!=7 || canvas.depth!=0)
+            throw new AssertionError("Subtitle transition");
+    }
+}
+"""
+
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
     sources = [str(movie_class), str(photo_class)]
@@ -872,6 +946,8 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileBannerSurfaceTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerMovieTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "SettingsBannerStatusTest"], check=True)
+    if "ProfileTransitionTextTest.java" in SOURCES:
+        subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileTransitionTextTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")
     if android_jar:
         # Compile the same production fields, constructor and drawing block against

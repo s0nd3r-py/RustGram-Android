@@ -146,7 +146,7 @@ open class Shader { enum class TileMode { CLAMP } }
 class LinearGradient(x: Float, y: Float, val width: Float, y2: Float, val start: Int, val end: Int, tile: Shader.TileMode) : Shader()
 class TextPaint(source: TextPaint? = null) {
     var typeface: Typeface? = source?.typeface
-    var textSize = source?.textSize ?: 14f
+    var textSize: Float = source?.textSize ?: 14f
     var shader: Shader? = null
     var color = 1234
     var alpha = 180
