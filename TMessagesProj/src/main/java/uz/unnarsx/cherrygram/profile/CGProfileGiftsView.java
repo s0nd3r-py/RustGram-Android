@@ -131,11 +131,11 @@ public class CGProfileGiftsView extends ProfileGiftsView {
 
     @Override
     public void setActive(boolean f) {
-        super.setActive(f);
+        if (active == f) return;
         active = f;
         lastFrameTime = 0;
         if (!f) cancelTouch();
-        invalidate();
+        super.setActive(f);
     }
 
     @Override
@@ -158,9 +158,8 @@ public class CGProfileGiftsView extends ProfileGiftsView {
     }
 
     @Override
-    public void invalidate() {
-        super.invalidate();
-        if (getParent() instanceof View) ((View) getParent()).invalidate();
+    public View getFrontLayer() {
+        return requireFrontLayer();
     }
 
     void setMusicLevel(float level, float presence) {
@@ -461,9 +460,11 @@ public class CGProfileGiftsView extends ProfileGiftsView {
         postInvalidateOnAnimation();
     }
 
-    public void drawForeground(Canvas canvas, float avatarScale) {
-        if (!canDrawBubbles()) return;
-        drawAvatarLight(canvas, avatarScale);
+    @Override
+    protected void drawFrontLayer(@NonNull Canvas canvas) {
+        if (drawOrder.isEmpty() || !canDrawBubbles()) return;
+        final float scale = getParent() instanceof CGProfileAvatarEffectsLayout layout ? layout.getAvatarScale() : 1f;
+        drawAvatarLight(canvas, scale);
         drawLayer(canvas, true);
     }
 

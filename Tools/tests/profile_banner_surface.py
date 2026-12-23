@@ -1082,6 +1082,84 @@ public class ProfileMusicStateTest implements CGProfileMusicBeat.Listener {
 }
 """
 
+# Exercise the real foreground draw and invalidation paths with a counted parent.
+base_gifts = (JAVA / "org/telegram/ui/Stars/ProfileGiftsView.java").read_text()
+carousel = (gift_dir / "CGProfileGiftsView.java").read_text()
+base_layer = base_gifts[base_gifts.index("    public View getFrontLayer() {"):base_gifts.index("    public float expandProgress,")]
+custom_layer = carousel[carousel.index("    public View getFrontLayer() {"):carousel.index("    void setMusicLevel(")]
+custom_draw = carousel[carousel.index("    protected void drawFrontLayer("):carousel.index("    private void drawAvatarLight(")]
+SOURCES["ProfileGiftLayerTest.java"] = """
+public class ProfileGiftLayerTest {
+    static class Canvas {
+        int saved, layers;
+        void saveLayerAlpha(int l,int t,int r,int b,int alpha){ saved++; layers++; }
+        void restore(){ saved--; }
+    }
+    static class View {
+        static final int IMPORTANT_FOR_ACCESSIBILITY_NO=2;
+        int invalidations;
+        float alpha=1f;
+        View parent;
+        View(){}
+        View(Object context){}
+        Object getContext(){ return null; }
+        View getParent(){ return parent; }
+        int getWidth(){ return 540; }
+        int getHeight(){ return 1140; }
+        void setImportantForAccessibility(int value){}
+        void setAlpha(float value){ alpha=value; }
+        float getAlpha(){ return alpha; }
+        void invalidate(){ invalidations++; }
+        protected void onDraw(Canvas canvas){}
+    }
+    static class CGProfileAvatarEffectsLayout extends View {
+        float getAvatarScale(){ return 1.08f; }
+    }
+    static class TelegramGifts extends View {
+        boolean bubbles, visible=true;
+        int draws;
+        private View frontLayer;
+        boolean canDrawGifts(){ return visible; }
+        void stopOrbitInteraction(){}
+        void syncEmojiObservers(){}
+        void drawBubbles(Canvas canvas,boolean front){ if (front) draws++; }
+""" + base_layer.replace("@NonNull ", "") + """
+    }
+    static class Carousel extends TelegramGifts {
+        final java.util.List<Integer> drawOrder=new java.util.ArrayList<>();
+        float scale;
+        boolean canDrawBubbles(){ return visible; }
+        void drawAvatarLight(Canvas canvas,float value){ scale=value; }
+        void drawLayer(Canvas canvas,boolean front){ if (front) draws++; }
+""" + custom_layer + custom_draw.replace("@NonNull ", "") + """
+    }
+    public static void main(String[] args){
+        var canvas=new Canvas();
+        var flat=new TelegramGifts();
+        if (flat.getFrontLayer()!=null) throw new AssertionError("Flat gifts requested a layer");
+        flat.bubbles=true;
+        flat.setAlpha(0.5f);
+        flat.getFrontLayer().onDraw(canvas);
+        if (canvas.saved!=0 || canvas.layers!=1 || flat.draws!=1) throw new AssertionError("Telegram transparency");
+        var host=new CGProfileAvatarEffectsLayout();
+        var carousel=new Carousel();
+        carousel.parent=host;
+        var front=carousel.getFrontLayer();
+        if (front!=carousel.getFrontLayer()) throw new AssertionError("Reallocated foreground");
+        carousel.invalidate();
+        if (carousel.invalidations!=1 || front.invalidations!=1 || host.invalidations!=0) throw new AssertionError("Invalidated header");
+        front.onDraw(canvas);
+        carousel.drawOrder.add(1);
+        carousel.visible=false;
+        front.onDraw(canvas);
+        if (carousel.draws!=0 || carousel.scale!=0f) throw new AssertionError("Drew hidden or empty layer");
+        carousel.visible=true;
+        front.onDraw(canvas);
+        if (carousel.draws!=1 || carousel.scale!=1.08f || canvas.layers!=1) throw new AssertionError("Lost foreground or music scale");
+    }
+}
+"""
+
 with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.getenv("TMPDIR")) as folder:
     tmp = Path(folder)
     sources = [str(movie_class), str(photo_class), str(gift_dir / "CGProfileMusicBeat.java")]
@@ -1095,6 +1173,7 @@ with tempfile.TemporaryDirectory(prefix="rustgram-profile-surface-", dir=os.gete
     subprocess.run(["java", "-cp", str(tmp / "classes"), "BannerMovieTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "SettingsBannerStatusTest"], check=True)
     subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileMusicStateTest"], check=True)
+    subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileGiftLayerTest"], check=True)
     if "ProfileTransitionTextTest.java" in SOURCES:
         subprocess.run(["java", "-cp", str(tmp / "classes"), "ProfileTransitionTextTest"], check=True)
     android_jar = os.getenv("PROFILE_ANDROID_JAR")

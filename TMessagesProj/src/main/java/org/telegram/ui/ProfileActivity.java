@@ -6565,8 +6565,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         final View giftsFrontLayer = giftsView.getFrontLayer();
         if (giftsFrontLayer != null) {
-            // the bubbles in front of the avatar: right above it, under the name
-            avatarContainer2.addView(giftsFrontLayer, avatarContainer2.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+            // Keep each renderer's stacking order without replaying the whole header on every orbit frame.
+            final View anchor = giftsView instanceof CGProfileGiftsView ? storyView : avatarGooey;
+            avatarContainer2.addView(giftsFrontLayer, avatarContainer2.indexOfChild(anchor) + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         updateProfileData(true);
         fetchRustProfileBannerAndPresence(true);

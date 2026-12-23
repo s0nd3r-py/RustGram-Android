@@ -46,7 +46,6 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
     private CGProfileGiftsView giftsView;
     private View avatarView, storyView, avatarContainer, patternView;
     private Utilities.Callback<Boolean> onPlayingChanged;
-    private View foregroundAnchor;
 
     private int touchMode = TOUCH_NONE;
     private boolean cancellingProfileTouch;
@@ -218,7 +217,6 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
             final float width = avatarContainer.getWidth() * avatarContainer.getScaleX();
             final float height = avatarContainer.getHeight() * avatarContainer.getScaleY();
             avatarBounds.set(x, y, x + width, y + height);
-            foregroundAnchor = storyView != null && indexOfChild(storyView) > indexOfChild(avatarView) ? storyView : avatarView;
 
             final float alpha = presence * musicVisibility * avatarView.getAlpha() * (0.12f + 0.88f * level);
             final float radius = Math.min(width, height) / 2f;
@@ -235,12 +233,16 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
         super.dispatchDraw(canvas);
     }
 
+    float getAvatarScale() {
+        return 1f + 0.09f * level * musicVisibility;
+    }
+
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
         if (giftsView == null || child != avatarView && child != storyView) {
             return super.drawChild(canvas, child, drawingTime);
         }
-        final float scale = 1f + 0.09f * level * musicVisibility;
+        final float scale = getAvatarScale();
         final boolean dim = child == storyView && storyRingDim > 0f && giftsView.expandProgress <= 0f;
         final int save = scale != 1f || dim ? canvas.save() : -1;
         if (scale != 1f) canvas.scale(scale, scale, avatarBounds.centerX(), avatarBounds.centerY());
@@ -250,9 +252,6 @@ public class CGProfileAvatarEffectsLayout extends FrameLayout implements CGProfi
         }
         final boolean result = super.drawChild(canvas, child, drawingTime);
         if (save >= 0) canvas.restoreToCount(save);
-        if (child == foregroundAnchor) {
-            giftsView.drawForeground(canvas, scale);
-        }
         return result;
     }
 

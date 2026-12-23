@@ -112,23 +112,30 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     /** Front bubbles sit immediately above the avatar, below profile text and controls. */
     public View getFrontLayer() {
-        if (!bubbles) return null;
+        return bubbles ? requireFrontLayer() : null;
+    }
+
+    protected final View requireFrontLayer() {
         if (frontLayer == null) {
             frontLayer = new View(getContext()) {
                 @Override
                 protected void onDraw(@NonNull Canvas canvas) {
-                    if (!canDrawGifts()) return;
-                    final float alpha = ProfileGiftsView.this.getAlpha();
-                    if (alpha < 1f) {
-                        canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * alpha));
-                    }
-                    drawBubbles(canvas, true);
-                    if (alpha < 1f) canvas.restore();
+                    drawFrontLayer(canvas);
                 }
             };
             frontLayer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
         return frontLayer;
+    }
+
+    protected void drawFrontLayer(@NonNull Canvas canvas) {
+        if (!canDrawGifts()) return;
+        final float alpha = getAlpha();
+        if (alpha < 1f) {
+            canvas.saveLayerAlpha(0, 0, frontLayer.getWidth(), frontLayer.getHeight(), (int) (0xFF * alpha));
+        }
+        drawBubbles(canvas, true);
+        if (alpha < 1f) canvas.restore();
     }
 
     @Override
@@ -764,7 +771,6 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         if (!isEffectivelyVisible()) stopOrbitInteraction();
         syncEmojiObservers();
         invalidate();
-        if (frontLayer != null) frontLayer.invalidate();
     }
 
     private void stopOrbitInteraction() {
