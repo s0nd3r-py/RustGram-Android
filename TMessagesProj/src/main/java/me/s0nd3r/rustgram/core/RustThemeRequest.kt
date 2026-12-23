@@ -19,7 +19,7 @@ class RustThemeRequest(private val account: Int) {
         fun onClose()
         fun onError(unsupported: Boolean)
         fun onPreview(info: Theme.ThemeInfo)
-        fun onAccent(theme: TLRPC.TL_theme, wallpaper: TLRPC.TL_wallPaper?, info: Theme.ThemeInfo)
+        fun onAccent(theme: TLRPC.TL_theme, settings: TLRPC.ThemeSettings, info: Theme.ThemeInfo)
     }
 
     private var listener: Listener? = null
@@ -99,26 +99,27 @@ class RustThemeRequest(private val account: Int) {
             AndroidUtilities.runOnUIThread {
                 if (!accept(expected)) return@runOnUIThread
                 val theme = response as? TLRPC.TL_theme
-                val settings = theme?.settings?.firstOrNull()
+                val settings = Theme.getThemeSettings(theme, null)
                 val base = settings?.let { Theme.getBaseThemeKey(it) }?.let { Theme.getTheme(it) }
-                val document = theme?.document
+                val document = theme?.document?.takeUnless { it is TLRPC.TL_documentEmpty }
                 when {
-                    theme != null && settings != null && base != null -> {
-                        val pattern = settings.wallpaper as? TLRPC.TL_wallPaper
-                        if (pattern?.document == null) {
-                            finish { it.onAccent(theme, pattern, base) }
-                        } else {
-                            download(pattern.document, pattern) { finish { it.onAccent(theme, pattern, base) } }
-                        }
+                    theme != null && settings != null && base != null && (!ios || document == null) -> {
+                        previewAccent(theme, settings, base)
                     }
-                    theme != null && document != null && document !is TLRPC.TL_documentEmpty -> {
+                    theme != null && document != null -> {
                         // FileLoadOperation reserves TL_theme parents for synchronisation of installed Android themes.
                         // Download a candidate under its document id until the user accepts the preview.
                         download(document, document) { file ->
+                            if (file == null) {
+                                if (settings != null && base != null) previewAccent(theme, settings, base)
+                                else finish { it.onError(false) }
+                                return@download
+                            }
                             val name = FileLoader.getDocumentFileName(document)
                             parse(file, name, theme, ios) { info ->
                                 when {
                                     info != null -> prepareWallpaper(info) { finish { it.onPreview(info) } }
+                                    settings != null && base != null -> previewAccent(theme, settings, base)
                                     !ios -> fetch(slug, true)
                                     else -> finish { it.onError(true) }
                                 }
@@ -129,6 +130,16 @@ class RustThemeRequest(private val account: Int) {
                     else -> finish { it.onError(ios || theme != null) }
                 }
             }
+        }
+    }
+
+    private fun previewAccent(theme: TLRPC.TL_theme, settings: TLRPC.ThemeSettings, base: Theme.ThemeInfo) {
+        val pattern = settings.wallpaper as? TLRPC.TL_wallPaper
+        val document = pattern?.document
+        if (pattern == null || document == null || document is TLRPC.TL_documentEmpty) {
+            finish { it.onAccent(theme, settings, base) }
+        } else {
+            download(document, pattern) { finish { it.onAccent(theme, settings, base) } }
         }
     }
 

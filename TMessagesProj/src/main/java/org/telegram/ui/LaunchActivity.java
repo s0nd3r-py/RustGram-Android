@@ -5733,9 +5733,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 }
 
                 @Override
-                public void onAccent(TLRPC.TL_theme selected, TLRPC.TL_wallPaper pattern, Theme.ThemeInfo info) {
+                public void onAccent(TLRPC.TL_theme selected, TLRPC.ThemeSettings settings, Theme.ThemeInfo info) {
                     if (isCurrent()) {
-                        openThemeAccentPreview(selected, pattern, info);
+                        openThemeAccentPreview(selected, settings, info, intentAccount);
                     }
                 }
             });
@@ -8394,13 +8394,19 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         return value;
     }
 
-    private void openThemeAccentPreview(TLRPC.TL_theme t, TLRPC.TL_wallPaper wallPaper, Theme.ThemeInfo info) {
+    private void openThemeAccentPreview(TLRPC.TL_theme theme, TLRPC.ThemeSettings settings, Theme.ThemeInfo info, int account) {
         int lastId = info.lastAccentId;
-        Theme.ThemeAccent accent = info.createNewAccent(t, currentAccount);
+        Theme.ThemeAccent accent = info.createNewAccent(theme.id, settings, theme, account, false);
+        boolean created = lastId != info.lastAccentId;
         info.prevAccentId = info.currentAccentId;
         info.setCurrentAccentId(accent.id);
-        accent.pattern = wallPaper;
-        presentFragment(new ThemePreviewActivity(info, lastId != info.lastAccentId, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false));
+        TLRPC.TL_wallPaper previousPattern = accent.pattern;
+        accent.pattern = settings.wallpaper instanceof TLRPC.TL_wallPaper ? (TLRPC.TL_wallPaper) settings.wallpaper : null;
+        if (!presentFragment(new ThemePreviewActivity(info, created, ThemePreviewActivity.SCREEN_TYPE_PREVIEW, false, false), false, false)) {
+            accent.pattern = previousPattern;
+            Theme.applyPreviousTheme();
+            Theme.saveThemeAccents(info, false, created, false, false);
+        }
     }
 
     private boolean checkFreeDiscSpaceShown;

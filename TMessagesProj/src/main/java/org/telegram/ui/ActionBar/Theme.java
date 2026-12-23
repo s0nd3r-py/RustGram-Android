@@ -1674,98 +1674,69 @@ public class Theme {
         }
 
         public static boolean accentEquals(ThemeAccent accent, TLRPC.ThemeSettings settings) {
-            int bottomColor = settings.message_colors.size() > 0 ? settings.message_colors.get(0) | 0xff000000 : 0;
-            int myMessagesGradientAccentColor1 = settings.message_colors.size() > 1 ? settings.message_colors.get(1) | 0xff000000 : 0;
-            if (bottomColor == myMessagesGradientAccentColor1) {
-                myMessagesGradientAccentColor1 = 0;
-            }
-            int myMessagesGradientAccentColor2 = settings.message_colors.size() > 2 ? settings.message_colors.get(2) | 0xff000000 : 0;
-            int myMessagesGradientAccentColor3 = settings.message_colors.size() > 3 ? settings.message_colors.get(3) | 0xff000000 : 0;
-            int backgroundOverrideColor = 0;
-            long backgroundGradientOverrideColor1 = 0;
-            long backgroundGradientOverrideColor2 = 0;
-            long backgroundGradientOverrideColor3 = 0;
-            int backgroundRotation = 0;
-            String patternSlug = null;
-            float patternIntensity = 0;
-            if (settings.wallpaper != null && settings.wallpaper.settings != null) {
-                backgroundOverrideColor = getWallpaperColor(settings.wallpaper.settings.background_color);
-                if (settings.wallpaper.settings.second_background_color == 0) {
-                    backgroundGradientOverrideColor1 = 0x100000000L;
-                } else {
-                    backgroundGradientOverrideColor1 = getWallpaperColor(settings.wallpaper.settings.second_background_color);
-                }
-                if (settings.wallpaper.settings.third_background_color == 0) {
-                    backgroundGradientOverrideColor2 = 0x100000000L;
-                } else {
-                    backgroundGradientOverrideColor2 = getWallpaperColor(settings.wallpaper.settings.third_background_color);
-                }
-                if (settings.wallpaper.settings.fourth_background_color == 0) {
-                    backgroundGradientOverrideColor3 = 0x100000000L;
-                } else {
-                    backgroundGradientOverrideColor3 = getWallpaperColor(settings.wallpaper.settings.fourth_background_color);
-                }
-                backgroundRotation = AndroidUtilities.getWallpaperRotation(settings.wallpaper.settings.rotation, false);
-                if (!(settings.wallpaper instanceof TLRPC.TL_wallPaperNoFile) && settings.wallpaper.pattern) {
-                    patternSlug = settings.wallpaper.slug;
-                    patternIntensity = settings.wallpaper.settings.intensity / 100.0f;
-                }
-            }
-            return settings.accent_color == accent.accentColor &&
-                    settings.outbox_accent_color == accent.accentColor2 &&
-                    bottomColor == accent.myMessagesAccentColor &&
-                    myMessagesGradientAccentColor1 == accent.myMessagesGradientAccentColor1 &&
-                    myMessagesGradientAccentColor2 == accent.myMessagesGradientAccentColor2 &&
-                    myMessagesGradientAccentColor3 == accent.myMessagesGradientAccentColor3 &&
-                    settings.message_colors_animated == accent.myMessagesAnimated &&
-                    backgroundOverrideColor == accent.backgroundOverrideColor &&
-                    backgroundGradientOverrideColor1 == accent.backgroundGradientOverrideColor1 &&
-                    backgroundGradientOverrideColor2 == accent.backgroundGradientOverrideColor2 &&
-                    backgroundGradientOverrideColor3 == accent.backgroundGradientOverrideColor3 &&
-                    backgroundRotation == accent.backgroundRotation &&
-                    TextUtils.equals(patternSlug, accent.patternSlug) &&
-                    Math.abs(patternIntensity - accent.patternIntensity) < 0.001;
+            return !updateAccentValues(accent, settings, false);
         }
 
-        public static void fillAccentValues(ThemeAccent themeAccent, TLRPC.ThemeSettings settings) {
-            themeAccent.accentColor = settings.accent_color;
-            themeAccent.accentColor2 = settings.outbox_accent_color;
-            themeAccent.myMessagesAccentColor = settings.message_colors.size() > 0 ? settings.message_colors.get(0) | 0xff000000 : 0;
-            themeAccent.myMessagesGradientAccentColor1 = settings.message_colors.size() > 1 ? settings.message_colors.get(1) | 0xff000000 : 0;
-            if (themeAccent.myMessagesAccentColor == themeAccent.myMessagesGradientAccentColor1) {
-                themeAccent.myMessagesGradientAccentColor1 = 0;
+        public static void fillAccentValues(ThemeAccent accent, TLRPC.ThemeSettings settings) {
+            updateAccentValues(accent, settings, true);
+        }
+
+        // Zero means inherit a stop. An explicit zero disables the inherited color.
+        private static long wallpaperOverride(int color, boolean explicit) {
+            return color == 0 && explicit ? 0x100000000L : getWallpaperColor(color);
+        }
+
+        private static boolean updateAccentValues(ThemeAccent accent, TLRPC.ThemeSettings settings, boolean apply) {
+            int count = settings.message_colors.size();
+            int first = count > 0 ? settings.message_colors.get(0) | 0xff000000 : 0;
+            int second = count > 1 ? settings.message_colors.get(1) | 0xff000000 : 0;
+            if (first == second) {
+                second = 0;
             }
-            themeAccent.myMessagesGradientAccentColor2 = settings.message_colors.size() > 2 ? settings.message_colors.get(2) | 0xff000000 : 0;
-            themeAccent.myMessagesGradientAccentColor3 = settings.message_colors.size() > 3 ? settings.message_colors.get(3) | 0xff000000 : 0;
-            themeAccent.myMessagesAnimated = settings.message_colors_animated;
-            if (settings.wallpaper != null && settings.wallpaper.settings != null) {
-                if (settings.wallpaper.settings.background_color == 0) {
-                    themeAccent.backgroundOverrideColor = 0x100000000L;
-                } else {
-                    themeAccent.backgroundOverrideColor = getWallpaperColor(settings.wallpaper.settings.background_color);
-                }
-                if ((settings.wallpaper.settings.flags & 16) != 0 && settings.wallpaper.settings.second_background_color == 0) {
-                    themeAccent.backgroundGradientOverrideColor1 = 0x100000000L;
-                } else {
-                    themeAccent.backgroundGradientOverrideColor1 = getWallpaperColor(settings.wallpaper.settings.second_background_color);
-                }
-                if ((settings.wallpaper.settings.flags & 32) != 0 && settings.wallpaper.settings.third_background_color == 0) {
-                    themeAccent.backgroundGradientOverrideColor2 = 0x100000000L;
-                } else {
-                    themeAccent.backgroundGradientOverrideColor2 = getWallpaperColor(settings.wallpaper.settings.third_background_color);
-                }
-                if ((settings.wallpaper.settings.flags & 64) != 0 && settings.wallpaper.settings.fourth_background_color == 0) {
-                    themeAccent.backgroundGradientOverrideColor3 = 0x100000000L;
-                } else {
-                    themeAccent.backgroundGradientOverrideColor3 = getWallpaperColor(settings.wallpaper.settings.fourth_background_color);
-                }
-                themeAccent.backgroundRotation = AndroidUtilities.getWallpaperRotation(settings.wallpaper.settings.rotation, false);
-                if (!(settings.wallpaper instanceof TLRPC.TL_wallPaperNoFile) && settings.wallpaper.pattern) {
-                    themeAccent.patternSlug = settings.wallpaper.slug;
-                    themeAccent.patternIntensity = settings.wallpaper.settings.intensity / 100.0f;
-                    themeAccent.patternMotion = settings.wallpaper.settings.motion;
-                }
+            int third = count > 2 ? settings.message_colors.get(2) | 0xff000000 : 0;
+            int fourth = count > 3 ? settings.message_colors.get(3) | 0xff000000 : 0;
+            TLRPC.WallPaper wallpaper = settings.wallpaper;
+            TLRPC.WallPaperSettings bg = wallpaper == null ? null : wallpaper.settings;
+            long color = bg == null ? 0 : wallpaperOverride(bg.background_color, true);
+            long gradient1 = bg == null ? 0 : wallpaperOverride(bg.second_background_color, (bg.flags & 16) != 0);
+            long gradient2 = bg == null ? 0 : wallpaperOverride(bg.third_background_color, (bg.flags & 32) != 0);
+            long gradient3 = bg == null ? 0 : wallpaperOverride(bg.fourth_background_color, (bg.flags & 64) != 0);
+            int rotation = bg == null ? 45 : AndroidUtilities.getWallpaperRotation(bg.rotation, false);
+            boolean pattern = bg != null && !(wallpaper instanceof TLRPC.TL_wallPaperNoFile) && wallpaper.pattern;
+            String slug = pattern && wallpaper.slug != null ? wallpaper.slug : "";
+            float intensity = pattern ? bg.intensity / 100.0f : 0;
+            boolean motion = bg != null && bg.motion;
+            if (settings.accent_color == accent.accentColor && settings.outbox_accent_color == accent.accentColor2 &&
+                    first == accent.myMessagesAccentColor && second == accent.myMessagesGradientAccentColor1 &&
+                    third == accent.myMessagesGradientAccentColor2 && fourth == accent.myMessagesGradientAccentColor3 &&
+                    settings.message_colors_animated == accent.myMessagesAnimated && color == accent.backgroundOverrideColor &&
+                    gradient1 == accent.backgroundGradientOverrideColor1 && gradient2 == accent.backgroundGradientOverrideColor2 &&
+                    gradient3 == accent.backgroundGradientOverrideColor3 && rotation == accent.backgroundRotation &&
+                    TextUtils.equals(slug, accent.patternSlug) && motion == accent.patternMotion &&
+                    Math.abs(intensity - accent.patternIntensity) < 0.001f) {
+                return false;
             }
+            if (apply) {
+                accent.accentColor = settings.accent_color;
+                accent.accentColor2 = settings.outbox_accent_color;
+                accent.myMessagesAccentColor = first;
+                accent.myMessagesGradientAccentColor1 = second;
+                accent.myMessagesGradientAccentColor2 = third;
+                accent.myMessagesGradientAccentColor3 = fourth;
+                accent.myMessagesAnimated = settings.message_colors_animated;
+                accent.backgroundOverrideColor = color;
+                accent.backgroundGradientOverrideColor1 = gradient1;
+                accent.backgroundGradientOverrideColor2 = gradient2;
+                accent.backgroundGradientOverrideColor3 = gradient3;
+                accent.backgroundRotation = rotation;
+                if (accent.pattern != null && !TextUtils.equals(accent.pattern.slug, slug)) {
+                    accent.pattern = null;
+                }
+                accent.patternSlug = slug;
+                accent.patternIntensity = intensity;
+                accent.patternMotion = motion;
+            }
+            return true;
         }
 
         public ThemeAccent createNewAccent(TLRPC.ThemeSettings settings) {
@@ -2078,6 +2049,7 @@ public class Theme {
     private static Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private static int loadingCurrentTheme;
+    private static boolean currentRemoteThemeChanged;
     private static int lastLoadingCurrentThemeTime;
     private static boolean[] loadingRemoteThemes = new boolean[UserConfig.MAX_ACCOUNT_COUNT];
     private static int[] lastLoadingThemesTime = new int[UserConfig.MAX_ACCOUNT_COUNT];
@@ -5500,9 +5472,9 @@ public class Theme {
         }
         hasPreviousTheme = false;
         if (isInNigthMode && currentNightTheme != null) {
-            applyTheme(currentNightTheme, true, false, true);
-        } else if (!isApplyingAccent) {
-            applyTheme(previousTheme, true, false, false);
+            applyTheme(currentNightTheme, false, false, true);
+        } else if (!isApplyingAccent || currentTheme != previousTheme) {
+            applyTheme(previousTheme, false, false, false);
         }
         isApplyingAccent = false;
         previousTheme = null;
@@ -6884,10 +6856,10 @@ public class Theme {
         }
         for (int a = 0; a < 2; a++) {
             ThemeInfo themeInfo = a == 0 ? currentDayTheme : currentNightTheme;
-            if (themeInfo == null) {
+            if (themeInfo == null || (a == 1 && themeInfo == currentDayTheme)) {
                 continue;
             }
-            ThemeAccent accent = themeInfo.getAccent(false);
+            ThemeAccent accent = themeInfo.info == null ? themeInfo.getAccent(false) : null;
             TLRPC.TL_theme info;
             int account;
             if (themeInfo.info != null) {
@@ -6899,13 +6871,13 @@ public class Theme {
             } else {
                 continue;
             }
-            if (info == null || info.document == null || !UserConfig.getInstance(account).isClientActivated()) {
+            if (info == null || (info.document == null && accent == null) || !UserConfig.getInstance(account).isClientActivated()) {
                 continue;
             }
 
             loadingCurrentTheme++;
             TL_account.getTheme req = new TL_account.getTheme();
-            req.document_id = info.document.id;
+            req.document_id = info.document == null ? 0 : info.document.id;
             req.format = "android";
             TLRPC.TL_inputTheme inputTheme = new TLRPC.TL_inputTheme();
             inputTheme.access_hash = info.access_hash;
@@ -6913,16 +6885,14 @@ public class Theme {
             req.theme = inputTheme;
             ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                 loadingCurrentTheme--;
-                boolean changed = false;
-                if (response instanceof TLRPC.TL_theme && (themeInfo.info == info || (accent != null && accent.info == info))) {
+                if (response instanceof TLRPC.TL_theme && ((TLRPC.TL_theme) response).id == info.id
+                        && (accent == null ? themeInfo.info == info && themeInfo.account == account
+                                           : accent.info == info && accent.account == account)) {
                     TLRPC.TL_theme theme = (TLRPC.TL_theme) response;
-                    TLRPC.ThemeSettings settings = null;
-                    if (theme.settings.size() > 0) {
-                        settings = theme.settings.get(0);
-                    }
+                    TLRPC.ThemeSettings settings = accent == null ? null : getThemeSettings(theme, themeInfo);
                     if (accent != null && settings != null) {
-                        if (!ThemeInfo.accentEquals(accent, settings)) {
-                            ThemeInfo.fillAccentValues(accent, settings);
+                        accent.info = theme;
+                        if (ThemeInfo.updateAccentValues(accent, settings, true)) {
                             if (currentTheme == themeInfo && currentTheme.currentAccentId == accent.id) {
                                 refreshThemeColors();
                                 createChatResources(ApplicationLoader.applicationContext, false);
@@ -6930,21 +6900,16 @@ public class Theme {
                                     switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
                                 }
                             }
-                            changed = true;
+                            currentRemoteThemeChanged = true;
                         }
-                        accent.patternMotion = settings.wallpaper != null && settings.wallpaper.settings != null && settings.wallpaper.settings.motion;
-                    } else if (theme.document != null && theme.document.id != info.document.id) {
-                        if (accent != null) {
-                            accent.info = theme;
-                        } else {
-                            themeInfo.loadThemeDocument(theme);
-                        }
-                        changed = true;
+                    } else if (accent == null && theme.document != null && info.document != null && theme.document.id != info.document.id) {
+                        themeInfo.loadThemeDocument(theme);
                     }
                 }
                 if (loadingCurrentTheme == 0) {
                     lastLoadingCurrentThemeTime = (int) (System.currentTimeMillis() / 1000);
-                    saveOtherThemes(changed);
+                    saveOtherThemes(currentRemoteThemeChanged);
+                    currentRemoteThemeChanged = false;
                 }
             }));
         }
@@ -7008,20 +6973,20 @@ public class Theme {
                                 }
                                 ThemeAccent accent = info.accentsByThemeId.get(theme.id);
                                 if (accent != null) {
-                                    if (!ThemeInfo.accentEquals(accent, settings)) {
-                                        ThemeInfo.fillAccentValues(accent, settings);
+                                    if (accent.account != currentAccount) {
+                                        continue;
+                                    }
+                                    accent.info = theme;
+                                    if (ThemeInfo.updateAccentValues(accent, settings, true)) {
                                         added = true;
                                         if (currentTheme == info && currentTheme.currentAccentId == accent.id) {
                                             refreshThemeColors();
                                             switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
                                         }
                                     }
-                                    accent.patternMotion = settings.wallpaper != null && settings.wallpaper.settings != null && settings.wallpaper.settings.motion;
                                     oldServerThemes.remove(accent);
                                 } else {
                                     accent = info.createNewAccent(theme, currentAccount, false, i);
-                                    if (!TextUtils.isEmpty(accent.patternSlug)) {
-                                    }
                                 }
                                 accent.isDefault = theme.isDefault;
                             }
@@ -7096,6 +7061,42 @@ public class Theme {
         }));
     }
 
+    /** A new preview follows the active theme. Refreshes must stay on their own base. */
+    public static TLRPC.ThemeSettings getThemeSettings(TLRPC.TL_theme remote, ThemeInfo base) {
+        if (remote == null || remote.settings == null || remote.settings.isEmpty()) {
+            return null;
+        }
+        ThemeInfo preferred = base != null ? base : getActiveTheme();
+        TLRPC.ThemeSettings first = null, sameBrightness = null;
+        for (int i = 0, count = remote.settings.size(); i < count; i++) {
+            TLRPC.ThemeSettings settings = remote.settings.get(i);
+            String key = getBaseThemeKey(settings);
+            if (key == null) {
+                continue;
+            }
+            if (base != null) {
+                if (key.equals(base.getKey())) {
+                    return settings;
+                }
+                continue;
+            }
+            ThemeInfo candidate = getTheme(key);
+            if (candidate == null || candidate.themeAccents == null) {
+                continue;
+            }
+            if (candidate == preferred) {
+                return settings;
+            }
+            if (first == null) {
+                first = settings;
+            }
+            if (sameBrightness == null && preferred != null && candidate.isDark() == preferred.isDark()) {
+                sameBrightness = settings;
+            }
+        }
+        return sameBrightness != null ? sameBrightness : first;
+    }
+
     public static String getBaseThemeKey(TLRPC.ThemeSettings settings) {
         if (settings == null)
             return null;
@@ -7145,49 +7146,61 @@ public class Theme {
         return themeInfo != null && themesDict.get(themeInfo.getKey()) != null;
     }
 
+    private static void updateUploadedAccent(ThemeInfo theme, ThemeAccent accent, TLRPC.TL_theme info, TLRPC.ThemeSettings settings, int account) {
+        if (accent.info != null && accent.info.id != info.id) {
+            theme.accentsByThemeId.remove(accent.info.id);
+        }
+        accent.info = info;
+        accent.account = account;
+        theme.accentsByThemeId.put(info.id, accent);
+        if (ThemeInfo.updateAccentValues(accent, settings, true)) {
+            theme.previewParsed = false;
+            if (currentTheme == theme && currentTheme.currentAccentId == accent.id) {
+                refreshThemeColors();
+                if (!me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()) {
+                    switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
+                }
+            }
+        }
+    }
+
     public static void setThemeUploadInfo(ThemeInfo theme, ThemeAccent accent, TLRPC.TL_theme info, int account, boolean update) {
         if (info == null) {
             return;
         }
-        TLRPC.ThemeSettings settings = null;
-        if (info.settings.size() > 0) {
-            settings = info.settings.get(0);
-        }
-        if (settings != null) {
-            if (theme == null) {
-                String key = getBaseThemeKey(settings);
-                if (key == null) {
+        if (!info.settings.isEmpty()) {
+            if (theme != null) {
+                TLRPC.ThemeSettings settings = getThemeSettings(info, theme);
+                if (settings == null || accent == null || theme.accentsByThemeId == null) {
                     return;
                 }
-                theme = themesDict.get(key);
-                if (theme == null) {
+                updateUploadedAccent(theme, accent, info, settings, account);
+            } else {
+                // A single update may include both day and night variants of the same theme.
+                boolean found = false;
+                for (int i = 0, count = info.settings.size(); i < count; i++) {
+                    TLRPC.ThemeSettings settings = info.settings.get(i);
+                    String key = getBaseThemeKey(settings);
+                    ThemeInfo base = key == null ? null : themesDict.get(key);
+                    if (base == null || base.accentsByThemeId == null) {
+                        continue;
+                    }
+                    ThemeAccent existing = base.accentsByThemeId.get(info.id);
+                    if (existing != null && existing.account == account) {
+                        updateUploadedAccent(base, existing, info, settings, account);
+                        found = true;
+                    }
+                }
+                if (!found) {
                     return;
                 }
-                accent = theme.accentsByThemeId.get(info.id);
             }
-            if (accent == null) {
-                return;
-            }
-            if (accent.info != null) {
-                theme.accentsByThemeId.remove(accent.info.id);
-            }
-            accent.info = info;
-            accent.account = account;
-            theme.accentsByThemeId.put(info.id, accent);
-
-
-            if (!ThemeInfo.accentEquals(accent, settings)) {
-                ThemeInfo.fillAccentValues(accent, settings);
-                if (currentTheme == theme && currentTheme.currentAccentId == accent.id) {
-                    refreshThemeColors();
-                    switchThemeWithReveal(currentTheme, currentNightTheme == currentTheme, -1, null);
-                }
-            }
-            accent.patternMotion = settings.wallpaper != null && settings.wallpaper.settings != null && settings.wallpaper.settings.motion;
-            theme.previewParsed = false;
         } else {
             if (theme == null) {
                 theme = themesDict.get("remote" + info.id);
+                if (theme == null || theme.account != account) {
+                    return;
+                }
             }
             if (theme == null || theme.pathToFile == null) {
                 return;
@@ -9358,11 +9371,8 @@ public class Theme {
         if (accent != null) {
             patternSlug = accent.patternSlug;
             wallpaperMotion = accent.patternMotion;
-            TLRPC.ThemeSettings settings = null;
-            if (accent.info != null && accent.info.settings.size() > 0) {
-                settings = accent.info.settings.get(0);
-            }
-            if (accent.info != null && settings != null && settings.wallpaper != null) {
+            TLRPC.ThemeSettings settings = getThemeSettings(accent.info, currentTheme);
+            if (settings != null && settings.wallpaper != null) {
                 wallpaperDocument = settings.wallpaper.document;
             }
         } else {

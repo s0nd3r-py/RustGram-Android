@@ -2338,6 +2338,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                     saveAccentWallpaper();
                     Theme.saveThemeAccents(applyingTheme, true, false, false, false);
                     Theme.clearPreviousTheme();
+                    me.s0nd3r.rustgram.core.RustThemeController.clearCustomSchemeForStockTheme();
                     Theme.applyTheme(applyingTheme, nightTheme);
                     finishThemeApply(previousTheme, previousAccent);
                     return;

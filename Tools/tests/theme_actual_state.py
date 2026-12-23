@@ -516,6 +516,100 @@ row_test = (row_test.replace('VALUE_FOR', method(slider, 'final int valueFor('))
             .replace('FONT_DRAG', method(method(theme, 'private class TextSizeCell '), 'public void onSeekBarDrag('))
             .replace('BUBBLE_DRAG', method(method(theme, 'private class BubbleRadiusCell '), 'public void onSeekBarDrag(')))
 
+# The preview, wallpaper lookup and background sync must all resolve the same variant.
+cloud_methods = '\n'.join(method(theme_engine, signature) for signature in (
+    'public static TLRPC.ThemeSettings getThemeSettings(', 'public static String getBaseThemeKey(',
+    'public static int getWallpaperColor(', 'private static long wallpaperOverride(',
+    'public static boolean accentEquals(', 'public static void fillAccentValues(',
+    'private static boolean updateAccentValues(', 'public static void applyPreviousTheme('))
+cloud_test = '''
+import java.util.*;
+class ThemeCloud {
+ static class TLRPC {
+  static class TL_theme { List<ThemeSettings> settings = new ArrayList<>(); }
+  static class TL_baseThemeClassic {} static class TL_baseThemeDay {} static class TL_baseThemeArctic {}
+  static class TL_baseThemeNight {} static class TL_baseThemeTinted {}
+  static class ThemeSettings {
+   Object base_theme; int accent_color, outbox_accent_color; boolean message_colors_animated;
+   List<Integer> message_colors = new ArrayList<>(); WallPaper wallpaper;
+   ThemeSettings(Object base) { base_theme = base; }
+  }
+  static class WallPaper { String slug; boolean pattern; WallPaperSettings settings; }
+  static class TL_wallPaperNoFile extends WallPaper {}
+  static class WallPaperSettings {
+   int flags, background_color, second_background_color, third_background_color, fourth_background_color;
+   int intensity, rotation; boolean motion;
+  }
+ }
+ static class ThemeInfo {
+  String name; boolean dark; Object themeAccents = new Object();
+  ThemeInfo(String name, boolean dark) { this.name = name; this.dark = dark; }
+  String getKey() { return name; } boolean isDark() { return dark; }
+ }
+ static class ThemeAccent {
+  int accentColor, accentColor2, myMessagesAccentColor, myMessagesGradientAccentColor1,
+      myMessagesGradientAccentColor2, myMessagesGradientAccentColor3, backgroundRotation = 45;
+  boolean myMessagesAnimated, patternMotion; float patternIntensity; String patternSlug = "";
+  long backgroundOverrideColor, backgroundGradientOverrideColor1, backgroundGradientOverrideColor2, backgroundGradientOverrideColor3;
+  TLRPC.WallPaper pattern;
+ }
+ static class AndroidUtilities { static int getWallpaperRotation(int value, boolean reverse) { return value + 45; } }
+ static class TextUtils { static boolean equals(String a, String b) { return Objects.equals(a,b); } }
+ static Map<String,ThemeInfo> catalog = new HashMap<>(); static ThemeInfo active;
+ static ThemeInfo getActiveTheme() { return active; } static ThemeInfo getTheme(String key) { return catalog.get(key); }
+ static ThemeInfo previousTheme, currentTheme, currentNightTheme;
+ static boolean hasPreviousTheme, isApplyingAccent, isInNigthMode; static int restores;
+ static void applyTheme(ThemeInfo info, boolean save, boolean remove, boolean night) {
+  if (save || remove || night != isInNigthMode) throw new AssertionError();
+  currentTheme = info; restores++;
+ }
+ static void checkAutoNightThemeConditions() {}
+ METHODS
+ static void require(boolean value) { if (!value) throw new AssertionError(); }
+ public static void main(String[] args) {
+  ThemeInfo night = new ThemeInfo("Night", true), day = new ThemeInfo("Day", false);
+  catalog.put("Night", night); catalog.put("Day", day); catalog.put("Dark Blue", new ThemeInfo("Dark Blue", true));
+  var theme = new TLRPC.TL_theme(); var light = new TLRPC.ThemeSettings(new TLRPC.TL_baseThemeDay());
+  var dark = new TLRPC.ThemeSettings(new TLRPC.TL_baseThemeNight());
+  var tinted = new TLRPC.ThemeSettings(new TLRPC.TL_baseThemeTinted());
+  theme.settings.add(new TLRPC.ThemeSettings(new Object())); theme.settings.add(light);
+  theme.settings.add(tinted); theme.settings.add(dark); active = night;
+  currentTheme = night; previousTheme = day; hasPreviousTheme = isApplyingAccent = true;
+  applyPreviousTheme();
+  require(currentTheme == day && restores == 1 && previousTheme == null && !hasPreviousTheme && !isApplyingAccent);
+  previousTheme = day; isApplyingAccent = true; applyPreviousTheme();
+  require(restores == 1 && !isApplyingAccent);
+  previousTheme = day; currentNightTheme = night; isInNigthMode = true; applyPreviousTheme();
+  require(currentTheme == night && restores == 2 && previousTheme == null);
+  require(getThemeSettings(null, null) == null && getThemeSettings(theme, null) == dark);
+  require(getThemeSettings(theme, day) == light);
+  active = new ThemeInfo("Custom", true); require(getThemeSettings(theme, null) == tinted);
+  theme.settings.remove(tinted); theme.settings.remove(dark);
+  require(getThemeSettings(theme, null) == light && getThemeSettings(theme, night) == null);
+  day.themeAccents = null; require(getThemeSettings(theme, null) == null);
+  ThemeAccent accent = new ThemeAccent(); dark.accent_color = 12;
+  dark.message_colors.addAll(List.of(0xffaa55, 0xffaa55, 1, 2));
+  require(!accentEquals(accent, dark) && accent.accentColor == 0);
+  fillAccentValues(accent, dark);
+  require(accentEquals(accent, dark) && accent.myMessagesGradientAccentColor1 == 0);
+  dark.wallpaper = new TLRPC.WallPaper(); dark.wallpaper.slug = "midnight"; dark.wallpaper.pattern = true;
+  var bg = dark.wallpaper.settings = new TLRPC.WallPaperSettings();
+  bg.intensity = -50; bg.rotation = 90; bg.background_color = 0x123456; bg.fourth_background_color = 0x444444;
+  for (int flags = 0; flags < 128; flags += 16) {
+   bg.flags = flags; bg.motion = !bg.motion;
+   require(updateAccentValues(accent, dark, true) && !updateAccentValues(accent, dark, true));
+   require(accent.backgroundGradientOverrideColor1 == ((flags & 16) == 0 ? 0 : 0x100000000L));
+   require(accent.backgroundGradientOverrideColor2 == ((flags & 32) == 0 ? 0 : 0x100000000L));
+   require(accent.patternIntensity == -0.5f && accent.patternMotion == bg.motion && accent.backgroundRotation == 135);
+  }
+  accent.pattern = dark.wallpaper; dark.wallpaper = null; fillAccentValues(accent, dark);
+  require(accentEquals(accent, dark) && accent.pattern == null && accent.patternSlug.isEmpty());
+  require(accent.backgroundOverrideColor == 0 && accent.backgroundGradientOverrideColor3 == 0);
+  System.out.println("PASS: multi-variant theme links, stable resync, pattern removal and gradient flags");
+ }
+}
+'''.replace('METHODS', cloud_methods)
+
 # Exercise the actual copy, commit and cancellation branches on a private directory.
 installer = '\n'.join(method(theme_engine, signature) for signature in (
     'private static ThemeInfo prepareThemeInstall(', 'private static ThemeInfo commitThemeInstall(',
@@ -803,12 +897,15 @@ with tempfile.TemporaryDirectory(prefix='theme-actual-state-') as directory:
                     '-classpath', args.stdlib, '-jvm-target', '17', '-d', root / 'test.jar'], check=True)
     subprocess.run(['java', '-cp', f'{root}/test.jar:{args.stdlib}', 'ThemeStateKt'], check=True)
     (root / 'PickerRows.java').write_text(row_test)
+    (root / 'ThemeCloud.java').write_text(cloud_test)
     (root / 'ThemeInstall.java').write_text(install_test)
     (root / 'PreviewList.java').write_text(preview_test)
     design = java / 'me/s0nd3r/rustgram/design'
-    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', root / 'ThemeInstall.java', root / 'PreviewList.java', design / 'StylePalettes.java',
+    subprocess.run(['javac', '-d', root, root / 'PickerRows.java', root / 'ThemeInstall.java', root / 'PreviewList.java',
+                    root / 'ThemeCloud.java', design / 'StylePalettes.java',
                     design / 'ThemeHairline.java'], check=True)
     subprocess.run(['java', '-cp', root, 'PickerRows'], check=True)
+    subprocess.run(['java', '-cp', root, 'ThemeCloud'], check=True)
     subprocess.run(['java', '-cp', root, 'ThemeInstall', root], check=True)
     subprocess.run(['java', '-cp', root, 'PreviewList'], check=True)
 print('PASS: native appearance navigation and legacy shortcuts')
