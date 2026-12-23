@@ -564,6 +564,22 @@ class FileLoadOperation {
         check(ranged.requestInfos.equals(List.of(second)) && ranged.sends.equals(List.of(0L)) && ranged.notRequestedBytesRanges.get(0).end == 4 * CHUNK, "fallback overlapped independent range");
     }
     static void completion(Path dir) throws Exception {
+        Files.write(dir.resolve("fixture.temp"), new byte[3 * CHUNK + 10]);
+        FileLoadOperation stale = new FileLoadOperation(); stale.totalBytesCount = CHUNK + 23;
+        stale.resume(dir, false);
+        check(stale.downloadedBytes == CHUNK && stale.sends.equals(List.of((long) CHUNK)), "stale tail advanced resume past EOF");
+        try (RandomAccessFile reader = new RandomAccessFile(stale.cacheFileTemp, "r")) {
+            try {
+                stale.prepareDownloadFile(reader);
+                throw new AssertionError("truncate failure was ignored");
+            } catch (java.io.IOException expected) {
+                check(reader.length() == 3 * CHUNK + 10, "resume modified the temp before opening the writer");
+            }
+        }
+        try (RandomAccessFile writer = new RandomAccessFile(stale.cacheFileTemp, "rw")) {
+            stale.prepareDownloadFile(writer);
+            check(writer.length() == CHUNK, "stale tail was left after opening the writer");
+        }
         Files.write(dir.resolve("fixture.temp"), new byte[CHUNK]);
         FileLoadOperation full = new FileLoadOperation(); full.totalBytesCount = CHUNK; full.resume(dir, false);
         check(full.finishes == 1 && full.preloads == 0 && full.sends.isEmpty(), "ordinary full temp must reach finalization");

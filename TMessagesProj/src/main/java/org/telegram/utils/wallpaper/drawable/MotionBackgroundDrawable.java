@@ -966,9 +966,29 @@ public class MotionBackgroundDrawable extends Drawable {
             source = meshColors;
         }
         if (linearRotation != MESH) {
-            final Rect points = BackgroundGradientDrawable.getGradientPoints(linearRotation, bitmap.getWidth(), bitmap.getHeight());
+            final float x0, y0, x1, y1;
+            final int w = bitmap.getWidth(), h = bitmap.getHeight();
+            if (linearRotation % 45 == 0) {
+                // Preserve the eight native Android orientations exactly.
+                Rect points = BackgroundGradientDrawable.getGradientPoints(linearRotation, w, h);
+                x0 = points.left;
+                y0 = points.top;
+                x1 = points.right;
+                y1 = points.bottom;
+            } else {
+                // WallpaperBackgroundNode rotates a vertical gradient on a 100 x 200 canvas.
+                // Convert that projection to the cached bitmap, with Android's 180° offset.
+                double angle = Math.toRadians(linearRotation);
+                double nx = Math.sin(angle) / (2.0 * w), ny = -Math.cos(angle) / h;
+                double scale = 0.5 / (nx * nx + ny * ny);
+                float dx = (float) (nx * scale), dy = (float) (ny * scale);
+                x0 = w * 0.5f - dx;
+                y0 = h * 0.5f - dy;
+                x1 = w * 0.5f + dx;
+                y1 = h * 0.5f + dy;
+            }
             final Paint paint = new Paint(Paint.DITHER_FLAG);
-            paint.setShader(new LinearGradient(points.left, points.top, points.right, points.bottom,
+            paint.setShader(new LinearGradient(x0, y0, x1, y1,
                     colors[0] | 0xff000000, colors[1] | 0xff000000, Shader.TileMode.CLAMP));
             gradientCanvas.drawPaint(paint);
         } else if (isSolid()) {

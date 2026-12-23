@@ -114,7 +114,8 @@ fn hex_val(b: u8) -> Option<u8> {
 }
 
 fn is_strict_hex_color(token: &str) -> bool {
-    let hex = token.strip_prefix('#').unwrap_or(token);
+    let rgb = token.split_once(':').map_or(token, |(color, _)| color);
+    let hex = rgb.strip_prefix('#').unwrap_or(rgb);
     (hex.len() == 6 || hex.len() == 8) && hex.bytes().all(|b| hex_val(b).is_some())
 }
 
@@ -1651,7 +1652,7 @@ chat:
 
     #[test]
     fn linear_wallpapers_use_android_angles_with_and_without_a_pattern() {
-        for angle in (0..360).step_by(45) {
+        for angle in [0, 1, 27, 45, 89, 90, 135, 180, 225, 270, 315, 359] {
             let android = (angle + 180) % 360;
             let input = format!("chat.defaultWallpaper: 123456 abcdef {angle}");
             let map = parse_attheme(&convert_ios_theme_to_attheme(&input).unwrap());
@@ -1669,6 +1670,19 @@ chat:
             Some(180)
         );
         assert_eq!(parse_wallpaper_value("123456").unwrap().rotation, None);
+    }
+
+    #[test]
+    fn builtin_resolves_to_local_pattern_and_complex_colors_keep_their_stops() {
+        let builtin =
+            convert_ios_theme_to_attheme("basedOn: night\nchat.defaultWallpaper: builtin").unwrap();
+        assert!(builtin.contains("WLS=https://attheme.org?slug=fqv01SQemVIBAAAApND8LDRUhRU&intensity=50&bg_color=dbddbb~6ba587~d5d88d~88b884\n"));
+        let bg = parse_wallpaper_value("#223344:0.5 #80112233:0.25 27").unwrap();
+        assert_eq!(bg.color, Some(0x80223344u32 as i32));
+        assert_eq!(bg.gradient1, Some(0x20112233));
+        assert_eq!(bg.rotation, Some(207));
+        assert!(parse_wallpaper_value("112233:NaN 000000 27").is_none());
+        assert!(parse_wallpaper_value("112233 000000:2.0 27").is_none());
     }
 
     #[test]

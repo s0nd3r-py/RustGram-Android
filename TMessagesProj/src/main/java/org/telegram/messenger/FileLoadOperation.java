@@ -1300,19 +1300,16 @@ public class FileLoadOperation {
                         notRequestedBytesRanges.add(new Range(0, totalBytesCount));
                     }
                 } else {
+                    // Limit the resume cursor before deriving progress. prepareDownloadFile trims
+                    // the actual file once the writer is open, inside the I/O error handler.
                     long totalDownloadedLen = cacheFileTemp.length();
-                    if (totalBytesCount > 0 && totalDownloadedLen > totalBytesCount) {
-                        // A stale tail from a previous owner can make the cursor exceed the requested file.
-                        // Trim it before deriving progress or opening the writer.
-                        try (RandomAccessFile staleOutput = new RandomAccessFile(cacheFileTemp, "rw")) {
-                            staleOutput.setLength(totalBytesCount);
-                        }
-                        totalDownloadedLen = totalBytesCount;
+                    if (totalBytesCount > 0) {
+                        totalDownloadedLen = Math.min(totalDownloadedLen, totalBytesCount);
                     }
                     if (fileNameIv != null && (totalDownloadedLen % currentDownloadChunkSize) != 0) {
                         requestedBytesCount = 0;
                     } else {
-                        requestedBytesCount = downloadedBytes = floorDiv(cacheFileTemp.length(), currentDownloadChunkSize) * currentDownloadChunkSize;
+                        requestedBytesCount = downloadedBytes = floorDiv(totalDownloadedLen, currentDownloadChunkSize) * currentDownloadChunkSize;
                     }
                     if (notLoadedBytesRanges != null && notLoadedBytesRanges.isEmpty()) {
                         // Even a partial sparse file can have holes before its last write.
@@ -1393,8 +1390,7 @@ public class FileLoadOperation {
                     onFail(true, -1);
                     return false;
                 }
-            }
-            if (fileOutputStream == null) {
+                // setLength or seek can also fail after the open succeeded.
                 onFail(true, 0);
                 return false;
             }
@@ -2229,12 +2225,13 @@ public class FileLoadOperation {
     }
 
     private void prepareDownloadFile(RandomAccessFile output) throws java.io.IOException {
-        if (totalBytesCount > 0 && output.length() > totalBytesCount) {
-            output.setLength(totalBytesCount);
-        }
+        long limit = totalBytesCount > 0 ? totalBytesCount : Long.MAX_VALUE;
         // Sequential downloads cannot safely resume from bytes beyond the committed cursor.
-        if (!isPreloadVideoOperation && notLoadedBytesRanges == null && downloadedBytes >= 0 && output.length() > downloadedBytes) {
-            output.setLength(downloadedBytes);
+        if (!isPreloadVideoOperation && notLoadedBytesRanges == null && downloadedBytes >= 0) {
+            limit = Math.min(limit, downloadedBytes);
+        }
+        if (output.length() > limit) {
+            output.setLength(limit);
         }
     }
 

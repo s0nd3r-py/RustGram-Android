@@ -5,6 +5,7 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -100,6 +101,8 @@ final class IosThemeProbe {
             Collections.sort(declared);
             require(actual.equals(declared) && new HashSet<>(declared).size() == 3, "Theme asset set differs from manifest");
             runGradientTransition(expected.getJSONObject(0));
+            runPattern(true);
+            runPattern(false);
             for (int i = 0; i < expected.length(); i++) runFixture(expected.getJSONObject(i));
         } catch (Throwable error) {
             failure = error;
@@ -117,7 +120,9 @@ final class IosThemeProbe {
             }
             report.put("passed", failure == null && results.length() == 3 && report.optBoolean("restored")
                     && report.optJSONObject("gradientTransition") != null
-                    && report.getJSONObject("gradientTransition").optBoolean("passed"));
+                    && report.getJSONObject("gradientTransition").optBoolean("passed")
+                    && report.has("nightPattern") && report.getJSONObject("nightPattern").optBoolean("passed")
+                    && report.has("zeroPattern") && report.getJSONObject("zeroPattern").optBoolean("passed"));
             try (FileOutputStream stream = new FileOutputStream(new File(output, "ios-theme-runtime.json"))) {
                 stream.write(report.toString(2).getBytes(StandardCharsets.UTF_8));
             }
@@ -152,7 +157,7 @@ final class IosThemeProbe {
     }
 
     private void runFixture(JSONObject expected) throws Exception {
-        runTheme(expected, asset(expected.getString("file"), 2 * 1024 * 1024), false, null);
+        runTheme(expected, asset(expected.getString("file"), 2 * 1024 * 1024), null, null);
     }
 
     private void runGradientTransition(JSONObject solidExpectation) throws Exception {
@@ -190,10 +195,37 @@ final class IosThemeProbe {
                 .put("source", "bounded synthetic iOS wallpaper and incoming/outgoing bgList")
                 .put("sha256", sha256(bytes)).put("colors", colors)
                 .put("wallpaper", new JSONObject().put("type", "gradient").put("top", "ff332211").put("bottom", "ffccbbaa"));
-        runTheme(expected, bytes, true, solid);
+        runTheme(expected, bytes, "gradientTransition", solid);
     }
 
-    private void runTheme(JSONObject expected, byte[] bytes, boolean synthetic, Object solid) throws Exception {
+    private void runPattern(boolean night) throws Exception {
+        // Swift's numeric arrays, four-stop default night pattern, and an invisible pattern
+        // on a two-stop, off-axis background. Both must work with the network disabled.
+        String name = night ? "nightPattern" : "zeroPattern";
+        String input = "basedOn: " + (night ? "night" : "classic") + "\nchat:\n"
+                + (night ? "" : "  defaultWallpaper: fqv01SQemVIBAAAApND8LDRUhRU 000000 0 ffffff 27\n")
+                + "  animateMessageColors: true\n  message:\n";
+        JSONObject colors = new JSONObject();
+        for (boolean out : new boolean[] {false, true}) {
+            String key = out ? "chat_outBubble" : "chat_inBubble";
+            String[] stops = out ? new String[] {"335577", "408090", "129988", "884466"}
+                    : new String[] {"551122", "112288", "553311"};
+            input += "    " + (out ? "outgoing" : "incoming") + ":\n      bubble:\n        withWp:\n          bgList:\n";
+            for (int i = 0; i < stops.length; i++) {
+                input += "            " + i + ": " + stops[i] + "\n";
+                colors.put(key + (i == 0 ? "" : i == 1 ? "Gradient" : "Gradient" + i), "ff" + stops[i]);
+            }
+            colors.put(key + "GradientAnimated", "00000001");
+        }
+        byte[] bytes = input.getBytes(StandardCharsets.UTF_8);
+        JSONObject expected = new JSONObject().put("file", name + ".tgios-theme").put("dark", night)
+                .put("source", "Telegram-iOS bundled pattern and animated message colors")
+                .put("sha256", sha256(bytes)).put("colors", colors)
+                .put("wallpaper", new JSONObject().put("type", "pattern").put("intensity", night ? -34 : 0));
+        runTheme(expected, bytes, name, null);
+    }
+
+    private void runTheme(JSONObject expected, byte[] bytes, String scenario, Object solid) throws Exception {
         String name = expected.getString("file");
         require(name.matches("[A-Za-z0-9_.-]+\\.tgios-theme"), "Unsafe fixture filename");
         String slug = name.substring(0, name.length() - ".tgios-theme".length()).toLowerCase(Locale.ROOT);
@@ -201,7 +233,7 @@ final class IosThemeProbe {
         result.put("file", name);
         result.put("passed", false);
         result.put("source", expected.getString("source"));
-        if (synthetic) report.put("gradientTransition", result); else results.put(result);
+        if (scenario != null) report.put(scenario, result); else results.put(result);
         String digest = sha256(bytes);
         require(digest.equals(expected.getString("sha256")), "Public theme digest differs for " + name);
         result.put("sourceSha256", digest);
@@ -272,6 +304,8 @@ final class IosThemeProbe {
             } else if ("gradient".equals(wallpaper.getString("type"))) {
                 require(!(background instanceof ColorDrawable), "Gradient wallpaper became solid");
                 assertWallpaperGradient(background, wallpaper, result);
+            } else if ("pattern".equals(wallpaper.getString("type"))) {
+                assertPattern(background, wallpaper.getInt("intensity"), result);
             } else {
                 throw new IllegalStateException("Unsupported public wallpaper assertion");
             }
@@ -293,7 +327,7 @@ final class IosThemeProbe {
         result.put("screenshots", new JSONArray(Arrays.asList(chatShot, dialogsShot)));
         result.put("sourceUnchanged", sha256(read(raw, 2 * 1024 * 1024)).equals(digest));
         require(result.getBoolean("sourceUnchanged"), "Import modified the original iOS file");
-        if (synthetic) checkTransitionToSolid(solid, result);
+        if (solid != null) checkTransitionToSolid(solid, result);
         closePreview();
         main(this::assertRestoredTheme);
         result.put("passed", true);
@@ -403,7 +437,10 @@ final class IosThemeProbe {
             int first = argb(colors.optString(key + "Gradient", "00000000"));
             int last = argb(colors.getString(key));
             JSONObject check = new JSONObject().put("direction", out ? "outgoing" : "incoming");
-            if (first != 0) {
+            if ("00000001".equals(colors.optString(key + "GradientAnimated"))) {
+                require(shader instanceof BitmapShader, "Animated message must use a bitmap shader");
+                check.put("shader", "BitmapShader");
+            } else if (first != 0) {
                 require(shader instanceof LinearGradient, "Native static bubble did not use LinearGradient");
                 Bitmap bitmap = Bitmap.createBitmap(48, 256, Bitmap.Config.ARGB_8888);
                 Matrix before = new Matrix();
@@ -427,6 +464,35 @@ final class IosThemeProbe {
         }
         require(incoming && outgoing, "Native preview must render incoming and outgoing messages");
         result.put("bubbleRenderers", checks);
+    }
+
+    private void assertPattern(Drawable wallpaper, int strength, JSONObject result) throws Exception {
+        Class<?> motion = type("org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable");
+        require(motion.isInstance(wallpaper), "Pattern background did not use MotionBackgroundDrawable");
+        int actual = (Integer) motion.getMethod("getIntensity").invoke(wallpaper);
+        int[] colors = (int[]) motion.getMethod("getColors").invoke(wallpaper);
+        Bitmap mask = (Bitmap) motion.getMethod("getPatternBitmap").invoke(wallpaper);
+        result.put("intensity", actual).put("hasMask", mask != null);
+        require(actual == strength, "Pattern intensity lost its sign or zero");
+        if (strength != 0) {
+            require(mask != null && !mask.isRecycled() && mask.getWidth() > 0, "Bundled pattern did not load offline");
+            require(Arrays.equals(colors, new int[] {0xff598bf6, 0xff7a5eef, 0xffd67cff, 0xfff38b58}), "Night wallpaper stops changed");
+            return;
+        }
+        require(mask == null, "Zero intensity must skip the pattern");
+        require(Arrays.equals(colors, new int[] {0xff000000, 0xffffffff, 0, 0}), "Gradient stops changed");
+        Bitmap bitmap = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888);
+        android.graphics.Rect before = new android.graphics.Rect(wallpaper.getBounds());
+        try {
+            wallpaper.setBounds(0, 0, 100, 200);
+            wallpaper.draw(new Canvas(bitmap));
+            int left = bitmap.getPixel(25, 100), right = bitmap.getPixel(75, 100);
+            int top = bitmap.getPixel(50, 25), bottom = bitmap.getPixel(50, 175);
+            result.put("angleSamples", new JSONArray(Arrays.asList(hex(left), hex(right), hex(top), hex(bottom))));
+            // Project the four samples onto the iOS 100 x 200 gradient rotated clockwise by 27 degrees.
+            require(nearColor(left, 0xff8e8e8e, 5) && nearColor(right, 0xff717171, 5)
+                    && nearColor(top, 0xff2b2b2b, 5) && nearColor(bottom, 0xffd5d5d5, 5), "27 degree gradient rotated incorrectly");
+        } finally { wallpaper.setBounds(before); bitmap.recycle(); }
     }
 
     private void assertWallpaperGradient(Drawable wallpaper, JSONObject expected, JSONObject result) throws Exception {

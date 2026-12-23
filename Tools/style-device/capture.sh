@@ -153,7 +153,11 @@ assert len(fixtures) == 3, result
 transition = result.get('gradientTransition', {})
 assert transition.get('passed') is True and transition.get('gradientToSolid') is True, transition
 assert transition.get('clearedNativeShaders', 0) >= 2, transition
-for fixture in fixtures + [transition]:
+night = result.get('nightPattern', {})
+zero = result.get('zeroPattern', {})
+assert night.get('intensity') == -34 and night.get('hasMask') is True, night
+assert zero.get('intensity') == 0 and zero.get('hasMask') is False and len(zero.get('angleSamples', [])) == 4, zero
+for fixture in fixtures + [transition, night, zero]:
     assert fixture.get('passed') is True, fixture
     shots = fixture.get('screenshots', [])
     assert len(shots) == 2, fixture
