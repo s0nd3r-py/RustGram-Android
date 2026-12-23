@@ -10,6 +10,10 @@ strip = (UI / "Components/ReactionsContainerLayout.java").read_text(encoding="ut
 cell = (UI / "Cells/ChatActionCell.java").read_text(encoding="utf-8")
 chat = (UI / "ChatActivity.java").read_text(encoding="utf-8")
 dialog = (UI / "Cells/DialogCell.java").read_text(encoding="utf-8")
+bulletin = (UI / "Components/Bulletin.java").read_text(encoding="utf-8")
+timer = bulletin[bulletin.index("public static class TimerView extends View"):]
+for path in ("Components/Bulletin.java", "Stories/LiveCommentsView.java", "Stars/StarsController.java"):
+    assert "timerView.timeLeft =" not in (UI / path).read_text(encoding="utf-8"), path
 proxy = (UI / "ProxySettingsActivity.java").read_text(encoding="utf-8")
 animated = (UI / "Components/AnimatedFloat.java").read_text(encoding="utf-8")
 
@@ -291,6 +295,50 @@ public class FrameRequests {
         check(s.enterImageView.visibility == View.VISIBLE, "do not hide a recycled holder");
     }
 
+    static class Countdown extends View {
+        float timeReplaceProgress = 1f;
+        """ + section(timer, "public long timeLeft;", "private String timeLeftString;") + """
+        """ + section(timer, "public void setTimeLeft(long", "@Override") + """
+        void draw() {
+            updateTime(SystemClock.uptimeMillis());
+            """ + section(timer, "if (timeLeft > 0 || timeReplaceProgress", "\n        }\n    }") + """
+        }
+    }
+
+    static void countdown(int duration) {
+        SystemClock.now = 100;
+        Countdown timer = new Countdown();
+        timer.setTimeLeft(duration);
+        timer.draw();
+        check(timer.prevSeconds == duration / 1000 && timer.timerDuration == duration, "full countdown");
+        check(timer.timeReplaceProgress == 1, "immediately visible first digit");
+        SystemClock.now += 1000;
+        timer.draw();
+        check(timer.prevSeconds == duration / 1000 - 1 && timer.timeReplaceProgress == 0, "new digit");
+        SystemClock.now += 75;
+        timer.draw();
+        timer.draw();
+        check(timer.timeReplaceProgress == .5f, "digit transition uses time, not draws");
+        SystemClock.now += 20;
+        timer.setTimeLeft(duration);
+        timer.draw();
+        check(timer.timeLeft == duration, "reset while active");
+        SystemClock.now += duration + 300;
+        timer.draw();
+        check(timer.timeLeft == 0 && timer.prevSeconds == 0, "expired despite missed frames");
+        int before = timer.frames;
+        SystemClock.now += 150;
+        timer.draw();
+        SystemClock.now += 30_000;
+        timer.draw();
+        check(timer.frames == before && timer.timeReplaceProgress == 1, "countdown idle");
+        timer.setTimeLeft(duration);
+        check(timer.frames == before + 1, "wake on reuse");
+        SystemClock.now += 55;
+        timer.draw();
+        check(timer.timeLeft == duration - 55, "reuse ignores idle time");
+    }
+
     static class DialogRow {
         long lastUpdateTime;
         float translationX, rightFragmentOpenedProgress, cornerProgress, reorderIconProgress;
@@ -380,6 +428,8 @@ public class FrameRequests {
         new FrameRequests().button();
         typing();
         subscriptions();
+        countdown(3000);
+        countdown(5000);
         for (int hz : new int[]{30, 60, 90, 120, 144}) { press(hz, false); press(hz, true); swipe(hz); cadence(hz); }
         lateLoop(59);
         lateLoop(58);
@@ -391,4 +441,4 @@ with tempfile.TemporaryDirectory() as directory:
     test = Path(directory) / "FrameRequests.java"
     test.write_text(fixture, encoding="utf-8")
     subprocess.run(["java", "-Dfile.encoding=UTF-8", str(test)], check=True)
-print("Frame requests passed for service buttons, delayed reactions, cancellation, holds, idle scheduler and dialog transitions at 30–144 Hz")
+print("Frame requests passed for service buttons, delayed reactions, cancellation, holds, countdowns, idle scheduler and dialog transitions at 30–144 Hz")

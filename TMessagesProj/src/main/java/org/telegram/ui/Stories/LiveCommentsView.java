@@ -830,7 +830,7 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
             bulletinButton.setText(LocaleController.getString(R.string.StarsSentUndo));
             bulletinButton.setUndoAction(this::cancelStars);
             timerView = new Bulletin.TimerView(getContext(), resourcesProvider);
-            timerView.timeLeft = REACTIONS_TIMEOUT;
+            timerView.setTimeLeft(REACTIONS_TIMEOUT);
             timerView.setColor(Theme.getColor(Theme.key_undo_cancelColor, resourcesProvider));
             bulletinButton.addView(timerView, LayoutHelper.createFrame(20, 20, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 12, 0));
             bulletinButton.undoTextView.setPadding(dp(12), dp(8), dp(20 + 10), dp(8));
@@ -847,7 +847,7 @@ public class LiveCommentsView extends FrameLayout implements NotificationCenter.
 
         bulletinLayout.titleTextView.setText(getStarsToastTitle());
         bulletinLayout.subtitleTextView.setText(getStarsToastSubtitle());
-        timerView.timeLeft = REACTIONS_TIMEOUT;
+        timerView.setTimeLeft(REACTIONS_TIMEOUT);
 
         AndroidUtilities.cancelRunOnUIThread(closeBulletin);
         AndroidUtilities.runOnUIThread(closeBulletin, REACTIONS_TIMEOUT);

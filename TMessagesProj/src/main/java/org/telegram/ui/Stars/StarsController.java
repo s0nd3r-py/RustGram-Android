@@ -1580,7 +1580,7 @@ public class StarsController {
             bulletinButton.setText(LocaleController.getString(R.string.StarsSentUndo));
             bulletinButton.setUndoAction(this::cancel);
             timerView = new ThemedTimerView(context, chatActivity.themeDelegate);
-            timerView.timeLeft = REACTIONS_TIMEOUT;
+            timerView.setTimeLeft(REACTIONS_TIMEOUT);
             ThemedTimerView.bindColor((ThemedTimerView) timerView, Theme.key_undo_cancelColor, chatActivity.themeDelegate);
             bulletinButton.addView(timerView, LayoutHelper.createFrame(20, 20, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 12, 0));
             bulletinButton.undoTextView.setPadding(dp(12), dp(8), dp(20 + 10), dp(8));
@@ -1614,7 +1614,7 @@ public class StarsController {
             bulletinLayout.subtitleTextView.setText(AndroidUtilities.replaceTags(LocaleController.formatPluralString("StarsSentText", (int) this.amount)), true);
 
             if (shownBulletin) {
-                timerView.timeLeft = REACTIONS_TIMEOUT;
+                timerView.setTimeLeft(REACTIONS_TIMEOUT);
                 AndroidUtilities.cancelRunOnUIThread(closeRunnable);
                 AndroidUtilities.runOnUIThread(closeRunnable, REACTIONS_TIMEOUT);
             }
@@ -1649,7 +1649,7 @@ public class StarsController {
             if (!shownBulletin) {
                 shownBulletin = true;
 
-                timerView.timeLeft = REACTIONS_TIMEOUT;
+                timerView.setTimeLeft(REACTIONS_TIMEOUT);
                 AndroidUtilities.cancelRunOnUIThread(closeRunnable);
                 AndroidUtilities.runOnUIThread(closeRunnable, REACTIONS_TIMEOUT);
 
@@ -3921,7 +3921,7 @@ public class StarsController {
             bulletinLayout.setAnimation(R.raw.stars_topup);
 
             timerView = new ThemedTimerView(context, fragment.getResourceProvider());
-            timerView.timeLeft = PAID_MESSAGES_TIMEOUT;
+            timerView.setTimeLeft(PAID_MESSAGES_TIMEOUT);
             ThemedTimerView.bindColor((ThemedTimerView) timerView, Theme.key_undo_cancelColor, fragment.getResourceProvider());
             bulletinButton = new Bulletin.UndoButton(context, true, false, fragment.getResourceProvider());
             bulletinButton.setText(LocaleController.getString(R.string.StarsSentUndo));
@@ -3984,7 +3984,7 @@ public class StarsController {
             }
 
             if (timerView != null && undoRunning) {
-                timerView.timeLeft = PAID_MESSAGES_TIMEOUT;
+                timerView.setTimeLeft(PAID_MESSAGES_TIMEOUT);
                 AndroidUtilities.cancelRunOnUIThread(sendRunnable);
                 AndroidUtilities.runOnUIThread(sendRunnable, PAID_MESSAGES_TIMEOUT);
             }
@@ -4019,7 +4019,7 @@ public class StarsController {
             }
 
             if (timerView != null) {
-                timerView.timeLeft = PAID_MESSAGES_TIMEOUT;
+                timerView.setTimeLeft(PAID_MESSAGES_TIMEOUT);
                 AndroidUtilities.cancelRunOnUIThread(sendRunnable);
                 AndroidUtilities.runOnUIThread(sendRunnable, PAID_MESSAGES_TIMEOUT);
             }

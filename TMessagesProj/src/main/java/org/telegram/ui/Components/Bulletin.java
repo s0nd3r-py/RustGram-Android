@@ -34,6 +34,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ShapeDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -1419,7 +1420,7 @@ public class Bulletin {
 
         public void setTimer() {
             timerView = new TimerView(getContext(), resourcesProvider);
-            timerView.timeLeft = 5000;
+            timerView.setTimeLeft(5000);
             addView(timerView, LayoutHelper.createFrameRelatively(20, 20, Gravity.START | Gravity.CENTER_VERTICAL, 21, 0, 21, 0));
         }
     }
@@ -2460,7 +2461,10 @@ public class Bulletin {
 
         private final Paint progressPaint;
         public long timeLeft;
-        private int prevSeconds;
+        private int prevSeconds = -1;
+        private long timerDuration = 5000;
+        private long lastUpdateTime = -1;
+        private long replaceStart = -1;
         private String timeLeftString;
         private int textWidth;
 
@@ -2471,7 +2475,6 @@ public class Bulletin {
         float timeReplaceProgress = 1f;
 
         private TextPaint textPaint;
-        private long lastUpdateTime;
         RectF rect = new RectF();
 
         public TimerView(Context context, Theme.ResourcesProvider resourcesProvider) {
@@ -2494,30 +2497,48 @@ public class Bulletin {
             progressPaint.setColor(color);
         }
 
+        // The undo task is scheduled on a Handler. Follow the same uptime clock
+        // across missed frames and restarts, including a reused, fully idle view.
+        public void setTimeLeft(long millis) {
+            timeLeft = Math.max(0L, millis);
+            timerDuration = Math.max(1L, timeLeft);
+            lastUpdateTime = SystemClock.uptimeMillis();
+            invalidate();
+        }
+
+        private boolean updateTime(long now) {
+            if (lastUpdateTime >= 0) {
+                timeLeft = Math.max(0L, timeLeft - Math.max(0L, now - lastUpdateTime));
+            }
+            lastUpdateTime = timeLeft > 0 ? now : -1L;
+            int seconds = timeLeft > 0 ? (int) (1 + (timeLeft - 1) / 1000) : 0;
+            boolean changed = prevSeconds != seconds;
+            if (changed) {
+                if (prevSeconds != -1) {
+                    replaceStart = now;
+                }
+                prevSeconds = seconds;
+            }
+            timeReplaceProgress = replaceStart < 0 ? 1f : Math.min(1f, (now - replaceStart) / 150f);
+            return changed;
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            int newSeconds = timeLeft > 0 ? (int) Math.ceil(timeLeft / 1000.0f) : 0;
             rect.set(dp(1), dp(1), getMeasuredWidth() - dp(1), getMeasuredHeight() - dp(1));
-            if (prevSeconds != newSeconds) {
-                prevSeconds = newSeconds;
-                timeLeftString = String.valueOf(Math.max(0, newSeconds));
+            if (updateTime(SystemClock.uptimeMillis())) {
+                timeLeftString = String.valueOf(prevSeconds);
                 if (timeLayout != null) {
                     timeLayoutOut = timeLayout;
-                    timeReplaceProgress = 0;
                     textWidthOut = textWidth;
                 }
                 textWidth = (int) Math.ceil(textPaint.measureText(timeLeftString));
                 timeLayout = new StaticLayout(timeLeftString, textPaint, Integer.MAX_VALUE, android.text.Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
             }
 
-            if (timeReplaceProgress < 1f) {
-                timeReplaceProgress += 16f / 150f;
-                if (timeReplaceProgress > 1f) {
-                    timeReplaceProgress = 1f;
-                } else {
-                    invalidate();
-                }
+            if (timeReplaceProgress == 1f) {
+                timeLayoutOut = null;
             }
 
             int alpha = textPaint.getAlpha();
@@ -2544,17 +2565,10 @@ public class Bulletin {
                 canvas.restore();
             }
 
-            canvas.drawArc(rect, -90, -360 * (Math.max(0, timeLeft) / 5000.0f), false, progressPaint);
-
-            if (lastUpdateTime != 0) {
-                long newTime = System.currentTimeMillis();
-                long dt = newTime - lastUpdateTime;
-                timeLeft -= dt;
-                lastUpdateTime = newTime;
-            } else {
-                lastUpdateTime = System.currentTimeMillis();
+            canvas.drawArc(rect, -90, -360 * Math.min(1f, timeLeft / (float) timerDuration), false, progressPaint);
+            if (timeLeft > 0 || timeReplaceProgress < 1f) {
+                invalidate();
             }
-            invalidate();
         }
     }
 
