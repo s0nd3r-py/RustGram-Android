@@ -37,7 +37,7 @@ assert 'RustThemePresetsRowCell' not in theme_activity
 assert 'themeListRow2 = rowCount++' in theme_activity
 assert 'position == themeListRow2' in theme_activity
 assert 'return TYPE_DEFAULT_THEMES_PREVIEW;' in theme_activity
-assert 'new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType, defaultThemes, darkThemes,' in theme_activity
+assert 'new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType, defaultThemes, darkThemes,' in ' '.join(theme_activity.split())
 
 # Horizontal gestures beginning on the actual preview strip stay with the strip.
 touch_routing = method(theme_activity, 'public boolean onInterceptTouchEvent(MotionEvent e)')
