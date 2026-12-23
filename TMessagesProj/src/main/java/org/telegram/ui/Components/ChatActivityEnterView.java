@@ -7636,7 +7636,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             // Keep the single-line corners as replies and additional lines grow the island.
             boolean material = InterfaceStyle.isMaterial();
             float radius = Math.min(body.height() / 2f, dp(material ? MaterialExpressiveTokens.FIELD : 14));
-            int color = Theme.getColor(Theme.key_chat_messagePanelBackground, provider);
+            int color = Theme.getColor(Theme.key_chat_messageInputBackground, provider);
             // Follow the keyboard's own animation, including interactive dismissal.
             float progress = insets == null ? 0f : Math.max(0f, Math.min(1f, insets.getAnimatedKeyboardVisibility()));
             int accent = Theme.getColor(material && recording ? Theme.key_chat_recordedVoiceDot : Theme.key_chat_messagePanelCursor, provider);

@@ -106,6 +106,10 @@ class RustThemeRequest(private val account: Int) {
                     theme != null && settings != null && base != null && (!ios || document == null) -> {
                         previewAccent(theme, settings, base)
                     }
+                    ios && document != null && document.size > 2 * 1024 * 1024 -> {
+                        if (settings != null && base != null) previewAccent(theme, settings, base)
+                        else finish { it.onError(true) }
+                    }
                     theme != null && document != null -> {
                         // FileLoadOperation reserves TL_theme parents for synchronisation of installed Android themes.
                         // Download a candidate under its document id until the user accepts the preview.
@@ -150,7 +154,7 @@ class RustThemeRequest(private val account: Int) {
     /** FileLoader owns shared transfers. Only detach our subscription when a preview is cancelled. */
     internal fun download(document: TLRPC.Document, parent: Any, done: (File?) -> Unit) {
         val name = FileLoader.getAttachFileName(document)
-        if (name.isNullOrEmpty()) {
+        if (name.isNullOrEmpty() || RustIosThemeBridge.isIosThemeFileName(FileLoader.getDocumentFileName(document)) && document.size > 2 * 1024 * 1024) {
             done(null)
             return
         }
@@ -195,6 +199,10 @@ class RustThemeRequest(private val account: Int) {
             return
         }
         if (info.patternBgColor != 0) {
+            if (info.patternIntensity == 0) {
+                done()
+                return
+            }
             val expected = begin(8_000, done)
             WallpaperMaskLoader.load(account, slug, null, null) {
                 if (accept(expected)) done()
@@ -233,11 +241,12 @@ class RustThemeRequest(private val account: Int) {
             AndroidUtilities.runOnUIThread {
                 if (!accept(expected)) return@runOnUIThread
                 val wallpaper = response as? TLRPC.TL_wallPaper
-                if (wallpaper?.document == null) {
+                val document = wallpaper?.document
+                if (wallpaper == null || document == null || document is TLRPC.TL_documentEmpty) {
                     done()
                     return@runOnUIThread
                 }
-                download(wallpaper.document, wallpaper) { file ->
+                download(document, wallpaper) { file ->
                     if (file == null) {
                         done()
                         return@download

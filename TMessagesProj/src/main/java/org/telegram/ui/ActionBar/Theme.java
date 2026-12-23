@@ -3318,6 +3318,17 @@ public class Theme {
     public static final int key_wallet_out_commentBorder = colorsCount++;
     public static final int key_wallet_inputCurrency = colorsCount++;
 
+    // Appended to preserve the indices of existing theme keys. Absent gradients stay solid.
+    public static final int key_chat_inBubbleGradient1 = colorsCount++;
+    public static final int key_chat_inBubbleGradient2 = colorsCount++;
+    public static final int key_chat_inBubbleGradient3 = colorsCount++;
+    public static final int key_chat_inBubbleGradientAnimated = colorsCount++;
+    public static final int key_chats_listBackground = colorsCount++;
+    public static final int key_chats_itemBackground = colorsCount++;
+    public static final int key_chats_separator = colorsCount++;
+    public static final int key_chat_messageInputBackground = colorsCount++;
+    public static final int key_chats_tabBadgeText = colorsCount++;
+
     public static final String key_drawable_botInline = "drawableBotInline";
     public static final String key_drawable_botLink = "drawableBotLink";
     public static final String key_drawable_botWebView = "drawableBotWebView";
@@ -3515,6 +3526,11 @@ public class Theme {
         fallbackKeys.put(key_groupcreate_spanDelete, key_chats_actionIcon);
         fallbackKeys.put(key_sharedMedia_photoPlaceholder, key_windowBackgroundGray);
         fallbackKeys.put(key_chat_attachPollBackground, key_chat_attachAudioBackground);
+        fallbackKeys.put(key_chats_listBackground, key_windowBackgroundWhite);
+        fallbackKeys.put(key_chats_itemBackground, key_windowBackgroundWhite);
+        fallbackKeys.put(key_chats_separator, key_divider);
+        fallbackKeys.put(key_chat_messageInputBackground, key_chat_messagePanelBackground);
+        fallbackKeys.put(key_chats_tabBadgeText, key_featuredStickers_buttonText);
         fallbackKeys.put(key_chats_onlineCircle, key_windowBackgroundWhiteBlueText);
         fallbackKeys.put(key_windowBackgroundWhiteBlueButton, key_windowBackgroundWhiteValueText);
         fallbackKeys.put(key_windowBackgroundWhiteBlueIcon, key_windowBackgroundWhiteValueText);
@@ -3747,6 +3763,7 @@ public class Theme {
             themeAccentExclusionKeys.add(keys_colors[i]);
         }
 
+        themeAccentExclusionKeys.add(key_chat_inBubbleGradientAnimated);
         themeAccentExclusionKeys.add(key_chat_attachGalleryBackground);
         themeAccentExclusionKeys.add(key_statisticChartLine_blue);
         themeAccentExclusionKeys.add(key_statisticChartLine_green);
@@ -7365,7 +7382,8 @@ public class Theme {
             boolean hasBackground = false;
             Bitmap accentMask = null;
             String maskSlug = linkedPattern ? linked.slug : accent != null ? accent.patternSlug : null;
-            if (!TextUtils.isEmpty(maskSlug)) {
+            int maskIntensity = linkedPattern ? linked.patternIntensity : accent != null ? (int) (accent.patternIntensity * 100) : 0;
+            if (maskIntensity != 0 && !TextUtils.isEmpty(maskSlug)) {
                 final WallpaperBitmapHolder holder = WallpaperMaskStore.loadLocal(maskSlug);
                 accentMask = holder != null ? holder.bitmap : null;
             }
@@ -7380,7 +7398,7 @@ public class Theme {
                     }
                     final MotionBackgroundDrawable motionBackgroundDrawable = new MotionBackgroundDrawable(backColor, color1, color2, color3, gradientRotation, true);
                     if (accentMask != null) {
-                        motionBackgroundDrawable.setPatternBitmap(linkedPattern ? linked.patternIntensity : (int) (accent.patternIntensity * 100), accentMask);
+                        motionBackgroundDrawable.setPatternBitmap(maskIntensity, accentMask);
                         motionBackgroundDrawable.setPatternColorFilter(motionBackgroundDrawable.getPatternColor());
                     }
                     wallpaperDrawable = motionBackgroundDrawable;
@@ -8920,7 +8938,9 @@ public class Theme {
             if (fallbackKey != -1) {
                 return getDefaultColor(fallbackKey);
             }
-            if (isMyMessagesBubbles(key) || key == key_chats_menuTopShadow || key == key_chats_menuTopBackground || key == key_chats_menuTopShadowCats || key == key_chat_wallpaper_gradient_to2 || key == key_chat_wallpaper_gradient_to3) {
+            if (isMyMessagesBubbles(key) || key == key_chat_inBubbleGradient1 || key == key_chat_inBubbleGradient2
+                    || key == key_chat_inBubbleGradient3 || key == key_chat_inBubbleGradientAnimated
+                    || key == key_chats_menuTopShadow || key == key_chats_menuTopBackground || key == key_chats_menuTopShadowCats || key == key_chat_wallpaper_gradient_to2 || key == key_chat_wallpaper_gradient_to3) {
                 return 0;
             }
             return 0xffff0000;
@@ -9015,7 +9035,7 @@ public class Theme {
      * and not published yet ({@link ThemeAccent#fillAccentColors}).
      */
     private static int getColorFromTable(SparseIntArray currentColors, int key, boolean[] isDefault) {
-        if (CherrygramAppearanceConfig.INSTANCE.getDisableDividers() && key_divider == key) {
+        if (CherrygramAppearanceConfig.INSTANCE.getDisableDividers() && (key_divider == key || key_chats_separator == key)) {
             return 0x00ffffff;
         }
         if (serviceBitmapShader != null && (key_chat_serviceText == key || key_chat_serviceLink == key || key_chat_serviceIcon == key
@@ -9541,7 +9561,7 @@ public class Theme {
                     rotation = 45;
                 }
                 Bitmap mask = null;
-                if (!skipPattern && !TextUtils.isEmpty(patternSlug)) {
+                if (intensity != 0 && !skipPattern && !TextUtils.isEmpty(patternSlug)) {
                     try {
                         int account = linkedPattern ? currentTheme.account : UserConfig.selectedAccount;
                         mask = getAccentPatternMask(account, patternSlug, wallpaperDocument, !local);
@@ -9823,7 +9843,7 @@ public class Theme {
             final String slug = pattern ? currentTheme.slug : accent != null && previousTheme == null ? accent.patternSlug : null;
             final int intensity = pattern ? currentTheme.patternIntensity : accent != null ? (int) (accent.patternIntensity * 100) : 0;
             return () -> {
-                WallpaperBitmapHolder holder = TextUtils.isEmpty(slug) ? null : WallpaperMaskStore.loadLocal(slug);
+                WallpaperBitmapHolder holder = intensity == 0 || TextUtils.isEmpty(slug) ? null : WallpaperMaskStore.loadLocal(slug);
                 if (second == 0 && holder == null) return new ColorDrawable(color);
                 MotionBackgroundDrawable drawable = new MotionBackgroundDrawable(color, second, third, fourth, rotation, true);
                 if (holder != null) {

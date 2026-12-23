@@ -224,6 +224,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     private long watchForKeyboardEndTime;
     private ViewTreeObserver.OnGlobalLayoutListener onGlobalLayoutListener;
 
+    org.telegram.ui.ActionBar.MessageDrawable msgInDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, false, false);
+    org.telegram.ui.ActionBar.MessageDrawable msgInDrawableSelected = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, false, true);
+    org.telegram.ui.ActionBar.MessageDrawable msgInMediaDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_MEDIA, false, false);
+    org.telegram.ui.ActionBar.MessageDrawable msgInMediaDrawableSelected = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_MEDIA, false, true);
     org.telegram.ui.ActionBar.MessageDrawable msgOutDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, true, false);
     org.telegram.ui.ActionBar.MessageDrawable msgOutDrawableSelected = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_TEXT, true, true);
     org.telegram.ui.ActionBar.MessageDrawable msgOutMediaDrawable = new MessageDrawable(org.telegram.ui.ActionBar.MessageDrawable.TYPE_MEDIA, true, false);
@@ -549,6 +553,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 }
             }
         }
+        msgInDrawable.themePreview = true;
+        msgInMediaDrawable.themePreview = true;
+        msgInDrawableSelected.themePreview = true;
+        msgInMediaDrawableSelected.themePreview = true;
         msgOutDrawable.themePreview = true;
         msgOutMediaDrawable.themePreview = true;
         msgOutDrawableSelected.themePreview = true;
@@ -603,6 +611,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
             Theme.applyThemeTemporary(applyingTheme, true);
         }
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.goingToPreviewTheme);
+        msgInDrawable.themePreview = true;
+        msgInMediaDrawable.themePreview = true;
+        msgInDrawableSelected.themePreview = true;
+        msgInMediaDrawableSelected.themePreview = true;
         msgOutDrawable.themePreview = true;
         msgOutMediaDrawable.themePreview = true;
         msgOutDrawableSelected.themePreview = true;
@@ -618,6 +630,10 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
     @SuppressLint("Recycle")
     @Override
     public View createView(Context context) {
+        msgInDrawable.setResourceProvider(getResourceProvider());
+        msgInDrawableSelected.setResourceProvider(getResourceProvider());
+        msgInMediaDrawable.setResourceProvider(getResourceProvider());
+        msgInMediaDrawableSelected.setResourceProvider(getResourceProvider());
         msgOutDrawable.setResourceProvider(getResourceProvider());
         msgOutDrawableSelected.setResourceProvider(getResourceProvider());
         msgOutMediaDrawable.setResourceProvider(getResourceProvider());
@@ -714,7 +730,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                 return result;
             }
         };
-        ThemeBind.backgroundColor(page1, Theme.key_windowBackgroundWhite, getResourceProvider());
+        ThemeBind.backgroundColor(page1, Theme.key_chats_listBackground, getResourceProvider());
         page1.addView(actionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
         listView = new RecyclerListView(context);
@@ -5300,6 +5316,18 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
                     @Override
                     public Drawable getDrawable(String drawableKey) {
+                        if (drawableKey.equals(Theme.key_drawable_msgIn)) {
+                            return msgInDrawable;
+                        }
+                        if (drawableKey.equals(Theme.key_drawable_msgInSelected)) {
+                            return msgInDrawableSelected;
+                        }
+                        if (drawableKey.equals(Theme.key_drawable_msgInMedia)) {
+                            return msgInMediaDrawable;
+                        }
+                        if (drawableKey.equals(Theme.key_drawable_msgInMediaSelected)) {
+                            return msgInMediaDrawableSelected;
+                        }
                         if (drawableKey.equals(Theme.key_drawable_msgOut)) {
                             return msgOutDrawable;
                         }
@@ -5617,6 +5645,9 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
 
 
 
+            items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient1));
+            items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient2));
+            items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient3));
             items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient1));
             items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient2));
             items.add(new ThemeDescription(listView2, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient3));

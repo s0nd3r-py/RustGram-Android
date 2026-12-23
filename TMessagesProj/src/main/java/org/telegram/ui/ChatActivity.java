@@ -3903,11 +3903,11 @@ public class ChatActivity extends BaseFragment implements
             scrimBlur3Factory = parentChatActivity.scrimBlur3Factory;
         }
 
-        blurredBackgroundColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messagePanelBackground) {
+        blurredBackgroundColorProvider = new BlurredBackgroundColorProviderThemed(themeDelegate, Theme.key_chat_messageInputBackground) {
             @Override
             public int getBackgroundColor() {
                 if (!BlurredBackgroundProviderImpl.checkBlurEnabled(currentAccount, themeDelegate)) {
-                    return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_messagePanelBackground), 255);
+                    return ColorUtils.setAlphaComponent(getThemedColor(Theme.key_chat_messageInputBackground), 255);
                 }
 
                 final boolean isThemeLight = themeDelegate != null && !themeDelegate.isDark();
@@ -27802,6 +27802,13 @@ public class ChatActivity extends BaseFragment implements
                 motionDrawable.switchToNextPosition();
             }
         }
+        drawable = getThemedDrawable(Theme.key_drawable_msgIn);
+        if (drawable instanceof MessageDrawable) {
+            MotionBackgroundDrawable motionDrawable = ((MessageDrawable) drawable).getMotionBackgroundDrawable();
+            if (motionDrawable != null) {
+                motionDrawable.switchToNextPosition();
+            }
+        }
     }
 
     private Runnable updateStreamingTopic;
@@ -46051,6 +46058,9 @@ public class ChatActivity extends BaseFragment implements
         }
 
         if (!themeDelegate.isThemeChangeAvailable(false)) {
+            themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient1));
+            themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient2));
+            themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgInDrawable, msgInMediaDrawable}, null, Theme.key_chat_inBubbleGradient3));
             themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient1));
             themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient2));
             themeDescriptions.add(new ThemeDescription(chatListView, 0, new Class[]{ChatMessageCell.class}, null, new Drawable[]{msgOutDrawable, msgOutMediaDrawable}, null, Theme.key_chat_outBubbleGradient3));

@@ -18524,6 +18524,19 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         canvas.save();
                         canvas.translate(pinnedBottomOffset, 0);
                         canvas.clipRect(rect.left - dp(6), rect.bottom - dp(16), rect.left + dp(6 + 12), rect.bottom);
+                        int w = parentWidth;
+                        int h = parentHeight;
+                        if (h == 0) {
+                            w = getParentWidth();
+                            h = AndroidUtilities.displaySize.y;
+                            if (getParent() instanceof View) {
+                                View view = (View) getParent();
+                                w = view.getMeasuredWidth();
+                                h = view.getMeasuredHeight();
+                            }
+                        }
+                        drawable.setTop((int) (getY() + parentViewTopOffset), w, h, (int) parentViewTopOffset, blurredViewTopOffset, blurredViewBottomOffset, pinnedTop, pinnedBottom);
+                        drawable.setBotButtonsBottom(hasInlineBotButtons());
                         drawable.draw(canvas);
                         drawable.setAlpha(255);
                         canvas.restore();

@@ -226,6 +226,72 @@
 -keep class org.telegram.ui.ActionBar.AlertDialog { public *** getButton(int); }
 -keep class org.telegram.ui.ActionBar.AlertDialog$Builder { public *** show(); }
 -keep class org.telegram.ui.Components.AnimatedTextView { public java.lang.CharSequence getText(); }
+
+# Public iOS theme fixture import and native preview, only in disposable CI APKs.
+-keepclassmembers class me.s0nd3r.rustgram.core.RustIosThemeBridge { private static *** localPreview; }
+-keep class org.telegram.ui.ThemePreviewActivity {
+    private *** applyingTheme;
+    private *** viewPager;
+    private *** listView;
+    private *** listView2;
+    private *** backgroundImages;
+    private *** messagesAdapter;
+}
+-keepclassmembers class org.telegram.ui.ThemePreviewActivity$MessagesAdapter { private boolean showSecretMessages; }
+-keep class org.telegram.ui.ThemePreviewActivity$BackgroundView { public android.graphics.drawable.Drawable getBackground(); }
+-keep class org.telegram.ui.ActionBar.MessageDrawable {
+    public void setTop(int,int,int,boolean,boolean);
+    public android.graphics.Shader getGradientShader();
+}
+-keepclassmembers class org.telegram.ui.Cells.ChatMessageCell { *** currentBackgroundDrawable; }
+-keepclassmembers class androidx.viewpager.widget.ViewPager { public void setCurrentItem(int,boolean); }
+-keepclassmembers class org.telegram.ui.ActionBar.Theme {
+    public static *** getPreviousTheme();
+    public static void applyTheme(org.telegram.ui.ActionBar.Theme$ThemeInfo,boolean,boolean);
+    public static int key_actionBarDefault;
+    public static int key_windowBackgroundWhite;
+    public static int key_chat_inBubble;
+    public static int key_chat_inBubbleGradient1;
+    public static int key_chat_inBubbleGradient2;
+    public static int key_chat_inBubbleGradient3;
+    public static int key_chat_inBubbleGradientAnimated;
+    public static int key_chat_outBubble;
+    public static int key_chat_outBubbleGradient1;
+    public static int key_chat_outBubbleGradient2;
+    public static int key_chat_outBubbleGradient3;
+    public static int key_chat_outBubbleGradientAnimated;
+    public static int key_actionBarDefaultTitle;
+    public static int key_chat_inTimeText;
+    public static int key_chat_messageInputBackground;
+    public static int key_chat_messageLinkIn;
+    public static int key_chat_messageLinkOut;
+    public static int key_chat_messagePanelBackground;
+    public static int key_chat_messagePanelText;
+    public static int key_chat_messageTextIn;
+    public static int key_chat_messageTextOut;
+    public static int key_chat_outSentCheck;
+    public static int key_chat_outTimeText;
+    public static int key_chat_serviceBackground;
+    public static int key_chat_serviceText;
+    public static int key_chat_wallpaper;
+    public static int key_chat_wallpaper_gradient_to1;
+    public static int key_chat_wallpaper_gradient_to2;
+    public static int key_chat_wallpaper_gradient_to3;
+    public static int key_chats_itemBackground;
+    public static int key_chats_listBackground;
+    public static int key_chats_message;
+    public static int key_chats_name;
+    public static int key_chats_separator;
+    public static int key_chats_tabBadgeText;
+    public static int key_chats_tabUnreadActiveBackground;
+    public static int key_glass_tabSelected;
+    public static int key_windowBackgroundGray;
+    public static int key_windowBackgroundWhiteBlueText;
+}
+-keepclassmembers class org.telegram.ui.ActionBar.Theme$ThemeInfo {
+    public boolean isDark();
+    public *** info;
+}
 -keep class org.telegram.tgnet.TLRPC$TL_langPackLanguage { *; }
 -keep class org.telegram.tgnet.TLRPC$LangPackString { *; }
 -keep class org.telegram.tgnet.TLRPC$TL_langPackString { *; }

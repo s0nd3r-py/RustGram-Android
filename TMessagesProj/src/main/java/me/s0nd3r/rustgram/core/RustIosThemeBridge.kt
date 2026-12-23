@@ -8,7 +8,10 @@ import org.telegram.ui.ActionBar.BaseFragment
 import org.telegram.ui.ActionBar.Theme
 import org.telegram.ui.ThemePreviewActivity
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 
 /** File conversion is synchronous for worker callers. UI entry points use the Telegram theme queue. */
@@ -85,20 +88,30 @@ object RustIosThemeBridge {
                     offset += count
                 }
                 if (stream.read() != -1) return null
-                String(data, Charsets.UTF_8)
+                Charsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(data)).toString()
             }
             if (!expectedIos && !isIosThemeContent(raw)) return file
             val output = nativeConvertToAtTheme(raw)?.takeIf { it.isNotBlank() } ?: return null
             val bytes = output.toByteArray(Charsets.UTF_8)
+            if (bytes.size > MAX_IOS_BYTES) return null
             val directory = File(ApplicationLoader.applicationContext.cacheDir, "ios_themes")
             if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) return null
             val hash = Utilities.bytesToHex(MessageDigest.getInstance("SHA-256").digest(bytes))
             val target = File(directory, hash + ".attheme")
-            if (target.isFile && target.length() == bytes.size.toLong()) return target
+            if (matchesCachedTheme(target, bytes)) return target
             val temporary = File.createTempFile("theme-", ".tmp", directory)
             try {
-                temporary.writeBytes(bytes)
-                if (!temporary.renameTo(target) && !target.isFile) throw IOException("Cannot cache converted theme")
+                FileOutputStream(temporary).use { stream ->
+                    stream.write(bytes)
+                    stream.flush()
+                    stream.fd.sync()
+                }
+                if (!temporary.renameTo(target) && !matchesCachedTheme(target, bytes)) {
+                    throw IOException("Cannot cache converted theme")
+                }
                 target
             } finally {
                 temporary.delete()
@@ -109,6 +122,27 @@ object RustIosThemeBridge {
         } catch (e: UnsatisfiedLinkError) {
             FileLog.e(e)
             if (expectedIos) null else file
+        }
+    }
+
+    private fun matchesCachedTheme(file: File, expected: ByteArray): Boolean {
+        if (!file.isFile || file.length() != expected.size.toLong()) return false
+        return try {
+            file.inputStream().buffered().use { stream ->
+                val buffer = ByteArray(8192)
+                var offset = 0
+                while (offset < expected.size) {
+                    val count = stream.read(buffer, 0, minOf(buffer.size, expected.size - offset))
+                    if (count <= 0) return false
+                    for (index in 0 until count) {
+                        if (buffer[index] != expected[offset + index]) return false
+                    }
+                    offset += count
+                }
+                stream.read() == -1
+            }
+        } catch (_: IOException) {
+            false
         }
     }
 

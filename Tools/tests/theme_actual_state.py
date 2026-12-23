@@ -229,7 +229,7 @@ assert 'new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC)' in appearance
 assert 'RustThemePresetsRowCell' not in theme
 assert 'rustPresetsRow' not in theme
 assert 'themeListRow2 = rowCount++' in theme
-assert 'new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType, defaultThemes, darkThemes,' in theme
+assert 'new DefaultThemesPreviewCell(mContext, ThemeActivity.this, currentType, defaultThemes, darkThemes,' in ' '.join(theme.split())
 assert 'currentTheme.currentAccentId != accent.id || me.s0nd3r.rustgram.core.RustThemeController.hasCustomRustScheme()' in theme
 assert 'extends ThemeActivity' in picker and 'super(THEME_TYPE_BASIC);' in picker
 assert 'new RustThemePickerActivity' not in theme

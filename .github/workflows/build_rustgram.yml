@@ -125,6 +125,10 @@ jobs:
         run: |
           python3 Tools/generate_ios_lang_map.py --check
           python3 Tools/tests/ios_lang_mapping.py
+      - name: Verify iOS theme palettes and Android wire keys
+        run: |
+          python3 Tools/generate_ios_theme.py --check
+          python3 Tools/tests/ios_theme_mapping.py
       - name: Compare Rust migration with Java and Build 179
         run: |
           git fetch --no-tags --depth=1 origin d9340160cb516403261a020756f3dfab68fc5c82
@@ -577,14 +581,18 @@ jobs:
 
       - name: Read native source revisions
         id: native-tree
-        run: echo "digest=$(git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "digest=$(git ls-tree -r HEAD TMessagesProj/jni | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          # AVD and unrelated verification edits do not change native outputs.
+          recipe=$(sed -n '/^  warm-ndk:/,/^  verify-wamr-x86:/p' .github/workflows/build_rustgram.yml | sha256sum | cut -d ' ' -f1)
+          echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
 
       - name: Cache prebuilt NDK .so libraries
         id: ndk-so-cache
         uses: actions/cache@v4
         with:
           path: prebuilt-ndk/${{ matrix.abi }}
-          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-rust1.99.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', 'TMessagesProj/src/main/assets/WidgetSandbox/**', 'Tools/ci/verify_widget*.py', 'Tools/ci/widget-cohort.json', '.github/workflows/build_rustgram.yml') }}-${{ steps.native-tree.outputs.digest }}
+          key: ${{ runner.os }}-ndk-so-v4-ndk27.2.12479018-cmake3.22.1-rust1.99.1-${{ matrix.abi }}-${{ hashFiles('TMessagesProj/jni/**', '.gitmodules', 'TMessagesProj/build.gradle', 'TMessagesProj/src/main/assets/WidgetSandbox/**', 'Tools/ci/verify_widget*.py', 'Tools/ci/widget-cohort.json', 'Tools/ci/gradle_with_retry.sh', 'gradle/wrapper/gradle-wrapper.properties', 'build.gradle', 'settings.gradle') }}-${{ steps.native-tree.outputs.recipe }}-${{ steps.native-tree.outputs.digest }}
 
       - name: Init submodules on NDK cache miss
         if: steps.ndk-so-cache.outputs.cache-hit != 'true'
@@ -729,7 +737,7 @@ jobs:
               bash "TMessagesProj/jni/prebuild/build_$crate.sh"
           done
           chmod +x gradlew
-          ./gradlew ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -x buildPluginRuntime -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
+          bash Tools/ci/gradle_with_retry.sh ":TMessagesProj:buildCMakeRelWithDebInfo[${{ matrix.abi }}]" -x buildRustCore -x buildPluginRuntime -PABI_FILTERS=${{ matrix.abi }} --no-daemon --build-cache --max-workers=4 --stacktrace
           ccache -s || true
           mkdir -p "prebuilt-ndk/${{ matrix.abi }}"
           find TMessagesProj/build/intermediates/cxx -path "*/obj/${{ matrix.abi }}/*.so" -exec cp -v {} "prebuilt-ndk/${{ matrix.abi }}/" \;
@@ -979,7 +987,7 @@ jobs:
           GRADLE_OPTS: "-Xmx4g -XX:+UseParallelGC"
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease :feature_bot_python:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
+          bash Tools/ci/gradle_with_retry.sh :TMessagesProj_App:assembleAfatRelease :feature_geckoview:assembleRelease :feature_bot_python:assembleRelease -x buildRustCore -PSKIP_CMAKE_BUILD=true -PABI_FILTERS=arm64-v8a,armeabi-v7a --no-daemon --build-cache --parallel --max-workers=4 --stacktrace \
             -PAPP_VERSION_CODE=$((7304 + ${{ github.run_number }})) \
             -PRUSTGRAM_BUILD_NUMBER=${{ github.run_number }} \
             -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
@@ -1146,7 +1154,9 @@ jobs:
 
       - name: Build isolated instrumentation with the disposable app key
         if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
-        run: bash gradlew -p Tools/style-device assembleRelease --no-daemon
+        env:
+          RUSTGRAM_VERIFY_IOS_THEME: '1'
+        run: bash Tools/ci/gradle_with_retry.sh -p Tools/style-device assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && (inputs.qa_emulator || github.ref == 'refs/heads/feat/hyperos-material3' || github.ref == 'refs/heads/redesign/native-styles' || github.ref == 'refs/heads/design/palettes-42' || github.ref == 'refs/heads/design/material-expressive' || github.ref == 'refs/heads/fix/style-settings-runtime')
         with:
@@ -1234,6 +1244,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RUSTGRAM_VERIFY_IOS_LANG: '1'
+      RUSTGRAM_VERIFY_IOS_THEME: '1'
     strategy:
       fail-fast: false
       matrix:

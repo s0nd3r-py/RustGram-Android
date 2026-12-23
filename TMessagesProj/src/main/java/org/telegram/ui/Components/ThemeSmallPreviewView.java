@@ -531,7 +531,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
             MotionBackgroundDrawable motion = new MotionBackgroundDrawable(color1, color2, color3, color4, rotation, true);
             patternColor = motion.getPatternColor();
             drawable = motion;
-            if (pattern) {
+            if (pattern && info.patternIntensity != 0) {
                 loadPattern(motion, info.slug, null, info.patternIntensity);
             }
         } else if (color1 != 0 && color2 != 0) {

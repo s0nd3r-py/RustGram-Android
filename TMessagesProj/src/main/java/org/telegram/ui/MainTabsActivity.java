@@ -1010,10 +1010,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             final float halfHeight = dp(HEIGHT_DP) / 2f;
             backgroundPaint.setColor(getThemedColor(
                 hasUnmutedUnreadDialogs ?
-                    Theme.key_featuredStickers_addButton :
+                    (Theme.hasThemeKey(Theme.key_chats_tabBadgeText) ? Theme.key_chats_tabUnreadActiveBackground : Theme.key_featuredStickers_addButton) :
                     Theme.key_chats_tabUnreadUnactiveBackground
             ));
-            textPaint.setColor(getThemedColor(hasUnmutedUnreadDialogs ? Theme.key_featuredStickers_buttonText : Theme.key_actionBarDefault));
+            textPaint.setColor(getThemedColor(hasUnmutedUnreadDialogs ? Theme.key_chats_tabBadgeText : Theme.key_actionBarDefault));
             AndroidUtilities.rectTmp.set(left, centerY - halfHeight, left + counterWidth, centerY + halfHeight);
             canvas.drawRoundRect(AndroidUtilities.rectTmp, halfHeight, halfHeight, backgroundPaint);
             final Paint.FontMetrics fontMetrics = textPaint.getFontMetrics();

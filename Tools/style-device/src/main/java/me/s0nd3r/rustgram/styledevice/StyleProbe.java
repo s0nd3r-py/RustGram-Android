@@ -101,6 +101,7 @@ public final class StyleProbe extends Instrumentation {
     private boolean stress;
     private boolean baseline;
     private boolean iosLangFixture;
+    private boolean iosThemeFixture;
     private static final String STARS = "org.telegram.tgnet.tl.TL_stars$";
     private static final String APPEARANCE = "uz.unnarsx.cherrygram.core.configs.CherrygramAppearanceConfig";
     private static final String RV = "androidx.recyclerview.widget.RecyclerView";
@@ -1119,6 +1120,7 @@ public final class StyleProbe extends Instrumentation {
         baseline = args != null && "1".equals(args.getString("baseline"));
         stress = args != null && "1".equals(args.getString("stress"));
         iosLangFixture = args != null && "1".equals(args.getString("iosLang"));
+        iosThemeFixture = args != null && "1".equals(args.getString("iosTheme"));
         restartPhase = args == null ? null : args.getString("restart");
         try {
             if (args != null && args.containsKey("qaLane")) {
@@ -1369,6 +1371,12 @@ public final class StyleProbe extends Instrumentation {
         if (iosLangFixture) {
             iosLangFixture = false;
             runIosLangFixture();
+        }
+        if (iosThemeFixture) {
+            iosThemeFixture = false;
+            mark("ios-theme-runtime");
+            new IosThemeProbe(this, activity, settings, output).run();
+            main(this::bindHeader);
         }
     }
 
