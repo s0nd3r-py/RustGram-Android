@@ -30,7 +30,10 @@ updater = '\n'.join(method(UPDATER, signature) for signature in (
 ))
 photo = '\n'.join(method(PHOTO, signature) for signature in (
     'public static void setImageAsAvatar(', 'public static void applyPhotoToUser(TLRPC.Photo photo,',
+    'private static ImageUpdater newAvatarUpdater(', 'public static void showAvatartConstructorForUpdateUserPhoto(',
 ))
+# The Android bulletin requires a screen. Run all cache, history and persistence work preceding it.
+photo += '\n' + method(PHOTO, 'private static void applyUploadedAvatar(').split('BaseFragment fragment = layout')[0] + '}'
 
 harness = r'''
 import java.io.File;
@@ -45,7 +48,11 @@ public class AvatarUploadTest {
     static final MediaController media = new MediaController();
     static final FileLoader files = new FileLoader();
     static final ConnectionsManager rpc = new ConnectionsManager();
-    static int done, applied, recycled;
+    static int done, applied, recycled, persisted, history, interfaceUpdates;
+    static final TLRPC.User user = new TLRPC.User();
+    static TLRPC.UserFull full;
+    static TLRPC.Photo lastPhoto;
+    static TLRPC.PhotoSize latestSmall, latestBig;
     static boolean noBitmap, decodeError, scaleError, thumbnailError;
     static class Drawable {}
     static class Bitmap { void recycle() { recycled++; } }
@@ -55,8 +62,10 @@ public class AvatarUploadTest {
     static class ChatAttachAlert { void dismissInternal() {} void onDestroy() {} }
     static class BaseFragment {
         int getCurrentAccount() { return ACCOUNT; }
-        Object getParentLayout() { return null; }
+        INavigationLayout getParentLayout() { return null; }
     }
+    interface INavigationLayout {}
+    static class ChatActivity extends BaseFragment {}
     static class AndroidUtilities { static void runOnUIThread(Runnable task) { task.run(); } }
     static class Utilities {
         static final Utilities globalQueue = new Utilities();
@@ -65,7 +74,7 @@ public class AvatarUploadTest {
     }
     static class TLRPC {
         static class InputFile {}
-        static class VideoSize {}
+        static class VideoSize { Location location = new Location(); }
         static class TL_messageMediaEmpty {}
         static class TL_messageActionEmpty {}
         static class TL_message { int id; long dialog_id; String message, attachPath; Object media, action; }
@@ -79,11 +88,17 @@ public class AvatarUploadTest {
         static class TL_userProfilePhoto {
             boolean personal, has_video; int dc_id; long photo_id; Location photo_small, photo_big;
         }
-        static class User { int flags; TL_userProfilePhoto photo; }
+        static class User { long id = 17; int flags; TL_userProfilePhoto photo; }
+        static class UserFull { int flags; Photo profile_photo; }
+        static class TL_photo extends Photo {
+            TL_photo() { sizes.add(new PhotoSize()); sizes.add(new PhotoSize()); }
+        }
         static class TL_photos_uploadProfilePhoto {
             InputFile file, video; int flags; double video_start_ts; VideoSize video_emoji_markup;
         }
-        static class TL_photos_photo {}
+        static class TL_photos_photo {
+            Photo photo = new TL_photo(); List<User> users = Collections.singletonList(user);
+        }
     }
     static class VideoEditedInfo {
         long startTime = 500000, avatarStartTime = 2600000, estimatedSize = 1;
@@ -101,13 +116,40 @@ public class AvatarUploadTest {
         static UserConfig getInstance(int account) { assert account == ACCOUNT; return config; }
         long getClientUserId() { return owner; }
         void saveConfig(boolean force) {}
+        void setCurrentUser(TLRPC.User updated) { assert user == updated && user.id == owner; applied++; }
     }
     static class MessagesController {
         static final MessagesController config = new MessagesController();
         final AtomicBoolean uploadMarkupVideo = new AtomicBoolean();
         static MessagesController getInstance(int account) { assert account == ACCOUNT; return config; }
+        static final int UPDATE_MASK_AVATAR = 4;
+        void putUsers(List<TLRPC.User> users, boolean fromCache) { assert users.contains(user) && !fromCache; }
+        TLRPC.User getUser(long id) { assert id == user.id; return user; }
+        TLRPC.UserFull getUserFull(long id) { assert id == user.id; return full; }
+        MessagesController getDialogPhotos(long id) { assert id == user.id; return this; }
+        void addPhotoAtStart(TLRPC.Photo photo) { history++; lastPhoto = photo; }
+    }
+    static class MessagesStorage {
+        static MessagesStorage getInstance(int account) { assert account == ACCOUNT; return new MessagesStorage(); }
+        void putUsersAndChats(List<TLRPC.User> users, Object chats, boolean transaction, boolean async) {
+            assert async && users.get(0) == user && user.photo.photo_id == lastPhoto.id;
+            persisted++;
+        }
+        void updateUserInfo(TLRPC.UserFull updated, boolean onlyExisting) {
+            assert updated == full && (full.flags & 4) != 0 && full.profile_photo == lastPhoto;
+            persisted++;
+        }
+    }
+    static class ImageLocation {
+        static final int TYPE_SMALL = 1;
+        static ImageLocation getForUser(int account, TLRPC.User updated, int type) {
+            assert account == ACCOUNT && updated == user && type == TYPE_SMALL;
+            return new ImageLocation();
+        }
     }
     static class NotificationCenter {
+        static final int mainUserInfoChanged = 11, updateInterfaces = 12;
+        void postNotificationName(int event, Object... args) { interfaceUpdates++; }
         static final int fileUploaded=1, fileUploadProgressChanged=2, fileUploadFailed=3,
             filePreparingStarted=4, filePreparingFailed=5, fileNewChunkAvailable=6,
             fileLoaded=7, fileLoadFailed=8, httpFileDidLoad=9, httpFileDidFailedLoad=10;
@@ -137,6 +179,10 @@ public class AvatarUploadTest {
         }
     }
     static class ImageLoader {
+        static ImageLoader getInstance() { return new ImageLoader(); }
+        void replaceImageInCache(String oldKey, String newKey, ImageLocation location, boolean notify) {
+            assert oldKey.endsWith("@50_50") && newKey.endsWith("@50_50") && location != null;
+        }
         static Bitmap loadBitmap(String path, Object uri, int w, int h, boolean preserve) {
             if (decodeError) throw new IllegalStateException("unreadable file");
             return noBitmap ? null : new Bitmap();
@@ -153,7 +199,19 @@ public class AvatarUploadTest {
         static TLRPC.PhotoSize getClosestPhotoSizeWithSize(ArrayList<TLRPC.PhotoSize> sizes, int px) {
             return sizes.get(px == 100 ? 0 : 1);
         }
-        File getPathToAttach(TLRPC.PhotoSize size, boolean cache) { return null; }
+        static TLRPC.VideoSize getClosestVideoSizeWithSize(ArrayList<TLRPC.VideoSize> sizes, int px) {
+            return sizes.isEmpty() ? null : sizes.get(0);
+        }
+        File getPathToAttach(TLRPC.PhotoSize size, boolean cache) {
+            return new File("photo-" + System.identityHashCode(size));
+        }
+        File getPathToAttach(TLRPC.Location location, boolean cache) {
+            assert location == latestSmall.location || location == latestBig.location;
+            return new File("local-" + System.identityHashCode(location));
+        }
+        File getPathToAttach(TLRPC.VideoSize size, String ext, boolean cache) {
+            assert cache && "mp4".equals(ext); return new File("cached.mp4");
+        }
         void uploadFile(String key, boolean encrypted, boolean small, int type) { path = key; started++; }
         void uploadFile(String key, boolean encrypted, boolean small, long estimate, int type, boolean force) {
             assert estimate > 1 && type == ConnectionsManager.FileTypeVideo;
@@ -183,20 +241,22 @@ public class AvatarUploadTest {
             assert account == ACCOUNT; currentAccount = account; supportEmojiMarkup = markup;
             imageReceiver = new ImageReceiver(); last = this;
         }
-        void cacheSmallPhoto() {}
+        void cacheSmallPhoto() { latestSmall = smallPhoto; latestBig = bigPhoto; }
+        void showAvatarConstructor(TLRPC.VideoSize markup) {
+            MediaController.PhotoEntry entry = new MediaController.PhotoEntry();
+            entry.isVideo = true; entry.editedInfo = new VideoEditedInfo(); entry.emojiMarkup = markup;
+            processEntry(entry);
+        }
         UPDATER_METHODS
-    }
-    static void applyUploadedAvatar(int account, long uid, TLRPC.TL_photos_photo response,
-                                    TLRPC.PhotoSize small, TLRPC.PhotoSize big, Object layout) {
-        assert account == ACCOUNT && uid == 17 && small != null && big != null;
-        applied++;
     }
     PHOTO_METHODS
 
     static void reset() {
         assert events.subscribed.isEmpty() && Utilities.globalQueue.pending.isEmpty();
         config.owner = 17;
+        full = new TLRPC.UserFull(); lastPhoto = null; latestSmall = latestBig = null;
         done = applied = recycled = files.started = files.finalChunks = rpc.calls = 0;
+        history = persisted = interfaceUpdates = 0;
         noBitmap = decodeError = scaleError = thumbnailError = media.busy = media.cancelled = rpc.reject = false;
         files.path = files.cancelled = null; rpc.request = null; rpc.reply = null;
     }
@@ -211,6 +271,7 @@ public class AvatarUploadTest {
     static void terminal(int calls, int updates) {
         ImageUpdater updater = ImageUpdater.last;
         assert !updater.isUploadingImage() && updater.delegate == null && updater.parentFragment == null;
+        assert history == updates && persisted == updates * (full == null ? 1 : 2) && interfaceUpdates == updates * 2;
         assert events.subscribed.isEmpty() && rpc.calls == calls && done == 1 && applied == updates;
     }
     static void ack(ImageUpdater updater) {
@@ -219,7 +280,7 @@ public class AvatarUploadTest {
     static void chunk(ImageUpdater updater, MessageObject owner) {
         updater.didReceivedNotification(events.fileNewChunkAvailable, ACCOUNT, owner, PATH, 80L, 80L, 1f, 1500000L);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         reset(); noBitmap = true; select(false, false); terminal(0, 0);
         reset(); decodeError = true; select(false, false); terminal(0, 0);
         reset(); scaleError = true; select(false, false); terminal(0, 0); assert recycled == 1;
@@ -240,6 +301,15 @@ public class AvatarUploadTest {
         reset(); u = select(false, false); ack(u); config.owner = 99;
         rpc.reply.run(new TLRPC.TL_photos_photo(), null); terminal(1, 0);
 
+        reset(); showAvatartConstructorForUpdateUserPhoto(new ChatActivity(), new TLRPC.VideoSize());
+        assert rpc.request.flags == 16; rpc.reply.run(new TLRPC.TL_photos_photo(), null);
+        assert applied == 1 && history == 1 && persisted == 2 && rpc.calls == 1 && done == 0;
+        assert ImageUpdater.last.delegate == null && events.subscribed.isEmpty();
+        reset(); full = null; u = select(false, false); ack(u);
+        rpc.reply.run(new TLRPC.TL_photos_photo(), null); terminal(1, 1);
+        reset(); u = select(false, false); ack(u);
+        TLRPC.TL_photos_photo malformed = new TLRPC.TL_photos_photo(); malformed.photo = null;
+        rpc.reply.run(malformed, null); terminal(1, 0);
         reset(); u = select(true, true);
         assert files.started == 0 && rpc.request.flags == 16 && rpc.request.video_emoji_markup != null;
         rpc.reply.run(new TLRPC.TL_photos_photo(), null); terminal(1, 1);
@@ -267,7 +337,12 @@ public class AvatarUploadTest {
             assert (u.smallPhoto == preview) == (order != 2);
             if (order == 2) ack(u);
             assert rpc.request.flags == 6 && rpc.request.video_start_ts == 1.5;
-            rpc.reply.run(new TLRPC.TL_photos_photo(), null); terminal(1, 1);
+            TLRPC.TL_photos_photo result = new TLRPC.TL_photos_photo();
+            result.photo.video_sizes.add(new TLRPC.VideoSize());
+            assert new File(PATH).createNewFile();
+            rpc.reply.run(result, null); terminal(1, 1);
+            assert !new File(PATH).exists() && new File("cached.mp4").delete();
+            assert user.photo.has_video;
         }
         TLRPC.Photo photo = new TLRPC.Photo(); TLRPC.User user = new TLRPC.User();
         photo.sizes.add(new TLRPC.PhotoSize()); photo.sizes.add(new TLRPC.PhotoSize());
@@ -283,4 +358,4 @@ with TemporaryDirectory() as tmp:
     source.write_text(harness.replace('UPDATER_FIELDS', fields).replace('UPDATER_METHODS', updater)
                       .replace('PHOTO_METHODS', photo), encoding='utf-8')
     run(['javac', '-encoding', 'UTF-8', '-d', tmp, source], check=True)
-    run(['java', '-ea', '-cp', tmp, 'AvatarUploadTest'], check=True)
+    run(['java', '-ea', '-cp', tmp, 'AvatarUploadTest'], check=True, cwd=tmp)

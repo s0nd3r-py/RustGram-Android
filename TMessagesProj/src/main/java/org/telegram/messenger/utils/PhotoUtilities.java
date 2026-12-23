@@ -10,6 +10,7 @@ import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
@@ -48,6 +49,16 @@ public class PhotoUtilities {
     }
 
     public static void setImageAsAvatar(MediaController.PhotoEntry entry, BaseFragment baseFragment, Runnable onDone) {
+        ImageUpdater updater = newAvatarUpdater(baseFragment, onDone);
+        try {
+            updater.processEntry(entry);
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+            updater.cancel();
+        }
+    }
+
+    private static ImageUpdater newAvatarUpdater(BaseFragment baseFragment, Runnable onDone) {
         int account = baseFragment.getCurrentAccount();
         long userId = UserConfig.getInstance(account).getClientUserId();
         ImageUpdater updater = new ImageUpdater(account, true, ImageUpdater.FOR_TYPE_USER, true);
@@ -61,8 +72,11 @@ public class PhotoUtilities {
             private void finish() {
                 if (finished) return;
                 finished = true;
-                updater.clear();
-                if (onDone != null) onDone.run();
+                try {
+                    updater.clear();
+                } finally {
+                    if (onDone != null) onDone.run();
+                }
             }
 
             @Override
@@ -102,7 +116,7 @@ public class PhotoUtilities {
                             if (error == null && response instanceof TLRPC.TL_photos_photo
                                     && userId == UserConfig.getInstance(account).getClientUserId()) {
                                 applyUploadedAvatar(account, userId, (TLRPC.TL_photos_photo) response,
-                                        smallSize, bigSize, baseFragment.getParentLayout());
+                                        smallSize, bigSize, videoPath, baseFragment.getParentLayout());
                             }
                         } finally {
                             finish();
@@ -114,18 +128,12 @@ public class PhotoUtilities {
                 }
             }
         }
-        AvatarUpload upload = new AvatarUpload();
-        updater.setDelegate(upload);
-        try {
-            updater.processEntry(entry);
-        } catch (RuntimeException e) {
-            FileLog.e(e);
-            updater.cancel();
-        }
+        updater.setDelegate(new AvatarUpload());
+        return updater;
     }
 
     private static void applyUploadedAvatar(int account, long userId, TLRPC.TL_photos_photo response,
-                                            TLRPC.PhotoSize small, TLRPC.PhotoSize big, INavigationLayout layout) {
+                                            TLRPC.PhotoSize small, TLRPC.PhotoSize big, String videoPath, INavigationLayout layout) {
         if (!(response.photo instanceof TLRPC.TL_photo)) return;
         MessagesController controller = MessagesController.getInstance(account);
         controller.putUsers(response.users, false);
@@ -143,6 +151,21 @@ public class PhotoUtilities {
         }
         if (remoteBig != null && remoteBig.location != null && big != null && big.location != null) {
             files.getPathToAttach(big.location, true).renameTo(files.getPathToAttach(remoteBig, true));
+        }
+        if (videoPath != null) {
+            TLRPC.VideoSize remoteVideo = FileLoader.getClosestVideoSizeWithSize(response.photo.video_sizes, 1000);
+            if (remoteVideo != null && remoteVideo.location != null) {
+                new File(videoPath).renameTo(files.getPathToAttach(remoteVideo, "mp4", true));
+            }
+        }
+        controller.getDialogPhotos(user.id).addPhotoAtStart(response.photo);
+        MessagesStorage storage = MessagesStorage.getInstance(account);
+        storage.putUsersAndChats(Collections.singletonList(user), null, false, true);
+        TLRPC.UserFull userFull = controller.getUserFull(userId);
+        if (userFull != null) {
+            userFull.flags |= 4; // TL_userFull.profile_photo
+            userFull.profile_photo = response.photo;
+            storage.updateUserInfo(userFull, false);
         }
         UserConfig.getInstance(account).setCurrentUser(user);
         UserConfig.getInstance(account).saveConfig(true);
@@ -201,82 +224,6 @@ public class PhotoUtilities {
     }
 
     public static void showAvatartConstructorForUpdateUserPhoto(ChatActivity chatActivity, TLRPC.VideoSize emojiMarkup) {
-        ImageUpdater imageUpdater = new ImageUpdater(chatActivity.getCurrentAccount(), true, ImageUpdater.FOR_TYPE_USER, true);
-        imageUpdater.parentFragment = chatActivity;
-        final TLRPC.FileLocation[] avatar = new TLRPC.FileLocation[1];
-        final TLRPC.FileLocation[] avatarBig = new TLRPC.FileLocation[1];
-        long userId = chatActivity.getUserConfig().getClientUserId();
-        imageUpdater.setDelegate((photo, video, videoStartTimestamp, videoPath, bigSize, smallSize, isVideo, emojiMarkup1) -> {
-            if (photo != null || video != null || emojiMarkup1 != null) {
-                TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
-                if (photo != null) {
-                    req.file = photo;
-                    req.flags |= 1;
-                }
-                if (video != null) {
-                    req.video = video;
-                    req.flags |= 2;
-                    req.video_start_ts = videoStartTimestamp;
-                    req.flags |= 4;
-                }
-                if (emojiMarkup1 != null) {
-                    req.video_emoji_markup = emojiMarkup1;
-                    req.flags |= 16;
-                }
-                chatActivity.getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                    if (error == null && response instanceof TLRPC.TL_photos_photo
-                            && userId == chatActivity.getUserConfig().getClientUserId()) {
-                        TLRPC.User user = chatActivity.getMessagesController().getUser(userId);
-                        if (user == null || !(((TLRPC.TL_photos_photo) response).photo instanceof TLRPC.TL_photo)) return;
-
-                        TLRPC.TL_photos_photo photos_photo = (TLRPC.TL_photos_photo) response;
-                        ArrayList<TLRPC.PhotoSize> sizes = photos_photo.photo.sizes;
-                        TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(sizes, 150);
-                        TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(sizes, 800);
-                        TLRPC.VideoSize videoSize = photos_photo.photo.video_sizes.isEmpty() ? null : FileLoader.getClosestVideoSizeWithSize(photos_photo.photo.video_sizes, 1000);
-                        applyPhotoToUser(photos_photo.photo, user, false);
-
-                        if (small != null && avatar[0] != null) {
-                            File destFile = FileLoader.getInstance(chatActivity.getCurrentAccount()).getPathToAttach(small, true);
-                            File src = FileLoader.getInstance(chatActivity.getCurrentAccount()).getPathToAttach(avatar[0], true);
-                            src.renameTo(destFile);
-                            String oldKey = avatar[0].volume_id + "_" + avatar[0].local_id + "@50_50";
-                            String newKey = small.location.volume_id + "_" + small.location.local_id + "@50_50";
-                            ImageLoader.getInstance().replaceImageInCache(oldKey, newKey, ImageLocation.getForUserOrChat(chatActivity.getCurrentAccount(), user, ImageLocation.TYPE_SMALL), false);
-                        }
-
-                        if (videoSize != null && videoPath != null) {
-                            File destFile = FileLoader.getInstance(chatActivity.getCurrentAccount()).getPathToAttach(videoSize, "mp4", true);
-                            File src = new File(videoPath);
-                            src.renameTo(destFile);
-                        } else if (big != null && avatarBig[0] != null) {
-                            File destFile = FileLoader.getInstance(chatActivity.getCurrentAccount()).getPathToAttach(big, true);
-                            File src = FileLoader.getInstance(chatActivity.getCurrentAccount()).getPathToAttach(avatarBig[0], true);
-                            src.renameTo(destFile);
-                        }
-                        chatActivity.getMessagesController().getDialogPhotos(user.id).addPhotoAtStart(((TLRPC.TL_photos_photo) response).photo);
-                        ArrayList<TLRPC.User> users = new ArrayList<>();
-                        users.add(user);
-                        chatActivity.getMessagesStorage().putUsersAndChats(users, null, false, true);
-                        TLRPC.UserFull userFull = chatActivity.getMessagesController().getUserFull(userId);
-                        if (userFull != null) {
-                            userFull.profile_photo = photos_photo.photo;
-                            chatActivity.getMessagesStorage().updateUserInfo(userFull, false);
-                        }
-                        CharSequence title = AndroidUtilities.replaceTags(LocaleController.getString(R.string.ApplyAvatarHintTitle));
-                        CharSequence subtitle = AndroidUtilities.replaceSingleTag(LocaleController.getString(R.string.ApplyAvatarHint), () -> {
-                            Bundle args = new Bundle();
-                            args.putLong("user_id", userId);
-                            chatActivity.presentFragment(new ProfileActivity(args));
-                        });
-                        BulletinFactory.of(chatActivity).createUsersBulletin(Collections.singletonList(user), title, subtitle, null).show();
-                    }
-                }));
-            } else {
-                avatar[0] = smallSize == null ? null : smallSize.location;
-                avatarBig[0] = bigSize == null ? null : bigSize.location;
-            }
-        });
-        imageUpdater.showAvatarConstructor(emojiMarkup);
+        newAvatarUpdater(chatActivity, null).showAvatarConstructor(emojiMarkup);
     }
 }
