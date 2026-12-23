@@ -164,7 +164,10 @@ pub struct InitParams {
     pub performance_class: i32,
 }
 
+type TransportStats = [i64; 10];
+
 enum ManagerCmd {
+    TransportStats { token: i32, reply: std::sync::mpsc::SyncSender<TransportStats> },
     SetDelegate(Arc<dyn ConnectionsManagerDelegate>),
     Init(InitParams),
     SendJavaRequest {
@@ -267,6 +270,7 @@ struct CommandAdmission {
     overflow: VecDeque<ManagerCmd>,
     draining: bool,
     pending_sends: HashSet<i32>,
+    accepted_java_requests: i64,
     request_usage: Arc<Mutex<JavaRequestUsage>>,
 }
 
@@ -416,6 +420,20 @@ impl ConnectionsManagerHandle {
         self.snapshot.connection_state.load(Ordering::Relaxed)
     }
 
+    /// Instrumentation only. Request a consistent actor snapshot without
+    /// scanning queues on every packet. Never wait on a callback or UI thread.
+    pub(super) fn transport_stats(&self, token: i32) -> Option<TransportStats> {
+        let (reply, rx) = std::sync::mpsc::sync_channel(1);
+        let admission = self.admission.lock().ok()?;
+        // Diagnostics must never add to the overflow queue or jump a lifecycle command.
+        if admission.draining {
+            return None;
+        }
+        self.cmd_tx.try_send(ManagerCmd::TransportStats { token, reply }).ok()?;
+        drop(admission);
+        rx.recv_timeout(Duration::from_millis(750)).ok()
+    }
+
     pub fn set_delegate(&self, delegate: Arc<dyn ConnectionsManagerDelegate>) {
         self.send_cmd(ManagerCmd::SetDelegate(delegate));
     }
@@ -465,6 +483,7 @@ impl ConnectionsManagerHandle {
         }
         // The actor takes this same lock before clearing the pending marker.
         admission.pending_sends.insert(request_token);
+        admission.accepted_java_requests = admission.accepted_java_requests.saturating_add(1);
         request_token
     }
 
@@ -1014,8 +1033,37 @@ impl ConnectionsManagerActor {
         self.next_internal_token
     }
 
+    fn transport_stats(&self, token: i32) -> TransportStats {
+        let (accepted, live, leased) = {
+            let admission = self.admission.lock().unwrap_or_else(|e| e.into_inner());
+            let usage = admission.request_usage.lock().unwrap_or_else(|e| e.into_inner());
+            let (live, leased) = usage.diagnostics(token);
+            (admission.accepted_java_requests, live, leased)
+        };
+        let contains = |requests: &[Request]| {
+            requests.iter().any(|r| r.request_token == token && r.java_lease.is_some())
+        };
+        // Per-token bits distinguish an outstanding lease from its queue. The
+        // actor may still be draining sends accepted from another Java thread.
+        let token_state = i64::from(leased)
+            | (i64::from(contains(&self.requests_queue)) << 1)
+            | (i64::from(contains(&self.running_requests)) << 2)
+            | (i64::from(contains(&self.waiting_login_requests)) << 3);
+        let retries = self.datacenters.values().flat_map(|dc| dc.connections.iter_all())
+            .filter(|c| c.reconnect_at_ms.is_some()).count();
+        [
+            i64::from(self.network_available), i64::from(self.current_network_type),
+            i64::from(self.socket_generation), accepted, live, token_state,
+            self.requests_queue.len() as i64, self.running_requests.len() as i64,
+            self.waiting_login_requests.len() as i64, retries as i64,
+        ]
+    }
+
     fn handle_cmd(&mut self, cmd: ManagerCmd) {
         match cmd {
+            ManagerCmd::TransportStats { token, reply } => {
+                let _ = reply.try_send(self.transport_stats(token));
+            }
             ManagerCmd::SetDelegate(d) => self.delegate = Some(d),
             ManagerCmd::Init(p) => self.init(p),
             ManagerCmd::SendJavaRequest {
@@ -6449,6 +6497,31 @@ mod lifecycle_tests {
         assert_eq!(*f.delegate.quick_acks.lock().unwrap(), [12]);
         assert!(f.actor.running_requests[1].pending_quick_ack.is_none());
         assert_eq!(f.actor.running_requests[1].request_flags & request_flag::NEED_QUICK_ACK, 0);
+    }
+
+    #[test]
+    fn transport_probe_observes_each_offline_queue_and_terminal_release() {
+        let mut f = Fixture::new();
+        let baseline = f.actor.transport_stats(0);
+        assert_eq!(baseline[0], 0);
+        assert_eq!(&baseline[2..], &[0; 8]);
+        f.admit(11, 0, 2);
+        f.admit(12, request_flag::WITHOUT_LOGIN, 2);
+        let (reply, rx) = std::sync::mpsc::sync_channel(1);
+        f.actor.handle_cmd(ManagerCmd::TransportStats { token: 11, reply });
+        assert_eq!(&rx.try_recv().unwrap()[2..], &[0, 2, 2, 9, 1, 0, 1, 0]);
+        assert_eq!(f.actor.transport_stats(12)[5], 3);
+        let request = f.actor.requests_queue.pop().unwrap();
+        f.actor.running_requests.push(request);
+        assert_eq!(f.actor.transport_stats(12)[5], 5);
+        for token in [11, 12] {
+            f.handle.cancel_request(token, false);
+            f.actor.handle_cmd(f.commands.try_recv().unwrap());
+            assert_eq!(f.actor.transport_stats(token)[5], 0);
+        }
+        assert_eq!(&f.actor.transport_stats(0)[2..], &[0, 2, 0, 0, 0, 0, 0, 0]);
+        f.commands.close();
+        assert!(f.handle.transport_stats(12).is_none());
     }
 
     #[test]

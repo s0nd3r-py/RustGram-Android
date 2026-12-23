@@ -3,7 +3,7 @@ use crate::net_core::{
     BackoffPolicy, CancelToken, ConnEvent, ConnectionStateFsm, PrioritizedItem,
     PriorityRequestQueue, ThrottledLogger, TimeoutConfig,
 };
-use crate::runtime::{emit_notification, tokio_runtime, TaskPriority};
+use crate::runtime::{block_on_network, emit_notification, TaskPriority};
 use aes::cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::Aes256;
 use dashmap::DashMap;
@@ -778,9 +778,9 @@ impl MtprotoEngine {
         priority: TaskPriority,
         payload: Vec<u8>,
     ) -> RustResult<Vec<u8>> {
-        tokio_runtime()?.block_on(self.send_encrypted_request_async(
+        block_on_network(self.send_encrypted_request_async(
             dc_id, priority, payload, &CancelToken::new(),
-        ))
+        ))?
     }
 
     pub(crate) async fn send_encrypted_request_async(
@@ -899,11 +899,11 @@ impl MtprotoEngine {
         let endpoint = self.endpoint(dc_id)?;
         let connect_timeout = self.timeouts.connect.min(Duration::from_secs(3));
         let token = self.network_token()?;
-        tokio_runtime()?.block_on(token.run_with_timeout(connect_timeout, "DC probe", async {
+        block_on_network(token.run_with_timeout(connect_timeout, "DC probe", async {
             let start = tokio::time::Instant::now();
             let _stream = TcpStream::connect((endpoint.host.as_str(), endpoint.port)).await?;
             Ok(start.elapsed().as_millis() as i64)
-        }))
+        }))?
     }
 }
 

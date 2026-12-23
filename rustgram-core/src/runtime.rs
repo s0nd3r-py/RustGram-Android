@@ -44,6 +44,22 @@ pub fn tokio_runtime() -> RustResult<&'static Runtime> {
     initialize_tokio_runtime(&TOKIO_RUNTIME, &TOKIO_RUNTIME_INIT)
 }
 
+/// Synchronous Java/UniFFI network calls can re-enter through a Tokio worker.
+/// Give its scheduler a replacement thread while IO is pending. A single-thread
+/// runtime cannot make progress while its sole worker is blocked.
+pub(crate) fn block_on_network<F: Future>(future: F) -> RustResult<F::Output> {
+    match tokio::runtime::Handle::try_current() {
+        Err(_) => Ok(tokio_runtime()?.block_on(future)),
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            let runtime = tokio_runtime()?;
+            Ok(tokio::task::block_in_place(|| runtime.block_on(future)))
+        }
+        Ok(_) => Err(RustGramError::Runtime {
+            reason: "Synchronous network call on a single-thread executor".into(),
+        }),
+    }
+}
+
 fn initialize_tokio_runtime<'a>(
     cell: &'a OnceLock<Runtime>,
     init: &std::sync::Mutex<()>,
@@ -345,6 +361,27 @@ mod event_tests {
 mod initialization_tests {
     use super::*;
     use std::sync::Barrier;
+
+    #[test]
+    fn sync_network_reentry_releases_the_runtime_worker() {
+        let rt = tokio_runtime().unwrap();
+        let nested = rt.spawn(async {
+            block_on_network(async {
+                tokio::task::yield_now().await;
+                42
+            })
+        });
+        assert_eq!(rt.block_on(nested).unwrap().unwrap(), 42);
+    }
+
+    #[test]
+    fn sync_network_reentry_rejects_a_single_thread_without_polling_or_panicking() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        rt.block_on(async {
+            let result = block_on_network(async { panic!("must not poll the network future") });
+            assert!(matches!(result, Err(RustGramError::Runtime { .. })));
+        });
+    }
 
     #[test]
     fn concurrent_first_async_callers_share_one_runtime_without_dropping_a_loser() {

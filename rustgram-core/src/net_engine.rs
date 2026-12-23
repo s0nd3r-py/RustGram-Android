@@ -44,9 +44,6 @@ pub fn probe_dc_latencies(endpoints: Vec<String>, timeout_ms: u64) -> Vec<RustDc
     if bounded.is_empty() {
         return Vec::new();
     }
-    let Ok(rt) = runtime::tokio_runtime() else {
-        return Vec::new();
-    };
     let probe_fut = async move {
         let mut handles = Vec::with_capacity(bounded.len());
         for ep in bounded {
@@ -75,11 +72,7 @@ pub fn probe_dc_latencies(endpoints: Vec<String>, timeout_ms: u64) -> Vec<RustDc
         }
         out
     };
-    if tokio::runtime::Handle::try_current().is_ok() {
-        tokio::task::block_in_place(|| rt.block_on(probe_fut))
-    } else {
-        rt.block_on(probe_fut)
-    }
+    runtime::block_on_network(probe_fut).unwrap_or_default()
 }
 
 fn hex_encode(bytes: &[u8]) -> String {

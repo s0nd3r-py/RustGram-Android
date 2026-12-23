@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JMethodID, JObject, JStaticMethodID, JString, JValue};
 use jni::signature::{Primitive, ReturnType};
-use jni::sys::{jboolean, jbyte, jbyteArray, jint, jlong, jobject, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jbyte, jbyteArray, jint, jlong, jlongArray, jobject, JNI_FALSE, JNI_TRUE};
 use jni::{JNIEnv, JavaVM, NativeMethod};
 use num_bigint::BigUint;
 
@@ -504,6 +504,20 @@ extern "system" fn cm_set_proxy_settings(
         let secret = read_jstring(&mut env, &secret);
         get_instance(instance_num).set_proxy_settings(address, port as u16, username, password, secret);
     })
+}
+
+extern "system" fn cm_get_transport_stats(
+    env: JNIEnv<'_>,
+    _c: JClass<'_>,
+    instance_num: jint,
+    token: jint,
+) -> jlongArray {
+    account_ffi_guard("cm_get_transport_stats", instance_num, || {
+        let stats = get_instance(instance_num).transport_stats(token)?;
+        let out = env.new_long_array(stats.len() as jint).ok()?;
+        env.set_long_array_region(&out, 0, &stats).ok()?;
+        Some(out.into_raw())
+    }).unwrap_or(ptr::null_mut())
 }
 
 extern "system" fn cm_get_connection_state(
@@ -1398,6 +1412,11 @@ pub fn register_tgnet_natives(vm: &JavaVM, env: &mut JNIEnv<'_>) -> bool {
             sig: "(ILjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"
                 .into(),
             fn_ptr: cm_set_proxy_settings as *mut c_void,
+        },
+        NativeMethod {
+            name: "native_getTransportStats".into(),
+            sig: "(II)[J".into(),
+            fn_ptr: cm_get_transport_stats as *mut c_void,
         },
         NativeMethod {
             name: "native_getConnectionState".into(),

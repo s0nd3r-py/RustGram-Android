@@ -300,6 +300,12 @@ pub(super) struct JavaRequestUsage {
     payload_bytes: usize,
 }
 
+impl JavaRequestUsage {
+    pub(super) fn diagnostics(&self, token: i32) -> (i64, bool) {
+        (self.tokens.len() as i64, self.tokens.contains(&token))
+    }
+}
+
 /// Moves with a request from the command channel through login, retries and
 /// late-reply retention. Dropping the last owner releases its original charge.
 pub(super) struct JavaRequestLease {
