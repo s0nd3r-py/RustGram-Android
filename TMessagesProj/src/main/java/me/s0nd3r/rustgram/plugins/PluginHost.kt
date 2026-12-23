@@ -242,6 +242,7 @@ object PluginHost {
             fun field(key: String) = if (item.isNull(key)) "" else item.optString(key).take(180)
             val key = item.getString("id")
             require(key.length in 1..160)
+            require(item.isNull("condition") || item.getString("condition").length <= 180)
             Menu(id, session.token, key, field("type"), field("text"), field("icon"), field("subtext"),
                 field("condition"), item.optInt("priority"), item.optBoolean("long"))
         }
@@ -374,6 +375,9 @@ object PluginHost {
             val session = sessions[item.pluginId]?.takeIf { it.token === item.token } ?: return@post
             if (owner != UserConfig.getInstance(account).clientUserId) return@post
             val context = JSONObject().put("dialog_id", peer).put("account", account).put("message_id", messageId)
+            if (peer > 0) context.put("userId", peer).put("user", JSONObject().put("id", peer))
+            if (peer < 0) context.put("chatId", -peer).put("chat", JSONObject().put("id", -peer))
+            if (messageId > 0) context.put("message", JSONObject().put("id", messageId).put("dialog_id", peer))
             val reply = call(session, command("menu", account).put("item", item.id).put("long", long)
                 .put("peer", peer).put("context", context)) ?: return@post
             offerDraft(reply, account, owner, peer)

@@ -180,7 +180,11 @@ def _run(req, source):
         elif op == 'menu':
             item = _instance._menus[req['item']]
             fn = item.on_long_click if req.get('long') else item.on_click
-            fn(req.get('context', {}))
+            context = req.get('context') or {}
+            for name in ('user', 'chat', 'message'):
+                if name in context:
+                    context[name] = SimpleNamespace(**context[name])
+            fn(context)
         elif op == 'timer':
             _current['callbacks'].pop(req['key'])()
         else:

@@ -4793,6 +4793,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             @Override
             public void onShowSubMenu() {
                 updateScrimSourceBitmap();
+                me.s0nd3r.rustgram.plugins.PluginMenus.action(otherItem, "profile_action_menu", currentAccount, currentEncryptedChat == null ? getDialogId() : 0L, cgOtherItemResourcesProvider);
             }
 
             @Override

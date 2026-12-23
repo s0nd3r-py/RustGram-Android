@@ -1110,6 +1110,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
         }
 
+        me.s0nd3r.rustgram.plugins.PluginMenus.main(o, button.getContext(), currentAccount, getResourceProvider());
         o.addSpaceGap();
         o.add(R.drawable.tabs_reorder, getString(R.string.CP_MainTabs_Header), () -> CherrygramPreferencesNavigator.INSTANCE.createTabs(this));
 

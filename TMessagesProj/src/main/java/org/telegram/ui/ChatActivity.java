@@ -4778,6 +4778,7 @@ public class ChatActivity extends BaseFragment implements
                 @Override
                 public void onShowSubMenu() {
                     updateScrimSourceBitmap();
+                    me.s0nd3r.rustgram.plugins.PluginMenus.action(headerItem, "chat_action_menu", currentAccount, currentEncryptedChat == null ? dialog_id : 0L, themeDelegate);
                 }
 
                 @Override
@@ -35106,6 +35107,10 @@ public class ChatActivity extends BaseFragment implements
                     popupLayout.addView(layout);
                 }
 
+                if (selectedObject != null && selectedObject.messageOwner != null && !selectedObject.isEphemeral()
+                        && !selectedObject.isSponsored() && currentEncryptedChat == null && !selectedObject.isSecretMedia()) {
+                    me.s0nd3r.rustgram.plugins.PluginMenus.message(popupLayout, currentAccount, dialog_id, selectedObject.getId(), themeDelegate, ChatActivity.this::closeMenu);
+                }
                 if (MessageMenuCompactView.allowCompactStyle()) {
                     var compactView = new MessageMenuCompactView(
                             ChatActivity.this, selectedObject, options.size(),

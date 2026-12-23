@@ -33,6 +33,7 @@ class Example(BasePlugin):
         self.set_setting('event', event_type.value)
 
     def menu(self, ctx):
+        assert ctx['user'].id == ctx['dialog_id'] and ctx['message'].id == 42
         send_message(dict(peer=ctx['dialog_id'], message='Привет'))
 
     def create_settings(self):
@@ -99,8 +100,9 @@ class IsolationProtocol(unittest.TestCase):
         self.assertEqual(first['schedule'], [[1, 100]])
         self.assertEqual(rpc('timer', key=1)['notice'], 'ok')
         self.assertEqual(rpc('event', event='app_pause')['settings']['event'], 'app_pause')
-        self.assertEqual(rpc('menu', item='0', peer=5, context={'dialog_id': 5})['draft'], 'Привет')
-        self.assertFalse(rpc('menu', item='0', peer=3, context={'dialog_id': 5})['ok'])
+        context = {'dialog_id': 5, 'user': {'id': 5}, 'message': {'id': 42}}
+        self.assertEqual(rpc('menu', item='0', peer=5, context=context)['draft'], 'Привет')
+        self.assertFalse(rpc('menu', item='0', peer=3, context=context)['ok'])
         self.assertEqual(rpc('send', peer=1, text='stop')['strategy'], 'CANCEL')
         self.assertEqual(rpc('send', peer=1, text='fail'), {'ok': False, 'error': 'SystemExit'})
         self.assertFalse(rpc('send', peer=1, text='large')['ok'])
