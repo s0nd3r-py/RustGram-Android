@@ -50,6 +50,7 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
 
     private fun error(status: Int, reason: String = "") {
         notice(when (status) {
+            400 -> if (reason == "invalid_tx_ref") R.string.RG_CosmeticsInvalidReceipt else R.string.RG_CosmeticsUnavailable
             401 -> R.string.RG_CosmeticsSignInFailed
             402 -> if (reason == "payment_not_found_yet") R.string.RG_CosmeticsNotFound else R.string.RG_CosmeticsBelow
             409 -> R.string.RG_CosmeticsUsed
@@ -182,9 +183,18 @@ internal class CosmeticsVerification(private val fragment: BaseFragment, private
             .setNegativeButton(getString(R.string.Cancel)) { d, _ -> d.dismiss() }
             .setPositiveButton(getString(R.string.RG_CosmeticsVerify)) { d, _ ->
                 val ref = reference.text?.toString().orEmpty().trim()
-                if (ref.isNotEmpty() && !ref.matches(Regex("[A-Za-z0-9:._-]{4,128}"))) {
-                    reference.error = getString(R.string.RG_CosmeticsInvalidReceipt)
-                    return@setPositiveButton
+                if (ref.isNotEmpty()) {
+                    val reaction = method == "reaction"
+                    val valid = if (reaction) {
+                        !ref.startsWith("gift:") && ref.matches(Regex("[A-Za-z0-9:._-]{4,128}"))
+                    } else {
+                        ref.matches(Regex("gift:[1-9][0-9]{0,15}:[1-9][0-9]{0,9}")) &&
+                            ref.substringAfterLast(':').toIntOrNull() != null
+                    }
+                    if (!valid) {
+                        reference.error = getString(if (reaction) R.string.RG_CosmeticsInvalidReceipt else R.string.RG_CosmeticsGiftReceipt)
+                        return@setPositiveButton
+                    }
                 }
                 d.dismiss()
                 if (!current()) return@setPositiveButton

@@ -35,6 +35,7 @@
     <string name="RG_CosmeticsGift">Подарок от %1$d ⭐</string>
     <string name="RG_CosmeticsNft">NFT-подарок от %1$d ⭐</string>
     <string name="RG_CosmeticsReceipt">ID операции (необязательно)</string>
+    <string name="RG_CosmeticsGiftReceipt">Оставьте поле пустым или вставьте код gift:…:… от получателя.</string>
     <string name="RG_CosmeticsInvalidReceipt">Проверьте ID операции.</string>
     <string name="RG_CosmeticsThreshold">Выберите, как вы поддержали RustGram. После комиссий должно поступить не менее %1$d грн. При необходимости проверим платёж через Telegram.</string>
     <string name="RG_CosmeticsVerify">Проверить</string>

@@ -35,6 +35,7 @@
     <string name="RG_CosmeticsGift">Gift from %1$d ⭐</string>
     <string name="RG_CosmeticsNft">NFT gift from %1$d ⭐</string>
     <string name="RG_CosmeticsReceipt">Transaction ID (optional)</string>
+    <string name="RG_CosmeticsGiftReceipt">Leave this field blank or use the gift:…:… code from the recipient.</string>
     <string name="RG_CosmeticsInvalidReceipt">Check the transaction ID.</string>
     <string name="RG_CosmeticsThreshold">Choose how you supported RustGram. The amount received after fees must be at least %1$d UAH. If needed, we will check Telegram for your payment.</string>
     <string name="RG_CosmeticsVerify">Verify</string>
